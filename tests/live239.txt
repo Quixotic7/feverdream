@@ -1,0 +1,136 @@
+# A strip's page follows its clip's locks as they play, as a track's page follows its own (docs/M0-AUDIT.md 239). Knob 2's
+# light is the value as it is heard: the DELAY's FEEDBACK at its own 45 is 119; locked at 100 on every step, 120 while it plays
+speech 1
+tap 42                  # a track first: track 2, FM TONE, a DELAY in its chain, its FEEDBACK locked to 100 on every step
+cc 49 127
+step 7
+cc 49 0
+cc 14 4
+tap 3
+wait 1300
+cc 14 1
+tap 3
+cc 14 7
+tap 3
+said DELAY ADDED
+wait 1300
+tap 3
+said Delay, MAIN
+hold 1 100
+cc 72 60
+note 16 0
+hold 2 100
+cc 72 60
+note 17 0
+hold 3 100
+cc 72 60
+note 18 0
+hold 4 100
+cc 72 60
+note 19 0
+hold 5 100
+cc 72 60
+note 20 0
+hold 6 100
+cc 72 60
+note 21 0
+hold 7 100
+cc 72 60
+note 22 0
+hold 8 100
+cc 72 60
+note 23 0
+hold 9 100
+cc 72 60
+note 24 0
+hold 10 100
+cc 72 60
+note 25 0
+hold 11 100
+cc 72 60
+note 26 0
+hold 12 100
+cc 72 60
+note 27 0
+hold 13 100
+cc 72 60
+note 28 0
+hold 14 100
+cc 72 60
+note 29 0
+hold 15 100
+cc 72 60
+note 30 0
+hold 16 100
+cc 72 60
+note 31 0
+led cc 72 119           # stopped: its own value
+tap 85                  # playing: the lock
+wait 400
+led cc 72 120
+tap 85
+wait 200
+led cc 72 119
+cc 49 127               # return A, the same: Shift + Note/Session, its DELAY's page, FEEDBACK locked on every step of its clip
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 43
+tap 3
+tap 3
+said Delay, MAIN
+hold 1 100
+cc 72 60
+note 16 0
+hold 2 100
+cc 72 60
+note 17 0
+hold 3 100
+cc 72 60
+note 18 0
+hold 4 100
+cc 72 60
+note 19 0
+hold 5 100
+cc 72 60
+note 20 0
+hold 6 100
+cc 72 60
+note 21 0
+hold 7 100
+cc 72 60
+note 22 0
+hold 8 100
+cc 72 60
+note 23 0
+hold 9 100
+cc 72 60
+note 24 0
+hold 10 100
+cc 72 60
+note 25 0
+hold 11 100
+cc 72 60
+note 26 0
+hold 12 100
+cc 72 60
+note 27 0
+hold 13 100
+cc 72 60
+note 28 0
+hold 14 100
+cc 72 60
+note 29 0
+hold 15 100
+cc 72 60
+note 30 0
+hold 16 100
+cc 72 60
+note 31 0
+led cc 72 119
+tap 85
+wait 400
+led cc 72 120           # playing: the lock, as on the track
+tap 85
+wait 200
+led cc 72 119

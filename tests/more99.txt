@@ -23,6 +23,8 @@ cc 49 127               # the settings: more of them
 step 2
 cc 49 0
 said SETTINGS
+cc 14 2
+said Sound out: Move
 cc 14 1
 said Metronome level: normal
 cc 71 6
@@ -141,7 +143,8 @@ cc 71 20
 said Macro 1
 wait 1200
 shot c7-macros
-tap 51
+cc 14 3                 # from MACROS, the belt's first box, back to the kit (docs/mockups/move-screen 15)
+wait 1300
 cc 49 127               # a kit kept, so that the kits' list has two: KIT 1 and the Move's DESK 808
 tap 3
 cc 49 0

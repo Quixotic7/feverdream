@@ -1,0 +1,28 @@
+# The pitch bend on an instrument from outside the engine (docs/M0-AUDIT.md 793): it is told nothing new, so neither
+# knob does anything, and the card says so. (build/devices/ping.so in the data folder's devices: Makefile, test)
+speech 1
+tap 42
+cc 49 127
+step 7
+cc 49 0
+cc 14 40
+state list
+tap 3
+wait 1300
+state c
+cc 49 127
+step 8
+cc 49 0
+note 0 100
+said Pad bend: off. This device does not bend
+wait 20
+drew PAD BEND
+shot bend-outside
+cc 71 12
+nosaid
+note 0 0
+note 1 100
+said Bend range: 2 semitones. This device does not bend
+note 1 0
+tap 51
+pitch 1 36

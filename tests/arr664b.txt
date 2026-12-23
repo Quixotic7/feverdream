@@ -1,0 +1,36 @@
+# The shortcut with a question open: answered no, as Back answers it, and its list closed (docs/M0-AUDIT.md 664)
+speech 1
+tap 42                  # track 2, a synth, saved as a rack
+expect type=0
+wait 1300
+cc 49 127
+tap 3
+cc 49 0
+cc 14 3
+said Save rack
+tap 3
+said RACK SAVED RACK 1
+wait 1300
+tap 43                  # track 1, a kit: that rack would make it a synth, asked first
+cc 49 127
+tap 3
+cc 49 0
+cc 14 3
+tap 3
+said a synth's rack. This track is a kit
+tap 3
+said Convert the track?
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Not converted. Track 1 stays a kit
+expect ov=0
+expect mode=session
+expect type=2
+wait 1100
+note 9 127
+wait 20
+said Arranger, tracks 1 to 4
+note 9 0

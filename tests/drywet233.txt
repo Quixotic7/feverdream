@@ -1,0 +1,34 @@
+# DELAY, REVERB and CHORUS's MIX is DRY/WET: on the screen and in words (docs/mockups/move-screen 35; docs/M0-AUDIT.md 233)
+speech 1
+tap 42                  # track 2, FM TONE; DELAY added to its chain
+cc 49 127
+step 7
+cc 49 0
+cc 14 4
+tap 3
+said FM TONE IN ITS PLACE
+wait 1300
+cc 14 1
+tap 3
+cc 14 7
+tap 3
+said DELAY ADDED
+wait 1300
+tap 3                   # its page: DRY/WET where MIX was
+wait 1300
+drew DRY/WET
+note 4 127              # knob 5 touched: its name and value said
+wait 20
+note 4 0
+said Delay Dry Wet
+cc 49 127               # among the returns: return A's DELAY, fully wet
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 3
+wait 1300
+drew DRY/WET
+note 4 127
+wait 20
+note 4 0
+said Delay Dry Wet: 100%

@@ -272,7 +272,7 @@ Move's colour meanings are kept exactly and never used for anything else. Track 
 | Green | playing, the playhead, queued to play | steps, clips |
 | Red | recording, automation | Record, encoder LEDs, automation range on steps |
 | Pink | sampling: this pad can take a sample | pads in Sampling Mode |
-| Blue | solo | track buttons |
+| Blue | solo; in Session Mode, a clip the arranger plays (coming and going with its track's colour) | track buttons; clips |
 | Pulsing | selected and waiting, or about to change | selected Set, queued clip |
 
 Feverdream adds three meanings, each a variation of one above:
@@ -282,7 +282,8 @@ Feverdream adds three meanings, each a variation of one above:
 - **Half-bright white on a track button**: the track is selected but belongs to the other bank (section 4).
 
 Default track colours run warm to cool so the two banks look different at a glance: tracks 1-4 orange, amber, yellow,
-chartreuse; tracks 5-8 turquoise, sky, periwinkle, purple. None is close to green, red, pink or blue.
+chartreuse; tracks 5-8 turquoise, sky, periwinkle, purple. None is close to green, red, pink or blue. A track may be
+given any of the eight (docs/ARRANGER-FEEDBACK-SPEC.md 2); every light of it, and the FM-1's screen, then has that one.
 
 
 **The knob lights are as bright as their values** (Screen system 2, the owner's). Each knob's light is its value,
@@ -665,6 +666,18 @@ row 4    C   D   E   F   G   A   B   C      lower octave, white keys
 RemoteFM1's FM-1 layout also puts an octave on two rows, but it copies the FM-1's own keyboard and does not start on
 C. Its Octave layout is a row an octave in the scale, which is Move's In Key.
 
+**The bend column** (docs/M0-AUDIT.md 793 to 797). In the layouts' list encoder 1 is PAD BEND, off or on, and encoder 2
+BEND RANGE, 1 to 12 semitones and then 24. Both are the track's, for a synth and for a sampler, tried on the pads and
+kept or put back with the layout.
+
+- With PAD BEND on the left column bends the pitch. The notes stand one pad to the right, the last column's gone.
+- Its four pads are places, from the top: all the way up, half up, half down, all the way down. Two beside each other
+  are the place between them. The harder the press the faster it goes; let go, it springs back.
+- It bends every note of the track, the sequencer's too. BEND RANGE is a keyboard's pitch wheel's range as well.
+- Lights: blue, and they show the bend itself. At rest the middle two are lit and the ends dim.
+- With Record on it is written into the clip, as a lane called BEND.
+- A kit, an audio track and a device from outside the engine have none, nor has STRUM's own layout or BRACKISH's.
+
 ### 6.4 Chords
 
 The Chords layout is ChoralRoot's Move interface (`ChoralRootFM1`, `firmware/src/cr_move.c`, the owner's design of 20
@@ -979,8 +992,8 @@ As Move [9.5], with RemoteFM1's refinements, which the owner judges right (secti
 - Only Play starts and stops the transport. (Move starts it on the first note in an empty clip; this is RemoteFM1's
   rule and a small departure.)
 
-Step lights: white is a note, dim track colour an empty step in the clip, grey outside the loop, green the playhead
-[M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
+Step lights: white is a note, the track's own colour at a low level an empty step in the loop (exact RGB, as a kit's
+pad not heard: docs/BETA19-SPEC.md 3), grey outside the loop, green the playhead [M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
 triplet page. Left and Right move between pages, without wrapping. On kits the steps show the selected pad only [M].
 
 ### 7.2 Holding a step
@@ -1225,12 +1238,16 @@ In Session Mode:
 
 | Held | Then | Does |
 |---|---|---|
-| Copy | a clip | copied, dashed while it waits |
+| Copy | a clip | copied as it is now (the engine's held clip, one with the page's); its pad blinks white |
 | Copy | an empty slot | the clip pasted there; the buffer stays |
-| Copy | another clip, while one waits | replaced by it |
-| Delete | a clip | deleted at the press, crossed until Delete is let go; one Undo brings it back |
-| Delete | an empty slot | nothing: Delete never pastes a clip |
-| Copy let go | | nothing waits: the next plain press launches |
+| Copy | another clip, in the same hold | replaced by it |
+| Copy let go after copying | | the paste waits: the next plain press on an empty slot pastes there; a press on a clip launches it, the wait going on; Back ends the wait |
+| Delete | a clip | cut at the press: into the buffer, gone; one Undo brings it back |
+| Delete | an empty slot, after a cut in the same hold | the cut pasted there: a move in one hold |
+| Delete | an empty slot, nothing cut | nothing |
+| Delete let go after a cut | | the cut stays in the buffer; only Copy held + an empty slot pastes it |
+
+(Beta 19, docs/BETA19-SPEC.md 2: clips follow the steps' rules, with a clipboard of their own.)
 
 Pages in Loop Mode have a clipboard of their own and follow the step rules (section 7.4). Tracks and devices are
 copied with Copy held and deleted with Delete held (sections 4 and 6); a deleted track or device comes back with one
@@ -1257,7 +1274,7 @@ below, its meter on the screen.
 | Shift + pad | select the clip without launching it | [M, from 18.8] |
 | Copy + pad, then pad | copy a clip (section 7.7) | [M] |
 | Delete + pad | delete a clip; one Undo brings it back | [M] |
-| Shift + Play | retrigger every playing clip | [M] |
+| Shift + Play | from the top: the arrangement from the loop's start, or bar 1 with no loop, and every playing clip from its first step | [M, the owner's] |
 | **Track button** | launch the scene beside it on all 8 tracks; a scene with no clips stops every clip | [New] |
 | **Track button, double click** | stop every clip at the launch quantize. The first click queues the scene and the second takes that back and queues the stop, so the scene is never heard. With the launch quantize at none the scene starts at the first click and stops at the second | [New] |
 | Slide along a row | the same: launch the scene | [M+, Move's slide, turned] |
@@ -1265,16 +1282,22 @@ below, its meter on the screen.
 | Delete + track button | delete a scene; one Undo brings it back | [M, from 18.8] |
 | Plus / Minus | the scenes shown, by one; Shift: by four | [M, from 18.7] |
 | Left / Right | select the previous or next track | [M+] |
-| **Odd step under a column** (1, 3 ... 15) | quick click: select that track; double click: open it in Note Mode | [M, from 18.7] |
-| **Even step under a column** (2, 4 ... 16) | stop that track's clip at the launch quantize | [M, from 18.7] |
-| Odd step held + Volume | that track's level | [M, from 18.1] |
-| Mute + odd step | mute the track; Shift + Mute: solo | [M+] |
+| Shift + pad, double click | open that track in Note Mode: the first click selects the clip, the second opens | [New, docs/mockups/move-screen 20] |
+| **S1, the odd step under a column** (1, 3 ... 15) | quick click: mute or unmute that track; double click: solo it or not (the first click mutes at once, the second takes that back; a muted track is unmuted and soloed) | [New, 20] |
+| **S2, the even step under a column** (2, 4 ... 16) | quick click: arm that track for recording, or not; with the stop mode on, stop it at the launch quantize | [New, 20] |
+| Loop | quick click: the stop mode, on until the next click or until Session Mode is left. A press on a playing clip stops its track, and a track button stops its scene's playing clips | [New, 20] |
+| S1 held + Volume | that track's level | [M, from 18.1] |
+| Mute + S1 | mute the track | [M+] |
+| A knob touched on CLIP, LEVEL, PAN or a send | select its track | [New, 20] |
 | Note/Session | Note Mode on the selected track | [M] |
 
 Pad colours are Move's: track colour for a clip, pulsing white for the clip a track has selected and is playing,
 pulsing green for queued, pulsing track colour for about to stop. A track button is dim white for a scene with clips
-and green for the scene that is playing. A track's odd step is its colour (white when selected, dim when muted, blue
-when soloed); its even step is lit while the track has something to stop.
+and green for the scene that is playing. A track's S1 is blue, dark red while it is muted or yellow while it is soloed, and
+the selected track's flashes, 1 s a cycle; its S2 is red while the track is armed, and the selected track always is.
+
+On LEVEL, PAN, SEND A and SEND B of the mixer that Shift + Step 12 opens in Note Mode, the steps are the same S1 and S2 and
+the pads are faders, a column a track: a held pad is a target and its pressure the speed (docs/mockups/move-screen 19).
 
 The track buttons therefore mean two things: tracks in Note Mode, scenes in Session Mode. The picture on the screen and their
 colours (track colours in Note Mode, white and green in Session Mode) say which.
@@ -1367,8 +1390,8 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 | Step | Shift + step | Kind | Built |
 |---|---|---|---|
 | 1 | The project: its name, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD (the projects). A name is written with the wheel: turn for the letter, press to add it, Back takes one away | list | yes; the pads as projects are not |
-| 2 | Global Settings: Speech, Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
-| 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
+| 2 | Global Settings: Speech, Sound Out (Move or browser: the Move has its own sound at every launch and once Move is chosen, until LISTEN is clicked in a page), Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
+| 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named; a click opens the track's list: its name, a copy of it, its clips cleared, the track removed, presets, racks, and last its COLOUR, one of the eight track colours, on knob 1 and the click, the pads lit in it |
 | 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO, EMPTY (no instrument). A step of undo, so nothing is asked | list | yes |
 | 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
 | 6 | Metronome on or off | at once | yes; no level on a hold |
@@ -1391,8 +1414,11 @@ Other Shift combinations:
 | Gesture | Does | |
 |---|---|---|
 | Shift + Undo | redo | [M] |
-| Shift + Play | retrigger | [M] |
+| Shift + Play | from the top: the loop's start, or bar 1; every playing clip from its first step | [M, the owner's] |
 | Shift + Capture | clear what Capture is holding | [M] |
+| Capture, Note Mode | quick click: what was just played into the clip, as it is let go. Held: the page list, the track's devices on the top row of pads and the marked one's pages on the other three; a pad or the wheel moves the mark, letting go goes there, Back closes it, a press of the wheel pins it: then each pad press goes there at once, the knobs are that page's, and a second press of the wheel, Back or Capture closes it. On a kit, pad 3 is the chosen pad's sound (docs/mockups/move-screen 22 to 27) | [New] |
+| Capture, Session Mode and the mixer | quick click: captures as it is let go. Held: the mixer's nine pages, TRACK 1 to MASTER 8 on the top row, CLIP on the second row's first pad, a marked return's own pages on the third; the mark, going and the pin as in Note Mode (docs/mockups/move-screen 29) | [New] |
+| Mixer pages 6, 7, 8 (RETURN A, RETURN B, MASTER) | strips: MIX then up to four effects. At the page the knobs are MIX (a return's level and pan; the master's level, DRIVE and GLUE); a press goes into the chain, the wheel walks it, a press on an effect goes into its pages, on the + opens the effects; Delete or Mute held with a press takes one out or switches it; Shift and the wheel move one; Back comes out a level (docs/mockups/move-screen 34 A, B) | [New] |
 | Shift + encoder | fine steps; on some parameters, the second value | [M] |
 | Shift + Plus / Minus | shift the pads by a scale degree; in Session Mode, four scenes | [M, from 18.4, 18.7] |
 | Shift + Left / Right | first page, last page | [M+] |
@@ -1400,7 +1426,7 @@ Other Shift combinations:
 | Shift + wheel turn | at the chain: move the device along its zone | [New] |
 | Shift + Sampling | Grab | [New] |
 | Shift + Loop, held | Fill (section 7.3) | [RemoteFM1] |
-| Shift + Record | record settings: mode, quantize, count-in | [RemoteFM1] |
+| Shift + Record | RECORD, the record settings: KNOBS (into the clips or the lanes), REC QUANT, COUNT IN (docs/BETA19-SPEC.md 6) | [RemoteFM1] |
 | Shift, double click | Shift latched until Shift is clicked again; the screen's corner shows the Shift symbol | [RemoteFM1 and Melodee] |
 | Undo, held | the list of recent actions; the wheel picks how far back to go | [Melodee] |
 

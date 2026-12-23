@@ -1,0 +1,68 @@
+# Loop among the strips does what it does on a track, by the track's own code (part 37; docs/M0-AUDIT.md 255): a quick
+# click latches loop mode and lights Loop; the lower pads set the last page's length, the third row the speed, the top
+# row the direction and the feel; the wheel the length; the step keys the pages; Back and Loop trims; the track
+# behind is left alone
+speech 1
+cc 49 127               # among the returns: return A
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+expect trk=1
+tap 58                  # Loop, a quick click: loop mode on, said, lit
+wait 50
+said Loop: 1 PAGE
+led cc 58 124
+expect loop=1
+pad 13 100              # the second row's fifth pad: the last page 5 steps long
+pad 13 0
+said Loop: 5 STEPS
+expect len=5
+pad 20 100              # the third row's fourth pad: speed 1/2X
+pad 20 0
+expect speed=3
+pad 26 100              # the top row's second pad: backward
+pad 26 0
+said Direction: REVERSE
+pad 32 100              # the top row's eighth pad: triplet feel
+pad 32 0
+said Feel: triplet
+expect feel=1
+cc 14 1                 # the wheel: a step longer
+said Loop: 6 STEPS
+expect len=6
+tap 56                  # Undo: the strip's length back, one step of undo as a track's
+expect len=5
+cc 14 1
+expect len=6
+cc 49 127               # Shift and the wheel: a page longer
+cc 14 1
+cc 49 0
+said Loop: 1 PAGE + 6
+expect len=22
+expect pages=2
+step 1                  # a page key: page 1 shown
+said Page 1
+tap 58                  # Loop again: off, dark
+wait 50
+said Loop off
+led cc 58 16
+expect loop=0
+cc 51 127               # Back and Loop: the loop trimmed to the pages with steps (none: said so)
+tap 58
+cc 51 0
+expect len=22
+step 3                  # a step on, on the strip's page 1: Back and Loop trims to page 1
+cc 51 127
+tap 58
+cc 51 0
+said Loop: 6 STEPS      # (page 1, as long as the loop's last page was: a track's trim)
+expect len=6
+cc 49 127               # back to the tracks: track 1's clip as it was, the strip's not its
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+expect len=16
+expect speed=5
+expect feel=0
+expect pages=1

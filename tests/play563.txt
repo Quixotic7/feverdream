@@ -1,0 +1,59 @@
+# The Move's Play is the page's (docs/M0-AUDIT.md 563): with anything on the timeline it plays the arrangement and takes no track or strip to its
+# session, in either mode, with Shift, and with Record. With nothing on any timeline it launches the chosen clips (follow517.txt).
+speech 1
+step 1                  # track 1: a step in its clip 1
+page lay 1 16           # .. and that clip on the timeline, one bar
+expect afol=7ff
+tap 85                  # Play, in Note Mode
+wait 300
+said Playing
+expect play=1
+expect pclip=0
+expect afol=7ff
+wait 2600               # past the item's end: nothing under the playhead
+expect pclip=-1
+tap 85
+wait 200
+expect play=0
+tap 85                  # .. and Play from there launches nothing, though the chosen clip has a note
+wait 300
+expect play=1
+expect afol=7ff
+tap 85
+wait 200
+tap 50                  # Session Mode: the same
+tap 85
+wait 300
+expect play=1
+expect afol=7ff
+tap 85
+wait 200
+cc 49 127               # Shift + Play: from the start, the arrangement
+tap 85
+cc 49 0
+wait 300
+expect play=1
+expect afol=7ff
+tap 50                  # Note Mode
+wait 2600
+tap 86                  # Record, the clock running and nothing under the playhead: no track is taken off its arrangement
+wait 200
+said Record on
+expect afol=7ff
+tap 86
+tap 85
+wait 200
+expect play=0
+# a track launched by hand stays on its session, and Play takes no other with it
+tap 50
+pad 25 100
+pad 25 0
+expect afol=7fe
+tap 85
+wait 300
+expect play=1
+expect afol=7fe
+tap 85
+wait 200
+page back
+expect afol=7ff

@@ -17,12 +17,15 @@
 
 #include "core.h"
 #include "tone.h"
+#include "verb.h"
 
 /* the mix's five values are five numbers side by side in a track: one row, read by parameter id */
 _Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(float), "the mix's values are not side by side");
 _Static_assert(offsetof(fd_track, send) == offsetof(fd_track, level) + 2 * sizeof(float), "the mix's values are not side by side");
 _Static_assert(MX_NP == 4, "the mix is level, pan and two sends");
 
+_Static_assert(FD_NPINST >= 2 + 1 + 3 * FD_NINS + 3 * FD_NMOD, "the project's list has room for every device r_list puts in it");
+_Static_assert(FD_NPINST <= FD_NINST, "a list of FD_NINST holds the project's devices");
 static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, int role, int at, int on, float *p, int np)
 {
     if (n >= max || !ty)
@@ -41,14 +44,49 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     int n = 0, i;
     if (t < 0) {                                        /* the project's: what return A holds, what return B holds, the master; their values one row */
         for (i = 0; i < 2; i++)
-            if (p->ret_ins[i])                          /* a chain's kind of effect on the return: that kind of device, with its own row of values */
-                n = put(o, n, max, p->id_fx[i], r_type_ins(p->ret_ins[i]), RL_FX, i, 1, p->retp[i], FD_INSP);
+            if (p->rnone >> i & 1)                      /* (its first place empty: nothing there, docs/M0-AUDIT.md 227) */
+                continue;
+            else if (p->ret_ins[i]) {                        /* a chain's kind of effect on the return: that kind of device, with its own row of values */
+                n = put(o, n, max, p->id_fx[i], r_type_ins(p->ret_ins[i]), RL_FX, i, !(p->xoff >> (i * 4) & 1), p->retp[i], FD_INSP);
+                if (n && o[n - 1].id == p->id_fx[i])
+                    o[n - 1].blob = p->xblob[i][0];     /* (its data beside its values: EQ 8's bands, 232) */
+            }
             else
-                n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, 1, p->fx, FX_NP);
-        return put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
+                n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, !(p->xoff >> (i * 4) & 1), p->fx, FX_NP);
+        n = put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
+        for (i = 0; i < 3 * FD_NINS; i++)               /* the strips' further places: a return's second to fourth, the master's four (docs/M0-AUDIT.md 227) */
+            if (p->xk[i / FD_NINS][i % FD_NINS]) {
+                n = put(o, n, max, p->xid[i / FD_NINS][i % FD_NINS], r_type_ins(p->xk[i / FD_NINS][i % FD_NINS]), RL_SFX, i, !(p->xoff >> i & 1), p->xp[i / FD_NINS][i % FD_NINS], FD_INSP);
+                if (n && o[n - 1].id == p->xid[i / FD_NINS][i % FD_NINS])
+                    o[n - 1].blob = p->xblob[i / FD_NINS][i % FD_NINS];
+            }
+        for (i = 0; i < 3 * FD_NMOD; i++)               /* the strips' modulators, at 8 s + slot (part 37; 248) */
+            if (p->sxm[i / FD_NMOD].mod[i % FD_NMOD] != MO_NONE)
+                n = put(o, n, max, p->sxm[i / FD_NMOD].id_mod[i % FD_NMOD], r_type_mod(p->sxm[i / FD_NMOD].mod[i % FD_NMOD]), RL_SMOD, i, !(p->sxm[i / FD_NMOD].modoff >> (i % FD_NMOD) & 1),
+                        p->sxm[i / FD_NMOD].modp[i % FD_NMOD], FD_INSP);
+        return n;
     }
-    if (t >= FD_NT)
+    if (t >= FD_NT + 3)
         return 0;
+    if (t >= FD_NT) {                                   /* a strip's own (part 37; docs/M0-AUDIT.md 248): its places, its MIX, its modulators, as a track's effects, mix and modulators */
+        static fd_devtype smix[2];
+        const int s = t - FD_NT;
+        const fd_mm *mm = &p->sxm[s];
+        for (i = 0; i < m_sx_n(p, s); i++) {
+            const int first = s < 2 && i == 0;
+            const uint32_t id = first ? p->id_fx[s] : p->xid[s][i];
+            n = put(o, n, max, id, r_type_ins(m_sx_kind(p, s, i)), first ? RL_FX : RL_SFX, first ? s : s * 4 + i, !(p->xoff >> (s * 4 + i) & 1), first ? p->retp[s] : p->xp[s][i], FD_INSP);
+            if (n && o[n - 1].id == id)                 /* (only where this one was put: a list too short keeps the one before as it was, BETA-18-REVIEW C4) */
+                o[n - 1].blob = p->xblob[s][i];
+        }
+        if (!smix[s == 2].dev)
+            smix[s == 2] = *r_type(DT_MIX), smix[s == 2].dev = dev_of(0, DV_SMIX0 + s);
+        n = put(o, n, max, SX_MIX_INST(s), &smix[s == 2], RL_SMIX, s, 1, 0, s < 2 ? 4 : 3);
+        for (i = 0; i < FD_NMOD; i++)
+            if (mm->mod[i] != MO_NONE)
+                n = put(o, n, max, mm->id_mod[i], r_type_mod(mm->mod[i]), RL_SMOD, s * 8 + i, !(mm->modoff >> i & 1), (float *)mm->modp[i], FD_INSP);
+        return n;
+    }
     k = &p->t[t];
     n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
     for (i = 0; i < FD_NMFX; i++)                       /* its MIDI effects, which a note passes before the instrument (docs/DEVICES-PLAN.md 1.1) */
@@ -100,6 +138,120 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     return n;
 }
 
+/* A lock carried to another lane owner (the owner's rule, docs/M0-AUDIT.md 261): a step pasted, or a clip copied, onto
+ * another track, return or the master keeps each lock whose device the target has in the same kind. The source's nth
+ * device of a type, counted along its chain, gives the target's nth of that type, the same value. A lock on the MIX goes
+ * to the target's MIX for a value both have: level, pan, mute, the sends, DRIVE, GLUE, by what each is. from and to:
+ * a track, or FD_NT + s a strip. 1: carried, its device and value in *oi, *op; 0: dropped, the target has none */
+enum { MS_LEVEL, MS_PAN, MS_SA, MS_SB, MS_MUTE, MS_DRIVE, MS_GLUE, MS_BEND, MS_N };
+static int mix_sem(int lo, int param)                  /* a MIX value by what it is */
+{
+    static const int8_t TR[5] = { MS_LEVEL, MS_PAN, MS_SA, MS_SB, -1 }, RET[4] = { MS_LEVEL, MS_PAN, -1, -1 }, MST[3] = { MS_LEVEL, MS_DRIVE, MS_GLUE };     /* (a mute is not carried: no lock, 265) */
+    if (lo < FD_NT) return param == MX_BEND ? MS_BEND : param >= 0 && param <= MX_LMUTE ? TR[param] : -1;     /* (the lane BEND is a track's, and only a track's: 796) */
+    if (lo < FD_NT + 2) return param >= 0 && param < 4 ? RET[param] : -1;
+    return param >= 0 && param < 3 ? MST[param] : -1;
+}
+static int mix_param(int lo, int sem)                  /* .. and back: that value's number on lo's MIX, -1: it has none */
+{
+    int i;
+    if (sem == MS_BEND)
+        return lo < FD_NT ? MX_BEND : -1;
+    for (i = 0; i <= MX_LMUTE; i++)
+        if (sem >= 0 && mix_sem(lo, i) == sem)
+            return i;
+    return -1;
+}
+int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint32_t *oi, int *op)
+{
+    fd_inst a[FD_NINST], b[FD_NINST];
+    int na, nb, i, k = 0, at = -1;
+    *oi = inst, *op = param;
+    if (from == to || r_find(p, to, inst, 0) || (r_find(p, -1, inst, 0) && !(from >= FD_NT && from < FD_NT + 3 && r_find(p, from, inst, 0))))
+        return 1;                                       /* (the target's own device, or one of the project's: as it is. A return's first effect is kept among the
+                                                           project's devices, and is the return's own: carried by its kind as the others are, 274) */
+    if (from < 0 || from >= FD_NT + 3 || to < 0 || to >= FD_NT + 3)
+        return 0;
+    na = r_list(p, from, a, FD_NINST);
+    for (i = 0; i < na && a[i].id != inst; i++)
+        ;
+    if (i == na)
+        return 0;                                       /* (its device has gone since) */
+    if (a[i].role == RL_MIX || a[i].role == RL_SMIX) {
+        const int tp = mix_param(to, mix_sem(from, param));
+        if (tp < 0)
+            return 0;
+        *oi = to < FD_NT ? p->t[to].id_mix : SX_MIX_INST(to - FD_NT), *op = tp;
+        return 1;
+    }
+    for (at = 0; at < i; at++)                          /* which of its type along the source's chain */
+        k += a[at].ty == a[i].ty && a[at].role != RL_MIX && a[at].role != RL_SMIX;
+    nb = r_list(p, to, b, FD_NINST);
+    for (at = 0; at < nb; at++)
+        if (b[at].ty == a[i].ty && b[at].role != RL_MIX && b[at].role != RL_SMIX && !k--) {
+            *oi = b[at].id;
+            return 1;
+        }
+    return 0;
+}
+
+/* A held clip's lock, by its device as it was when held (BETA-18-REVIEW-6 Q11 a, docs/M0-AUDIT.md 389): what r_lock_carry would go by, taken then */
+void r_lock_kind(fd_project *p, int from, uint32_t inst, int param, fd_lkind *k)
+{
+    fd_inst a[FD_NINST];
+    int na, i, at;
+    k->ty = 0, k->how = 3, k->nth = 0, k->sem = -1;
+    if (r_find(p, -1, inst, 0) && !(from >= FD_NT && from < FD_NT + 3 && r_find(p, from, inst, 0))) {
+        k->how = 0;                                     /* (the project's own device: as r_lock_carry keeps it) */
+        return;
+    }
+    if (from < 0 || from >= FD_NT + 3)
+        return;
+    na = r_list(p, from, a, FD_NINST);
+    for (i = 0; i < na && a[i].id != inst; i++)
+        ;
+    if (i == na)
+        return;
+    if (a[i].role == RL_MIX || a[i].role == RL_SMIX) {
+        k->how = 1, k->sem = (int8_t)mix_sem(from, param);
+        return;
+    }
+    for (at = 0; at < i; at++)
+        k->nth += a[at].ty == a[i].ty && a[at].role != RL_MIX && a[at].role != RL_SMIX;
+    k->how = 2, k->ty = a[i].ty;
+}
+/* .. and placed on track or strip `to` as it is now: its own device still there, as it is; else the same kind's nth, the MIX's same value; 0: it does
+ * not fit (a lock naming a device `to` does not hold is never pasted) */
+int r_lock_place(fd_project *p, int from, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op)
+{
+    fd_inst b[FD_NINST];
+    int nb, at, n = k->nth;
+    *oi = inst, *op = param;
+    if (to < 0 || to >= FD_NT + 3)
+        return 0;
+    if (r_find(p, to, inst, 0))
+        return 1;
+    if (k->how == 0)
+        return r_find(p, -1, inst, 0);
+    if (to == from)                                     /* onto the track it was held from: its own device gone, it is not pasted, never moved to another (397) */
+        return 0;
+    if (k->how == 1) {
+        const int tp = mix_param(to, k->sem);
+        if (tp < 0)
+            return 0;
+        *oi = to < FD_NT ? p->t[to].id_mix : SX_MIX_INST(to - FD_NT), *op = tp;
+        return 1;
+    }
+    if (k->how != 2)
+        return 0;
+    nb = r_list(p, to, b, FD_NINST);
+    for (at = 0; at < nb; at++)
+        if (b[at].ty == k->ty && b[at].role != RL_MIX && b[at].role != RL_SMIX && !n--) {
+            *oi = b[at].id;
+            return 1;
+        }
+    return 0;
+}
+
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out)
 {
     fd_inst list[FD_NINST];
@@ -124,6 +276,9 @@ int r_dv(const fd_inst *in)
     case RL_STRIP: return -1;
     case RL_MFX: return DV_MFX1 + in->at;                           /* no place among the DV_*: it is reached by its id alone */
     case RL_MOD: return DV_MOD1 + in->at;
+    case RL_SFX: return DV_SFX(in->at / 4, in->at % 4);
+    case RL_SMIX: return DV_SMIX0 + in->at;
+    case RL_SMOD: return DV_SMOD0 + in->at;
     default: return in->ty->category == CAT_FX ? DV_RETA + (in->at & 1) : DV_DELAY + in->ty->kind;        /* a return or the master, by what it is; a chain's kind of effect on a return, by which return */
     }
 }
@@ -211,6 +366,13 @@ char *r_catalog(size_t *n)
             for (m = 0; m < d->npar; m++)
                 fprintf(f, "%s\"%d\":%g", m ? "," : "", d->par[m].id, (double)v[d->par[m].id]);
             fprintf(f, "}}");
+        }
+    fprintf(f, "],\n\"rooms\":[");                      /* REVERB's rooms, for its picture: each one's first reflections, ms at half SIZE and how loud (780) */
+    for (i = 0; i < VB_ROOMS; i++)
+        for (j = 0; j < VB_NE; j++) {
+            float lv;
+            const float ms = vb_early(i, 0.5f, j, &lv);
+            fprintf(f, "%s[%.1f,%.2f]%s", j ? "," : i ? ",[" : "[", (double)ms, (double)lv, j == VB_NE - 1 ? "]" : "");
         }
     fprintf(f, "],\n\"ptags\":[");                      /* FM TONE's sounds, each one's kind ("" where it has none): docs/M0-AUDIT.md 107 */
     for (i = 0; i < tn_preset_n(); i++)

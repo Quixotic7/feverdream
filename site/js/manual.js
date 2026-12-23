@@ -68,8 +68,8 @@ const SHIFT = [
   ["POWER", "at once", "The chosen device on or off."],
   ["MIXER", "page", "The mixer and routing pages, over Note Mode."],
   ["TOOLS", "list", "For the chosen pad or sound: BAKE, BAKE TO NEW, TRIM and NORMALIZE."],
-  ["NEW CLIP", "at once", "A new clip in the track's next empty slot."],
-  ["DOUBLE LOOP", "at once", "The clip's loop made twice as long."],
+  ["NEW CLIP", "at once", "A new clip in the track's next empty slot. In the arranger: a new clip one bar long, where the song is now."],
+  ["DOUBLE LOOP", "at once", "The clip's loop made twice as long. In the arranger: the chosen clip once more, right after itself."],
   ["CLIP TOOLS", "list", "EUCLID, ROTATE, SHIFT, REVERSE, INVERT, DENSITY and QUANTIZE. Knob 1 sets how much, and a press does it."],
 ];
 const KINDW = { list: "A LIST", page: "A PAGE ON THE KNOBS", "at once": "DONE AT ONCE" };

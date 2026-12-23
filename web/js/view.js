@@ -12,15 +12,16 @@ const NS = 256, CHORD = 8, NLANE = 32, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2,
 // a clip nothing has been put in: what the engine's own empty clip holds
 const EMPTY = { i: -1, name: "", speed: 5, feel: 0, dir: 0, pages: 1, la: 0, len: 16, notes: [], trigs: [], locks: [] };
 
-export const clipOf = (model, t, c) => model.tracks[t].clips.find((q) => q.i === c) || EMPTY;
+// (t below 0: a strip's clip, -1 - t the strip: part 37, docs/M0-AUDIT.md 244)
+export const clipOf = (model, t, c) => (t < 0 ? ((model.sclips && model.sclips[-1 - t]) || []).find((q) => q.i === c) : model.tracks[t].clips.find((q) => q.i === c)) || EMPTY;
 
 // Everything about clip c of track t, and the project's lists. lanePlay: the engine's thirty-two lanes of eight bytes,
 // of which only each lane's playhead (the fifth byte) is taken; without it no lane is shown as playing.
 export function derive(model, t, c, lanePlay) {
-  // len: how far the clip's steps reach. Its loop is `la` pages in and `q.len` steps long, and need not be all of it (a
+  // len: how far the clip's steps reach. Its loop is `la` pages and `lo` steps in and `q.len` steps long, and need not be all of it (a
   // page looped alone, as the Move's Loop button does): the loop's end where that is on the clip's last page, else
   // every page it has. With the loop the whole clip, as a clip is made, it is the loop's length
-  const tr = model.tracks[t], q = clipOf(model, t, c), lend = (q.la | 0) * 16 + q.len, pend = (q.pages | 0) * 16, len = Math.min(NS, lend > pend - 16 ? lend : pend), n = Math.min(len, NS);
+  const tr = model.tracks[t], q = clipOf(model, t, c), lend = (q.la | 0) * 16 + (q.lo | 0) + q.len, pend = (q.pages | 0) * 16, len = Math.min(NS, lend > pend - 16 ? lend : pend), n = Math.min(len, NS);
 
   // a step's notes are its first eight, in the order they were put in
   const by = Array.from({ length: n }, () => []);
@@ -94,15 +95,15 @@ export function derive(model, t, c, lanePlay) {
 // which says what kind of effect or instrument a device's type is.
 export function state(tele, model, cat) {
   const s = Float32Array.from(tele);
-  s[1] = model.bpm; s[7] = model.master; s[10] = model.loopa; s[11] = model.loopn; s[13] = model.root; s[14] = model.scale;
+  s[1] = model.bpm; s[7] = model.master; s[10] = model.loop ? model.loop[0] : (model.loopa | 0) * 16; s[11] = model.loop ? model.loop[1] : (model.loopn | 0) * 16; s[13] = model.root; s[14] = model.scale;
   s[8] = (s[8] & ~(4 | 15 << 8)) | (model.metro ? 4 : 0) | ((model.col | 0) & 15) << 8;
   model.tracks.forEach((k, t) => {
     const o = 16 + t * 20;
     let used = 0;
-    for (const q of k.clips) if (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au) used |= 1 << q.i;
+    for (const q of k.clips) if (q.i < 16 && (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au)) used |= 1 << q.i;     // (the session's sixteen: the timeline's own clips go up to 79, where the number no longer holds its low bits, and a bit past 31 comes round to a slot's)
     const L = k.devices, mix = find(L, "mix"), src = find(L, "src"), seq = find(L, "seq"), kind = (d) => d && cat && cat.byType.get(d.type) ? cat.byType.get(d.type).kind : 0;
     let off = (seq && !seq.on ? 1 : 0) | (src && !src.on ? 2 : 0);
-    s[o] = k.type; s[o + 5] = used; s[o + 6] = (k.mute ? 1 : 0) | ((s[o + 6] | 0) & 2);     // (2: armed as well, as the engine gives it: docs/mockups/arm/NOTES.md)
+    s[o] = k.type; s[o + 5] = used; s[o + 6] = (k.mute ? 1 : 0) | ((s[o + 6] | 0) & ~1);     // (2: armed as well, as the engine gives it: docs/mockups/arm/NOTES.md; 4 and up: a slot being recorded into, docs/M0-AUDIT.md 365)
     s[o + 15] = (s[o + 15] & ~1) | (k.solo ? 1 : 0);     // (its second sixteen missing-sound flags ride above it: left as the engine gave them)
     s[o + 8] = k.type === 0 ? Math.max(0, kind(src)) : 0; s[o + 9] = (src && src.preset) || 0;
     for (let i = 0; i < 4; i++) { const d = find(L, "ins", i); s[o + 10 + i] = kind(d); if (d && !d.on) off |= 4 << i; }
@@ -142,9 +143,12 @@ export function stepsCut(q, t, c, steps, pad) {
   return out;
 }
 // -> the commands that put them from step `at` on, each over what was there, as [name, ...arguments]. top: the clip's
-// steps; one past them is left. locks: false on another track, whose devices are not the ones the locks name.
+// steps; one past them is left. locks: false on another track or strip, whose devices are not the ones the locks name: each
+// lock is then carried to the same kind of device there by the engine (w_lockcarry, from `from`, the engine's address of
+// where they were copied), or dropped (docs/M0-AUDIT.md 261, 266).
 // kit: { pitch, ids, q } on a kit: what was taken for a pad goes onto that pad of clip q; its locks only onto the pad they were taken from
-export function stepsPut(cb, t, c, at, top, locks, kit) {
+export function stepsPut(cb, t, c, at, top, locks, kit, from = -1) {
+  const lk = (s, inst, param, v) => (locks ? ["w_lockput", t, c, s, inst, param, v] : ["w_lockcarry", t, c, s, inst, param, v, from]);
   const out = [];
   for (const o of cb) {
     const s = at + o.off, g = o.trig, trig = (always) => [g[0], g[1], g[2], g[3], g[4], g[5] & 1, g[5] >> 1 & 1].forEach((v, f) => { if (always || v !== [100, 0, 1, 0, 1, 0, 0][f]) out.push(["w_trig", t, c, s, f, v]); });
@@ -154,14 +158,15 @@ export function stepsPut(cb, t, c, at, top, locks, kit) {
       for (const [, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, kit.pitch, v, l]); if (m) out.push(["w_noteedit", t, c, s, kit.pitch, 3, m]); }
       if (!others && o.notes.length) trig(true);
       if (kit.lanes && o.own && o.own.length === 3 && o.notes.length) o.own.forEach((v, f) => out.push(["w_trig", t, c, s, f, v, kit.pitch - 36]));      // its own, onto its note there
-      if (locks && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+      if ((locks || from >= 0) && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(lk(s, inst, param, v));
       continue;
     }
     out.push(["w_stepclear", t, c, s]);
-    for (const [p, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
+    const notes = t < 0 && o.notes.length ? [[60, o.notes[0][1], o.notes[0][2], o.notes[0][3]]] : o.notes;     // (a return's or the master's step: one note at its one row, 60, as its tools put it, 278; BETA-18-REVIEW-2 T5, 319)
+    for (const [p, v, l, m] of notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
     trig(o.notes.length > 0);       // (after the notes: the first of them gave the step the track's own. A step with no note: only what is not a new step's)
     if (!o.notes.length) [[0, o.ghost[0]], [1, o.ghost[1]], [3, o.ghost[2]]].forEach(([f, v]) => { if (v) out.push(["w_noteedit", t, c, s, -1, f, v]); });
-    if (locks) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+    if (locks || from >= 0) for (const [inst, param, v] of o.locks) out.push(lk(s, inst, param, v));
   }
   return out;
 }

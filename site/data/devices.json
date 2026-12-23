@@ -1,6 +1,6 @@
 {
  "counts": {
-  "instrument": 15,
+  "instrument": 16,
   "pad": 2,
   "effect": 32,
   "midi": 15,
@@ -15,6 +15,169 @@
    "title": "INSTRUMENTS",
    "blurb": "What a track plays: synths, samplers and the kit.",
    "devices": [
+    {
+     "name": "BRACKISH",
+     "key": "inst:brackish",
+     "summary": "Eight tanks of water and their creatures, struck, rubbed or rained on",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "Press the tank: strike it there",
+        "Drag the ear: what you hear of it",
+        "Drag the corner: Shape",
+        "Drag the surface: Water",
+        "Drag sideways: Tilt"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "A step chosen: DICE locks on it",
+        "KEEP holds on to what steps threw"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "SHAPE",
+       "text": "Pull the tank's corner. A pipe, a bowl, a bell, a dish, a slab, and bells nobody has cast between them."
+      },
+      {
+       "label": "MATERIAL",
+       "text": "Glass and steel ring on, clay and wood knock, a skin drops in pitch like a drum."
+      },
+      {
+       "label": "RING",
+       "text": "How long it rings: from a tick to half a minute."
+      },
+      {
+       "label": "DAMP",
+       "text": "How fast a hand stops it once the note is let go."
+      },
+      {
+       "label": "CRACK",
+       "text": "Cracks the tank. A little is warmth, more is buzz, all of it is a broken amplifier."
+      },
+      {
+       "label": "HARD",
+       "text": "What strikes it: a finger, a mallet, a stick, a nail."
+      },
+      {
+       "label": "RUB",
+       "text": "A wet finger round the rim: a pad for as long as the note. Pressing a pad harder rubs harder."
+      },
+      {
+       "label": "RAIN",
+       "text": "Drops fall on the tank while the note is held: a few drips, or a downpour."
+      },
+      {
+       "label": "WATER",
+       "text": "Drag the surface. More is duller and shorter, and bends further. The note stays in tune."
+      },
+      {
+       "label": "LIQUID",
+       "text": "Honey is slow and deep, mercury pulls the overtones apart, lava plops and growls."
+      },
+      {
+       "label": "HEAT",
+       "text": "Left freezes it: the ring goes on and on. Right boils it: bubbles play the scale."
+      },
+      {
+       "label": "SLOSH",
+       "text": "How far the wave bends the note."
+      },
+      {
+       "label": "SPLASH",
+       "text": "How much of the water is heard: spray, wash and falling drops."
+      },
+      {
+       "label": "EAR X",
+       "text": "Drag the ear. Across, it picks which overtones reach it."
+      },
+      {
+       "label": "EAR Y",
+       "text": "Drag the ear. Above water is bright, below is muffled. At the waterline every wave ducks it."
+      },
+      {
+       "label": "FOCUS",
+       "text": "How narrowly the ear hears under water. All the way up it whistles as the wave passes."
+      },
+      {
+       "label": "MOTION",
+       "text": "How the tank moves. A tap is one movement, a held note repeats it, always in time."
+      },
+      {
+       "label": "FORCE",
+       "text": "How far it moves, and how hard things hit."
+      },
+      {
+       "label": "SPEED",
+       "text": "How long one movement takes, in beats."
+      },
+      {
+       "label": "TILT",
+       "text": "Leans the tank. The water runs, the note bends, the stones slide over in time."
+      },
+      {
+       "label": "STONES",
+       "text": "What is loose in the tank. Each knocks exactly when you see it land."
+      },
+      {
+       "label": "MANY",
+       "text": "How many are loose. Past three they land in pairs."
+      },
+      {
+       "label": "RIPPLE",
+       "text": "A strike runs on to the next tanks, up the scale or down it."
+      },
+      {
+       "label": "R TIME",
+       "text": "How long the ripple takes from one tank to the next."
+      },
+      {
+       "label": "CREATURE",
+       "text": "What lives in every tank, and so what melody it plays by itself."
+      },
+      {
+       "label": "COUNT",
+       "text": "How many live in each tank."
+      },
+      {
+       "label": "NERVES",
+       "text": "How easily they take fright, and how long it lasts."
+      },
+      {
+       "label": "NOTES",
+       "text": "What the knocks may play: the glass's own overtones, the chord you hold, or the scale."
+      },
+      {
+       "label": "GRID",
+       "text": "When creatures and bubbles may knock: freely, or on a line of the grid."
+      },
+      {
+       "label": "OCTAVE",
+       "text": "Moves the whole tank down for bass or up for bells."
+      },
+      {
+       "label": "SPREAD",
+       "text": "How wide the tanks stand."
+      },
+      {
+       "label": "LEVEL",
+       "text": "How loud it is."
+      },
+      {
+       "label": "ON HIT",
+       "text": "What each note does first: nudge the sound, throw the dice, or take one back. Made for locking on a step. STOP brings your own sound back."
+      }
+     ],
+     "pic": {
+      "src": "img/dev/instrument-brackish.png",
+      "w": 758,
+      "h": 162
+     }
+    },
     {
      "name": "DRUM RACK",
      "key": "kit:pads",
@@ -1309,7 +1472,7 @@
       },
       {
        "label": "BEND",
-       "text": "Sets how far the pitch wheel bends the pitch, from 0 to 12 semitones either way."
+       "text": "Sets how far the pitch wheel and the pads' bend column bend the pitch, from 0 to 12 semitones either way. It is the track's BEND RANGE too."
       },
       {
        "label": "BEND VCF",
@@ -1529,6 +1692,14 @@
       {
        "label": "LEVEL",
        "text": "Sets the instrument's output level. The control follows a squared curve, so the lower half of the range is quiet; at 0% it is silent."
+      },
+      {
+       "label": "WIDTH",
+       "text": "Sets how far the second string sits from the first across the two sides. At 0% both are in the middle. It does nothing while UNISON is at 0%, and is drawn dim then."
+      },
+      {
+       "label": "V>TONE",
+       "text": "Sets how much a hard key brightens the pick. At 0% a hard key is only louder; turned up, a hard key's pick is brighter as well."
       }
      ],
      "pic": {
@@ -2391,7 +2562,7 @@
       },
       {
        "label": "RESONANCE",
-       "text": "Boosts frequencies around the cutoff. At 0% the filter is smooth; high values give a sharp, whistling peak, though the filter does not self-oscillate."
+       "text": "Boosts frequencies around the cutoff. At 0% the filter is smooth; high values give a sharp, whistling peak. Its last tenth, red on the knob: past 90% the filter rings by itself at its cutoff."
       },
       {
        "label": "ENV AMT",
@@ -2460,6 +2631,14 @@
       {
        "label": "PULSE W",
        "text": "Sets the width of the square wave on both oscillators, from 5% to 95%. 50% is a hollow square; narrow widths sound thin and nasal. No effect on other waves."
+      },
+      {
+       "label": "SPREAD",
+       "text": "Sets the two oscillators apart across the two sides: the first to the left, the second to the right; the sub and the noise stay in the middle. At 0% the sound is in the middle, as before."
+      },
+      {
+       "label": "EACH KEY",
+       "text": "ON: every key has its own LFO, begun when the key goes down, so each note's vibrato starts from the same place. OFF: one LFO for all the keys, running on its own."
       }
      ],
      "pic": {
@@ -2989,7 +3168,7 @@
       },
       {
        "label": "SWEEP",
-       "text": "Sets how far above PITCH the tone starts before falling to it, up to 4 octaves. At 0% the pitch stays still; high values give a kick's punchy drop."
+       "text": "Sets how far from PITCH the tone starts: above it falling to it, or with SWEEP DIR at UP under it rising to it, up to 4 octaves. At 0% the pitch stays still; high values give a kick's punch."
       },
       {
        "label": "SWEEP T",
@@ -3022,6 +3201,14 @@
       {
        "label": "LEVEL",
        "text": "Sets the drum's output level, from silent at 0% to full at 100%. Note velocity scales it further."
+      },
+      {
+       "label": "SWEEP DIR",
+       "text": "DOWN: the tone starts above PITCH and falls to it. UP: it starts under PITCH and rises to it, over the sweep's time and as far as SWEEP, up to four octaves."
+      },
+      {
+       "label": "CLICK",
+       "text": "Adds a click at the very start of the hit, a few milliseconds long, with no tone of its own: from none at 0% to loud. On the picture it is the thin white bar at the left."
       }
      ],
      "pic": null
@@ -3292,7 +3479,7 @@
       },
       {
        "label": "CRACKLE",
-       "text": "Adds random clicks, up to about 40 a second, through a band around 2.5 kHz. At 0% there are none."
+       "text": "Adds random clicks, up to about 40 a second, through a band around 2.5 kHz. At 0% there are none. With HISS on GATE they fade out when no sound comes in."
       },
       {
        "label": "DROP",
@@ -3308,7 +3495,7 @@
       },
       {
        "label": "HISS",
-       "text": "GATE: hiss only while sound passes, so a quiet track stays quiet. ALWAYS: hiss all the time, as a real tape."
+       "text": "GATE: hiss only while sound passes, and crackle that fades out a few seconds after it stops, so a quiet track goes quiet. ALWAYS: both all the time, as a real tape."
       }
      ],
      "pic": {
@@ -3395,8 +3582,8 @@
        "text": "Sets how far the copies' delay sweeps, between about 9 and 23 ms at full. At 0% the copies stay at a fixed delay, which colours the sound without movement."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the delayed copies are next to the dry sound, which always stays at full level. At 0% only the dry sound is heard; at 100% the copies are as loud as it."
+       "label": "DRY/WET",
+       "text": ""
       },
       {
        "label": "VOICE",
@@ -3563,8 +3750,8 @@
        "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the echoes are next to the dry sound, which always stays at full level. At 0% there are no echoes; 80% plays them at full level."
+       "label": "DRY/WET",
+       "text": ""
       }
      ],
      "pic": {
@@ -4596,57 +4783,95 @@
     {
      "name": "REVERB",
      "key": "fx:reverbfx",
-     "summary": "Reverb that puts the sound in a room with a fading tail",
+     "summary": "Reverb: six rooms, from a small one to a long, soft cloud",
      "sections": [
       {
        "title": "WIDGET",
        "points": [
         "Horizontal drag: Decay",
-        "Vertical drag: Size"
+        "Vertical drag: Size",
+        "Square: Predelay and Early"
        ]
       },
       {
-       "title": "PARAMS",
+       "title": "THE PICTURE",
        "points": [
-        "Damp: takes highs out of the tail",
-        "Predelay: gap of up to 200 ms",
-        "Mix: how much of the room"
+        "White: the first reflections",
+        "Yellow: lows. Blue: highs"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "Classic: the old, louder reverb"
        ]
       }
      ],
      "controls": [
       {
        "label": "SIZE",
-       "text": "Sets the size of the room. Small values give a tight, boxy space; large values a big hall with more widely spaced reflections."
+       "text": "Sets how far apart the walls stand. Small values give a tight space, large ones a big hall. Decay stays as it is."
       },
       {
        "label": "DECAY",
-       "text": "Sets how long the reverb tail lasts. Low values give a short room; at 100% the tail rings on for a very long time."
+       "text": "Sets how long the tail takes to fade away, from 0.2 to 12 seconds."
       },
       {
        "label": "DAMP",
-       "text": "Sets how quickly high frequencies die away in the tail. At 0% the tail stays bright; at 100% it turns dark and soft."
+       "text": "Sets how much sooner the highs die away than the rest. At 0% the tail stays bright; at 100% it turns dark and soft."
       },
       {
        "label": "PREDELAY",
        "text": "Sets a gap before the reverb starts, from 0 to 200 ms. Longer predelay keeps the attack of the dry sound clear of the tail."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the reverb is next to the dry sound, which always stays at full level. At 0% no reverb is heard."
+       "label": "DRY/WET",
+       "text": "Dry only at 0%, both at full level at 50%, room only at 100%. Keep it at 100% on a return."
       },
       {
        "label": "LOCUT",
-       "text": "Cuts the room's lows below this, from 20 Hz (off) to 1 kHz. Keeps bass and kick from muddying the tail."
+       "text": "Cuts the lows that go into the room below this, from 20 Hz (off) to 1 kHz. Keeps bass and kick from muddying the tail."
       },
       {
        "label": "MOD",
-       "text": "Moves the tail slowly, so a long room shimmers instead of ringing metallic."
+       "text": "Moves the tail slowly, so a long room stays smooth instead of ringing metallic. At 0% nothing moves."
+      },
+      {
+       "label": "MODE",
+       "text": "Picks the room: Hall, Room, Plate, Chamber, Studio or Cloud. A new room brings its own Decay, unless you have set Decay yourself. Classic is the reverb from before, for older songs; it is much louder."
+      },
+      {
+       "label": "HICUT",
+       "text": "Cuts the highs that go into the room above this, from 1 to 20 kHz. Lower is darker from the first reflection on."
+      },
+      {
+       "label": "BASS",
+       "text": "Sets how long the lows ring next to the middle, from 40% to 160% of Decay. Below 100% keeps a mix clear."
+      },
+      {
+       "label": "EARLY",
+       "text": "Sets how loud the first reflections are, the ones that tell you how near the walls stand."
+      },
+      {
+       "label": "DIFFUSE",
+       "text": "Sets how smooth the start of the tail is. Low lets you hear single echoes; high gives an even wash."
+      },
+      {
+       "label": "WIDTH",
+       "text": "Sets how wide the room is, from 0% (mono) to 200%. 100% is the room as it stands."
+      },
+      {
+       "label": "DUCK",
+       "text": "Turns the room down while the sound plays and lets it up again in the gaps. At 0% it never does."
+      },
+      {
+       "label": "RELEASE",
+       "text": "Sets how quickly the room comes back after Duck has turned it down, from 50 ms to 1.5 seconds."
       }
      ],
      "pic": {
       "src": "img/dev/effect-reverb.png",
-      "w": 204,
+      "w": 276,
       "h": 162
      }
     },
@@ -5786,7 +6011,7 @@
      "controls": [
       {
        "label": "ENGINE",
-       "text": "Chooses how the pick moves. Strum goes round and round; Wall turns back at the ring's ends; Chimes swings each note as a pendulum; Wind sounds only the pendulums."
+       "text": "Chooses how the pick moves. Strum goes round and round; Wall turns back at the ring's ends; Chimes swings each note as a pendulum; Wind: the pick sounds nothing, it swings each note as a pendulum, which sounds as it swings through its place of rest, softer the less it swings, and falls quiet when it hardly swings."
       },
       {
        "label": "STYLE",
@@ -6189,7 +6414,7 @@
       },
       {
        "label": "CHANCE",
-       "text": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition."
+       "text": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition. When pads on a step have chances of their own that add to exactly 100, as 30 and 70, or 20, 30 and 50, they share one draw: exactly one of them plays each time, as often as its chance. Every other pad has its own luck, and so do all of them where more than one set could add to 100 (as 30, 70, 40 and 60)."
       },
       {
        "label": "CONDITION",
@@ -6391,7 +6616,7 @@
       },
       {
        "label": "GRID",
-       "text": "Sets the grid a strike waits for. OFF: a note sounds the moment it strikes. 1/4 to 1/32: it sounds on the next line of that note value, so what the polygon plays falls in time with the song."
+       "text": "Sets the grid a strike waits for. OFF: a note sounds the moment it strikes. 1/32 to 1 BAR: it sounds on the next line of that note value, so what the polygon plays falls in time with the song. T is a triplet, D a dotted note."
       }
      ],
      "pic": null
@@ -6726,28 +6951,27 @@
     {
      "name": "MASTER",
      "key": "ret:master",
-     "summary": "The way out: every track and both returns end here",
+     "summary": "The master's MIX: every track and both returns end here",
      "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Drive",
-        "Vertical drag: Glue"
-       ]
-      },
       {
        "title": "PARAMS",
        "points": [
+        "Level: the master's fader",
         "Drive: pushed harder, rounded off",
         "Glue: 4:1 on the peaks over its line"
        ]
       },
       {
+       "title": "THE MASTER",
+       "points": [
+        "Then its effects, as a track's",
+        "Last, a limiter: no peak past 0 dB"
+       ]
+      },
+      {
        "title": "TIPS",
        "points": [
-        "Dotted lines: where Glue holds",
-        "GR: how hard Glue is holding",
-        "Last, a limiter: no peak past 0 dB"
+        "Its clip: lanes of locks (CLIP tab)"
        ]
       }
      ],
@@ -6786,22 +7010,22 @@
       {
        "title": "TIPS",
        "points": [
-        "More dots: a longer tail"
+        "Keep Dry/Wet at 100% here"
        ]
       }
      ],
      "controls": [
       {
        "label": "SIZE",
-       "text": "Sets the size of the room. Small values give a tight, boxy space; large values a big hall with more widely spaced reflections."
+       "text": "Sets how far apart the walls stand. Small values give a tight space, large ones a big hall. Decay stays as it is."
       },
       {
        "label": "DECAY",
-       "text": "Sets how long the reverb tail lasts. Low values give a short room; at 100% the tail rings on for a very long time."
+       "text": "Sets how long the tail takes to fade away, from 0.2 to 12 seconds."
       },
       {
        "label": "DAMP",
-       "text": "Sets how quickly high frequencies die away in the tail. At 0% the tail stays bright; at 100% it turns dark and soft."
+       "text": "Sets how much sooner the highs die away than the rest. At 0% the tail stays bright; at 100% it turns dark and soft."
       },
       {
        "label": "PREDELAY",

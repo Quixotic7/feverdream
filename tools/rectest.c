@@ -12,6 +12,10 @@
 #include <time.h>
 
 #include "scenes.h"
+/* a new project with every track and strip on its session: these checks press Play as the page does and hear the clips, as before the tracks
+ * followed their arrangement (the design session's answer 13, docs/M0-AUDIT.md 517) */
+#undef w_new
+#define w_new() (K(FC_PROJECT_NEW, -1, -1, -1, 0, 0, 0, 0), K(FC_ARR_MODE, -1, -1, -1, 0, 0, 0, 0))
 
 float *w_in(void);
 int w_rec_settle(void);
@@ -393,6 +397,248 @@ int main(void)
         fd_cmd_finish(&p);
         snprintf(d, sizeof d, "%.2f ms here to take a minute of silent memory (%.1f MB), on the thread that asks", ms, (double)(FD_SR * 60 * 4) / 1048576.0);
         ok("the memory for a recording is taken before it begins, not while it records", p.frames == FD_SR * 60, d);
+    }
+
+    /* ---- onto the timeline (docs/M0-AUDIT.md 593) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const cls = P.t[AT].clip;
+#define TL(a, src, lat) C(FC_AUDIO_REC, AT, -1, a, src, lat, 0)
+#define UNTIL(cond, secs) do { long e_ = nout + (long)((secs) * 44100); while (!(cond) && nout < e_) run(128.0 / 44100); } while (0)
+#define SEEK(p) C(FC_ARR_SEEK, -1, -1, p, 0, 1, 0)
+        long began, i, bad;
+        int it, n, a, b, e;
+        const float *pcm;
+        fresh(120);                                     /* while it plays: from the timeline's next bar to its next bar */
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0);
+        run(0.7);
+        a = TL(1, RS_MIX, 0);
+        snprintf(d, sizeof d, "place %d, state %d, to begin at sixteenth %d", a, q->state, q->at);
+        ok("onto the timeline: asked for while the clock runs it waits for the timeline's next bar, and says which", a == 0 && q->state == RC_WAIT && q->at == 16 && q->c == -1, d);
+        UNTIL(q->state != RC_WAIT, 4);
+        began = nout - q->n;
+        run(2.5);
+        TL(0, 0, 0);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE, 4);
+        n = q->sound_n, it = m_arr_at(tl, 20), pcm = snd(0);
+        for (i = 0, bad = 0; i < n && began + i < nout - FD_OUT_LATE; i++)
+            bad += fabs((double)pcm[i] - (double)PRE[began + i]) > 2e-5;
+        snprintf(d, sizeof d, "%d item(s); at %d for %d, clip %d of %d steps; began at frame %ld, %d frames long, %ld differ", tl->na, it >= 0 ? (int)tl->arr[it].at : -1, it >= 0 ? tl->arr[it].len : 0,
+                 it >= 0 ? tl->arr[it].clip : -1, it >= 0 ? cls[tl->arr[it].clip].len : 0, began, n, bad);
+        ok("ended, it ends at the next bar: two bars, an item of the timeline's own where it was recorded, frame for frame", tl->na == 1 && tl->arr[0].at == 16 && tl->arr[0].len == 32 && tl->arr[0].clip >= FD_NC && cls[tl->arr[0].clip].len == 32
+               && cls[tl->arr[0].clip].au == 1 && bad == 0 && n > 176400 - 64 && n < 176400 + 64 && began > 88200 - 33 && began <= 88200 && !P.t[AT].clip[0].au, d);
+        run(0.2);
+        ok("the playhead past it, nothing of it is heard", Q.tr[AT].clip < 0 && Q.tr[AT].queued < 0 && Q.playing, "");
+        w_rec_settle();
+        {
+            const double el = P.t[AT].tl.arr[0].len;
+            float pk = 0;
+            SEEK(16);
+            run(0.5);
+            for (i = nout - 10000; i < nout; i++)
+                pk = fabsf(PRE[i]) > pk ? fabsf(PRE[i]) : pk;
+            ok("played from there it is heard", Q.tr[AT].clip == tl->arr[0].clip && d_loop_pos(AT) > 0.05f && pk > 0.001f && el == 32, "");
+        }
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok("one undo takes it off the timeline, one redo lays it again", tl->na == 0 && (C(FC_UNDO, -1, -1, 1, 0, 0, 0), tl->na == 1) && tl->arr[0].at == 16 && cls[tl->arr[0].clip].au == 1, "");
+
+        fresh(120);                                     /* over an item: silent while it is recorded over, replaced, its rest kept */
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        {
+            static float wave[44100];
+            uint8_t *blob = malloc(24 + sizeof wave);
+            const fd_cmd put = { FC_PAD_SAMPLE, 0, 0, AT, -1, -1, -1, 15, 0, 0, 0 };
+            for (i = 0; i < 44100; i++)
+                wave[i] = 0.5f * (float)sin((double)i * 0.05);
+            memset(blob, 0, 24), memcpy(blob + 24, wave, sizeof wave);
+            fd_cmd_apply(&put, blob, 24 + (int)sizeof wave, 0);
+            free(blob);
+        }
+        C(FC_AUDIO_CLIP, AT, 0, 0, 15, 0, 0), C(FC_CLIP_LEN, AT, 0, 16, 0, 0, 0), C(FC_ARR_LAY, AT, -1, 0, 64, 0, 0);
+        a = tl->na;
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), SEEK(0), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        run(0.5);
+        b = Q.tr[AT].clip;
+        TL(1, RS_MIX, 0);
+        UNTIL(q->state == RC_ON, 4);
+        run(0.3);
+        e = Q.tr[AT].clip;
+        TL(0, 0, 0);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE, 4);
+        run(0.2);
+        snprintf(d, sizeof d, "before it plays clip %d, while recording %d, after %d; items %d: at 0 for %d, at 16 for %d, at 32 for %d", b, e, Q.tr[AT].clip, tl->na, tl->arr[m_arr_at(tl, 0)].len, tl->arr[m_arr_at(tl, 16)].len, tl->arr[m_arr_at(tl, 40)].len);
+        ok("recorded over an item: silent meanwhile, its bar replaced, the rest plays on", a == 1 && b == 0 && e < 0 && tl->na == 3 && Q.tr[AT].clip == 0 && m_arr_at(tl, 16) >= 0 && tl->arr[m_arr_at(tl, 16)].at == 16
+               && tl->arr[m_arr_at(tl, 16)].len == 16 && tl->arr[m_arr_at(tl, 40)].at == 32 && tl->arr[m_arr_at(tl, 40)].off == 32, d);
+        w_rec_settle();
+
+        fresh(120);                                     /* the loop: its end ends it, and it is heard as the loop comes round */
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0), SEEK(16), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        run(0.4);
+        TL(1, RS_MIX, 0);
+        a = q->at;
+        UNTIL(q->state == RC_ON, 4);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE, 6);
+        it = m_arr_at(tl, 40), b = tl->na;
+        run(2.5);
+        snprintf(d, sizeof d, "to begin at %d; %d item at %d for %d; half a bar into the second bar of the loop it plays clip %d, the sixteenth is %d", a, b, it >= 0 ? (int)tl->arr[it].at : -1, it >= 0 ? tl->arr[it].len : 0, Q.tr[AT].clip, Q.apos);
+        ok("with the loop on it ends at the loop's end by itself, and is heard as the loop comes round", a == 32 && b == 1 && it >= 0 && tl->arr[it].at == 32 && tl->arr[it].len == 16 && Q.tr[AT].clip == tl->arr[it].clip && Q.apos >= 32, d);
+        w_rec_settle();
+
+        fresh(120);                                     /* the clock standing: it starts, at the playhead; Stop ends it at the nearest sixteenth */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), SEEK(6);
+        g_feed = 1;
+        a = TL(1, RS_LEFT, 0);
+        b = Q.playing, e = q->state;
+        run(1.0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        run(0.1);
+        for (i = 0, bad = 0; i < 40000; i++)
+            bad += fabsf(snd(0)[i] - in_l(i)) > 1e-5f;
+        snprintf(d, sizeof d, "playing %d, state %d at once; %d item at %d for %d; %ld frames differ from what came in", b, e, tl->na, tl->na ? (int)tl->arr[0].at : -1, tl->na ? tl->arr[0].len : 0, bad);
+        ok("with the clock standing it starts it and records from the playhead; Stop ends it there", a == 0 && b && e == RC_ON && tl->na == 1 && tl->arr[0].at == 6 && tl->arr[0].len == 8 && bad == 0, d);
+        w_rec_settle();
+
+        fresh(120);                                     /* Play begun part way into a bar: the timeline's bars, not the clock's */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), SEEK(6), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        run(0.3);
+        g_feed = 1;
+        TL(1, RS_LEFT, 0);
+        UNTIL(q->state == RC_ON, 4);
+        began = nout - q->n;
+        run(0.5);
+        SEEK(64);                                       /* the playhead moved under it: laid where it was */
+        run(0.1);
+        snprintf(d, sizeof d, "began at frame %ld (ten sixteenths are 55125); %d item at %d for %d; the playhead at %d", began, tl->na, tl->na ? (int)tl->arr[0].at : -1, tl->na ? tl->arr[0].len : 0, Q.apos);
+        ok("Play begun part way into a bar: it begins on the timeline's bar; the playhead moved ends it there", began > 55125 - 33 && began <= 55125 && tl->na == 1 && tl->arr[0].at == 16 && tl->arr[0].len == 4 && Q.apos >= 64 && Q.apos < 67, d);
+        w_rec_settle();
+
+        fresh(240);                                     /* longer than a clip holds, and than a minute: clips one after another, one sound */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), SEEK(0);
+        g_feed = 1;
+        TL(1, RS_LEFT, 0);
+        run(70.0);
+        TL(0, 0, 0);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE, 4);
+        for (i = 0, n = 0; i < tl->na; i++)
+            n += tl->arr[i].len;
+        b = w_rec_settle();
+        e = m_arr_at(tl, 600);
+        snprintf(d, sizeof d, "%d items, %d sixteenths in all, %.1f seconds of sound; the third plays from %.4f to %.4f of it", tl->na, n, d_sample_secs(AT, 0), e >= 0 ? cls[tl->arr[e].clip].as : -1, e >= 0 ? cls[tl->arr[e].clip].ae : -1);
+        ok("seventy seconds are kept whole, in clips of sixteen bars one after another", tl->na == 5 && n == 1120 + 16 - 1120 % 16 - (1120 % 16 ? 0 : 16) && b == 1 && d_sample_secs(AT, 0) > 69.9 && e >= 0 && tl->arr[e].at == 512 && fabs((double)cls[tl->arr[e].clip].as - 512.0 / n) < 1e-3, d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok("one undo takes them all", tl->na == 0, "");
+
+        fresh(120);                                     /* refused, and called off */
+        a = C(FC_AUDIO_REC, SY, -1, 1, RS_IN, 0, 0), b = TL(1, RS_IN, 0);
+        ok("not onto a synth's timeline", a == -1000 && b == 0, "");
+        TL(2, 0, 0), run(0.1), w_rec_settle();
+        ok("dropped, nothing is laid and the track plays on", tl->na == 0 && q->state == RC_IDLE && Q.playing, "");
+        run(0.3);
+        TL(1, RS_IN, 0), a = q->state, TL(0, 0, 0), run(0.1), w_rec_settle();
+        ok("ended while it waits, it is called off", a == RC_WAIT && q->state == RC_IDLE && tl->na == 0, "");
+        C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+        ok("not while the session is being written into the arrangement", TL(1, RS_IN, 0) == -1000 && q->state == RC_IDLE, g_why);
+        C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+    }
+
+    /* ---- a render (docs/M0-AUDIT.md 805): the loop, once, from its start to its end, as it is heard */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const cls = P.t[AT].clip;
+#define RN(t, v) C(FC_AUDIO_REC, t, -1, 1, RS_MIX, 0, v)
+        long began, i, bad;
+        int a, b, e, n, it;
+        double loud;
+        const float *pcm;
+        fresh(120);                                     /* the clock standing: at once, from the loop's start; then it stands where it stood */
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0), run(0.3), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LAY, SY, -1, 0, 64, 0, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0), SEEK(6);
+        run(2.0);
+        a = RN(AT, 1), b = q->state, e = Q.apos;
+        run(128.0 / 44100);
+        began = nout - q->n;
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 6);
+        n = q->sound_n, pcm = snd(0), it = m_arr_at(tl, 20);
+        run(0.2);
+        for (i = 0, bad = 0, loud = 0; i < n && began + i < nout - FD_OUT_LATE; i++)
+            bad += fabs((double)pcm[i] - (double)PRE[began + i]) > 2e-5, loud = fabs((double)pcm[i]) > loud ? fabs((double)pcm[i]) : loud;
+        snprintf(d, sizeof d, "place %d, state %d at once at sixteenth %d; %d item at %d for %d, named %s; %d frames (176400), %ld differ, the loudest %.3f; then playing %d at %d", a, b, e, tl->na, it >= 0 ? (int)tl->arr[it].at : -1,
+                 it >= 0 ? tl->arr[it].len : 0, it >= 0 ? cls[tl->arr[it].clip].name : "", n, bad, loud, Q.playing, Q.apos);
+        ok("a render with the clock standing: at once from the loop's start to its end, frame for frame, one item named by its bars; then the playhead stands where it stood", a == 0 && b == RC_ON && e == 16 && tl->na == 1 && it >= 0
+               && tl->arr[it].at == 16 && tl->arr[it].len == 32 && !strcmp(cls[tl->arr[it].clip].name, "BARS 2-3") && n > 176400 - 64 && n < 176400 + 64 && !bad && loud > 0.01 && !Q.playing && Q.apos == 6, d);
+        w_rec_settle();
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), a = tl->na, C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        ok(".. one step of undo, and one to have it back", a == 0 && tl->na == 1 && tl->arr[0].at == 16, "");
+
+        /* what the audio track has there already is heard and is in the render; the clock ran: it runs on, round the loop */
+        C(FC_TRACK_MUTE, SY, -1, 1, -2, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0), run(0.4);
+        a = RN(AT, 1), e = Q.apos;
+        run(0.5), b = Q.tr[AT].clip;
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 6);
+        n = q->sound_n, pcm = snd(a);
+        for (i = 0, loud = 0; i < n; i++)
+            loud = fabs((double)pcm[i]) > loud ? fabs((double)pcm[i]) : loud;
+        run(0.3);
+        snprintf(d, sizeof d, "place %d, from sixteenth %d; meanwhile the track plays clip %d; the loudest %.3f; then playing %d at %d", a, e, b, loud, Q.playing, Q.apos);
+        ok(".. with the clock running: from the loop's start again, what its own track holds there heard and in it; then the song plays on round the loop", a > 0 && e == 16 && b >= FD_NC && loud > 0.01 && Q.playing && Q.apos >= 16 && Q.apos < 22 && tl->na == 1, d);
+        w_rec_settle();
+        C(FC_TRACK_MUTE, SY, -1, 0, -2, 0, 0);
+
+        /* called off, by whatever: nothing laid, nothing to undo of it, the playhead where it stood */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        for (bad = 0, d[0] = 0, e = 0; e < 4; e++) {
+            const int na = tl->na, clip = tl->arr[0].clip;
+            const uint32_t au = cls[clip].au;
+            C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0), SEEK(9);
+            RN(AT, 1), run(0.7);
+            if (e == 0) C(FC_AUDIO_REC, AT, -1, 2, 0, 0, 0);
+            else if (e == 1) C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+            else if (e == 2) SEEK(40);
+            else C(FC_ARR_LOOP, -1, -1, 16, 16, 1, 0);
+            run(0.2), w_rec_settle();
+            if (q->state != RC_IDLE || Q.playing || Q.apos != (e == 2 ? 40 : 9) || tl->na != na || tl->arr[0].clip != clip || cls[clip].au != au) {
+                bad++;
+                snprintf(d, sizeof d, "way %d: state %d, playing %d at %d, %d items", e, q->state, Q.playing, Q.apos, tl->na);
+            }
+        }
+        ok(".. dropped, stopped, the playhead moved, or the loop changed under it: nothing is laid, the song stands, and the playhead is where it stood or was put", !bad, d);
+
+        fresh(120);                                     /* refused whole: no loop, one too long, no track for sound */
+        a = RN(AT, 1), n = q->state;
+        snprintf(d, sizeof d, "no loop: %d %s", a, g_why);
+        C(FC_ARR_LOOP, -1, -1, 0, 16 * 400, 1, 0);
+        b = RN(AT, 1);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "; 400 bars: %d %s", b, g_why);
+        C(FC_ARR_LOOP, -1, -1, 0, 16, 1, 0);
+        e = RN(SY, 1);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "; a synth's track: %d %s", e, g_why);
+        ok(".. refused with no loop, with one longer than a recording can hold, on a synth's track: nothing begun", a == -1000 && b == -1000 && e == -1000 && n == RC_IDLE && q->state == RC_IDLE && !Q.playing, d);
+
+        fresh(300);                                     /* a clip for every sixteen bars of it: no room for all of them, refused before it plays */
+        for (i = 0; i < 62; i++)
+            C(FC_ARR_LAY, AT, -1, 1000 + 16 * (int)i, 16, 0, 0);
+        C(FC_ARR_LOOP, -1, -1, 0, 16 * 17, 1, 0), n = tl->na;
+        a = RN(AT, 1), it = !strcmp(g_why, "No room on the timeline: a track has 64 items") && q->state == RC_IDLE && !Q.playing;
+        C(FC_ARR_DEL, AT, -1, 1000 / 16 + 1, 0, 0, 0);
+        snprintf(d, sizeof d, "%d items; %d %s", n, a, g_why);
+        ok(".. and with room for one of its clips but not for the two it needs", n == 62 && a == -1000 && it, d);
+
+        /* bars cut before, the loop set anew since, the cut undone by a page while it renders: the playhead does not leave the loop, so it comes to its end */
+        fresh(240);
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0), run(0.1), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LAY, SY, -1, 0, 128, 0, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_BARS, -1, -1, 1, 0, 64, 0), C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0);
+        RN(AT, 1), run(0.5);
+        e = Q.apos;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), b = Q.apos;     /* (the loop's step, or the cut itself: whichever is the newest) */
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 4);
+        run(0.2);
+        snprintf(d, sizeof d, "at %d, undone %d; state %d, playing %d; %d items", e, b, q->state, Q.playing, tl->na);
+        ok(".. a cut undone under it does not carry the playhead out of the loop: it ends", e >= 16 && e < 48 && b >= 16 && b < 48 && !Q.playing && q->state != RC_ON, d);
+        w_rec_settle();
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

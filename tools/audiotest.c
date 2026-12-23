@@ -40,6 +40,8 @@ static int set(int t, uint32_t inst, int id, float v)
     const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, -1, -1, -1, id, -1, (int32_t)inst, v };
     return fd_cmd_apply(&k, 0, 0, 0);
 }
+static int g_waits;                                     /* the host still reads a sound (565) */
+int fd_host_slot_waiting(int t, int slot) { (void)t, (void)slot; return g_waits; }
 static void sound(int t, int slot, const float *pcm, int n, const char *name)
 {
     char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
@@ -346,7 +348,7 @@ int main(void)
             n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
             for (i = 0; i < n && on[i] + 6000 < nout; i++) {
                 double all = 0, after = 0;
-                for (j = on[i] - 200; j < on[i] + 6000; j++)
+                for (j = on[i] > 200 ? on[i] - 200 : 0; j < on[i] + 6000; j++)     /* (from the first frame at most: before it is not the recording's, M0-AUDIT 505) */
                     all += (double)OUT[j] * OUT[j], after += j > on[i] + 600 ? (double)OUT[j] * OUT[j] : 0;
                 sum += after / all, cnt++;
             }
@@ -494,11 +496,174 @@ int main(void)
         same = st_from_text(&b, ta, na);
         tb = st_to_text(&b, &nb);
         snprintf(d, sizeof d, "%zu bytes; clip 2: sound %d, %.3f to %.3f; LOOP %s, pitch %d; place 1 holds \"%s\"", na, b.t[AT].clip[2].au - 1,
-                 (double)b.t[AT].clip[2].as, (double)b.t[AT].clip[2].ae, (int)b.t[AT].synth[LP_MODE] == LM_SLICE ? "SLICE" : "?", (int)b.t[AT].synth[LP_PITCH], b.t[AT].slot[1].path);
+                 (double)b.t[AT].clip[2].as, (double)b.t[AT].clip[2].ae, (int)b.t[AT].clip[0].lp[LP_MODE] == LM_SLICE ? "SLICE" : "?", (int)b.t[AT].clip[0].lp[LP_PITCH], b.t[AT].slot[1].path);
         ok("an audio track is saved and opened as it was", same && na == nb && !memcmp(ta, tb, na) && b.t[AT].type == TY_AUDIO && b.t[AT].clip[2].au == 2
-           && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && (int)b.t[AT].synth[LP_MODE] == LM_SLICE
-           && (int)b.t[AT].synth[LP_PITCH] == -5 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
+           && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && b.t[AT].clip[0].lpon && (int)b.t[AT].clip[0].lp[LP_MODE] == LM_SLICE
+           && (int)b.t[AT].clip[0].lp[LP_PITCH] == -5 && (int)b.t[AT].clip[2].lp[LP_PITCH] == 0 && (int)b.t[AT].synth[LP_PITCH] == 0 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
         free(ta), free(tb);
+    }
+
+    /* ---- a sound laid on the timeline (AUDIO_LAY, docs/M0-AUDIT.md 565) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const q = P.t[AT].clip;
+        static float LONG[44100 * 40];
+        static fd_project b;
+        char *ta;
+        size_t na = 0;
+        int u0;
+        double per;
+        for (i = 0; i < 44100 * 40; i++)
+            LONG[i] = 0.25f * (float)sin(2 * PI * 441.0 * i / FD_SR);
+        fresh(130);                                     /* two seconds are 17.33 sixteenths */
+        C(FC_PAD_BUILTIN, AT, -1, 3, 0, 0, 0);          /* (something in place 3 before) */
+        u0 = u_depth();
+        sound(AT, 3, SINE, NSND, "SINE ON THE LINE");
+        K(FC_AUDIO_LAY, AT, -1, -1, 32, 3, 0, 0);
+        snprintf(d, sizeof d, "%d item(s): at %u, %d long, clip %d \"%s\", %d steps, its stretch to %.4f; %d step(s) of undo", tl->na, (unsigned)tl->arr[0].at, tl->arr[0].len, tl->arr[0].clip, q[16].name, q[16].len, (double)q[16].ae, u_depth() - u0);
+        ok("a sound let go on the timeline is a clip of its own there, as long as the sound", tl->na == 1 && tl->arr[0].at == 32 && tl->arr[0].len == 18 && tl->arr[0].clip == 16 && q[16].used && q[16].au == 4
+           && q[16].len == 18 && fabsf(q[16].ae - 18 / 17.33333f) < 1e-4f && !strcmp(q[16].name, "SINE ON THE"), d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "undone: %d item(s), place 3 holds \"%s\"", tl->na, d_sample_name(AT, 3));
+        ok("one undo takes the clip and its sound away, what the place held back in it", tl->na == 0 && !q[16].used && strcmp(d_sample_name(AT, 3), "SINE ON THE LINE"), d);
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        ok(".. and one redo brings both back", tl->na == 1 && q[16].used && q[16].au == 4 && !strcmp(d_sample_name(AT, 3), "SINE ON THE LINE"), d_sample_name(AT, 3));
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        nout = 0;
+        w_play(1);
+        rec(8);                                         /* bar 3 begins at 3.69 s; the sound ends at 5.69 */
+        per = period(44100 * 4, 44100 * 5);
+        snprintf(d, sizeof d, "a wave every %.3f frames (100 as recorded); level %.3f before, %.3f in it, %.4f after it ends", per, peak(0, 44100 * 3.6), peak(44100 * 4, 44100 * 5), peak(44100 * 5.75, nout));
+        ok("it plays at the sound's own speed, though it lasts no whole number of steps, and is silent after", fabs(per - 100) < 0.02 && peak(0, 44100 * 3.6) < 1e-4f && peak(44100 * 4, 44100 * 5) > 0.02f && peak(44100 * 5.75, nout) < 1e-3f, d);
+        w_play(0);
+        ta = st_to_text(&P, &na);
+        ok("the stretch past the sound's end is kept with the project", st_from_text(&b, ta, na) && fabsf(b.t[AT].clip[16].ae - q[16].ae) < 1e-5f, "");
+        free(ta);
+        fresh(120);                                     /* 40 seconds: twenty bars, more than a clip can be */
+        sound(AT, 4, LONG, 44100 * 40, "LONG");
+        u0 = u_depth();
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 4, 0, 0);
+        snprintf(d, sizeof d, "%d items: %d and %d long, the second at %u, its stretch %.3f to %.3f", tl->na, tl->arr[0].len, tl->arr[1].len, (unsigned)tl->arr[1].at, (double)q[17].as, (double)q[17].ae);
+        ok("a sound longer than a clip is laid as several, one after the other", tl->na == 2 && tl->arr[0].len == 256 && tl->arr[1].at == 256 && tl->arr[1].len == 64 && fabsf(q[17].as - 0.8f) < 1e-6f && q[17].ae == 1, d);
+        nout = 0;
+        w_play(1);
+        rec(41);
+        snprintf(d, sizeof d, "the largest step near the seam %.4f of the level (one clip crosses over to another within 0.13); a wave every %.3f", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31), period(44100 * 33, 44100 * 39));
+        ok("and the seam between two cannot be heard", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31) < 0.13f && fabs(period(44100 * 33, 44100 * 39) - 100) < 0.02, d);
+        w_play(0);
+        fresh(130);                                     /* into a clip: as long as the sound, in the session (571) as on the timeline */
+        K(FC_AUDIO_LAY, AT, 5, -1, 0, 0, 0, 0);
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);
+        K(FC_AUDIO_LAY, AT, tl->arr[0].clip, -1, 0, 1, 0, 0);
+        snprintf(d, sizeof d, "clip 6: sound %d, %d steps, %.2f to %.2f; the timeline's: sound %d, %d steps, the item %d long", q[5].au, q[5].len, (double)q[5].as, (double)q[5].ae, q[16].au, q[16].len, tl->arr[0].len);
+        ok("a sound into a clip: the sound's own length, in the session and in a timeline's clip, its item as it was", q[5].used && q[5].au == 1 && q[5].len == 18 && fabsf(q[5].ae - 18 / 17.33333f) < 1e-4f && q[16].au == 2 && q[16].len == 18 && tl->na == 1 && tl->arr[0].len == 18, d);
+        {                                               /* a length given by hand: the sound fills it (571) */
+            float x2, x1, e16, u;
+            C(FC_CLIP_LEN, AT, 5, 36, 0, 0, 0), x2 = q[5].ae;
+            C(FC_CLIP_LEN, AT, 5, 18, 0, 0, 0), x1 = q[5].ae;
+            C(FC_CLIP_LEN, AT, 5, 16, 0, 0, 0), e16 = q[5].ae;
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0), u = q[5].ae;
+            snprintf(d, sizeof d, "its stretch ends at %.4f twice as long, %.4f half of that, %.4f at 16 steps; undone %.4f and %d steps", (double)x2, (double)x1, (double)e16, (double)u, q[5].len);
+            ok("given a length by hand the sound fills it; twice and half as long are twice and half the speed", x2 > 1.03f && x1 > 1.03f && e16 == 1 && u > 1.03f && q[5].len == 18, d);
+            sound(AT, 6, LONG, 44100 * 40, "LONG");
+            K(FC_AUDIO_LAY, AT, 6, -1, 0, 6, 0, 0);
+            snprintf(d, sizeof d, "%d steps, its stretch to %.4f", q[6].len, (double)q[6].ae);
+            ok("a sound longer than a clip, in the session: its first 256 steps, at its own speed", q[6].len == 256 && fabsf(q[6].ae - 256 / (40 * 130 / 15.0f)) < 1e-4f, d);
+        }
+        {
+            const fd_cmd k = { FC_AUDIO_LAY, 0, 0, AT, -1, -1, -1, 64, 0, 0, 0 };
+            fd_reply r;
+            const int d1 = u_depth(), done = (g_waits = 1, fd_cmd_apply(&k, 0, 0, &r));
+            g_waits = 0;
+            ok("a place whose sound is not read yet: not refused, 0 clips, nothing changed", done && r.result == 0 && tl->na == 1 && u_depth() == d1, "");
+        }
+        d_sample_missing(AT, 1, 1);
+        ok("one whose file is missing is refused", refused(FC_AUDIO_LAY, AT, -1, 0, 1, 0, 0), g_why);
+        d_sample_missing(AT, 1, 0);
+        ok("a place there is not is refused", refused(FC_AUDIO_LAY, AT, -1, 0, 16, 0, 0), g_why);
+        ok("and a track of another kind", refused(FC_AUDIO_LAY, 2, -1, 0, 0, 0, 0), g_why);
+    }
+
+    /* ---- LOOP's values are the clip's (docs/M0-AUDIT.md 574) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const q = P.t[AT].clip;
+        static fd_project b;
+        const char *why = 0;
+        char *ta;
+        size_t na = 0;
+        double p1, p2;
+        (void)why;
+        fresh(120);
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);        /* a sine of a hundred frames a wave, one bar */
+        K(FC_ARR_EDIT, AT, -1, -1, 0, 4, 0, 0);         /* duplicated after itself */
+        snprintf(d, sizeof d, "%d items, clips %d and %d", tl->na, tl->arr[0].clip, tl->arr[1].clip);
+        ok("a timeline's audio clip duplicated is another clip", tl->na == 2 && tl->arr[0].clip != tl->arr[1].clip && q[tl->arr[1].clip].lpon, d);
+        {
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, AT, (int16_t)tl->arr[1].clip, DV_SOUND, -1, LP_MODE, -1, (int32_t)src(), LM_WARP }, k2 = { FC_PARAM_SET, 0, 0, AT, (int16_t)tl->arr[1].clip, DV_SOUND, -1, LP_PITCH, -1, (int32_t)src(), 12 };
+            fd_cmd_apply(&k, 0, 0, 0), fd_cmd_apply(&k2, 0, 0, 0);
+        }
+        nout = 0;
+        w_play(1);
+        rec(4);
+        p1 = period(22050, 66150), p2 = period(110250, 154350);
+        snprintf(d, sizeof d, "PITCH 12 on the second alone: a wave every %.2f frames in the first, %.2f in the second; the chosen clip and the track %.0f %.0f", p1, p2, (double)q[0].lp[LP_PITCH], (double)P.t[AT].synth[LP_PITCH]);
+        ok("and its LOOP is its own: the first plays on as it was", fabs(p1 - 100) < 0.05 && fabs(p2 - 50) < 0.5 && P.t[AT].synth[LP_PITCH] == 0 && P.t[AT].clip_sel == 0, d);
+        w_play(0);
+        ta = st_to_text(&P, &na);
+        ok("kept with the project, a clip at a time", st_from_text(&b, ta, na) && b.t[AT].clip[tl->arr[1].clip].lp[LP_PITCH] == 12 && b.t[AT].clip[tl->arr[0].clip].lp[LP_PITCH] == 0, "");
+        free(ta);
+        fresh(120);                                     /* a project from before: its clips play by the track's values until one is turned */
+        q[0].lpon = 0, q[3] = q[0], P.t[AT].synth[LP_MODE] = LM_FREE, P.t[AT].synth[LP_PITCH] = -7;
+        ok("a clip of an older project plays by the track's values", m_au_vals(&P.t[AT], 0)[LP_PITCH] == -7 && m_au_vals(&P.t[AT], 3)[LP_PITCH] == -7, "");
+        set(AT, src(), LP_PITCH, 5);
+        ok("one turned takes them all with it and leaves the others", q[0].lpon && q[0].lp[LP_PITCH] == 5 && q[0].lp[LP_MODE] == LM_FREE && m_au_vals(&P.t[AT], 3)[LP_PITCH] == -7, "");
+    }
+
+    /* ---- a LOOP value turned is a step of undo of its own, the clip and its sound stay (docs/M0-AUDIT.md 589); the stretch trimmed, its length with it (590) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const q = P.t[AT].clip;
+        double p1, p2;
+        int own;
+        fresh(120);
+        K(FC_AUDIO_LAY, AT, 0, -1, 0, 0, 0, 0);
+        {
+            const fd_cmd a = { FC_PARAM_SET, 0, 0, AT, 0, DV_SOUND, -1, LP_MODE, -1, (int32_t)src(), LM_WARP }, b = { FC_PARAM_SET, 0, 0, AT, 0, DV_SOUND, -1, LP_LEVEL, -1, (int32_t)src(), 0.3f },
+                         b2 = { FC_PARAM_SET, FD_CF_CONT, 0, AT, 0, DV_SOUND, -1, LP_LEVEL, -1, (int32_t)src(), 0.2f };
+            fd_cmd_apply(&a, 0, 0, 0), fd_cmd_apply(&b, 0, 0, 0), fd_cmd_apply(&b2, 0, 0, 0);
+        }
+        K(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+        p1 = q[0].lp[LP_LEVEL];
+        snprintf(d, sizeof d, "LEVEL %.2f, MODE %d, sound %d", p1, (int)q[0].lp[LP_MODE], q[0].au);
+        ok("undo takes back a turn of LOOP's LEVEL, all of it", fabs(p1 - 0.8) < 0.01 && (int)q[0].lp[LP_MODE] == LM_WARP && q[0].au == 1, d);
+        K(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+        ok(".. then MODE, and the clip keeps its sound", (int)q[0].lp[LP_MODE] == LM_REPITCH && q[0].au == 1 && q[0].used, "");
+        K(FC_UNDO, -1, -1, -1, 1, 0, 0, 0);
+        ok(".. and redo puts it on again", (int)q[0].lp[LP_MODE] == LM_WARP && q[0].au == 1, "");
+
+        fresh(120);
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);        /* a bar of a hundred frames a wave, then another item a bar later */
+        K(FC_ARR_LAY, AT, -1, -1, 32, 16, tl->arr[0].clip, 0);
+        own = tl->arr[m_arr_at(tl, 0)].clip;
+        {
+            const fd_cmd tr = { FC_AUDIO_CLIP, 0, 0, AT, (int16_t)own, -1, -1, 3, 16777216, 12, 0.25f };
+            fd_cmd_apply(&tr, 0, 0, 0);
+        }
+        nout = 0;
+        w_play(1);
+        rec(2);
+        p1 = period(4000, 60000), p2 = period(8000, 40000);
+        snprintf(d, sizeof d, "a wave every %.2f frames; the clip %d steps, its item %d", p1, q[own].len, tl->arr[m_arr_at(tl, 0)].len);
+        ok("a quarter trimmed off the front: the pitch stays, the clip and its item are twelve steps", fabs(p1 - 100) < 0.05 && fabs(p2 - 100) < 0.05 && q[own].len == 12 && tl->arr[m_arr_at(tl, 0)].len == 12 && fabsf(q[own].as - 0.25f) < 1e-6f, d);
+        w_play(0);
+        K(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "clip %d steps, item %d, from %.2f", q[own].len, tl->na ? tl->arr[m_arr_at(tl, 0)].len : -1, (double)q[own].as);
+        ok(".. one undo gives both back", tl->na == 2 && q[own].len == 16 && tl->arr[m_arr_at(tl, 0)].len == 16 && q[own].as == 0, d);
+        K(FC_AUDIO_CLIP, AT, own, -1, 3, (int)(3.0 * 16777216), 48, 0);
+        snprintf(d, sizeof d, "clip %d steps, item %d", q[own].len, tl->arr[m_arr_at(tl, 0)].len);
+        ok(".. made longer, its item stops at the next one", q[own].len == 48 && tl->arr[m_arr_at(tl, 0)].len == 32, d);
+        ok("a stretch that ends before it starts is refused", refused(FC_AUDIO_CLIP, AT, own, 3, 1000, 4, 0.5f), g_why);
     }
 
     /* ---- a track's kind */

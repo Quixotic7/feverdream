@@ -1,0 +1,71 @@
+# The returns and the master as tracks, outside a mixer (docs/mockups/move-screen 34 D; docs/M0-AUDIT.md 229)
+speech 1
+cc 49 127               # Shift + Note/Session: the returns and the master
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+expect mode=note
+said Return A. Delay, Mix
+wait 300
+shot sv0-return-a
+led cc 43 120           # the first three track buttons, the chosen one white; the fourth dark
+led cc 42 119
+led cc 40 0
+rgb note 68 000000      # the pads dark
+pad 1 100               # .. and silent
+pad 1 0
+expect voices=0
+cc 14 2                 # the wheel along its chain, as a track's: MIX last (241)
+said Mix, 4 of 4
+cc 14 127
+cc 14 127
+said Delay, 3 of 4
+note 0 127              # the knobs are the marked device's
+wait 20
+note 0 0
+said Time
+tap 3                   # into its pages
+said Delay
+tap 51                  # Back: the chain again
+said Delay, 3 of 4
+tap 51                  # .. and no further
+nosaid Return A
+cc 14 1                 # the +: the list of effects
+said Add an effect
+tap 3
+cc 14 4
+tap 3
+said EQ ADDED
+tap 42                  # track button 2: return B
+said Return B. Reverb, Mix
+tap 41                  # 3: the master
+said Master. Mix
+tap 40                  # 4: nothing
+nosaid
+tap 43                  # back to return A
+cc 52 127               # a held Capture: its chain on the top row, the marked box's pages below
+wait 310
+expect ov=32
+said Pages. Return A
+shot sv1-pages
+pad 29 100              # MIX, the fifth box (MACROS, SEQ, its effects, then MIX: 241, 243, 248), then the fourth: EQ
+pad 29 0
+said Return A, Mix
+pad 28 100
+pad 28 0
+said Return A, Equaliser, page 1 of 1
+pad 17 100              # its first page
+pad 17 0
+cc 52 0
+expect ov=0
+cc 52 127               # a quick click: nothing to capture here
+cc 52 0
+said Nothing to capture here
+cc 49 127               # Shift + Note/Session again: the track that was chosen
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Track 1
+tap 50                  # (Note/Session alone is the mode's, as before)
+expect mode=session
+tap 50

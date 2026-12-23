@@ -1,0 +1,70 @@
+# Copy let go after copying a step pastes the next step once; any paste uses that up (docs/M0-AUDIT.md 273). Found on
+# the Move: a step copied on return A, pasted with Copy held on return B, then an effect copied; much later a step held on
+# track 1 to lock its MIX's level pasted return A's step instead, and the knob moved the track's level. Here the same,
+# then a held step + LEVEL on the MIX locks on each kind of track that has steps: a kit, a synth, a sampler, an empty one
+speech 1
+cc 49 127               # among the returns: return A, its step 2 on, copied; Copy let go
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+step 2
+cc 60 127
+step 2
+said Step 2 copied
+cc 60 0
+tap 42                  # return B: Copy held and its empty step 2: pasted, which uses up the paste waiting
+said Return B
+cc 60 127
+step 2
+said Step 2 pasted
+cc 60 0
+cc 60 127               # Copy and a press of its effect: copied; Copy let go
+tap 3
+cc 60 0
+said copied
+cc 49 127               # back to the tracks: track 1, a kit, along its chain to its MIX
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 43
+cc 14 1
+cc 14 1
+said Mix
+hold 4 400              # step 4 held, knob 1 its level: a lock, never a paste
+cc 71 65
+note 19 0
+said Lock, Track Level
+expect nn=0             # (nothing pasted: a paste would have put return A's step there)
+tap 42                  # track 2, a synth: the same
+cc 14 1
+cc 14 1
+said Mix
+hold 4 400
+cc 71 65
+note 19 0
+said Lock, Track Level
+expect nl=1
+tap 40                  # track 4, a sampler: the same
+cc 14 1
+cc 14 1
+said Mix
+hold 4 400
+cc 71 65
+note 19 0
+said Lock, Track Level
+expect nl=1
+tap 41                  # track 3 made empty (its instrument taken out): the same
+cc 119 127
+tap 3
+cc 119 0
+said REMOVED
+expect type=4
+cc 14 1
+cc 14 1
+said Mix
+hold 4 400
+cc 71 65
+note 19 0
+said Lock, Track Level
+expect nl=1

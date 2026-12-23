@@ -1,0 +1,24 @@
+# A pad pressed in a lane lights the row it is in, however hard it is pressed (docs/M0-AUDIT.md 672)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 3 127
+cc 3 0
+wait 40
+pad 1 127
+pad 1 0
+wait 20
+rgb note 68 FFAA00
+led note 76 0
+pad 9 127
+pad 9 0
+wait 20
+rgb note 76 FFAA00
+led note 84 0

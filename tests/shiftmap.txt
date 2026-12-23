@@ -146,11 +146,11 @@ cc 49 127               # Shift + Step 2: the settings. Speech is a choice chang
 step 2
 cc 49 0
 expect ov=1
-expect ovn=13
+expect ovn=15
 expect cur=5
-cc 14 12
+cc 14 14
 said EXIT TO MOVE
-expect cur=4
+expect cur=8               # a press does it: the circle (docs/mockups/move-screen 4)
 tap 51
 tap 42                  # track 2, a synth
 wait 1300

@@ -17,6 +17,14 @@ import { catalogFrom, find } from "./js/devices.js";
 import { RemotePort } from "./js/remote.js";
 import { startEngine } from "./js/extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavRead, zipStore } from "./js/bundle.js";
+// Every reply is read whole as it comes (docs/M0-AUDIT.md 487). The host ends each reply by closing its connection, and
+// Node 24's own fetch fails an assertion inside it ("assert(!this.paused)") when a connection closes under a reply left
+// unread; a check that wants only the status, or only a header, would leave one. Node 26 does not; GitHub's does
+const fetchRaw = globalThis.fetch;
+globalThis.fetch = async (u, o) => {
+  const r = await fetchRaw(u, o), b = await r.arrayBuffer();
+  return new Response(r.status === 204 || r.status === 304 ? null : b, { status: r.status, statusText: r.statusText, headers: r.headers });
+};
 
 const web = dirname(fileURLToPath(import.meta.url)), utf8 = new TextDecoder(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await sleep(25); } return false; };
@@ -133,7 +141,7 @@ function client() {
     if (d.snapshot) c.model = fromSnapshot(utf8.decode(d.snapshot));
     if (d.delta && c.model && !applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" });
     if (d.state) c.tele = d;
-    if (d.refused) c.refused.push(d.refused);
+    if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (a refusal: its answer, js/remote.js)
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
   c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
@@ -169,6 +177,17 @@ try {
     "pad 3 holds " + C.pad(0, 2) + "; missing bits " + C.miss(0));
   // the server hands out a sound's file, and only a sound's file
   const r7 = await fetch(base + "/sound/0/7"), b7 = new Uint8Array(await r7.arrayBuffer()), r2 = await fetch(base + "/sound/0/2"), r0 = await fetch(base + "/sound/0/0");
+  pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 6).path = join(web, "../tests/lib/core/Drums/Snare/Snare Tight.aif");      // an AIFF is handed out too: a render and a zip of the project left it out (579)
+  await C.open(new TextEncoder().encode(JSON.stringify(pj)));
+  let aif = null; for (let i = 0; i < 40 && !aif; i++) { const r = await fetch(base + "/sound/0/6"); if (r.ok) aif = new Uint8Array(await r.arrayBuffer()); else await new Promise((q) => setTimeout(q, 50)); }
+  ok("an AIFF the project points at is handed out as a WAV is", !!aif && new TextDecoder().decode(aif.subarray(0, 4)) === "FORM", aif ? aif.length + " bytes" : "not served");
+  {   // an audio track's sound may be longer than a minute, as what is recorded onto a timeline is (593): a file of seventy seconds is read whole there, and laid as long as it is
+    const long = join(EXT, "Long.wav"); writeFileSync(long, wavFloat(new Float32Array(44100 * 70).fill(0.1), 44100, 1));
+    const T = 5; C.send("w_tracktype", T, 3); C.send("w_padfile", T, 0, long);
+    const steps = () => { const it = (C.model && C.model.tracks[T].items) || []; let n = 0; for (let i = 0; i + 3 < it.length; i += 4) n += it[i + 1]; return n; };
+    for (let i = 0; i < 40 && !steps(); i++) { C.send("w_audiolay", T, -1, 0, 0); await new Promise((r) => setTimeout(r, 150)); }
+    ok("a file of seventy seconds on an audio track is read whole", Math.abs(steps() * 15 / 120 - 70) < 0.2 || Math.abs(steps() * 15 / (C.model.bpm || 120) - 70) < 0.3, steps() + " sixteenths at " + C.model.bpm + " beats a minute");
+  }
   pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 3).path = "/etc/hosts"; find(pj.tracks[0].devices, "pad", 4).path = "proj:../../../etc/hosts"; find(pj.tracks[0].devices, "pad", 5).path = join(web, "index.html");
   find(pj.tracks[0].devices, "pad", 2).path = ext;
   await C.open(new TextEncoder().encode(JSON.stringify(pj)));

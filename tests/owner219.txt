@@ -1,0 +1,36 @@
+# The owner's notes from the Move (docs/mockups/move-screen, round 8; docs/M0-AUDIT.md 219)
+speech 1
+# 3: Capture and Sample are dim where they do something, never dark there
+led cc 52 124           # Capture at rest, track 1, a kit
+led cc 118 124          # Sample on a kit: Sampling Mode records into its pads
+tap 42                  # track 2, a synth: Sample does nothing there
+led cc 118 0
+led cc 52 124
+cc 49 127               # Shift + Step 2: a list open, Capture does nothing
+step 2
+cc 49 0
+led cc 52 0
+tap 51
+led cc 52 124
+tap 40                  # track 4, a sampler: Sample alone does nothing there, with Shift it is Grab
+wait 1200
+expect type=1
+led cc 118 0
+cc 49 127
+led cc 118 124
+cc 49 0
+# 2: the mixer, a track not heard dithered whole, its number whole, no line through it
+cc 49 127
+step 12
+cc 49 0
+cc 14 127               # its TRACK page, which draws columns as LEVEL does
+cc 14 1
+wait 1300
+step 3                  # track 2 muted
+wait 400
+shot ow0-muted
+step 9                  # track 5 soloed: every other track left out
+step 9
+wait 400
+shot ow1-solo
+tap 51

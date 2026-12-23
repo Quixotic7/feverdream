@@ -1,0 +1,45 @@
+# A ramp whose two ends are in one sixteenth says so, and does nothing else (docs/M0-AUDIT.md 668)
+speech 1
+include tests/arrsong.inc
+page point 2 0 32 0.8
+page point 2 0 96 0.35
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 3 127
+cc 3 0
+wait 40
+said Level, track 2, 2 points
+cc 49 127               # all the way in: a pad is a 32nd, a step a 64th
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 49 0
+wait 340
+points 2 2
+note 16 100
+wait 350
+note 17 100
+wait 20
+said Both ends are in one sixteenth
+note 17 0
+note 16 0
+points 2 2
+pad 1 100               # the pads: a point, and the next column in the same sixteenth
+points 2 3
+pad 10 100
+wait 20
+said Both ends are in one sixteenth
+pad 10 0
+pad 1 0
+points 2 3
+tap 56
+points 2 2

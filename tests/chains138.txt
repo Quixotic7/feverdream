@@ -14,7 +14,7 @@ wait 1300
 cc 49 127               # Shift + a press: the kit's sheet, with LOAD CHAIN and SAVE CHAIN after the kit's own
 tap 3
 cc 49 0
-expect ovn=11
+expect ovn=12                # (SAVE FX RACK under SAVE RACK, the kit having an effect: 281)
 cc 14 4
 said Save rack: the kit with this track's devices and macros
 wait 400

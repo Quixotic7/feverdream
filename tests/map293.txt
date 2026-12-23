@@ -1,0 +1,48 @@
+# Mapping entered from a return's page in the mixer works there as among the returns (BETA-18-REVIEW B5, C6, docs/M0-AUDIT.md 293):
+# the knob sets how far a value follows the macro, the map is drawn, Back ends it
+speech 1
+tap 50                  # Session Mode, the mixer's RETURN A page
+cc 14 6
+wait 1300
+said Return A
+tap 3                   # into its chain; Shift and a press: its effect's list; MACRO MAP
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said REPLACE
+cc 14 7
+said MACRO MAP
+tap 3
+said Mapping MACRO 1, on Delay
+drew FOLLOW: MACRO 1
+cc 71 5
+cc 71 5
+said follows MACRO 1
+expect mapv=3
+tap 51
+expect mapv=0
+tap 50                  # Note Mode; the mixer (Shift + step 12), its RETURN A page: the same
+cc 49 127
+step 12
+cc 49 0
+expect mixer=1
+cc 14 4
+wait 1300
+said Return A
+tap 3
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said REPLACE
+cc 14 7
+tap 3
+said Mapping MACRO 1, on Delay
+cc 72 5
+cc 72 5
+said follows MACRO 1
+tap 51
+expect mapv=0

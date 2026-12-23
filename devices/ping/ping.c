@@ -95,6 +95,6 @@ static const fd_valdesc VALUES[P_N] = {
     { P_LEVEL, "Level", "LEVEL", FD_V_CONT, 0, 100, 0.8f, FD_C_LIN, FD_U_PCT, 0 },
 };
 /* version 1: a project keeps it beside the uid. flags 0: a synth track's instrument only, not a kit pad's sound */
-static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.ping", "PING", "Ping, a struck tone", 1, P_N, VALUES, 0, &PING, 1, 0 };
+static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.ping", "PING", "Ping, a struck tone", 1, P_N, VALUES, 0, &PING, 1, 0, 0 };
 
 const fd_devdesc *fd_device(int i) { return i == 0 ? &DEVICE : 0; }

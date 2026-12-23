@@ -11,6 +11,9 @@
  * counts how many times each pitch sounds, so that two notes that become the same pitch sound until both have ended.
  * A track whose zone is empty, or holds only devices switched off, passes its notes as it always did.
  *
+ * A device from outside (device.h, fd_miclass; docs/M0-AUDIT.md 806) is given what came to its place once a stretch,
+ * in z_tick, and what it answers goes on from there. The notes it plays are its own, as an arp's are.
+ *
  * All of it is the audio thread's, as the sequencer is; nothing allocates. */
 #include <math.h>
 #include <stdio.h>
@@ -18,6 +21,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "device.h"
 #include "griii_maps.h"
 
 void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out);     /* seq.c */
@@ -46,7 +50,8 @@ static int g_held[FD_NT];                               /* how many pitches each
 
 /* lane: a SELECT's choice for what it puts out next (-1: none); jat, jto: what comes out of place jat goes on at jto.
  * ev: the note in being acted on. entry: the note has just come into the zone. quiet: an end that only forgets (a slide) */
-struct fd_zout { int t, s, own, out; unsigned fars; uint8_t in; int8_t lane; uint8_t jat, jto, entry, quiet; uint32_t ev; };
+struct fd_zout { int t, s, own, out; unsigned fars; uint8_t in; int8_t lane; uint8_t jat, jto, entry, quiet, away; uint32_t ev; };     /* away: where it may go, for a device from outside: AW_* */
+enum { AW_OWN, AW_FAR, AW_MADE };       /* the track's own; another track's, which stays on this one; one such a device made up, which goes to no track that would send it back */
 
 static uint32_t rnd(void)
 {
@@ -196,6 +201,7 @@ static void end_in(fd_zout *ctx, int s, int in, int all)
             }
     }
 }
+static void x_note(fd_zout *ctx, int s, const fd_znote *n);
 static void run(fd_zout *ctx, int s, const fd_znote *n)
 {
     zslot *z = zs(ctx->t, s);
@@ -205,6 +211,10 @@ static void run(fd_zout *ctx, int s, const fd_znote *n)
     o.s = s, o.in = n->pitch, o.lane = -1, o.entry = 0, o.ev = ++g_ev;
     if (n->vel)
         z->lclip = n->clip, z->lstep = n->step;
+    if (r_miclass(P.t[ctx->t].mfx[s])) {                /* one from outside: it is told of it this stretch (z_tick) */
+        x_note(ctx, s, n);
+        return;
+    }
     lvals(ctx->t, s, v);
     if (n->vel && ctx->entry && z->npr)
         end_in(ctx, s, n->pitch, 1);                    /* the same key again into the zone: what it put out before ends */
@@ -287,6 +297,376 @@ void z_put(fd_zout *o, const fd_znote *n)
     }
 }
 
+/* ------------------------------------------------------------------ MIDI effects from outside (device.h; docs/M0-AUDIT.md 806)
+ * Each place keeps what came to it since it last ran, and which notes it was told of have not ended: it is never told
+ * of a pitch twice without its end between, however many notes hold it. Its state is the device's, by its id, so one
+ * that moves keeps it; it comes from the pool (pool.c), and until it has come its notes pass it.
+ *
+ * The bend, the pressure and the controllers of a track pass the same devices, once a stretch: what the hand changed is
+ * a list, a device that asks for one of them takes it off the list, and what it puts out goes on. What is left past the
+ * last place is what the track hears (mod.c, md_out). Of these only what a device put out itself goes out as MIDI. */
+#define XQ 256                                          /* what may wait for a device in a stretch: past XROOM only the ends of notes */
+#define XROOM 96
+#define XOUT 256
+#define XCC 64
+typedef struct {
+    uint32_t id;                                        /* the device that stands here, as the plan last saw it; 0 none from outside */
+    uint8_t kind;
+    void *st;                                           /* its state; 0: it has not come yet */
+    int nq;
+    uint8_t held[128];
+    fd_midiev q[XQ];
+} xplace;
+static xplace XP[FD_NT][FD_NMFX];
+static struct { uint32_t id; uint8_t kind; void *st; } XS[FD_NT * FD_NMFX];    /* the devices that have state: id 0 is a free row */
+typedef struct { uint8_t st, d1, d2, own; } xctl;       /* own: a device put it out itself */
+static struct {
+    uint8_t on;                                         /* a device from outside is at work here */
+    int hand[4];                                        /* bend, pressure, controllers 1 and 11 as its devices were last told the hand has them */
+    int now[4];                                         /* .. and as the track hears them */
+    int want[2], sent[2];                               /* the bend and the pressure out as MIDI, each from its rest: as the devices have them, and as they were last sent */
+    uint8_t ch;                                         /* .. on this channel */
+    uint8_t cc[XCC][2];                                 /* the other controllers that came since */
+    int ncc;
+    uint8_t ccv[128], ccw[128];                         /* controllers on their way out as MIDI: the newest of each, and which wait */
+} XT[FD_NT];
+static const int XREST[4] = { 8192, 0, 0, 0 };
+static int g_xwait, g_xbake, g_xplayed;                 /* one waits for memory; the track being baked, and 1; the clock ran at the last stretch */
+static int64_t g_xfrom;                                 /* .. from this tick */
+static uint8_t g_xgo;                                   /* this stretch: 1 the clock began, 2 it stopped */
+void (*z_drop_hook)(const struct fd_miclass *c, void *state);     /* 0, or: told of a state about to be let go, as x_drop_hook */
+
+static void x_free(int kind, void *st)
+{
+    if (z_drop_hook)
+        z_drop_hook(r_miclass(kind), st);
+    d_trash(st);
+}
+/* the device from outside at a place that can be run: the one the project has there, with its state; 0 none */
+static xplace *x_at(int t, int s)
+{
+    xplace *x = &XP[t][s];
+    return x->st && x->id == P.t[t].id_mfx[s] && x->kind == P.t[t].mfx[s] ? x : 0;
+}
+static void x_end_own(int t, int s)                     /* every note it has sounding ends, wherever it went on to */
+{
+    fd_zout o;
+    memset(&o, 0, sizeof o);
+    o.t = t, o.s = s, o.in = ZIN_SELF, o.lane = -1, o.jat = 255;
+    while (Z[t][s].npr)
+        end_pair(&o, s, Z[t][s].npr - 1);
+}
+int z_plan(void)
+{
+    int t, s, i, moved = 0;
+    g_xwait = 0;
+    for (t = 0; t < FD_NT; t++)
+        for (s = 0; s < FD_NMFX; s++) {
+            const fd_track *k = &P.t[t];
+            xplace *x = &XP[t][s];
+            const int has = k->type != TY_AUDIO && k->id_mfx[s] && r_miclass(k->mfx[s]);
+            const uint32_t id = has ? k->id_mfx[s] : 0;
+            const uint8_t kind = has ? k->mfx[s] : 0;
+            if (x->id == id && x->kind == kind)
+                continue;
+            if (x->id)
+                x_end_own(t, s);                        /* (whoever changed the zone has hushed it already: nothing is left on if they did not) */
+            x->id = id, x->kind = kind, x->st = 0, x->nq = 0, moved = 1;
+            memset(x->held, 0, sizeof x->held);
+        }
+    for (i = 0; i < FD_NT * FD_NMFX && moved; i++) {    /* one that is nowhere in the project any more gives its state back */
+        int used = 0;
+        for (t = 0; t < FD_NT && XS[i].id; t++)
+            for (s = 0; s < FD_NMFX; s++)
+                used |= XP[t][s].id == XS[i].id && XP[t][s].kind == XS[i].kind;
+        if (XS[i].id && !used)
+            x_free(XS[i].kind, XS[i].st), XS[i].id = 0, XS[i].st = 0;
+    }
+    for (t = 0; t < FD_NT; t++)
+        for (s = 0; s < FD_NMFX; s++) {
+            xplace *x = &XP[t][s];
+            int row = -1;
+            if (!x->id || x->st)
+                continue;
+            for (i = 0; i < FD_NT * FD_NMFX && !x->st; i++)
+                if (XS[i].id == x->id && XS[i].kind == x->kind)
+                    x->st = XS[i].st;                   /* it only moved */
+                else if (!XS[i].id && row < 0)
+                    row = i;
+            if (!x->st && row >= 0 && (x->st = pool_take(pool_of(r_miclass(x->kind)->state_size))))
+                XS[row].id = x->id, XS[row].kind = x->kind, XS[row].st = x->st;
+            g_xwait |= !x->st;
+        }
+    return g_xwait;
+}
+int z_waiting(void) { return g_xwait; }
+int z_states(void)
+{
+    int i, n = 0;
+    for (i = 0; i < FD_NT * FD_NMFX; i++)
+        n += XS[i].id != 0;
+    return n;
+}
+static void x_forget(void)                              /* another project: none of its devices is one of the last one's */
+{
+    int i;
+    for (i = 0; i < FD_NT * FD_NMFX; i++)
+        if (XS[i].id)
+            x_free(XS[i].kind, XS[i].st);
+    memset(XS, 0, sizeof XS), memset(XP, 0, sizeof XP);
+}
+static void x_reset(int kind, void *st)
+{
+    const fd_miclass *c = r_miclass(kind);
+    if (c->reset)
+        c->reset(st);
+    else
+        memset(st, 0, c->state_size);
+}
+
+/* where a note came from, as a device is told it, and back: a step, a hand, another track (its notes are played here and go no further, with a device or without) */
+enum { TAG_AWAY = -1, TAG_HAND = -2 };
+static int32_t tag_of(const fd_zout *o, const fd_znote *n)
+{
+    return o->away == AW_FAR ? TAG_AWAY : o->away == AW_MADE ? 0 : n->clip < 0 || n->clip >= FD_NCA || n->step < 0 || n->step >= FD_NS ? TAG_HAND : 1 + n->clip * FD_NS + n->step;
+}
+static void tag_to(int32_t tag, fd_znote *n)
+{
+    const int ok = tag > 0 && tag <= FD_NCA * FD_NS;
+    n->clip = (int8_t)(ok ? (tag - 1) / FD_NS : -1), n->step = (int16_t)(ok ? (tag - 1) % FD_NS : 0);
+}
+/* the tracks among `fars` that a note a device made itself may go to: not one whose own devices would send it round to t again, for ever */
+static int plays_on(int t)                              /* some device of its own plays notes by itself, which go where the track's go */
+{
+    int s;
+    for (s = 0; s < FD_NMFX && P.t[t].type != TY_AUDIO; s++)
+        if (slot_on(&P.t[t], s) && (x_at(t, s) || (r_type_mfx(P.t[t].mfx[s])->mfx && r_type_mfx(P.t[t].mfx[s])->mfx->tick)))
+            return 1;
+    return 0;
+}
+static unsigned not_round(int t, unsigned fars)
+{
+    int u, w;
+    for (u = 0; u < FD_NT; u++)
+        if (fars >> u & 1) {
+            unsigned to = 1u << u, was = 0, done = 0;
+            while (to != was)
+                for (was = to, w = 0; w < FD_NT; w++)
+                    if ((to & ~done) >> w & 1) {
+                        done |= 1u << w;
+                        if (w != t && plays_on(w))
+                            to |= P.t[w].evs;
+                    }
+            if (to >> t & 1)
+                fars &= ~(1u << u);
+        }
+    return fars;
+}
+static int x_push(xplace *x, int st, int d1, int d2, int slide, int32_t tag)
+{
+    fd_midiev *e = &x->q[x->nq];
+    if (x->nq >= (st == 0x80 ? XQ : XROOM)) {
+        Q.dropped++;
+        return 0;
+    }
+    e->st = (uint8_t)st, e->d1 = (uint8_t)d1, e->d2 = (uint8_t)d2, e->slide = (uint8_t)(slide != 0), e->tag = tag, x->nq++;
+    return 1;
+}
+/* a note comes to a device from outside, or ends */
+static void x_note(fd_zout *ctx, int s, const fd_znote *n)
+{
+    xplace *x = x_at(ctx->t, s);
+    const int p = n->pitch & 127;
+    fd_zout o = *ctx;
+    if (!n->vel) {
+        if (!x || !x->held[p])
+            end_in(ctx, s, p, 0);                       /* (one that passed it before its state came) */
+        else if (--x->held[p] == 0)
+            x_push(x, 0x80, p, 0, 0, 0);
+        return;
+    }
+    if (!x) {
+        o.s = s, o.in = (uint8_t)p, o.lane = -1, o.entry = 0, o.ev = ++g_ev;
+        if (ctx->entry)
+            end_in(ctx, s, p, 1);
+        z_put(&o, n);
+        return;
+    }
+    if (x->held[p] && !n->slide && x->nq + 2 > XROOM) { /* no room for its beginning, so none for the end before it: that note sounds on until both keys have let go */
+        Q.dropped++, x->held[p] += x->held[p] < 255;
+        return;
+    }
+    if (x->held[p] && !n->slide)                        /* the same pitch again: the one before ends first, as at the far end (fin) */
+        x_push(x, 0x80, p, 0, 0, 0);
+    if ((x->held[p] && n->slide) || x_push(x, 0x90, p, n->vel, n->slide, tag_of(ctx, n)))
+        x->held[p] += x->held[p] < 255;
+}
+int z_cc(int t, int num, int val)
+{
+    int s;
+    if (num >= 120)
+        return 0;                                       /* (all sound off and the like: not a controller) */
+    for (s = 0; s < FD_NMFX; s++)
+        if (slot_on(&P.t[t], s) && x_at(t, s) && r_miclass(P.t[t].mfx[s])->takes & FD_TAKE_CC) {
+            const int i = XT[t].ncc < XCC ? XT[t].ncc++ : XCC - 1;
+            XT[t].cc[i][0] = (uint8_t)num, XT[t].cc[i][1] = (uint8_t)val;
+            return 1;
+        }
+    return 0;
+}
+
+/* a bend's place, 0..1 with a half at rest, as MIDI has it (0..16383, 8192 at rest: seq.c, q_midi_in) and back */
+static int bend14(float v) { return v > 0.5f ? 8192 + (int)lroundf((v - 0.5f) * 16382.0f) : (int)lroundf(v * 16384.0f); }
+static float bend01(int b) { return b > 8192 ? 0.5f + (float)(b - 8192) / 16382.0f : (float)b / 16384.0f; }
+static int which(const xctl *e) { return e->st == 0xE0 ? 0 : e->st == 0xD0 ? 1 : e->d1 == 1 ? 2 : e->d1 == 11 ? 3 : -1; }
+static uint32_t takes_of(const xctl *e) { return e->st == 0xE0 ? FD_TAKE_BEND : e->st == 0xD0 ? FD_TAKE_PRESS : FD_TAKE_CC; }
+static int worth(const xctl *e) { return e->st == 0xE0 ? e->d2 << 7 | e->d1 : e->st == 0xD0 ? e->d1 : e->d2; }
+static void x_say(int t) { md_out(t, XT[t].on, bend01(XT[t].now[0]), (float)XT[t].now[2] / 127.0f, (float)XT[t].now[1] / 127.0f, (float)XT[t].now[3] / 127.0f); }
+static void x_tell(int t, int out, int must)            /* what of the bend and the pressure out there is not as it should be: at rest, if its notes do not go out */
+{
+    const int b = 8192 + (out ? XT[t].want[0] : 0), p = out ? XT[t].want[1] : 0;
+    if (XT[t].ch != P.t[t].mo) {                        /* its notes go out on another channel now: what is bent on the last one goes to rest there first */
+        if (XT[t].sent[0] && q_ctl_at(t, XT[t].ch, 0xE0, 0, 64, must))
+            XT[t].sent[0] = 0;
+        if (XT[t].sent[1] && q_ctl_at(t, XT[t].ch, 0xD0, 0, 0, must))
+            XT[t].sent[1] = 0;
+        if (XT[t].sent[0] || XT[t].sent[1])
+            return;
+        XT[t].ch = P.t[t].mo;
+    }
+    if (b - 8192 != XT[t].sent[0] && q_ctl_out(t, 0xE0, b & 127, b >> 7, must))
+        XT[t].sent[0] = b - 8192;
+    if (p != XT[t].sent[1] && q_ctl_out(t, 0xD0, p, 0, must))
+        XT[t].sent[1] = p;
+}
+/* the track falls silent, or has no such device any more: its bend and pressure are let go, here and out there, and its
+ * devices are told afresh where the hand is */
+static void x_rest(int t)
+{
+    if (!XT[t].on)
+        return;
+    memcpy(XT[t].hand, XREST, sizeof XREST), memcpy(XT[t].now, XREST, sizeof XREST);
+    XT[t].want[0] = XT[t].want[1] = 0, XT[t].ncc = 0;
+    memset(XT[t].ccw, 0, sizeof XT[t].ccw);
+    x_tell(t, 1, 1);                                    /* (no room for it now: said again each stretch until there is, z_tick_one) */
+    x_say(t);
+}
+/* what the hand changed on the track since the last stretch */
+static int x_hand(int t, xctl *l)
+{
+    const int v[4] = { bend14(md_hand(t, XS_BEND)), (int)lroundf(md_hand(t, XS_PRESS) * 127), (int)lroundf(md_hand(t, XS_WHEEL) * 127), (int)lroundf(md_hand11(t) * 127) };
+    int i, n = 0;
+    if (!XT[t].on) {
+        XT[t].on = 1;
+        x_rest(t);
+    }
+    for (i = 0; i < 4; i++)
+        if (v[i] != XT[t].hand[i]) {
+            l[n].st = i == 0 ? 0xE0 : i == 1 ? 0xD0 : 0xB0, l[n].own = 0;
+            l[n].d1 = (uint8_t)(i == 0 ? v[i] & 127 : i == 1 ? v[i] : i == 2 ? 1 : 11), l[n].d2 = (uint8_t)(i == 0 ? v[i] >> 7 : i == 1 ? 0 : v[i]);
+            XT[t].hand[i] = v[i], n++;
+        }
+    for (i = 0; i < XT[t].ncc; i++)
+        l[n].st = 0xB0, l[n].d1 = XT[t].cc[i][0], l[n].d2 = XT[t].cc[i][1], l[n].own = 0, n++;
+    XT[t].ncc = 0;
+    return n;
+}
+/* what of it all came past the last place: heard here, and out as MIDI where a device put it out */
+static void x_far(int t, const xctl *l, int n, int out)
+{
+    int i, w;
+    for (i = 0; i < n; i++) {
+        w = which(&l[i]);
+        if (w >= 0)
+            XT[t].now[w] = worth(&l[i]);
+        if (l[i].own && w >= 0 && w < 2)
+            XT[t].want[w] = worth(&l[i]) - XREST[w];
+        else if (l[i].own && P.t[t].mo)
+            XT[t].ccv[l[i].d1] = l[i].d2, XT[t].ccw[l[i].d1] = 1;
+    }
+    x_say(t);
+    x_tell(t, out, 0);
+    if (!out)
+        return;                                         /* (muted, or its notes do not go out: it is sent when they do) */
+    for (i = 0; i < 120; i++)
+        if (XT[t].ccw[i] && q_ctl_out(t, 0xB0, i, XT[t].ccv[i], 0))
+            XT[t].ccw[i] = 0;
+}
+#define XLIST 512
+/* one stretch of the device at place o->s: what came to it, its answer on its way. Returns how long the track's list is now */
+static int x_run(xplace *x, const float *v, int64_t from, int64_t to, int frames, fd_zout *o, xctl *l, int n)
+{
+    static fd_midiev in[8 + XLIST + XQ], out[XOUT];
+    const fd_miclass *c = r_miclass(x->kind);
+    const int bake = g_xbake != 0, turn = bake ? (from == 0) : g_xgo, playing = bake || Q.playing;
+    const int64_t at = from - (bake ? 0 : q_grid0());
+    unsigned made = 0;
+    int asked = 0;
+    fd_mictx ctx;
+    fd_zout go;
+    int i, m = 0, kept = 0;
+    memset(in, 0, 8 * sizeof in[0]);
+    if (c->takes & FD_TAKE_CLOCK) {
+        int64_t k = (at + 191) / 192;
+        if (turn)
+            in[m++].st = turn == 1 ? 0xFA : 0xFC;
+        for (; playing && k * 192 < at + (to - from) && m < 8; k++)
+            in[m++].st = 0xF8;
+    }
+    for (i = 0; i < n; i++)
+        if (c->takes & takes_of(&l[i]))
+            in[m].st = l[i].st, in[m].d1 = l[i].d1, in[m].d2 = l[i].d2, in[m].slide = 0, in[m].tag = 0, m++;
+        else
+            l[kept++] = l[i];
+    n = kept;
+    memcpy(in + m, x->q, sizeof x->q[0] * (size_t)x->nq), m += x->nq, x->nq = 0;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.rate = FD_SR, ctx.bpm = P.bpm, ctx.beats = bake ? (double)from / (FD_STEP * 4.0) : q_beats(), ctx.v = v, ctx.n = frames, ctx.playing = playing;
+    m = c->run(x->st, &ctx, in, m, out, XOUT);
+    m = m < 0 ? 0 : m > XOUT ? XOUT : m;
+    for (i = 0; i < m; i++) {
+        const int st = out[i].st >= 0xF0 ? 0 : out[i].st & 0xF0, d1 = out[i].d1 & 127, d2 = out[i].d2 & 127;
+        if (st == 0x90 || st == 0x80) {
+            fd_znote e;
+            memset(&e, 0, sizeof e);
+            e.tick = Q.tick, e.pitch = (uint8_t)d1, e.vel = (uint8_t)(st == 0x90 ? d2 : 0), e.slide = (uint8_t)(e.vel && out[i].slide), e.from = (uint8_t)(ZF_SLOT + o->s);
+            tag_to(e.vel ? out[i].tag : 0, &e);
+            go = *o;
+            if (out[i].tag == TAG_AWAY)                 /* another track's note, or one made from it */
+                go.away = AW_FAR, go.fars = 0, go.out = 0;
+            else if (out[i].tag <= 0 && out[i].tag != TAG_HAND) {     /* it does not say where it came from */
+                if (!asked)
+                    made = not_round(o->t, o->fars), asked = 1;
+                go.away = AW_MADE, go.fars = made;
+            }
+            z_put(&go, &e);
+        } else if ((st == 0xE0 || st == 0xD0 || (st == 0xB0 && d1 < 120)) && n < XLIST)
+            l[n].st = (uint8_t)st, l[n].d1 = (uint8_t)d1, l[n].d2 = (uint8_t)(st == 0xD0 ? 0 : d2), l[n].own = 1, n++;
+    }
+    return n;
+}
+/* Track t's play runs on states of their own while it is baked (seq.c, q_bake_fx): what a device had learned as it
+ * played is as it was after. One whose memory is not ready runs on its own state, begun again */
+void z_bake(int t, int on)
+{
+    static void *was[FD_NMFX];
+    static uint8_t lent[FD_NMFX];
+    int s;
+    if (on)
+        z_plan();
+    for (s = 0; s < FD_NMFX; s++) {
+        xplace *x = &XP[t][s];
+        if (on) {
+            void *st = x->id ? pool_take(pool_of(r_miclass(x->kind)->state_size)) : 0;
+            was[s] = x->st, lent[s] = st != 0;
+            if (st)
+                x->st = st;
+        } else if (lent[s])
+            x_free(x->kind, x->st), x->st = was[s], lent[s] = 0;
+    }
+    g_xbake = on ? t + 1 : 0;
+}
+
 static fd_zout entry_ctx(int t, int own, unsigned fars, int out)
 {
     fd_zout ctx;
@@ -300,28 +680,29 @@ void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, in
     fd_znote n;
     memset(&n, 0, sizeof n);
     n.tick = Q.tick, n.pitch = (uint8_t)(pitch & 127), n.vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), n.clip = (int8_t)clip, n.step = (int16_t)step;
-    n.slide = (uint8_t)slide, n.from = (uint8_t)from;
+    n.slide = (uint8_t)slide, n.from = (uint8_t)from, ctx.away = from >= ZF_TRACK && from < ZF_SLOT ? AW_FAR : AW_OWN;
     if (P.t[t].type == TY_AUDIO)
         fin(&ctx, &n);
     else
         pass(&ctx, 0, &n);
 }
-static void z_end(int t, int pitch, unsigned fars, int quiet)
+static void z_end(int t, int pitch, unsigned fars, int quiet, int away)
 {
     fd_zout ctx = entry_ctx(t, 1, fars, 1);
     fd_znote n;
     memset(&n, 0, sizeof n);
-    ctx.quiet = (uint8_t)quiet;
+    ctx.quiet = (uint8_t)quiet, ctx.away = (uint8_t)away;
     n.tick = Q.tick, n.pitch = (uint8_t)(pitch & 127), n.clip = -1;
     if (P.t[t].type == TY_AUDIO)
         fin(&ctx, &n);
     else
         pass(&ctx, 0, &n);
 }
-void z_off(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0); }
+void z_off(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN); }
+void z_off_far(int t, int pitch) { z_end(t, pitch, 0, 0, AW_FAR); }       /* (a device may strike notes again at a key's end: they are the other track's as well) */
 /* a note slid away from (seq.c), ended after the slide's new note has begun: a synth's voice has bent to the new pitch
  * already, so only what did not slide hears this end (a sampler's voice, the tracks its notes go to, MIDI out) */
-void z_slid(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0); }
+void z_slid(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN); }
 void z_hush(int t)
 {
     const fd_track *k = &P.t[t &= FD_NT - 1];
@@ -341,11 +722,17 @@ void z_hush(int t)
         z->npr = 0, z->lclip = -1;
         if (y && y->mfx && y->mfx->reset)
             y->mfx->reset(z->st);
+        XP[t][s].nq = 0, memset(XP[t][s].held, 0, sizeof XP[t][s].held);
+        if (XP[t][s].st)                                /* (the one that was here until now, when another has just taken its place) */
+            x_reset(XP[t][s].kind, XP[t][s].st);
     }
+    if (!g_xbake)
+        x_rest(t);
 }
 void z_reset(void)
 {
     int t;
+    x_forget();
     memset(g_held, 0, sizeof g_held);
     memset(Z, 0, sizeof Z), memset(ZC, 0, sizeof ZC), memset(ZOWN, 0, sizeof ZOWN), memset(ZOUT, 0, sizeof ZOUT), memset(ZFAR, 0, sizeof ZFAR);
     for (t = 0; t < FD_NT; t++)
@@ -355,35 +742,57 @@ void z_reset(void)
 /* Each stretch of the clock, every device switched on that plays by itself (an arp, a repeat, a note held back) is
  * given it, in the zone's order; what it plays goes on from its place as any note it puts out. The clock runs when
  * the transport is stopped too, at the project's tempo, so the pads still play an arp (1.1) */
-void z_tick(int64_t from, int64_t to)
+void z_tick(int64_t from, int64_t to, int n)
 {
     int t;
+    const int64_t at = q_grid0();
+    z_plan();
+    g_xgo = (uint8_t)(Q.playing ? !g_xplayed || at != g_xfrom : g_xplayed ? 2 : 0);
+    g_xplayed = Q.playing, g_xfrom = at;
     for (t = 0; t < FD_NT; t++)
-        z_tick_one(t, from, to);
+        z_tick_one(t, from, to, n);
 }
-void z_tick_one(int t, int64_t from, int64_t to)
+void z_tick_one(int t, int64_t from, int64_t to, int frames)
 {
     int s;
     {
+        static xctl l[XLIST];
         const fd_track *k = &P.t[t];
         fd_zout o;
+        int n = 0, ext = 0;
+        for (s = 0; s < FD_NMFX && k->type != TY_AUDIO; s++)
+            ext |= slot_on(k, s) && x_at(t, s);
+        if (!g_xbake && XT[t].on && !ext) {             /* the last device from outside is gone, or off */
+            x_rest(t);
+            XT[t].on = 0, x_say(t);
+        }
+        if (!XT[t].on && (XT[t].sent[0] || XT[t].sent[1]))
+            x_tell(t, 0, 1);
         if (!z_active(t))
             return;
+        if (ext && !g_xbake)
+            n = x_hand(t, l);
         memset(&o, 0, sizeof o);
         o.t = t, o.in = ZIN_SELF, o.lane = -1, o.jat = 255;
         q_route(t, &o.own, &o.fars, &o.out);
         for (s = 0; s < FD_NMFX; s++)
             if (slot_on(k, s)) {
                 const fd_devtype *y = r_type_mfx(k->mfx[s]);
-                if (y && y->mfx && y->mfx->tick) {
+                xplace *x = x_at(t, s);
+                if (x || (y && y->mfx && y->mfx->tick)) {
                     float v[FD_INSP];
                     const int je = lane_end(k, s);
                     zslot *z = zs(t, s);
                     lvals(t, s, v);
                     o.s = s, o.jat = (uint8_t)(je == 255 ? 255 : s), o.jto = (uint8_t)(je == 255 ? 0 : je);
-                    y->mfx->tick(z->st, v, from, to, &o);
+                    if (x)
+                        n = x_run(x, v, from, to, frames, &o, l, n);
+                    else
+                        y->mfx->tick(z->st, v, from, to, &o);
                 }
             }
+        if (ext && !g_xbake)
+            x_far(t, l, n, o.out);
     }
 }
 int z_view(int t, int s, uint8_t *out)

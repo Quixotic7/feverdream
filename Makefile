@@ -10,6 +10,8 @@
 #   make golden     the engine's sound against the recording in tests/golden (make golden-update re-records)
 #   make bench      how long a block of sound takes here (make bench-move builds the same for the Move)
 #   make cmd-test   the command layer: replay, no hidden state, refusals
+#   make clip-test  the clip operations as they are today (docs/CLIP-OPS-INVENTORY.md)
+#   make clip-fuzz  the clip commands in random order: the rules every step keeps (docs/REFACTOR-SPEC.md 2.6)
 #   make check      all of the checks above, one after another
 TARGET ?= sim
 B := build/$(TARGET)
@@ -35,14 +37,16 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test bend-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
-test: sim
+test: sim build/devices/ping.so build/devices/notedelay.so
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
 	    case $$t in *tone102*) mkdir -p build/data/presets/FM_TONE && cp tests/fixtures/fizz/*.fizzsnd build/data/presets/FM_TONE/;; esac; \
+	    case $$t in *bend793c*) mkdir -p build/data/devices && cp build/devices/ping.so build/data/devices/;; esac; \
+	    case $$t in *extmidi806*) mkdir -p build/data/devices && cp build/devices/notedelay.so build/data/devices/;; esac; \
 	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
@@ -86,13 +90,18 @@ serve: web
 serve-lan: web
 	node web/server.mjs --lan
 
+# the page's actions never name the hidden track by sel.t / sel.c unless marked so (web/selcheck.mjs, docs/M0-AUDIT.md 428)
+sel-test:
+	node web/selcheck.mjs
+
 # the engine the page runs, tested through the calls the page makes: no browser, no sound
 web-test: web
 	node web/test.mjs
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/multi.c core/june.c core/quartet.c core/waves.c core/strum.c core/evil.c core/tone.c core/tone_voice.c core/tone_pool.c core/elasti.c core/elasti_eng.c core/elasti_fx.c core/seq.c core/midifx.c core/modz.c core/tumble.c core/store.c core/rec.c core/meter.c
+# the engine's files, one a line: the same list web/build.mjs builds fd.wasm from
+ENGINE_SRC := $(shell cat core/engine.list)
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
@@ -135,6 +144,18 @@ build/tools/fd-cmdtest: tools/cmdtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 # the command layer: replay gives the same project, no command leans on hidden state, refusals change nothing
 cmd-test: build/tools/fd-cmdtest
 	@build/tools/fd-cmdtest
+build/tools/fd-cliptest: tools/cliptest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/cliptest.c $(ENGINE_SRC) -lm
+# the clip operations as they are: move, copy, paste, delete and the scene rows, with undo and redo (docs/CLIP-OPS-INVENTORY.md)
+clip-test: build/tools/fd-cliptest
+	@build/tools/fd-cliptest
+build/tools/fd-clipfuzz: tools/clipfuzz.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/clipfuzz.c $(ENGINE_SRC) -lm
+# the clip commands in random order from fixed seeds: the rules every step keeps (docs/REFACTOR-SPEC.md, phase 2, 2.6)
+clip-fuzz: build/tools/fd-clipfuzz
+	@build/tools/fd-clipfuzz
 build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/seqtest.c $(ENGINE_SRC) -lm
@@ -184,6 +205,22 @@ build/tools/fd-strumtest: tools/strumtest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/strumtest.c $(ENGINE_SRC) -lm
 strum-test: build/tools/fd-strumtest
 	@build/tools/fd-strumtest
+# BRACKISH, eight tanks of water (docs/M0-AUDIT.md 750 on): its values' words, its name, its pads, its pictures, and its sound against the approved mockup's (node)
+build/tools/fd-brackishtest: tools/brackishtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/brackishtest.c $(ENGINE_SRC) -lm
+# the same with its inner loops one by one, as the browser has them
+build/tools/fd-brackishtest-plain: tools/brackishtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -DBK_PLAIN -o $@ tools/brackishtest.c $(ENGINE_SRC) -lm
+brackish-test: build/tools/fd-brackishtest build/tools/fd-brackishtest-plain
+	@node tests/brackish-tables.mjs --check
+	@mkdir -p build/brackish && node tests/brackish-words.mjs > build/brackish/words.txt
+	@node tests/brackish/ref.mjs throws build/brackish/throws.txt && node tests/brackish/ref.mjs hash build/brackish/hash.txt
+	@node tests/brackish/ref.mjs cases build/brackish/cases > /dev/null
+	@build/tools/fd-brackishtest --cases build/brackish/cases
+	@build/tools/fd-brackishtest --export build/brackish/one.wav & build/tools/fd-brackishtest --export build/brackish/two.wav; wait; cmp build/brackish/one.wav build/brackish/two.wav && echo "ok   an export made twice is the same file"
+	@node tests/brackish-check.mjs build/brackish/cases & a=$$!; build/tools/fd-brackishtest-plain --same build/brackish/cases & b=$$!; build/tools/fd-brackishtest build/brackish; c=$$?; wait $$a && wait $$b && exit $$c
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/eviltest.c $(ENGINE_SRC) -lm
@@ -204,7 +241,14 @@ build/tools/fd-multitest: tools/multitest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/multi-fs.o
 	$(TOOL_CC) -o $@ tools/multitest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/multi-fs.o -lm
 multi-test: build/tools/fd-multitest
-	@d=build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac
+	@d=$(CURDIR)/build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac     # (an absolute folder, as the Move's: docs/M0-AUDIT.md 485)
+# The pitch bend (docs/M0-AUDIT.md 793 on): every instrument in tune when bent, smooth, back again, and the bend kept in a clip
+build/tools/fd-bendtest: tools/bendtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/bend-multi-fs.o
+	$(TOOL_CC) -o $@ tools/bendtest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/bend-multi-fs.o -lm
+bend-test: build/tools/fd-bendtest
+	@d=$(CURDIR)/build/bendtest-$$$$; mkdir -p $$d && build/tools/fd-bendtest $$d
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
@@ -307,6 +351,12 @@ build/tools/fd-ecfxtest: tools/ecfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 	$(TOOL_CC) -o $@ tools/ecfxtest.c $(ENGINE_SRC) -lm
 ecfx-test: build/tools/fd-ecfxtest
 	@build/tools/fd-ecfxtest
+# REVERB's rooms (docs/M0-AUDIT.md 780): how long, how even, how wide and how loud they are, what is heard as a knob is swept, and an old project's reverb as it was
+build/tools/fd-verbtest: tools/verbtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/verbtest.c $(ENGINE_SRC) -lm
+verb-test: build/tools/fd-verbtest
+	@build/tools/fd-verbtest
 # the engine's own effects' controls added after the review of the effects (docs/mockups/fx/NOTES.md), and the Elasticat
 # ones' second round, measured; an old project's read back and played against the code that played it. With "cost": what they cost
 build/tools/fd-fxctltest: tools/fxctltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
@@ -365,6 +415,12 @@ lock-test: build/sim/fd-locktest
 	@mkdir -p build/lockdata
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-locktest build/lockdata
 
+# the projects kept on the Move, as a page changes them (docs/M0-AUDIT.md 606): the app with its disk, its threads and its server
+build/sim/fd-apphost: tools/apphost.c plat/net/net.c plat/net/serve.c plat/net/net.h plat/net/serve.h sim
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -o $@ tools/apphost.c plat/net/net.c plat/net/serve.c $(filter-out build/sim/plat_sim.o,$(OBJ)) $(LIBS)
+app-test: build/sim/fd-apphost web
+	@node web/app-test.mjs
+
 # does a project survive the power going: a file cut short, gone, spoiled; the program killed while it saves
 power-test: sim
 	@scripts/powerloss.sh
@@ -412,13 +468,13 @@ move-check:
 	node web/move-check.mjs; s=$$?; scripts/deploy.sh --status || true; exit $$s
 
 # an example of a device made outside the engine, as a library for this machine (devices/README.md)
-build/devices/wobble.so build/devices/ping.so: core/device.h $(wildcard devices/*/*.c)
+build/devices/wobble.so build/devices/ping.so build/devices/notedelay.so: core/device.h $(wildcard devices/*/*.c)
 	@mkdir -p build/devices
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/$(basename $(notdir $@))/$(basename $(notdir $@)).c -lm
 # .. and one in C++ (devices/build.sh says how it is built: no exceptions, no RTTI, no C++ library)
 build/devices/modal.so: core/device.h devices/build.sh $(wildcard devices/modal/*.cpp)
 	@devices/build.sh modal >/dev/null
-build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/modal.so
+build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/notedelay.so build/devices/modal.so
 	@touch $@
 build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
 	@mkdir -p build/tools
@@ -433,6 +489,12 @@ check-test: build/tools/fd-check build/devices/all sim
 # devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)
 dev-test: build/tools/fd-devtest
 	@build/tools/fd-devtest
+# MIDI effects made outside the engine (docs/M0-AUDIT.md 806)
+build/tools/fd-miditest: tools/miditest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/miditest.c $(ENGINE_SRC) core/load.c -lm
+extmidi-test: build/tools/fd-miditest
+	@build/tools/fd-miditest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
@@ -442,4 +504,11 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+# main.js is its parts joined, and not something edited by itself (docs/M0-AUDIT.md 599)
+main-check:
+	@node web/build.mjs --check
+# a variable of the page is changed by the part that declares it, or no more than the baseline allows (web/partcheck.mjs, docs/M0-AUDIT.md 601)
+part-check:
+	@node web/partcheck-test.mjs
+	@node web/partcheck.mjs
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test bend-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test

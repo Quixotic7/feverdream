@@ -1,0 +1,41 @@
+# The review of beta 22, the Move's part (docs/M0-AUDIT.md 599). A clip pasted while Copy is held leaves nothing waiting; a track that has something on its
+# timeline and leaves the arrangement is said; RECORD's TRACKS takes every track back; a colour chosen twice is two steps of undo.
+speech 1
+step 1                  # track 1: a step in its clip 1
+tap 50                  # Session: Copy held, clip 1, an empty slot, let go
+cc 60 127
+pad 25 100
+pad 25 0
+said Clip 1 copied
+pad 17 100
+pad 17 0
+said Clip pasted to slot 2
+cc 60 0
+wait 500
+pad 9 100               # a plain press on an empty slot: its track's stop, and no paste
+pad 9 0
+said Track 1 stops
+nosaid pasted
+page lay 1 64           # track 1's clip 1 on its timeline; every track back to the arrangement
+page back
+wait 200
+tap 85
+wait 300
+pad 17 100              # clip 2 launched: the track leaves the arrangement
+pad 17 0
+wait 100
+said Track 1 plays its session now, not the arrangement. Shift and Record, TRACKS, takes it back
+cc 49 127               # Shift + Record: RECORD, its last row
+tap 86
+cc 49 0
+said Record settings
+cc 14 4
+said 1 track plays its session. Press to take it back to the arrangement
+drewbig 1 SESSION
+tap 3
+said Every track plays the arrangement
+drewbig ARRANGE
+tap 3                   # pressed again: nothing to do, said
+said Every track plays the arrangement
+tap 51
+tap 85

@@ -1,0 +1,30 @@
+# A clip with nothing in it is a clip on the Move too, as on the page (docs/M0-AUDIT.md 570): its pad lit, a press launches it, Copy takes it.
+speech 1
+tap 86                  # Record, then Play: a new clip in track 1's slot 1, and nothing is played into it
+tap 85
+wait 2300
+tap 86
+wait 2200
+said Clip 1 recorded
+tap 85                  # stopped
+wait 200
+tap 50                  # Session Mode
+led note 92 120         # it starts with Play: white
+pad 17 100              # an empty slot of its track, the second row: the track stops
+pad 17 0
+said Track 1 stops
+led note 92 3           # at rest: its track's colour, not dark
+led note 84 124         # the chosen slot that holds nothing: dim grey
+pad 25 100              # pressed: launched, not "stops"
+pad 25 0
+said Clip 1
+expect pclip=0
+cc 60 127               # Copy held: copied
+pad 25 100
+pad 25 0
+said Clip 1 copied
+cc 60 0
+pad 17 100              # .. and pasted onto the empty slot: a clip there too
+pad 17 0
+said Clip pasted to slot 2
+led note 84 3

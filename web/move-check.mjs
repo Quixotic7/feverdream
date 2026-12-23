@@ -36,9 +36,10 @@ function client() {
     if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
     if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
     if (d.state) { c.tele = d; c.n++; }
-    if (d.refused) c.refused.push(d.refused);
+    if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (a refusal: its answer, js/remote.js)
   };
-  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+  // (flags 5: 1, and FD_CF_REPLACE: the demo or a new project in the open one's place, which is put back after: docs/M0-AUDIT.md 606)
+  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 5 }); };
   c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
   return c;
 }
@@ -66,7 +67,7 @@ const s0 = state();
   }
 }
 const A = client();
-ok("the Move's engine says hello and sends its whole project and its catalog", await until(() => A.model && A.tele && A.cat) && A.host === "move" && A.model.feverdream === 3 && A.cat.types.length > 20,
+ok("the Move's engine says hello and sends its whole project and its catalog", await until(() => A.model && A.tele && A.cat) && A.host === "move" && A.model.feverdream === 4 && A.cat.types.length > 20,
   "host " + A.host + ", format " + (A.model && A.model.feverdream) + ", " + (A.cat ? A.cat.types.length : 0) + " kinds of device, " + (A.model ? A.model.tracks.length : 0) + " tracks");
 const before = canon(A.model);
 A.send("w_toggle", 3, 5, 9, 61);

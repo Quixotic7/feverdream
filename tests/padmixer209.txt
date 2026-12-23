@@ -1,0 +1,364 @@
+# The mixer on the pads, and Session Mode's steps (docs/mockups/move-screen/NOTES.md, parts 19 and 20; docs/M0-AUDIT.md 209)
+speech 1
+cc 49 127               # Shift + Step 12: the mixer, on LEVEL
+step 12
+cc 49 0
+expect mixer=1
+said Mixer
+# 19, LEVEL: a held pad is a target. Pad 28 is column 4's top (3 rows of 8, and 4)
+pad 28 100
+expect trk=4            # it chooses its track, and the mixer stays
+expect mixer=1
+wait 4100               # the lightest hold: the whole range in 4 s
+rgb note 95 96EB28      # its top pad, its level whole in its colour
+press 28 127
+pad 28 0
+said Track 4 Track Level: 3.9 decibels
+rgb note 94 000000      # the others are meters: nothing plays
+pad 4 100               # its bottom pad, as hard as it goes: the range in half a second
+press 4 127
+wait 250
+rgb note 87 000000      # half way at a quarter of a second: the third pad is dark or nearly
+wait 300
+rgb note 71 000000
+pad 4 0
+said Track 4 Track Level: silent
+pad 4 100               # two pads beside each other: 25 %
+pad 12 100
+press 12 127            # the harder one counts
+wait 400
+rgb note 71 96EB28
+rgb note 79 000000
+pad 4 0                 # fingers leave one after the other: it waits
+wait 40
+pad 12 0
+rgb note 71 96EB28
+rgb note 79 000000
+pad 12 100              # 50 %, then 75 %
+pad 20 100
+press 20 127
+wait 600
+rgb note 79 96EB28
+rgb note 87 000000
+pad 12 0
+pad 20 0
+pad 20 100
+pad 28 100
+press 20 127
+wait 600
+rgb note 87 96EB28
+rgb note 95 000000
+pad 28 0
+pad 20 0
+shot pm0-level
+tap 56                  # a hold is a step of undo: 75 % back to 50 %
+expect toast=UNDO/LEVEL
+rgb note 79 96EB28
+rgb note 87 000000
+cc 49 127
+tap 56                  # .. and done again
+cc 49 0
+expect toast=REDO/LEVEL
+rgb note 87 96EB28
+wait 1600               # stopped: every column its level, always (the owner, docs/M0-AUDIT.md 219)
+rgb note 71 96EB28
+rgb note 70 FFE61E
+cc 85 127               # playing: 1.5 s after the last touch, a meter again
+cc 85 0
+wait 1600
+state meters
+note 3 127              # its knob touched: its level
+wait 10
+rgb note 87 96EB28
+note 5 127              # another's touched: that track chosen
+wait 10
+expect trk=6
+note 5 0
+note 3 0
+wait 1400
+rgb note 87 96EB28
+wait 200
+rgb note 87 000000
+cc 85 127               # stopped again: the levels, at once
+cc 85 0
+wait 20
+rgb note 87 96EB28
+# PAN: the bottom pad full left, one pad lit, two about the middle
+cc 14 1
+wait 1200
+rgb note 76 FF6E14
+rgb note 84 FF6E14
+rgb note 68 000000
+pad 9 100               # half left
+press 9 127
+wait 600
+pad 9 0
+said Track 1 Pan: 50
+rgb note 76 FF6E14
+rgb note 84 000000
+pad 25 100              # full right
+press 25 127
+wait 600
+rgb note 92 FF6E14
+rgb note 84 000000
+pad 25 0
+pad 1 100               # two: 75 % left
+pad 9 100
+press 1 127
+wait 600
+pad 9 0
+pad 1 0
+said Track 1 Pan: 75
+rgb note 68 FF6E14
+# the page turned under a held pad: the pad is let go, and does nothing on the next page until it is pressed again
+pad 2 100
+press 2 127
+wait 50
+cc 14 1                 # SEND A
+wait 1200
+rgb note 69 000000
+pad 2 0
+pad 26 100
+press 26 127
+wait 600
+pad 26 0
+rgb note 93 FFAA00
+wait 2000               # a send's amount stands, with no touch
+rgb note 93 FFAA00
+# its steps: S1 mute and solo, S2 arm
+expect trk=2
+rgb note 16 003CFF      # blue: track 1, not the chosen one, steady
+wait 500
+rgb note 16 003CFF
+step 11                 # track 6
+said Track 6 muted
+rgb note 26 780000
+wait 400
+step 11
+said Track 6 unmuted
+rgb note 26 003CFF
+wait 400
+step 5                  # a double click on track 3: muted at once, then that is taken back and it is soloed
+said Track 3 muted
+step 5
+said Track 3 solo
+rgb note 20 FFC800
+wait 400
+step 5
+wait 20
+step 5
+said Track 3 solo off
+rgb note 20 003CFF
+step 1
+said Track 1 muted
+wait 400
+step 1                  # a double click on a muted track: unmuted, and soloed (docs/M0-AUDIT.md 211)
+said Track 1 unmuted
+step 1
+said Track 1 solo
+rgb note 16 FFC800
+wait 400
+step 1                  # .. and on a soloed one: neither
+step 1
+said Track 1 solo off
+rgb note 16 003CFF
+wait 400
+step 1                  # muted and soloed already: the solo goes off, the mute stays (docs/M0-AUDIT.md 212)
+step 1
+said Track 1 solo
+rgb note 16 FFC800
+wait 400
+step 1                  # (one click on a soloed track gets there)
+said Track 1 muted
+rgb note 16 780000
+wait 400
+step 1
+step 1
+said Track 1 solo off
+rgb note 16 780000
+wait 400
+step 1                  # blue, not yellow, once it is unmuted: the solo is off
+said Track 1 unmuted
+rgb note 16 003CFF
+led note 17 0
+step 2
+said Track 1 armed
+led note 17 127
+step 2
+said Track 1 disarmed
+led note 17 0
+led note 19 127         # the chosen track is always armed
+step 4
+said Track 2 is the chosen track, so it is always armed
+led note 19 127
+hold 1 400              # held: no click
+note 16 0
+nosaid Track 1 muted
+rgb note 16 003CFF
+expect nn=0             # nothing of it went into the chosen track's clip
+# the chosen track's S1 flashes: bright for half a second, dim for half. It is one or the other, half a second apart
+wait 400
+tap 51                  # Back: the mixer closed, the pads play again
+expect mixer=0
+led note 69 118        # a note of the scale again, not a fader
+# 20, Session Mode
+tap 50
+expect mode=session
+expect trk=2
+step 1                  # S1 no longer chooses a track
+said Track 1 muted
+expect trk=2
+rgb note 16 780000
+wait 400
+step 1
+said Track 1 unmuted
+hold 1 100              # held, with Volume: that track's level, as before, and no mute
+cc 79 1
+note 16 0
+said Track 1 level:
+nosaid Track 1 muted
+# on SEND A, as the mixer left it: a knob touched chooses its track there too
+note 4 127
+wait 10
+note 4 0
+expect trk=5
+led cc 58 16
+tap 58
+said Stop mode on
+shot pm1-stop
+led cc 58 124
+tap 58
+said Stop mode off
+led cc 58 16
+wait 1100
+# clips to stop: tracks 1 and 2 have one each in scene 1
+note 0 127              # (track 1, by its knob)
+note 0 0
+cc 14 120               # (to CLIP: on Session Mode's mixer pages the button is the bank's, docs/M0-AUDIT.md 228)
+wait 1200
+tap 50                  # Note Mode
+tap 43
+wait 350
+step 1
+tap 42                  # track 2
+wait 350
+expect trk=2
+step 1
+tap 50                  # Session Mode
+wait 200
+pad 25 100              # scene 1: tracks 1 and 2
+pad 25 0
+pad 26 100
+pad 26 0
+tap 85
+expect play=1
+wait 2200
+expect pclip=0
+pad 25 100              # a press on a playing clip, the stop mode off: its MODE's, as ever, and here it goes on
+pad 25 0
+said Clip 1
+wait 2200
+expect pclip=0
+step 2                  # with the stop mode off S2 arms, and stops nothing
+said Track 1 is the chosen track
+tap 58
+said Stop mode on
+wait 1100
+pad 25 100              # the stop mode: a playing clip is stopped
+pad 25 0
+said Track 1 stops
+wait 2200
+expect pclip=-1
+pad 25 100              # one not playing is launched
+pad 25 0
+said Clip 1 queued
+wait 2200
+expect pclip=0
+step 4                  # S2 stops the track, and does not arm it
+said Track 2 stops
+led note 19 0
+wait 2200
+pad 26 100
+pad 26 0
+wait 2200
+expect pclip=0
+tap 43                  # scene 1 plays: its clips stop
+said Scene 1 stops
+wait 2200
+expect pclip=-1
+tap 43                  # it does not play: launched
+said Scene 1 queued
+wait 2200
+expect pclip=0
+step 1                  # S1 is as it was
+said Track 1 muted
+wait 400
+step 1                  # muted, and double clicked, in Session Mode too
+step 1
+said Track 1 solo
+rgb note 16 FFC800
+wait 400
+step 1
+step 1
+said Track 1 solo off
+rgb note 16 003CFF
+wait 400
+step 1                  # muted and soloed already: the solo goes off, the mute stays (docs/M0-AUDIT.md 212)
+step 1
+said Track 1 solo
+rgb note 16 FFC800
+wait 400
+step 1                  # (one click on a soloed track gets there)
+said Track 1 muted
+rgb note 16 780000
+wait 400
+step 1
+step 1
+said Track 1 solo off
+rgb note 16 780000
+wait 400
+step 1                  # blue, not yellow, once it is unmuted: the solo is off
+said Track 1 unmuted
+rgb note 16 003CFF
+wait 1920               # (these lines take two whole bars, so the recording below starts where it did)
+tap 50                  # leaving Session Mode turns it off
+expect mode=note
+tap 50
+led cc 58 16
+pad 25 100              # (what is queued for it to stop is taken back)
+pad 25 0
+wait 2200
+pad 26 100
+pad 26 0
+nosaid Track 2 stops
+wait 500
+# Shift + a double click on a clip: chosen by the first, its track in Note Mode by the second
+cc 49 127
+pad 25 100
+pad 25 0
+said Track 1 clip 1 selected
+expect mode=session
+wait 60
+pad 25 100
+pad 25 0
+cc 49 0
+expect mode=note
+expect trk=1
+expect clip=0
+# a fader's move, recorded as a knob's is: locks, on the steps that played, and one step of undo
+cc 49 127
+step 12
+cc 49 0
+wait 1100
+tap 86
+said Record on
+wait 2200               # (its clip plays from the bar)
+pad 9 100
+wait 700
+pad 9 0
+expect nl=6
+tap 86
+tap 56
+expect toast=UNDO/LEVEL
+expect nl=0
+tap 85

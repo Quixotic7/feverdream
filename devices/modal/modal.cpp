@@ -244,7 +244,7 @@ constexpr fd_valdesc VALUES[V_N] = {
 };
 
 // version 1; it may be a kit pad's sound
-constexpr fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.modal", "MODAL", "Modal, a struck body", 2, V_N, VALUES, nullptr, &CALLS, 1, FD_DEV_PAD };
+constexpr fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.modal", "MODAL", "Modal, a struck body", 2, V_N, VALUES, nullptr, &CALLS, 1, FD_DEV_PAD, nullptr };
 
 }   // namespace
 

@@ -189,6 +189,7 @@ footer a { color: var(--dim); border-bottom-color: var(--grey); }
   .bar nav { order: 3; flex: 0 0 100%; }          /* the views get a row of their own, whole */
   .bar .seg { flex-wrap: nowrap; }
   .ctl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .well img.scr { width: 256px; height: 128px; margin: 0 auto; }     /* the Move's screen, whole, its dots still even */
   .ctl dd { margin-bottom: 12px; }
   .tally > div { grid-template-columns: 72px minmax(0, 1fr); }
   .tally dd { grid-column: 1 / -1; }

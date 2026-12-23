@@ -18,6 +18,11 @@ void fd_save_elsewhere(void);                           /* once: the host has an
 int fd_save_pending_at(const void *project, uint32_t rev);     /* .. and with that copy's revision: after another project is opened, nothing is written from a copy older than the opening */
 int fd_save_pending(const void *project);               /* by that thread, with its own current copy of the project (an fd_project; 0: it has none yet): written to its file if a save is due. 1: it was */
 void fd_jack(int which, int v);                         /* what the host knows of its jacks before the surface says: which 0 the way out (1 a jack is in), 1 the way in (1 a line); -1 not known */
+void fd_battery_was(int percent);                       /* what the host knows of its battery before the surface says, 0..100: the surface's own word, once there is one, is kept */
+void fd_power_was(int how);                             /* .. and of its cable: 0 none, 1 plugged in, 2 charging (docs/M0-AUDIT.md 801) */
+int fd_battery(void);                                   /* the battery, 0..100 percent; -1 not known */
+int fd_power(void);                                     /* its cable: 0 none, or not known; 1 plugged in; 2 charging */
+int fd_power_bits(void);                                /* the surface's own word of its power, its button apart, for a host's log; -1 before its first report */
 void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
 void fd_block_time(unsigned us);
 void fd_res_line(char *out, int cap);                   /* any thread: the meter's figures as words, for a host's log or test hook */                         /* the audio thread, after fd_audio: how long that block took to make, for the meter */
@@ -30,6 +35,8 @@ void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the 
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
 int fd_proj_page(int what, const char *name, char *out, int cap);    /* the page's projects on the Move (plat/net/serve.c 9, 10). Any thread */
+int fd_proj_file(const char *file, const char *text, int n, int from);     /* a project's file from a page, opened as a project of its own. Any thread: 1, it will be; then */
+int fd_proj_file_done(int *result, char *why, int cap);                 /* .. how it went: 0 not yet, 1 opened, 2 not (core/app.c) */
 void fd_leave_ask(void);                                /* the page asked to leave, as Setup's EXIT does: the next fd_ui_step says 1. Any thread */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
 int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */
@@ -38,8 +45,14 @@ int fd_intro_showing(void);                             /* that picture now: 0 g
 int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none, 2: to be said whatever the Speech setting (its own change) */
 int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */
 void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */
+int fd_test_sound(int t, int place, const char *path, int at);
 int fd_test_cmd(int op, int t, int c, int a, int b);     /* for the checks: a command as another client would give it */
+int fd_test_cmd2(int op, int t, int c, int a, int b, int d, float v, const char *blob);     /* .. with every field, and a text blob */
+int ui_test_loop_fit(void);                              /* for the checks: lengths whose Loop-screen text meets the corner's mark (254) */
 void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
+void fd_lock_late(unsigned total);                      /* the control thread, before fd_ui_step: the audio blocks that came late since launch (the lock meter) */
+void fd_lock_lines(char *lock, int lcap, char *lockmax, int mcap);  /* the lock meter (docs/M0-AUDIT.md 482): the last whole second's line, and the one since launch */
+void fd_test_draw_wait(unsigned us);                    /* for the checks: the next fd_frame holds the lock that many microseconds longer */
 int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */
 
 #endif

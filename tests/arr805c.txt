@@ -1,0 +1,85 @@
+# RENDER beside other things: counted in, a step held for bars, Loop held, a page that changes tracks or the tempo meanwhile (docs/M0-AUDIT.md 805, its review)
+speech 1
+include tests/arrsong.inc
+cc 49 127               # COUNT IN on: a render is not counted in, it plays from the loop's start at once
+step 2
+cc 49 0
+cc 14 6
+said Count in: off
+tap 3
+said Count in: 1 bar
+tap 51
+wait 1200
+page loop 9 2
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 58 127               # .. Loop held as it is opened, and let go: the steps are the ruler again after it
+wait 400
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+said To track 6
+cc 58 0
+wait 50
+cc 3 127
+cc 3 0
+wait 300
+expect play=1
+wait 3900
+said Rendered bars 9 to 10 to Audio
+itemlen 6 128 32
+wait 1700
+step 3                  # (held for ever, it would say: song, page 3)
+wait 400
+said Bar 3
+tap 56
+wait 1700
+note 20 100             # a step held for bars, let go while it plays: nothing goes in
+wait 350
+cc 14 4
+wait 50
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127
+cc 3 0
+wait 600
+note 20 0
+wait 200
+expect play=1
+itemlen 2 64 128
+nosaid Added
+wait 3600
+said Rendered bars 9 to 10 to Audio
+itemlen 6 128 32
+tap 56
+wait 1700
+cc 49 127               # the tempo changed on a page: it is none
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127
+cc 3 0
+wait 600
+page tempo 100
+wait 50
+said Not rendered. Nothing changed
+itemlen 6 128 0
+expect play=0

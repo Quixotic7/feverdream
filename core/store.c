@@ -14,7 +14,15 @@
  * turned into format 2 on the way in (migrate_v1).
  * Format 3 ("feverdream":3, docs/M0-AUDIT.md 17) has two returns, each holding one effect, where formats 1 and 2 had
  * three fixed ones; a track has two sends, and says where its sound and its notes go ("out", "evto"). An older file's
- * third send becomes a chorus on that track (migrate_returns). */
+ * third send becomes a chorus on that track (migrate_returns).
+ * Format 4 ("feverdream":4) is format 3 whose DELAY, REVERB and CHORUS are DRY/WET ("dw":1, docs/M0-AUDIT.md 233): read
+ * as 3. A build from before it refuses the file, and so cannot write it back as one to be brought over again.
+ * Format 5 ("feverdream":5, docs/ARRANGER-STRIPS-SPEC.md, docs/M0-AUDIT.md 515) is format 4 with the strips' timelines: return A's, return B's and the
+ * master's items, lanes and their view, in "stl" ({"items", "aview", "alane"} each, as a track's), and their own clips in "sclips" at places 16 to
+ * 79, as a track's. A format 4 file is read as before, its strips with empty timelines. A timeline's lanes are "alanes", "alfold" and "apts"
+ * (516); which tracks and strips follow their arrangement, "afol" (517: a format 4 file, every one); knob moves into the lanes, "rlanes" (518).
+ * Format 6 ("feverdream":6, docs/BETA19-SPEC.md 4, docs/M0-AUDIT.md 531) is format 5 whose clips' loops may start on any step: a clip's "lo", the
+ * loop's step on its first page, written only when not 0. A format 5 file reads as lo 0 and plays as before. A build from before it refuses the file. */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
@@ -172,7 +180,7 @@ static void write_qseq(FILE *f, const fd_track *k)
 }
 static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, const fd_track *k)
 {
-    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer", "midi", "mod" };
+    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer", "midi", "mod", "sfx", "smix", "smod" };
     const fd_dev *d = in->ty->dev;
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%u,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
@@ -236,12 +244,41 @@ static void write_attic(FILE *f, const fd_project *p, int t)
 }
 
 /* the project's own values: everything before its tracks, without the braces */
+static void write_clip(FILE *f, const fd_clip *q, int c);
+static void write_maps(FILE *f, const fd_project *p, int t, int kit);
+/* a timeline's items, its lanes and whether they are folded, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's,
+ * or a strip's (515). Its lanes (516): device id (0: the mixer), value id, shown, height; a point: sixteenth, lane, value */
+static void write_pts(FILE *f, const fd_tline *k)
+{
+    int i;
+    fprintf(f, "\"alanes\":[");
+    for (i = 0; i < k->nal; i++)
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->al[i].inst, k->al[i].param, k->al[i].show, k->al[i].h);
+    fprintf(f, "],\"alfold\":%d,", k->alfold);
+    if (k->ah)                                          /* its row's height, where it is not small (550): an older engine passes over it */
+        fprintf(f, "\"ah\":%d,", k->ah);
+    fprintf(f, "\"apts\":[");
+    for (i = 0; i < k->napt; i++)
+        fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].lane, (double)k->apt[i].v);
+    fprintf(f, "]");
+}
+static void write_tl(FILE *f, const fd_tline *k)
+{
+    int i;
+    fprintf(f, "\"items\":[");                         /* the arrangement: sixteenth, sixteenths, clip, sixteenths into the clip, for each item */
+    for (i = 0; i < k->na; i++)
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
+    fprintf(f, "],");
+    write_pts(f, k);
+    fprintf(f, ",");
+}
+static int tl_blank(const fd_tline *k) { return !k->na && !k->napt && !k->nal && !k->alfold && !k->ah; }      /* nothing on it, no lane, unfolded, its row small */
 static void write_head(FILE *f, const fd_project *p)
 {
-    fd_inst in[4];
-    const int n = r_list((fd_project *)p, -1, in, 4);
+    fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
+    const int n = r_list((fd_project *)p, -1, in, FD_NPINST);
     int i;
-    fprintf(f, "\"feverdream\":3,\"name\":");
+    fprintf(f, "\"feverdream\":6,\"name\":");
     wstr(f, p->name);
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
@@ -253,7 +290,62 @@ static void write_head(FILE *f, const fd_project *p)
         write_dev(f, &in[i], 0, -1, 0);
     }
     write_attic(f, p, 255);
-    fprintf(f, "],\n\"scenes\":[");
+    fprintf(f, "]");
+    if (p->rlv[0] != 0.8f || p->rlv[1] != 0.8f || p->rpn[0] != 0.5f || p->rpn[1] != 0.5f || p->rmute || p->rnone)     /* the returns' level, pan, mute, an empty first place (docs/M0-AUDIT.md 227): a file without it is at unity */
+        fprintf(f, ",\n\"strips\":[%.4f,%.4f,%.4f,%.4f,%d,%d]", (double)p->rlv[0], (double)p->rlv[1], (double)p->rpn[0], (double)p->rpn[1], p->rmute & 3, p->rnone & 3);
+    fprintf(f, ",\n\"dw\":1,\"afol\":%d,\"rlanes\":%d", p->afol & FD_AFOL_ALL, p->rlanes != 0);
+    if (p->tsec)                                        /* TIME in seconds (610): a file without it reads in bars and beats */
+        fprintf(f, ",\"tsec\":1");     /* (rlanes: knob moves into the lanes, 518) */     /* (which follow their arrangement, a bit each, 8 + s a strip: 517) */                      /* DELAY, REVERB and CHORUS's DRY/WET, the returns' places alike: brought over (233) */
+    {   /* the strips' clips, where any was edited or chosen (docs/M0-AUDIT.md 230); in the head, so a change of them reaches a page's copy (237): a project without them writes the same file as before */
+        int s2, any = 0, c;
+        for (s2 = 0; s2 < 3; s2++)
+            for (c = 0; c < FD_NCA; c++)                /* (its timeline's own clips too, 16 to 79: 515) */
+                any |= p->sclip[s2][c].used || p->ssel[s2];
+        if (any) {
+            fprintf(f, ",\n\"sclips\":[");
+            for (s2 = 0; s2 < 3; s2++) {
+                int first = 1;
+                fprintf(f, "%s[", s2 ? "," : "");
+                for (c = 0; c < FD_NCA; c++)
+                    if (p->sclip[s2][c].used) {
+                        fprintf(f, "%s\n", first ? "" : ",");
+                        write_clip(f, &p->sclip[s2][c], c);
+                        first = 0;
+                    }
+                fprintf(f, "]");
+            }
+            fprintf(f, "],\n\"ssel\":[%d,%d,%d]", p->ssel[0], p->ssel[1], p->ssel[2]);
+        }
+    }
+    if (!tl_blank(&p->stl[0]) || !tl_blank(&p->stl[1]) || !tl_blank(&p->stl[2])) {     /* the strips' timelines, as a track's (515): where any has something */
+        int s2;
+        fprintf(f, ",\n\"stl\":[");
+        for (s2 = 0; s2 < 3; s2++) {
+            fprintf(f, "%s{", s2 ? "," : "");
+            write_tl(f, &p->stl[s2]);
+            fprintf(f, "\"s\":%d}", s2);
+        }
+        fprintf(f, "]");
+    }
+    {   /* the strips' macros and mappings (part 37; 248), where any strip has a mapping, a macro moved or named: a project without them writes the same file as before */
+        int s2, i2, any = 0;
+        for (s2 = 0; s2 < 3; s2++) {
+            const fd_mm *m = &p->sxm[s2];
+            any |= m->nmap > 0 || m->nmac != 8;
+            for (i2 = 0; i2 < FD_NMAC; i2++)
+                any |= m->mac[i2] != 0 || m->macname[i2][0];
+        }
+        if (any) {
+            fprintf(f, ",\n\"smm\":[");
+            for (s2 = 0; s2 < 3; s2++) {
+                fprintf(f, "%s{", s2 ? "," : "");
+                write_maps(f, p, FD_NT + s2, 0);
+                fprintf(f, "\"s\":%d}", s2);
+            }
+            fprintf(f, "]");
+        }
+    }
+    fprintf(f, ",\n\"scenes\":[");
     for (i = 0; i < FD_NC; i++) {
         fprintf(f, "%s", i ? "," : "");
         wstr(f, p->scene[i]);
@@ -267,11 +359,11 @@ static void write_head(FILE *f, const fd_project *p)
  * mapping names its device by where it sits instead, since a kit loaded is new devices: eight numbers, the first two
  * what it is (0 a pad's device, 1 its routing, 2 an effect) and its place */
 /* kit: 0 a project's track; 1 a kit with the track's effects (a chain); 2 a kit alone, whose maps into effects stay behind */
-static void write_maps(FILE *f, const fd_project *p, int t, int kit)
+static void write_maps(FILE *f, const fd_project *p, int t, int kit)     /* t: a track, or FD_NT + s a strip (248) */
 {
-    const fd_track *k = &p->t[t];
+    const fd_mm *k = m_mm((fd_project *)p, t);
     int i, any = 0, first = 1;
-    if (k->type != TY_EMPTY) {                          /* every track's macros (docs/DEVICES-PLAN.md 1.3) */
+    if (t >= FD_NT || p->t[t].type != TY_EMPTY) {       /* every track's macros (docs/DEVICES-PLAN.md 1.3), and a strip's */
         fprintf(f, "\"nmac\":%d,\"mac\":[", k->nmac);
         for (i = 0; i < k->nmac && i < FD_NMAC; i++)
             fprintf(f, "%s%.4f", i ? "," : "", (double)k->mac[i]), any |= k->macname[i][0];
@@ -290,12 +382,13 @@ static void write_maps(FILE *f, const fd_project *p, int t, int kit)
         const fd_map *m = &k->map[i];
         if (kit) {
             fd_inst in;
-            const int rack = kit == 1;                  /* a rack (docs/DEVICES-PLAN.md 1.3) holds its MIDI effects, modulators and mix: what they move and what moves them goes along */
+            const int rack = kit == 1 || kit == 3;      /* a rack (docs/DEVICES-PLAN.md 1.3) holds its MIDI effects, modulators and mix: what they move and what moves them goes along */
             if (m->layer == ML_MOD && !rack)            /* a modulator's: a kit's text holds no modulators for it to name */
                 continue;
             if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS && in.role != RL_LAY && in.role != RL_SRC
-                                                              && (!rack || (in.role != RL_MFX && in.role != RL_MOD && in.role != RL_MIX))) || (kit == 2 && in.role == RL_INS))
-                continue;                               /* (a synth's chain: 0 is its instrument, docs/M0-AUDIT.md 139) */
+                                                              && (!rack || (in.role != RL_MFX && in.role != RL_MOD && in.role != RL_MIX))) || (kit == 2 && in.role == RL_INS)
+                || (kit == 3 && in.role != RL_INS && in.role != RL_MOD))
+                continue;                               /* (a synth's chain: 0 is its instrument, docs/M0-AUDIT.md 139; an effects rack: what reaches its effects and modulators, 281) */
             fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD || in.role == RL_SRC ? 0 : in.role == RL_STRIP ? 1 : in.role == RL_LAY ? 3 : in.role == RL_MFX ? 4 : in.role == RL_MOD ? 5 : in.role == RL_MIX ? 6 : 2,
                     in.role == RL_SRC || in.role == RL_MIX ? 0 : in.at);
         } else
@@ -314,6 +407,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
     int i;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
+    if (m_track_colour_of(k, t) != t)                   /* its colour, where it is not its number's (548): a file without it is as it always was, and an older engine passes over it */
+        fprintf(f, ",\"col\":%d", m_track_colour_of(k, t));
     if (k->dname[0]) {                                  /* (a file without it is as it always was) */
         fprintf(f, ",\"dname\":");
         wstr(f, k->dname);
@@ -322,6 +417,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
         fprintf(f, ",\"ssrc\":%d,\"sroot\":%d,\"sscale\":%d", k->ssrc, k->sroot, k->sscale);
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->nomst ? m_route_first(k->outs) : 0, m_route_first(k->evs));    /* (the first of each, for files read by an older engine) */
+    if (k->bend || k->brange != 2)                      /* its pads' bend column and how far it bends, where they are not as a new track has them (793) */
+        fprintf(f, "\"bend\":%d,\"brange\":%d,", k->bend, k->brange);
     if (k->outs || k->evs)                              /* where its sound and notes go, a bit a track (docs/M0-AUDIT.md 136) */
         fprintf(f, "\"outs\":%u,\"nomst\":%d,\"evs\":%u,", (unsigned)k->outs, k->nomst, (unsigned)k->evs);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
@@ -354,17 +451,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
             }
         }
     }
-    fprintf(f, "\"items\":[");                         /* the arrangement: sixteenth, sixteenths, clip, sixteenths into the clip, for each item */
-    for (i = 0; i < k->na; i++)
-        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
-    fprintf(f, "],");
-    fprintf(f, "\"aview\":[%d,%d,%d,%d,%d,%d,%d],", k->alshow, k->alfold, k->alh[0], k->alh[1], k->alh[2], k->alh[3], k->alh[4]);      /* how its lanes show: which, folded, their heights */
-    if (k->napt) {                                      /* its lanes on the timeline: sixteenth, which of the mixer's, value for each point */
-        fprintf(f, "\"alane\":[");
-        for (i = 0; i < k->napt; i++)
-            fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].param, (double)k->apt[i].v);
-        fprintf(f, "],");
-    }
+    write_tl(f, &k->tl);
     fprintf(f, "\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
             k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
     for (i = 0; i < n; i++) {
@@ -389,8 +476,10 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 wstr(f, q->name);
                 fprintf(f, "%s\"i\":%d,\"speed\":%d,\"feel\":%d,\"dir\":%d,\"pages\":%d,\"la\":%d,\"len\":%d,", ",",
                         c, q->speed, q->feel, q->dir, q->pages, q->la, q->len);
+                if (q->lo)                              /* the loop's step on its first page: written only when not 0 (format 6, 531) */
+                    fprintf(f, "\"lo\":%d,", q->lo);
                 fprintf(f, "\"mode\":%d,\"lat\":%d,\"fol\":%d,\"after\":%d,", q->mode, q->lat, q->fol, q->after);
-                if (c >= FD_NC)                         /* an own clip: the session clip it was made from */
+                if (c >= FD_NC)                         /* an own clip: the session clip it was made from, 255 none (500) */
                     fprintf(f, "\"src\":%d,", q->src);      /* how it launches: always written, since a file without it is read as TOGGLE */
                 for (i = 0; i < FD_NLANE; i++)
                     if (q->lane[i].len || q->lane[i].speed || q->lane[i].dir)
@@ -403,6 +492,12 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 }
                 if (q->au)                              /* what an audio track plays of it: the sound's place and one, and the stretch */
                     fprintf(f, "\"au\":[%d,%.6g,%.6g],", q->au, (double)q->as, (double)q->ae);
+                if (q->lpon) {                          /* LOOP's values of its own (574); a build before this one plays it by the track's */
+                    fprintf(f, "\"lp\":[");
+                    for (i = 0; i < LP_NP; i++)
+                        fprintf(f, "%s%.6g", i ? "," : "", (double)q->lp[i]);
+                    fprintf(f, "],");
+                }
                 if (q->tn || q->tseed) {                /* what TUMBLE plays of it: its seed, then the notes in the polygon */
                     fprintf(f, "\"tum\":[%d", q->tseed);
                     for (i = 0; i < q->tn; i++)
@@ -469,7 +564,8 @@ static void write_json(FILE *f, const fd_project *p)
             }
         fprintf(f, "]}");
     }
-    fprintf(f, "]}\n");
+    fprintf(f, "]");
+    fprintf(f, "}\n");
 }
 
 /* What changed, as text for a client that holds the project already (cmd.h's fd_dirty): the pieces named, each whole,
@@ -499,16 +595,16 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
             }
         if (any)
             fprintf(f, "]");
-        for (t = 0, any = 0; t < FD_NT; t++)
-            if ((d->arr & (1u << t)) && !(d->track & (1u << t))) {
+        for (t = 0, any = 0; t < FD_NT + 3; t++)       /* (a strip's at t FD_NT + s: 515) */
+            if ((d->arr & (1u << t)) && !(t < FD_NT && (d->track & (1u << t)))) {
+                const fd_tline *k = t < FD_NT ? &p->t[t].tl : &p->stl[t - FD_NT];
                 int i;
                 fprintf(f, "%s{\"t\":%d,\"items\":[", any++ ? "," : ",\n\"arrs\":[", t);
-                for (i = 0; i < p->t[t].na; i++)
-                    fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)p->t[t].arr[i].at, p->t[t].arr[i].len, p->t[t].arr[i].clip, p->t[t].arr[i].off);
-                fprintf(f, "],\"alane\":[");
-                for (i = 0; i < p->t[t].napt; i++)
-                    fprintf(f, "%s%d,%d,%.4f", i ? "," : "", p->t[t].apt[i].pos, p->t[t].apt[i].param, (double)p->t[t].apt[i].v);
-                fprintf(f, "]}");
+                for (i = 0; i < k->na; i++)
+                    fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
+                fprintf(f, "],");
+                write_pts(f, k);                        /* (its lanes, folded or not, and their points: 516) */
+                fprintf(f, "}");
             }
         if (any)
             fprintf(f, "]");
@@ -538,6 +634,8 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
  * It is written beside the file and made to reach the disk before anything is renamed; the file that was there is
  * kept as project.json.bak, and only then does the new one take its name. Whatever the moment, one of the two is
  * whole: st_load reads the file, and the one before it if the file is missing or will not parse. */
+#define FD_FORMAT 6                     /* what write_json writes */
+static int g_text_fmt, g_file_fmt;      /* the format of the project last read; of the file the open project came from, 0: not known, or this build's own */
 static int g_file_ok;                   /* the project's own file is whole: it was read, or written, in this run */
 int st_save(const fd_project *p)
 {
@@ -558,11 +656,28 @@ int st_save(const fd_project *p)
     }
     if (fclose(f) != 0)
         return 0;
+    if (g_file_ok && g_file_fmt > 0 && g_file_fmt < FD_FORMAT) {       /* made by an earlier version: that file is kept, once, for going back to it (599) */
+        char old[470];
+        snprintf(old, sizeof old, "%s.format%d", path, g_file_fmt);
+        if (access(old, F_OK) != 0 && link(path, old) == 0)
+            fd_host_log("project: the file as the earlier version left it is kept beside it, as project.json.format and its number");
+    }
     if (g_file_ok)
         rename(path, bak);                              /* the one before, if it is known to be whole: a spoiled file is not put over a good one */
+    else if (access(path, F_OK) == 0) {                 /* a file that would not open, spoiled or made by a later version: put aside under a name of its own, not written over (596) */
+        char aside[460];
+        int i;
+        for (i = 1; i < 100; i++) {
+            snprintf(aside, sizeof aside, "%s.unread%d", path, i);
+            if (access(aside, F_OK) != 0)
+                break;
+        }
+        if (rename(path, aside) == 0)
+            fd_host_log("project: the file that would not open is kept beside it, as project.json.unread");
+    }
     if (rename(tmp, path) != 0)
         return 0;
-    g_file_ok = 1;
+    g_file_ok = 1, g_file_fmt = FD_FORMAT;
     if ((dir = open(so_dir(), O_RDONLY)) >= 0) {        /* and the two new names with it */
         fsync(dir);
         close(dir);
@@ -590,12 +705,29 @@ char *st_to_text(const fd_project *p, size_t *n)
  * own, or one of its further layers'); else the effect at that place, or FD_PLACE_MFX more: the MIDI effect at that place. From malloc. 0: there is nothing there to save */
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n)
 {
-    const fd_track *k = &p->t[t];
+    const fd_track *k = &p->t[t < FD_NT ? t : 0];        /* (t FD_NT + s: a strip's effect at that place, as a track's effect is: 264) */
     fd_inst in[FD_NINST];
     const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
     char *b = 0;
     FILE *f;
     int i;
+    if (t >= FD_NT) {
+        for (i = 0; i < cnt && !((in[i].role == RL_FX || in[i].role == RL_SFX) && place-- == 0); i++)
+            ;
+        if (i == cnt || !(f = open_memstream(&b, n)))
+            return 0;
+        fprintf(f, "{\"feverdream-preset\":1,\"dw\":1,\"name\":");
+        wstr(f, name);
+        fprintf(f, ",\"device\":");
+        in[i].role = RL_INS, in[i].at = 0;              /* (an effect is the same device on a track or a strip: written as a track's) */
+        write_dev(f, &in[i], 0, -1, 0);
+        fprintf(f, "}");
+        if (fclose(f) != 0) {
+            free(b);
+            return 0;
+        }
+        return b;
+    }
     for (i = 0; i < cnt; i++) {
         const fd_inst *q = &in[i];
         if (place >= FD_PLACE_MOD ? q->role == RL_MOD && q->at == place - FD_PLACE_MOD : place >= FD_PLACE_MFX ? q->role == RL_MFX && q->at == place - FD_PLACE_MFX : place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? (q->role == RL_PAD || q->role == RL_LAY) && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
@@ -603,7 +735,7 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     }
     if (i == cnt || !(f = open_memstream(&b, n)))
         return 0;
-    fprintf(f, "{\"feverdream-preset\":1,\"name\":");
+    fprintf(f, "{\"feverdream-preset\":1,\"dw\":1,\"name\":");     /* (dw: MIX is DRY/WET, 233) */
     wstr(f, name);
     fprintf(f, ",\"device\":");
     if (in[i].role == RL_LAY)                           /* (a layer's device kept by itself is a pad's device: it goes on any pad, or as any pad's layer) */
@@ -641,7 +773,7 @@ char *st_fx_preset_text(int kind, int i, size_t *n)
         return 0;
     memset(&in, 0, sizeof in);
     in.ty = ty, in.role = RL_INS, in.on = 1, in.p = v, in.np = FD_INSP;
-    fprintf(f, "{\"feverdream-preset\":1,\"name\":");
+    fprintf(f, "{\"feverdream-preset\":1,\"dw\":1,\"name\":");     /* (dw: MIX is DRY/WET, 233) */
     wstr(f, dev_fx_preset_name(kind, i));
     fprintf(f, ",\"device\":");
     write_dev(f, &in, 0, -1, 0);
@@ -686,8 +818,72 @@ static char *synth_chain_text(const fd_project *p, int t, const char *name, size
 /* A kit's text: kit track t's pads with their layers and each pad's routing; with chain, the track's effects as well,
  * marked "chain" (docs/M0-AUDIT.md 138: a kit is the drum rack alone, as Live's is; a chain is the rack and what comes
  * after it). On a synth track, with chain, the synth's chain (139). 0: it is neither */
+/* An effects rack (docs/M0-AUDIT.md 281): a track's rack's text, "chain":1,"rack":1, with no instrument and the mark "effects":1. It
+ * holds the effects of track or strip t, in order, with their values, data and switches, and its macros, modulators and what
+ * reaches its effects and modulators: never its instrument, MIDI effects or mix. A strip's is written as a track's */
+/* A return's or the master's effects rack is written as a track of its effects alone, in a scratch project of its own (a
+ * project is ten megabytes: making one took 12 to 25 ms on the Move, four to nine blocks). The host makes it ready before it
+ * takes the lock (st_fx_rack_prep), copies the strip into it under the lock (st_fx_rack_take: a few kilobytes), and writes the
+ * text after (st_fx_rack_from), so the sound never waits on it (BETA-18-REVIEW B4, 294) */
+fd_project *st_fx_rack_prep(void)
+{
+    fd_project *tmp = malloc(sizeof *tmp);
+    if (tmp) {
+        m_project_init(tmp);
+        m_track_init(&tmp->t[0], 0, TY_SYNTH);
+    }
+    return tmp;
+}
+void st_fx_rack_take(fd_project *tmp, const fd_project *p, int s) { m_sx_as_track((fd_project *)p, s % 3, &tmp->t[0]); }
+static char *rack_text_of(const fd_project *q, int tt, const char *name, size_t *n);
+char *st_fx_rack_from(fd_project *tmp, const char *name, size_t *n)
+{
+    char *b = tmp ? rack_text_of(tmp, 0, name, n) : 0;
+    free(tmp);
+    return b;
+}
+static char *fx_rack_text(const fd_project *p, int t, const char *name, size_t *n)
+{
+    fd_project *tmp;
+    if (t < FD_NT)
+        return rack_text_of(p, t, name, n);
+    if (t >= FD_NT + 3 || !(tmp = st_fx_rack_prep()))   /* a return or the master: as a track of its effects alone */
+        return 0;
+    st_fx_rack_take(tmp, p, t - FD_NT);
+    return st_fx_rack_from(tmp, name, n);
+}
+static char *rack_text_of(const fd_project *q, int tt, const char *name, size_t *n)
+{
+    fd_inst in[FD_NINST];
+    char *b = 0;
+    FILE *f;
+    int i, cnt, first = 1;
+    cnt = r_list((fd_project *)q, tt, in, FD_NINST);
+    for (i = 0; i < cnt && in[i].role != RL_INS; i++)
+        ;
+    if (i == cnt || !(f = open_memstream(&b, n)))       /* (no effect: nothing to keep) */
+        return 0;
+    fprintf(f, "{\"feverdream-kit\":1,\"dw\":1,\"chain\":1,\"rack\":1,\"effects\":1,\"name\":");
+    wstr(f, name);
+    fprintf(f, ",\"devices\":[");
+    for (i = 0; i < cnt; i++)
+        if (in[i].role == RL_INS || in[i].role == RL_MOD) {
+            fprintf(f, "%s\n", first ? "" : ","), first = 0;
+            write_dev(f, &in[i], 0, -1, &q->t[tt]);
+        }
+    fprintf(f, "],");
+    write_maps(f, q, tt, 3);
+    fprintf(f, "\"end\":1}");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
 char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int chain)
 {
+    if (chain == 3)                                     /* 3: an effects rack, of a track or a strip (281) */
+        return fx_rack_text(p, t, name, n);
     const fd_track *k = &p->t[t];
     fd_inst in[FD_NINST];
     const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
@@ -698,7 +894,7 @@ char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int c
         return synth_chain_text(p, t, name, n);
     if (k->type != TY_KIT || !(f = open_memstream(&b, n)))
         return 0;
-    fprintf(f, "{\"feverdream-kit\":1,%s\"name\":", chain ? "\"chain\":1,\"rack\":1," : "");     /* (a chain is a rack since docs/DEVICES-PLAN.md 1.3) */
+    fprintf(f, "{\"feverdream-kit\":1,\"dw\":1,%s\"name\":", chain ? "\"chain\":1,\"rack\":1," : "");     /* (dw: 233) */     /* (a chain is a rack since docs/DEVICES-PLAN.md 1.3) */
     wstr(f, name);
     fprintf(f, ",\"devices\":[");
     for (i = 0; i < cnt; i++) {
@@ -972,6 +1168,10 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
     const int ecf = ty->type >= DT_ECF && ty->type < DT_ECF + ECF_N && jnum(d, "ver", 1) < 2 ? ty->type - DT_ECF : -1;
     int mixed = 0;
     const jn *c;
+    if (ty->type == DT_REVERB_INS && v1 && cap >= RVB_NP) {        /* a REVERB from before its rooms: CLASSIC, and what the file leaves out as it came then (780) */
+        out[RVB_SIZE] = 0.5f, out[RVB_DECAY] = 0.6f, out[RVB_DAMP] = 0.5f, out[RVB_PRE] = 0.1f, out[RVB_WET] = 0.125f;
+        m_reverb_old(out);
+    }
     for (c = jget(d, "p") ? jget(d, "p")->child : 0; c; c = c->next) {
         const int id = c->klen > 0 && c->klen < 4 ? atoi(c->key) : -1;
         const fd_param *q = id >= 0 ? dev_param(ty->dev, id) : 0;
@@ -1243,7 +1443,7 @@ static void retire_refs(fd_project *p, int kit)
 }
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
-static void read_maps(const jn *tk, fd_track *k, int kit);
+static void read_maps(const jn *tk, fd_mm *k, int kit);
 static int read_blob(const jn *d, const fd_devtype *ty, int16_t *b);
 static void read_devices(fd_project *p, int t, const jn *list)
 {
@@ -1263,7 +1463,32 @@ static void read_devices(fd_project *p, int t, const jn *list)
             attic_add(p, t < 0 ? 255 : t, d);
             continue;
         }
+        if (!k && !strcmp(role, "smod") && ty->category == CAT_MOD && at >= 0 && at < 3 * FD_NMOD) {     /* a strip's modulator (part 37; 248), read as a track's */
+            fd_mm *mm = &p->sxm[at / FD_NMOD];
+            const int i = at % FD_NMOD;
+            mm_mod_set(mm, i, ty->kind);
+            read_values(d, ty, mm->modp[i], FD_INSP);
+            mm->id_mod[i] = id;
+            mm->modoff = (uint8_t)(on ? mm->modoff & ~(1u << i) : mm->modoff | (1u << i));
+            continue;
+        }
         if (!k) {
+            if ((at == 0 || at == 1) && !strcmp(role, "fx") && !on)
+                p->xoff = (uint16_t)(p->xoff | 1u << (at * 4));      /* a return's first place switched off (docs/M0-AUDIT.md 227) */
+            if (!strcmp(role, "sfx") && ty->category == CAT_FX && ty->kind > IN_NONE && at >= 0 && at < 12 && at != 0 && at != 4) {
+                /* a strip's further place (docs/M0-AUDIT.md 227): a return's second to fourth, the master's four */
+                const int s = at / 4, i = at % 4;
+                p->xk[s][i] = (uint8_t)ty->kind, p->xid[s][i] = id;
+                memset(p->xp[s][i], 0, sizeof p->xp[s][i]);
+                dev_defaults(ty->dev, p->xp[s][i], FD_INSP);
+                read_values(d, ty, p->xp[s][i], FD_INSP);
+                memset(p->xblob[s][i], 0, sizeof p->xblob[s][i]);
+                x_blob_init(ty->kind, p->xblob[s][i]);  /* (its data beside its values, as a track's: EQ 8's bands, SCOPE's; 232) */
+                read_blob(d, ty, p->xblob[s][i]);
+                if (!on)
+                    p->xoff = (uint16_t)(p->xoff | 1u << at);
+                continue;
+            }
             if (!strcmp(role, "fx") && ty->category == CAT_FX && g_fmt >= 3 && (at == 0 || at == 1) && ty->kind > IN_NONE) {
                 /* a chain's kind of effect on a return (core.h, ret_ins): its own device, with its own row of values */
                 p->ret_ins[at] = (uint8_t)ty->kind, p->id_fx[at] = id;
@@ -1275,6 +1500,9 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 }
                 dev_defaults(ty->dev, p->retp[at], FD_INSP);   /* (a value the file does not have, as a new one has it: one added since, at its neutral) */
                 read_values(d, ty, p->retp[at], FD_INSP);
+                memset(p->xblob[at][0], 0, sizeof p->xblob[at][0]);
+                x_blob_init(ty->kind, p->xblob[at][0]);
+                read_blob(d, ty, p->xblob[at][0]);
                 moved_note(id, ty, d, -1, at);
                 continue;
             }
@@ -1286,7 +1514,7 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 read_values(d, ty, p->fx, FX_NP);       /* the chorus's values too: its sends become choruses with them */
                 if (at != 2)
                     p->id_fx[at] = id;
-            } else if ((at == 0 || at == 1) && ty->kind <= 2 && (at == 0 || p->ret[0] != ty->kind || p->ret_ins[0])) {
+            } else if ((at == 0 || at == 1) && ty->kind <= 2) {     /* (both returns may hold the same kind since part 35: B's is not judged by A's, review 12) */
                 p->ret[at] = (uint8_t)ty->kind, p->ret_ins[at] = 0, p->id_fx[at] = id;
                 read_values(d, ty, p->fx, FX_NP);
             } else if (at == 3 && ty->type == DT_MASTER)
@@ -1455,16 +1683,32 @@ static void migrate_returns(fd_project *p)
 /* every step's lock held to what its value can be, as a value turned by hand is (review A3): a file written by hand,
  * or by another program, could lock a choice at ten million, and an engine reading a table by it would read past
  * its end. A lock whose device is gone is kept as it is: it plays nothing */
+static void mute_locks_drop(fd_clip *q, uint32_t mix, int param)     /* a mute lock in an old file: dropped (the owner, 265: a mute is only an arranger lane) */
+{
+    int i, n = 0;
+    for (i = 0; i < q->nl && i < FD_NL; i++)
+        if (!(q->l[i].inst == mix && q->l[i].param == param))
+            q->l[n++] = q->l[i];
+    q->nl = (uint16_t)n;
+}
 static void locks_fix(fd_project *p)
 {
     int t, c, i;
+    for (t = 0; t < FD_NT; t++)
+        for (c = 0; c < FD_NCA; c++)
+            if (p->t[t].id_mix)
+                mute_locks_drop(&p->t[t].clip[c], p->t[t].id_mix, MX_LMUTE);
+    for (t = 0; t < 2; t++)
+        for (c = 0; c < FD_NC; c++)
+            mute_locks_drop(&p->sclip[t][c], SX_MIX_INST(t), 3);
     for (t = 0; t < FD_NT; t++)
         for (c = 0; c < FD_NCA; c++) {
             fd_clip *q = &p->t[t].clip[c];
             for (i = 0; i < q->nl && i < FD_NL; i++) {
                 fd_lock *l = &q->l[i];
                 fd_inst in;
-                const fd_param *pr = l->inst && r_find(p, t, l->inst, &in) && in.ty && in.ty->dev ? dev_param(in.ty->dev, l->param) : 0;
+                const fd_param *pr = l->inst && l->inst == p->t[t].id_mix && l->param == MX_BEND ? &M_BEND_LANE
+                    : l->inst && r_find(p, t, l->inst, &in) && in.ty && in.ty->dev ? dev_param(in.ty->dev, l->param) : 0;
                 float v = l->v;
                 if (!pr) {
                     if (!(v == v) || v > 1e6f || v < -1e6f)
@@ -1480,10 +1724,33 @@ static void locks_fix(fd_project *p)
                 l->v = v;
             }
         }
+    for (t = 0; t < 3; t++)                             /* the strips' clips, as the tracks' (review 11): a lock on a value its device has not is left as a number */
+        for (c = 0; c < FD_NC; c++) {
+            fd_clip *q = &p->sclip[t][c];
+            for (i = 0; i < q->nl && i < FD_NL; i++) {
+                const fd_param *pr = m_sx_param(p, t, q->l[i].inst, q->l[i].param);
+                if (pr)
+                    q->l[i].v = m_lock_clamp(pr, q->l[i].v);
+                else if (!(q->l[i].v == q->l[i].v) || q->l[i].v > 1e6f || q->l[i].v < -1e6f)
+                    q->l[i].v = 0;
+            }
+        }
 }
 /* A mapping read from a file is held to what one made here may be (review B6): a source that is there, a device on
  * the track, a value that turns smoothly, no two of a kind on one value, no more than four modulators on one. What
  * fails is left out, as a mapping onto a device taken away is. */
+/* .. and a lane that plays by itself of a value that works on its own steps only: a step's again (m_own_steps, 751) */
+static void lmodes_fix(fd_project *p)
+{
+    int t, c, i;
+    for (t = 0; t < FD_NT; t++)
+        for (c = 0; c < FD_NCA; c++) {
+            fd_clip *q = &p->t[t].clip[c];
+            for (i = q->nlm - 1; i >= 0; i--)
+                if (m_own_steps(p, t, q->lm[i].inst, q->lm[i].param))
+                    m_lmode_set(q, q->lm[i].inst, q->lm[i].param, LANE_TRIG);
+        }
+}
 static void maps_fix(fd_project *p)
 {
     int t, i, j;
@@ -1528,11 +1795,179 @@ static void mod_ids_fix(fd_project *p)
                         k->clip[c].l[i].inst = k->id_mod[s];
         }
 }
+/* a clip as the file has it, a track's or a strip's (one reader for both: docs/M0-AUDIT.md 242) */
+static void read_clip(const jn *x, fd_clip *c, int fmt)
+{
+    const jn *y;
+    double v[16];
+    m_clip_init(c);
+    jstr(x, "name", c->name, sizeof c->name);
+    c->used = 1;
+    c->speed = (uint8_t)jnum(x, "speed", 5) & 7, c->feel = (uint8_t)jnum(x, "feel", 0) & 1;
+    c->dir = (uint8_t)jnum(x, "dir", 0) % DIR_N;
+    {                                           /* how it launches; a clip from before it: TOGGLE, what a press did then (docs/mockups/session/NOTES.md, answer 1) */
+        const int mo = (int)jnum(x, "mode", CM_TOGGLE), la = (int)jnum(x, "lat", CL_PROJ), fo = (int)jnum(x, "fol", CF_NONE), af = (int)jnum(x, "after", 1);
+        c->mode = (uint8_t)(mo >= 0 && mo < CM_N ? mo : CM_TOGGLE), c->lat = (uint8_t)(la >= 0 && la < CL_N ? la : CL_PROJ);
+        c->fol = (uint8_t)(fo >= 0 && fo < CF_N ? fo : CF_NONE), c->after = (uint8_t)(af < 1 ? 1 : af > 64 ? 64 : af);
+        {                                       /* the session clip an own clip was made from; 255 none (its session clip gone: 500) */
+            const int sr = (int)jnum(x, "src", 0);
+            c->src = (uint8_t)(sr == 255 ? 255 : (sr < 0 ? 0 : sr) % FD_NC);
+        }
+    }
+    {                                           /* (its sound first: an audio clip's length is its stretch, kept whole, its loop's page brought down: 468) */
+        double av[3];
+        if (jarr(jget(x, "au"), av, 3) == 3) {
+            c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
+            c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
+            c->ae = (float)(av[2] <= c->as ? 1 : av[2] > FD_AE_MAX ? FD_AE_MAX : av[2]);
+        }
+    }
+    {
+        double lv[LP_NP];
+        int i2;
+        if (jarr(jget(x, "lp"), lv, LP_NP) == LP_NP) {
+            for (i2 = 0; i2 < LP_NP; i2++) {
+                const fd_param *q2 = dev_param(dev_loop(), i2);
+                const double lo = q2->kind == K_CONT ? 0 : q2->min, hi = q2->kind == K_CONT ? 1 : q2->max;
+                c->lp[i2] = (float)(!(lv[i2] == lv[i2]) ? lo : lv[i2] < lo ? lo : lv[i2] > hi ? hi : lv[i2]);
+            }
+            c->lpon = 1;
+        }
+    }
+    c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);
+    if (c->la >= FD_NPAGE) c->la = 0;
+    c->lo = (uint8_t)(c->au ? 0 : jnum(x, "lo", 0) < 0 || jnum(x, "lo", 0) > 15 ? 0 : jnum(x, "lo", 0));     /* (format 6; a format 5 file's: 0, 531) */
+    if (c->len < 1 || c->len > (c->au ? FD_NS : FD_NS - m_clip_start(c))) c->len = 16;     /* (a valid clip is within either way: only one past the bound reads otherwise) */
+    if (c->pages < 1 || c->pages > FD_NPAGE) c->pages = 1;
+    m_clip_bound(c);                            /* (the one guard: for an audio clip its loop's page comes down, 462) */
+    {
+        double lv[FD_NLANE * 3];
+        const int ln = jarr(jget(x, "lanes"), lv, FD_NLANE * 3);
+        int li;
+        for (li = 0; li + 2 < ln; li += 3) {
+            fd_lane *q = &c->lane[li / 3];
+            q->len = (uint8_t)(lv[li] < 0 || lv[li] > FD_LANE_MAX ? 0 : lv[li]);
+            q->speed = (uint8_t)(lv[li + 1] < 0 || lv[li + 1] > FD_NSPEED ? 0 : lv[li + 1]);
+            q->dir = (uint8_t)(lv[li + 2] < 0 || lv[li + 2] > DIR_N ? 0 : lv[li + 2]);
+        }
+    }
+    {
+        double tv[1 + FD_NBALL];
+        const int tc = jarr(jget(x, "tum"), tv, 1 + FD_NBALL);
+        int ti;
+        if (tc > 0)
+            c->tseed = (uint16_t)(tv[0] < 0 ? 0 : tv[0] > 65535 ? 65535 : tv[0]);
+        for (ti = 1; ti < tc; ti++)
+            c->tp[c->tn++] = (uint8_t)tv[ti] & 127;
+    }
+    {
+        double fv[FD_NFN * 3];
+        const int fc = jarr(jget(x, "fns"), fv, FD_NFN * 3);
+        int fi;
+        for (fi = 0; fi + 2 < fc; fi += 3) {
+            const int at = m_fn_add(c, (int)fv[fi]);
+            if (at >= 0)
+                c->fn[at].off = fv[fi + 1] != 0, m_fn_set(c, at, (int)fv[fi + 2]);
+        }
+    }
+    for (y = jget(x, "notes") ? jget(x, "notes")->child : 0; y; y = y->next)
+        if (jarr(y, v, 5) == 5 && c->nn < FD_NN && v[0] >= 0 && v[0] < FD_NS) {
+            fd_note *q = &c->n[c->nn++];
+            double w[8];
+            q->step = (uint8_t)v[0], q->micro = (int8_t)v[1], q->pitch = (uint8_t)v[2] & 127;
+            q->vel = (uint8_t)v[3], q->len = (uint16_t)(v[4] < 1 ? 1 : v[4]);
+            if (jarr(y, w, 8) == 8) {               /* its own chance, condition and ratchet */
+                const int ch = (int)w[5], rt = (int)w[7];
+                q->nch = (uint8_t)(100 - (ch < 1 ? 1 : ch > 100 ? 100 : ch)), q->cond = (uint8_t)((int)w[6] % FD_NCOND), q->nrt = (uint8_t)((rt < 1 ? 1 : rt > 8 ? 8 : rt) - 1);
+            } else
+                q->nrt = 255;                       /* (none written: its step's, once the steps are read) */
+        }
+    for (y = jget(x, "trigs") ? jget(x, "trigs")->child : 0; y; y = y->next)
+        if (jarr(y, v, 7) == 7 && v[0] >= 0 && v[0] < FD_NS) {
+            fd_trig *g = &c->t[(int)v[0]];
+            g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
+            g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
+        }
+    {                                           /* a note with no values of its own written takes its step's: an old project plays as it did */
+        int ni;
+        for (ni = 0; ni < c->nn; ni++)
+            if (c->n[ni].nrt == 255) {
+                const fd_trig *g = &c->t[c->n[ni].step];
+                c->n[ni].nch = (uint8_t)(100 - g->chance), c->n[ni].cond = g->cond, c->n[ni].nrt = (uint8_t)(g->ratch - 1);
+            }
+        }
+    for (y = jget(x, "ghosts") ? jget(x, "ghosts")->child : 0; y; y = y->next)
+        if (jarr(y, v, 4) == 4 && v[0] >= 0 && v[0] < FD_NS) {
+            fd_trig *g = &c->t[(int)v[0]];
+            g->gvel = (uint8_t)(v[1] < 0 ? 0 : v[1] > 127 ? 127 : v[1]), g->glen = (uint16_t)(v[2] < 0 ? 0 : v[2] > FD_NS * FD_SUB ? FD_NS * FD_SUB : v[2]);
+            g->gmicro = (int8_t)(v[3] < -23 ? -23 : v[3] > 23 ? 23 : v[3]);
+        }
+    for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
+        const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */
+        if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NSYNV) {
+            c->l[c->nl].step = (uint8_t)v[0], c->l[c->nl].param = (uint8_t)v[pi], c->l[c->nl].v = (float)v[pi + 1];
+            c->l[c->nl].inst = fmt == 1 || v[1] < 0 ? 0 : (uint32_t)v[1];
+            c->nl++;
+        }
+    }
+    for (y = jget(x, "lmodes") ? jget(x, "lmodes")->child : 0; y; y = y->next)
+        if (jarr(y, v, 3) == 3 && v[0] > 0 && v[1] >= 0 && v[1] < 256 && v[2] > 0 && v[2] < LANE_NWAY)
+            m_lmode_set(c, (uint32_t)v[0], (int)v[1], (int)v[2]);
+}
+/* a timeline's items, lanes and their view, as write_tl writes them: a track's, or a strip's (515) */
+static void read_tl(const jn *tk, fd_tline *k)
+{
+    const int ah = (int)jnum(tk, "ah", 0);
+    k->ah = (uint16_t)(ah <= 0 ? 0 : ah < FD_ARH_MIN ? FD_ARH_MIN : ah > FD_ALH_MAX ? FD_ALH_MAX : ah);      /* (550) */
+    {                                               /* the arrangement: in sixteenths; a file before, in bars */
+        double av[FD_NARR * 4];
+        int ai, an;
+        k->na = 0;
+        if (jget(tk, "items"))
+            for (an = jarr(jget(tk, "items"), av, FD_NARR * 4), ai = 0; ai + 3 < an; ai += 4)
+                m_arr_lay(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2], (int)av[ai + 3]);
+        else
+            for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
+                m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
+    }
+    if (jget(tk, "alanes")) {                           /* its lanes and their points (format 5, 516) */
+        static double lv[FD_NAL * 4], pv[FD_NAPT * 3];
+        const int ln = jarr(jget(tk, "alanes"), lv, FD_NAL * 4), pn = jarr(jget(tk, "apts"), pv, FD_NAPT * 3);
+        int li, pi, w;
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(jnum(tk, "alfold", 0) != 0);
+        for (li = 0; li + 3 < ln; li += 4)
+            if ((w = m_al_add(k, (uint32_t)lv[li], (int)lv[li + 1])) >= 0)
+                k->al[w].show = (uint8_t)(lv[li + 2] != 0), k->al[w].h = (uint16_t)(lv[li + 3] < FD_ALH_MIN ? FD_ALH_MIN : lv[li + 3] > FD_ALH_MAX ? FD_ALH_MAX : lv[li + 3]);
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        return;
+    }
+    {   /* a file before (format 4): its mixer's five lanes, shown by a bit each, their heights, and points by the mixer's value: a lane each that
+         * shows or has points, in the mixer's order */
+        static double pv[512 * 3];
+        double vv[7];
+        const int pn = jarr(jget(tk, "alane"), pv, 512 * 3), view = jarr(jget(tk, "aview"), vv, 7) == 7;
+        int pi, vi, has[MX_LMUTE + 1] = { 0 };
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(view && vv[1] != 0);
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                has[(int)pv[pi + 1]] = 1;
+        for (vi = 0; vi <= MX_LMUTE; vi++)
+            if (has[vi] || (view && ((int)vv[0] >> vi & 1))) {
+                const int w = m_al_add(k, 0, vi);
+                k->al[w].show = (uint8_t)(view ? (int)vv[0] >> vi & 1 : 1);
+                k->al[w].h = (uint16_t)(!view || vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
+            }
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                m_apt_set(k, (int)pv[pi], m_al_find(k, 0, (int)pv[pi + 1]), (float)pv[pi + 2]);
+    }
+}
 static int parse(fd_project *p, char *text, long sz)
 {
-    const jn *root, *tk, *x, *y;
+    const jn *root, *tk, *x;
     double v[40];
-    int t = 0, i, n, fmt;
+    int t = 0, i, n, fmt, raw;
     g_cap = (int)(sz / 2) + 64, g_np = 0;
     if (!(g_pool = malloc(sizeof(jn) * (size_t)g_cap))) {
         free(text);
@@ -1541,13 +1976,24 @@ static int parse(fd_project *p, char *text, long sz)
     g_p = text;
     root = jval();
     fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
-    if (fmt < 1 || fmt > 3) {
+#ifndef FD_NO_FS
+    g_text_fmt = fmt;
+#endif
+    if (fmt < 1 || fmt > 6) {
         free(g_pool), free(text);
         return 0;
     }
+    raw = fmt;
+    if (fmt >= 4)                                       /* (5: format 4 with the strips' timelines, read where they are: 515; 6: format 5 with a loop's step, "lo", 531) */
+                                                        /* (4: format 3 brought over to DRY/WET, review: a build before it refuses it, so cannot write it back
+                                                           without the mark and have it brought over again) */
+        fmt = 3;
     g_lost = 0, g_top = 0, g_fmt = fmt, g_notes = 0, g_nret = 0;
     memset(g_s3, 0, sizeof g_s3);
     m_project_init(p);
+    p->ret_ins[0] = p->ret_ins[1] = 0, p->ret[0] = 0, p->ret[1] = 1;     /* (the returns as a file from before DRY/WET has them, until it says: 233) */
+    memset(p->retp, 0, sizeof p->retp), memset(p->xblob, 0, sizeof p->xblob);
+    p->rlv[0] = p->rlv[1] = 0.8f;
     memset(p->id_fx, 0, sizeof p->id_fx);                /* the file's own ids, or new ones when all is read */
     p->next_id = (uint32_t)jnum(root, "nextid", 1);
     jstr(root, "name", p->name, sizeof p->name);
@@ -1587,6 +2033,29 @@ static int parse(fd_project *p, char *text, long sz)
             p->fx[fi] = (float)fv[fi];
     } else
         read_devices(p, -1, jget(root, "devices"));
+    {   /* the returns' level, pan, mute and an empty first place (docs/M0-AUDIT.md 227); a file without them: at unity */
+        double sv[6] = { 0.8, 0.8, 0.5, 0.5, 0, 0 };
+        jarr(jget(root, "strips"), sv, 6);
+        p->rlv[0] = (float)sv[0], p->rlv[1] = (float)sv[1], p->rpn[0] = (float)sv[2], p->rpn[1] = (float)sv[3];
+        p->rmute = (uint8_t)((int)sv[4] & 3), p->rnone = (uint8_t)((int)sv[5] & 3);
+        for (i = 0; i < 2; i++)                         /* (a return emptied has no further places: they are packed) */
+            if (p->rnone >> i & 1)
+                memset(p->xk[i], 0, sizeof p->xk[i]);
+        {   /* packed: a place after an empty one is moved up */
+            int s2, a2, b2;
+            for (s2 = 0; s2 < 3; s2++)
+                for (a2 = b2 = s2 < 2 ? 1 : 0; a2 < FD_NINS; a2++)
+                    if (p->xk[s2][a2]) {
+                        if (a2 != b2) {                 /* (its data beside its values and its off bit with it, review 12) */
+                            const unsigned fa = 1u << (s2 * 4 + a2), fb = 1u << (s2 * 4 + b2);
+                            p->xk[s2][b2] = p->xk[s2][a2], p->xid[s2][b2] = p->xid[s2][a2], memcpy(p->xp[s2][b2], p->xp[s2][a2], sizeof p->xp[s2][b2]), p->xk[s2][a2] = 0, p->xid[s2][a2] = 0;
+                            memcpy(p->xblob[s2][b2], p->xblob[s2][a2], sizeof p->xblob[s2][b2]), memset(p->xblob[s2][a2], 0, sizeof p->xblob[s2][a2]);
+                            p->xoff = (uint16_t)((p->xoff & ~(fa | fb)) | (p->xoff & fa ? fb : 0));
+                        }
+                        b2++;
+                    }
+        }
+    }
     if (p->bpm < 40 || p->bpm > 240)
         p->bpm = 120;
     for (tk = jget(root, "tracks") ? jget(root, "tracks")->child : 0; tk && t < FD_NT; tk = tk->next, t++) {
@@ -1596,7 +2065,9 @@ static int parse(fd_project *p, char *text, long sz)
             k->clip[i].used = 0;
         jstr(tk, "name", k->name, sizeof k->name);
         jstr(tk, "dname", k->dname, sizeof k->dname);
+        i = (int)jnum(tk, "col", -1), k->col = (uint8_t)(i >= 0 && i < FD_NTCOL && i != t ? 1 + i : 0);      /* (548) */
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
+        k->bend = jnum(tk, "bend", 0) != 0, i = (int)jnum(tk, "brange", 2), k->brange = (uint8_t)(i < 1 ? 1 : i <= 12 ? i : FD_BEND_TOP);      /* (793) */
         k->ssrc = (uint8_t)jnum(tk, "ssrc", 0) % SS_N, k->sroot = (uint8_t)jnum(tk, "sroot", 0) % 12, k->sscale = (uint8_t)jnum(tk, "sscale", 0) % FD_NSCALE;
         if (fmt == 1) {
             k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
@@ -1604,27 +2075,7 @@ static int parse(fd_project *p, char *text, long sz)
         }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
         k->pmute = (uint32_t)jnum(tk, "pmute", 0), k->psolo = (uint32_t)jnum(tk, "psolo", 0);
-        read_maps(tk, k, 0);
-        if (k->type == TY_SYNTH && k->engine == EN_ELASTI) {
-            const jn *cn = jget(tk, "cuts") ? jget(tk, "cuts")->child : 0;
-            int ci;
-            memset(k->cut, 0, sizeof k->cut);
-            for (ci = 0; cn && ci < FD_NCUT; cn = cn->next, ci++)
-                k->cut[ci] = cn->type == 'n' && cn->num > 0 && cn->num < 1 ? (float)cn->num : 0;
-        }
-        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {
-            const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
-            int si, sk, sj;
-            for (si = 0; sn && si < 16; sn = sn->next, si++)
-                if (sn->type == 's') {
-                    for (sj = 0, sk = 0; sj < sn->slen && sk < (int)sizeof k->slot[si].path - 1; sj++) {
-                        if (sn->str[sj] == '\\' && sj + 1 < sn->slen)
-                            sj++;
-                        k->slot[si].path[sk++] = sn->str[sj];
-                    }
-                    k->slot[si].path[sk] = 0;
-                }
-        }
+        read_maps(tk, &k->mm, 0);
         if (jnum(tk, "outs", -1) >= 0) {                /* where its sound and notes go, a bit a track (docs/M0-AUDIT.md 136) */
             k->outs = (uint8_t)jnum(tk, "outs", 0), k->nomst = jnum(tk, "nomst", 0) != 0, k->evs = (uint8_t)jnum(tk, "evs", 0);
         } else {                                        /* a file from before: one place each */
@@ -1650,7 +2101,7 @@ static int parse(fd_project *p, char *text, long sz)
         k->ain = (uint8_t)(k->mon == MON_IN && k->afrom <= 2 ? k->afrom + 1 : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & (FD_NPAD - 1), k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->lay_sel = (uint8_t)jnum(tk, "laysel", 0) % FD_NLAY;     /* (m_lay_fix, once the devices are read, keeps it among the layers the pad has) */
-        k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % (7 + FD_NMFX + FD_NMOD);
+        k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % (FD_DEV_MACROS + 1);
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
             k->deftrig.chance = (uint8_t)v[0], k->deftrig.cond = (uint8_t)v[1], k->deftrig.ratch = (uint8_t)v[2],
@@ -1672,40 +2123,28 @@ static int parse(fd_project *p, char *text, long sz)
         } else
             read_devices(p, t, jget(tk, "devices")), m_lay_fix(k);
         m_insert_pack(k), m_mfx_pack(k), m_mod_pack(k);
-        {                                               /* the arrangement: in sixteenths; a file before, in bars */
-            double av[FD_NARR * 4];
-            int ai, an;
-            k->na = 0;
-            if (jget(tk, "items"))
-                for (an = jarr(jget(tk, "items"), av, FD_NARR * 4), ai = 0; ai + 3 < an; ai += 4)
-                    m_arr_lay(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2], (int)av[ai + 3]);
-            else
-                for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
-                    m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
+        if (k->type == TY_SYNTH && k->engine == EN_ELASTI) {     /* an ELASTICAT's slices moved by hand (116): read once its instrument is, so it is
+                                                           known to be one (they were read before it and lost: docs/M0-AUDIT.md 235) */
+            const jn *cn = jget(tk, "cuts") ? jget(tk, "cuts")->child : 0;
+            int ci;
+            memset(k->cut, 0, sizeof k->cut);
+            for (ci = 0; cn && ci < FD_NCUT; cn = cn->next, ci++)
+                k->cut[ci] = cn->type == 'n' && cn->num > 0 && cn->num < 1 ? (float)cn->num : 0;
         }
-        {                                               /* its lanes on the timeline */
-            static double pv[FD_NAPT * 3];
-            const int pn = jarr(jget(tk, "alane"), pv, FD_NAPT * 3);
-            int pi;
-            k->napt = 0;
-            for (pi = 0; pi + 2 < pn; pi += 3)
-                m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {     /* (its sixteen sounds: read once its instrument is, so an ELASTICAT's or a WAVES' are kept: 235) */
+            const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
+            int si, sk, sj;
+            for (si = 0; sn && si < 16; sn = sn->next, si++)
+                if (sn->type == 's') {
+                    for (sj = 0, sk = 0; sj < sn->slen && sk < (int)sizeof k->slot[si].path - 1; sj++) {
+                        if (sn->str[sj] == '\\' && sj + 1 < sn->slen)
+                            sj++;
+                        k->slot[si].path[sk++] = sn->str[sj];
+                    }
+                    k->slot[si].path[sk] = 0;
+                }
         }
-        {                                               /* how they show; a file before: each lane with points shows, at 18 dots */
-            double vv[7];
-            int vi;
-            if (jarr(jget(tk, "aview"), vv, 7) == 7) {
-                k->alshow = (uint8_t)((int)vv[0] & 31), k->alfold = (uint8_t)(vv[1] != 0);
-                for (vi = 0; vi <= MX_LMUTE; vi++)
-                    k->alh[vi] = (uint8_t)(vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
-            } else {
-                k->alshow = 0, k->alfold = 0;
-                for (vi = 0; vi < k->napt; vi++)
-                    k->alshow |= (uint8_t)(1u << (k->apt[vi].param % (MX_LMUTE + 1)));
-                for (vi = 0; vi <= MX_LMUTE; vi++)
-                    k->alh[vi] = 18;
-            }
-        }
+        read_tl(tk, &k->tl);
         n = fmt == 1 ? jarr(jget(tk, "synth"), v, SY_NP) : 0;
         for (i = 0; i < n; i++)
             k->synth[i] = (float)v[i];
@@ -1727,108 +2166,43 @@ static int parse(fd_project *p, char *text, long sz)
             if (ci < 0 || ci >= FD_NCA)
                 continue;
             c = &k->clip[ci];
-            m_clip_init(c);
-            jstr(x, "name", c->name, sizeof c->name);
-            c->used = 1;
-            c->speed = (uint8_t)jnum(x, "speed", 5) & 7, c->feel = (uint8_t)jnum(x, "feel", 0) & 1;
-            c->dir = (uint8_t)jnum(x, "dir", 0) % DIR_N;
-            {                                           /* how it launches; a clip from before it: TOGGLE, what a press did then (docs/mockups/session/NOTES.md, answer 1) */
-                const int mo = (int)jnum(x, "mode", CM_TOGGLE), la = (int)jnum(x, "lat", CL_PROJ), fo = (int)jnum(x, "fol", CF_NONE), af = (int)jnum(x, "after", 1);
-                c->mode = (uint8_t)(mo >= 0 && mo < CM_N ? mo : CM_TOGGLE), c->lat = (uint8_t)(la >= 0 && la < CL_N ? la : CL_PROJ);
-                c->fol = (uint8_t)(fo >= 0 && fo < CF_N ? fo : CF_NONE), c->after = (uint8_t)(af < 1 ? 1 : af > 64 ? 64 : af);
-                c->src = (uint8_t)((int)jnum(x, "src", 0) % FD_NC);
-            }
-            c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);
-            if (c->la >= FD_NPAGE) c->la = 0;
-            if (c->len < 1 || c->len > (FD_NPAGE - c->la) * 16) c->len = 16;
-            if (c->pages < 1 || c->pages > FD_NPAGE) c->pages = 1;
-            m_clip_fit(c);
-            {
-                double lv[FD_NLANE * 3];
-                const int ln = jarr(jget(x, "lanes"), lv, FD_NLANE * 3);
-                int li;
-                for (li = 0; li + 2 < ln; li += 3) {
-                    fd_lane *q = &c->lane[li / 3];
-                    q->len = (uint8_t)(lv[li] < 0 || lv[li] > FD_LANE_MAX ? 0 : lv[li]);
-                    q->speed = (uint8_t)(lv[li + 1] < 0 || lv[li + 1] > FD_NSPEED ? 0 : lv[li + 1]);
-                    q->dir = (uint8_t)(lv[li + 2] < 0 || lv[li + 2] > DIR_N ? 0 : lv[li + 2]);
-                }
-            }
-            {
-                double av[3];
-                if (jarr(jget(x, "au"), av, 3) == 3) {
-                    c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
-                    c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
-                    c->ae = (float)(av[2] <= c->as ? 1 : av[2] > 1 ? 1 : av[2]);
-                }
-            }
-            {
-                double tv[1 + FD_NBALL];
-                const int tc = jarr(jget(x, "tum"), tv, 1 + FD_NBALL);
-                int ti;
-                if (tc > 0)
-                    c->tseed = (uint16_t)(tv[0] < 0 ? 0 : tv[0] > 65535 ? 65535 : tv[0]);
-                for (ti = 1; ti < tc; ti++)
-                    c->tp[c->tn++] = (uint8_t)tv[ti] & 127;
-            }
-            {
-                double fv[FD_NFN * 3];
-                const int fc = jarr(jget(x, "fns"), fv, FD_NFN * 3);
-                int fi;
-                for (fi = 0; fi + 2 < fc; fi += 3) {
-                    const int at = m_fn_add(c, (int)fv[fi]);
-                    if (at >= 0)
-                        c->fn[at].off = fv[fi + 1] != 0, m_fn_set(c, at, (int)fv[fi + 2]);
-                }
-            }
-            for (y = jget(x, "notes") ? jget(x, "notes")->child : 0; y; y = y->next)
-                if (jarr(y, v, 5) == 5 && c->nn < FD_NN && v[0] >= 0 && v[0] < FD_NS) {
-                    fd_note *q = &c->n[c->nn++];
-                    double w[8];
-                    q->step = (uint8_t)v[0], q->micro = (int8_t)v[1], q->pitch = (uint8_t)v[2] & 127;
-                    q->vel = (uint8_t)v[3], q->len = (uint16_t)(v[4] < 1 ? 1 : v[4]);
-                    if (jarr(y, w, 8) == 8) {               /* its own chance, condition and ratchet */
-                        const int ch = (int)w[5], rt = (int)w[7];
-                        q->nch = (uint8_t)(100 - (ch < 1 ? 1 : ch > 100 ? 100 : ch)), q->cond = (uint8_t)((int)w[6] % FD_NCOND), q->nrt = (uint8_t)((rt < 1 ? 1 : rt > 8 ? 8 : rt) - 1);
-                    } else
-                        q->nrt = 255;                       /* (none written: its step's, once the steps are read) */
-                }
-            for (y = jget(x, "trigs") ? jget(x, "trigs")->child : 0; y; y = y->next)
-                if (jarr(y, v, 7) == 7 && v[0] >= 0 && v[0] < FD_NS) {
-                    fd_trig *g = &c->t[(int)v[0]];
-                    g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
-                    g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
-                }
-            {                                           /* a note with no values of its own written takes its step's: an old project plays as it did */
-                int ni;
-                for (ni = 0; ni < c->nn; ni++)
-                    if (c->n[ni].nrt == 255) {
-                        const fd_trig *g = &c->t[c->n[ni].step];
-                        c->n[ni].nch = (uint8_t)(100 - g->chance), c->n[ni].cond = g->cond, c->n[ni].nrt = (uint8_t)(g->ratch - 1);
-                    }
-                }
-            for (y = jget(x, "ghosts") ? jget(x, "ghosts")->child : 0; y; y = y->next)
-                if (jarr(y, v, 4) == 4 && v[0] >= 0 && v[0] < FD_NS) {
-                    fd_trig *g = &c->t[(int)v[0]];
-                    g->gvel = (uint8_t)(v[1] < 0 ? 0 : v[1] > 127 ? 127 : v[1]), g->glen = (uint16_t)(v[2] < 0 ? 0 : v[2] > FD_NS * FD_SUB ? FD_NS * FD_SUB : v[2]);
-                    g->gmicro = (int8_t)(v[3] < -23 ? -23 : v[3] > 23 ? 23 : v[3]);
-                }
-            for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
-                const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */
-                if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NSYNV) {
-                    c->l[c->nl].step = (uint8_t)v[0], c->l[c->nl].param = (uint8_t)v[pi], c->l[c->nl].v = (float)v[pi + 1];
-                    c->l[c->nl].inst = fmt == 1 || v[1] < 0 ? 0 : (uint32_t)v[1];
-                    c->nl++;
-                }
-            }
-            for (y = jget(x, "lmodes") ? jget(x, "lmodes")->child : 0; y; y = y->next)
-                if (jarr(y, v, 3) == 3 && v[0] > 0 && v[1] >= 0 && v[1] < 256 && v[2] > 0 && v[2] < LANE_NWAY)
-                    m_lmode_set(c, (uint32_t)v[0], (int)v[1], (int)v[2]);
+            read_clip(x, c, fmt);
+            if (k->type == TY_AUDIO && c->la == FD_NPAGE - 1 && c->lo == 15 && !c->nn)     /* an audio track's empty clip whose loop was set past step 255 before 641: on its
+                                                           page, a page long. (That shape alone: a clip of notes whose track became an audio track keeps its loop) */
+                c->lo = 0, c->len = 16, m_clip_bound(c);
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;
-        m_own_drop(k);                                  /* an own clip no item plays is let go */
+        m_own_drop(&k->tl, k->clip);                    /* an own clip no item plays is let go */
     }
+    {   /* the strips' clips (docs/M0-AUDIT.md 230), read as a track's are: their steps and values too since part 37 (242) */
+        const jn *sa = jget(root, "sclips"), *sx2, *x2;
+        int s2;
+        double ss[3] = { 0, 0, 0 };
+        jarr(jget(root, "ssel"), ss, 3);
+        for (s2 = 0; s2 < 3; s2++)
+            p->ssel[s2] = (uint8_t)((int)ss[s2] >= 0 && (int)ss[s2] < FD_NCA ? (int)ss[s2] : 0);     /* (a timeline-only clip chosen to be edited: answer 17, 519) */
+        for (sx2 = sa ? sa->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
+            for (x2 = sx2->child; x2; x2 = x2->next) {
+                const int ci = (int)jnum(x2, "i", -1);
+                if (ci >= 0 && ci < FD_NCA)              /* (its timeline's own clips too, 16 to 79: 515) */
+                    read_clip(x2, &p->sclip[s2][ci], 3);
+            }
+        for (sx2 = jget(root, "stl") ? jget(root, "stl")->child : 0; sx2; sx2 = sx2->next) {     /* the strips' timelines (format 5, 515): a format 4 file's are empty */
+            const int s3 = (int)jnum(sx2, "s", -1);
+            if (s3 >= 0 && s3 < 3)
+                read_tl(sx2, &p->stl[s3]);
+        }
+        for (s2 = 0; s2 < 3; s2++)
+            m_own_drop(&p->stl[s2], p->sclip[s2]);     /* an own clip no item plays is let go, as a track's */
+        for (sx2 = jget(root, "smm") ? jget(root, "smm")->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
+            read_maps(sx2, &p->sxm[s2], 0);           /* the strips' macros and mappings, as a track's (248); their modulators are among the project's devices */
+    }
+    m_lane_fix(p);                                      /* each lane's way of moving, from its value as the devices now are (516) */
+    p->rlanes = (uint8_t)(jnum(root, "rlanes", 0) != 0);     /* (knob moves into the lanes, or the clips: 518) */
+    p->tsec = (uint8_t)(jnum(root, "tsec", 0) != 0);   /* (TIME in seconds; a file from before, bars and beats: 610) */
+    p->afol = raw >= 5 && jget(root, "afol") ? (uint16_t)((int)jnum(root, "afol", FD_AFOL_ALL) & FD_AFOL_ALL) : FD_AFOL_ALL;     /* which follow their arrangement, as
+                                                           saved; a file before: every one (pure Live: answer 10, 517) */
     {                                                   /* no id is ever given twice: the next one is past every one the file holds */
         fd_inst in[FD_NINST];
         uint32_t top = g_top;
@@ -1844,7 +2218,10 @@ static int parse(fd_project *p, char *text, long sz)
     else {                                              /* a hand-made file: no loops, and the returns hold different things */
         memset(g_s3, 0, sizeof g_s3);
         migrate_returns(p);
-        if (p->ret[0] == p->ret[1] && (p->ret_ins[0] || p->ret_ins[1])) {       /* one holds a chain's kind of effect: its number among the three only has to differ */
+        if (p->ret[0] == p->ret[1] && (p->rnone & 3)) {  /* one is empty: its number among the three only has to differ, and the other keeps its own (review 12) */
+            const int b = p->rnone & 1 ? 0 : 1;
+            p->ret[b] = (uint8_t)((p->ret[1 - b] + 1) % 3);
+        } else if (p->ret[0] == p->ret[1] && (p->ret_ins[0] || p->ret_ins[1])) {       /* one holds a chain's kind of effect: its number among the three only has to differ */
             const int b = p->ret_ins[1] ? 1 : 0;
             p->ret[b] = (uint8_t)((p->ret[1 - b] + 1) % 3);
         } else if (p->ret[0] == p->ret[1])
@@ -1856,6 +2233,11 @@ static int parse(fd_project *p, char *text, long sz)
         migrate_v1(p);
     locks_fix(p);
     maps_fix(p);
+    lmodes_fix(p);
+    for (t = 0; t < 3; t++)                             /* (a strip's mapping onto a device it has not: let go, as a track's: 248) */
+        m_map_prune(p, FD_NT + t);
+    if (!jget(root, "dw"))                              /* a file from before DRY/WET: brought over once, to sound the same (docs/M0-AUDIT.md 233) */
+        m_dw_convert(p);
     free(g_pool), free(text);
     g_pool = 0;
     return 1;
@@ -1974,6 +2356,8 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
             dev_defaults(ty->dev, vals, FD_NSYNV);                /* what the preset does not say stays as a new one has it */
             read_values(d, ty, vals, FD_NSYNV);
         }
+        if (ty->category == CAT_FX && m_dw_param(ty->kind) >= 0 && !jget(root, "dw"))    /* a preset from before DRY/WET: its MIX, as DRY/WET with its balance (233) */
+            vals[m_dw_param(ty->kind)] = m_dw_of_mix(ty->kind, vals[m_dw_param(ty->kind)]);
         if (path && pathcap > 0) {                      /* a pad's or a sampler's names the sound it plays */
             path[0] = 0;
             jstr(d, "path", path, (size_t)pathcap);
@@ -2040,7 +2424,7 @@ void st_text_name(const char *text, size_t n, char *out, int cap)
 
 /* a kit's macros and a track's mappings, as write_maps wrote them. kit: a mapping names its device by place: kept
  * so (FD_MAP_PLACE, then what it is and where), for the command that loads the kit to turn into the device there */
-static void read_maps(const jn *tk, fd_track *k, int kit)
+static void read_maps(const jn *tk, fd_mm *k, int kit)     /* a track's, or a strip's (248) */
 {
     double v[FD_NMAC];
     const jn *x;
@@ -2106,6 +2490,21 @@ int st_text_rack(const char *text, size_t n)
     return r;
 }
 
+int st_text_effects(const char *text, size_t n)          /* an effects rack's text (281): how many effects it holds, 0 for another text */
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep), *list = root && root->type == '{' && jnum(root, "effects", 0) == 1 ? jget(root, "devices") : 0, *d;
+    int k = 0;
+    char role[16];
+    for (d = list && list->type == '[' ? list->child : 0; d; d = d->next)
+        if (d->type == '{') {
+            role[0] = 0, jstr(d, "role", role, sizeof role);
+            k += !strcmp(role, "ins");
+        }
+    jdone(keep);
+    return list ? (k ? k : -1) : 0;
+}
+
 int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
 {
     char *keep, uid[40];
@@ -2121,8 +2520,10 @@ int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
     g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0, g_nret = 0;
     read_devices(p, 0, list), m_lay_fix(&p->t[0]);
-    read_maps(root, &p->t[0], 1);
+    read_maps(root, &p->t[0].mm, 1);
     retire_refs(p, 1);
+    if (!jget(root, "dw"))                          /* a kit or a chain from before DRY/WET: its delays, reverbs and choruses as DRY/WET (233) */
+        m_dw_convert(p);
     p->nattic = 0;
     place_pack(&p->t[0]);
     *left_out = left;
@@ -2148,8 +2549,10 @@ int st_chain_parse(const char *text, size_t n, fd_project *p, int *left_out)
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
     g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0, g_nret = 0;
     read_devices(p, 0, list);
-    read_maps(root, &p->t[0], 1);
+    read_maps(root, &p->t[0].mm, 1);
     retire_refs(p, 1);
+    if (!jget(root, "dw"))                          /* a kit or a chain from before DRY/WET: its delays, reverbs and choruses as DRY/WET (233) */
+        m_dw_convert(p);
     p->nattic = 0;
     place_pack(&p->t[0]);
     *left_out = left;
@@ -2536,7 +2939,7 @@ int st_load(fd_project *p)
     snprintf(path, sizeof path, "%s/project.json", so_dir());
     g_file_ok = 0;
     if (load_file(p, path))
-        return g_file_ok = 1, g_from = 0, 1;
+        return g_file_ok = 1, g_file_fmt = g_text_fmt, g_from = 0, 1;
     snprintf(path, sizeof path, "%s/project.json.bak", so_dir());      /* the save before: the power went, or the file was spoiled */
     if (load_file(p, path))
         return g_from = 1, 1;
@@ -2850,7 +3253,19 @@ int st_settings_keep(int mode, int pads, int more)
  * calls them sees that nothing is being saved meanwhile (core/app.c). */
 /* the folders that hold a project, and the open one whether it has been saved yet or not, in order */
 /* a project's colour (docs/M0-AUDIT.md 99), read from the head of its file: 0 when it has none or cannot be read */
-int st_project_colour(const char *name)
+int st_project_colour(const char *name) { return st_project_colour_kept(name, st_project_colour_file(name)); }
+/* .. given the colour its file has, read before (the Move's Projects list reads every row's with the lock not held,
+ * docs/M0-AUDIT.md 484): the open one's is the project's own, as it is now. Under the lock */
+int st_project_colour_kept(const char *name, int file_col)
+{
+    if (!g_dir[0] || !name || !st_project_named(name))
+        return 0;
+    if (!strcmp(name, g_open))
+        return P.col & 15;
+    return file_col;
+}
+/* .. and what its file says, whatever project is open: reads the file and nothing the control thread changes, so any thread */
+int st_project_colour_file(const char *name)
 {
     char p[600], head[700];
     const char *q;
@@ -2858,8 +3273,6 @@ int st_project_colour(const char *name)
     size_t n;
     if (!g_dir[0] || !name || !st_project_named(name))
         return 0;
-    if (!strcmp(name, g_open))
-        return P.col & 15;
     snprintf(p, sizeof p, "%s/projects/%.40s/project.json", g_dir, name);
     if (!(f = fopen(p, "r")))
         return 0;
@@ -2867,7 +3280,10 @@ int st_project_colour(const char *name)
     fclose(f);
     return (q = strstr(head, "\"col\":")) ? atoi(q + 6) & 15 : 0;
 }
-int st_project_list(char names[][160], int max)
+int st_project_list(char names[][160], int max) { return st_project_list_of(names, max, g_open); }
+/* .. with the open project's name given: copied by whoever asks, under the lock, so that the folder is read with the
+ * lock not held (docs/M0-AUDIT.md 483). The data folder is set once, at the start */
+int st_project_list_of(char names[][160], int max, const char *open_name)
 {
     char dir[340], p[600];
     DIR *d;
@@ -2882,32 +3298,73 @@ int st_project_list(char names[][160], int max)
             if (!st_project_named(e->d_name))
                 continue;
             snprintf(p, sizeof p, "%s/%.40s/project.json", dir, e->d_name);     /* (a name a project can have is at most forty long) */
-            if (stat(p, &st) != 0 && strcmp(e->d_name, g_open))
+            if (stat(p, &st) != 0 && strcmp(e->d_name, open_name))
                 continue;
             snprintf(names[n++], 160, "%.40s", e->d_name);
         }
         closedir(d);
     }
     for (i = 0; i < n; i++)
-        open |= !strcmp(names[i], g_open);
+        open |= !strcmp(names[i], open_name);
     if (!open && n < max)
-        snprintf(names[n++], 160, "%s", g_open);
+        snprintf(names[n++], 160, "%s", open_name);
     qsort(names, (size_t)n, 160, cmp_nocase);
     return n;
 }
-/* a folder no project has yet: BASE_1, BASE_2, and so on */
+/* a folder no project has yet: BASE_1, BASE_2, and so on. The base is cut to 36, so that the longest name, 40, keeps
+ * all but its last four with _999 (607; it was 20) */
 int st_project_free(const char *base, char *out, int cap)
 {
     char p[600];
     struct stat st;
     int i;
     for (i = 1; g_dir[0] && i < 1000; i++) {
-        snprintf(out, (size_t)cap, "%.20s_%d", base, i);
+        snprintf(out, (size_t)cap, "%.36s_%d", base, i);
         snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
         if (st_project_named(out) && stat(p, &st) != 0)
             return 1;
     }
     return 0;
+}
+/* a project's safety copy opened as one of its own: NAME_SAFE, else NAME_SAFE_1, _2 (docs/M0-AUDIT.md 607). NAME is cut
+ * so that _SAFE is never cut: to 35 alone, to 31 numbered; and a _ or - the cut leaves at its end goes, so that it never
+ * reads NAME__SAFE */
+static void safe_base(const char *name, int keep, char *out, int cap)
+{
+    int n;
+    snprintf(out, (size_t)cap, "%.*s", keep, name);
+    n = (int)strlen(out);
+    if (n < (int)strlen(name))
+        while (n > 1 && (out[n - 1] == '_' || out[n - 1] == '-'))
+            out[--n] = 0;
+    snprintf(out + n, (size_t)(cap - n), "_SAFE");
+}
+int st_project_safe_free(const char *name, char *out, int cap)
+{
+    char base[64], p[600];
+    struct stat st;
+    int i;
+    if (!g_dir[0])
+        return 0;
+    safe_base(name, 35, out, cap);
+    snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
+    if (st_project_named(out) && stat(p, &st) != 0)
+        return 1;
+    safe_base(name, 31, base, sizeof base);
+    for (i = 1; i < 1000; i++) {
+        snprintf(out, (size_t)cap, "%s_%d", base, i);
+        snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
+        if (st_project_named(out) && stat(p, &st) != 0)
+            return 1;
+    }
+    return 0;
+}
+/* a project's folder, whether it is there or not; 0: no such name */
+int st_project_dir(const char *name, char *out, int cap)
+{
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    return snprintf(out, (size_t)cap, "%s/projects/%s", g_dir, name) < cap;
 }
 /* The host is pointed at a project's folder, made if need be, and the folder is noted as the open one. whole: its file
  * is known to be a whole project (it has just been read), so the next save keeps it as the one before */
@@ -2920,7 +3377,7 @@ int st_project_open(const char *name, int whole)
     snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
     so_set_dir(p);
     snprintf(g_open, sizeof g_open, "%s", name);
-    g_file_ok = whole;
+    g_file_ok = whole, g_file_fmt = whole ? g_text_fmt : 0;
     snprintf(p, sizeof p, "%s/projects/.open", g_dir);
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     if ((f = fopen(tmp, "w"))) {
@@ -2933,14 +3390,27 @@ int st_project_open(const char *name, int whole)
     return 1;
 }
 /* a project's file as text, from malloc; 0: there is none to read */
-char *st_project_text(const char *name, size_t *n)
+static char *project_text(const char *name, const char *file, size_t *n);
+char *st_project_text(const char *name, size_t *n) { return project_text(name, "project.json", n); }
+/* .. its safety copy's (project.json.opened, st_project_keep_opened) */
+char *st_project_opened_text(const char *name, size_t *n) { return project_text(name, "project.json.opened", n); }
+/* 1: that project has a safety copy */
+int st_project_has_opened(const char *name)
+{
+    char p[600];
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    snprintf(p, sizeof p, "%s/projects/%s/project.json.opened", g_dir, name);
+    return access(p, F_OK) == 0;
+}
+static char *project_text(const char *name, const char *file, size_t *n)
 {
     char p[600], *b;
     FILE *f;
     long sz;
     if (!g_dir[0] || !st_project_named(name))
         return 0;
-    snprintf(p, sizeof p, "%s/projects/%s/project.json", g_dir, name);
+    snprintf(p, sizeof p, "%s/projects/%s/%s", g_dir, name, file);
     if (!(f = fopen(p, "r")))
         return 0;
     fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
@@ -2951,6 +3421,49 @@ char *st_project_text(const char *name, size_t *n)
     *n = fread(b, 1, (size_t)sz, f), b[*n] = 0;
     fclose(f);
     return b;
+}
+/* The safety copy (docs/M0-AUDIT.md 607): the open project's file as it is on the disk when it is opened, kept as
+ * project.json.opened before the first save of that opening can write anything. Later saves never touch it (they write
+ * beside the file and rename: the copy, a second name of the same file where the disk allows, keeps what it held); the
+ * next opening of the project replaces it. Called only when the file has just been read whole: never from a file that
+ * would not open, nor for a project with no file yet. Written as st_save writes, under a temporary name made to reach
+ * the disk first. 1: it is kept */
+int st_project_keep_opened(void)
+{
+    char path[440], tmp[460], keep[460];
+    int ok = 0, dir;
+    if (!g_dir[0] || !so_dir()[0])
+        return 0;
+    snprintf(path, sizeof path, "%s/project.json", so_dir());
+    snprintf(tmp, sizeof tmp, "%s.opened.tmp", path);
+    snprintf(keep, sizeof keep, "%s.opened", path);
+    if (access(path, F_OK) != 0)
+        return 0;
+    unlink(tmp);
+    if (link(path, tmp) == 0)                           /* (the file itself already reached the disk when it was saved) */
+        ok = 1;
+    else {                                              /* a disk with no second names: a copy */
+        char buf[16384];
+        FILE *a = fopen(path, "rb"), *b = a ? fopen(tmp, "wb") : 0;
+        size_t n;
+        ok = a && b;
+        while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0)
+            ok = fwrite(buf, 1, n, b) == n;
+        ok = ok && !ferror(a) && fflush(b) == 0 && fsync(fileno(b)) == 0;
+        if (b && fclose(b) != 0)
+            ok = 0;
+        if (a)
+            fclose(a);
+    }
+    if (!ok || rename(tmp, keep) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    if ((dir = open(so_dir(), O_RDONLY)) >= 0) {
+        fsync(dir);
+        close(dir);
+    }
+    return 1;
 }
 /* the open project's folder copied into a new one: its file and its stored sounds. It must have been saved first */
 int st_project_copy(const char *to)
@@ -2994,7 +3507,7 @@ int st_project_exists(const char *name)
     snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
     return stat(p, &st) == 0;
 }
-/* a project forgotten: its file, the one before it, its stored sounds and its folder. Never the open one */
+/* a project forgotten: its file, the one before it, its safety copy, its stored sounds and its folder. Never the open one */
 int st_project_remove(const char *name)
 {
     char dir[600], p[700];
@@ -3016,9 +3529,12 @@ int st_project_remove(const char *name)
         snprintf(p, sizeof p, "%s/sounds", dir);
         rmdir(p);
     }
-    snprintf(p, sizeof p, "%s/project.json", dir), unlink(p);
-    snprintf(p, sizeof p, "%s/project.json.bak", dir), unlink(p);
-    snprintf(p, sizeof p, "%s/project.json.tmp", dir), unlink(p);
+    if ((d = opendir(dir))) {                           /* project.json and all that is kept beside it: .bak, .opened, .format3, .unread1 (with one left the folder stayed, and the project's name with it: 606) */
+        while ((e = readdir(d)))
+            if (!strncmp(e->d_name, "project.json", 12) && strlen(e->d_name) < 64)
+                snprintf(p, sizeof p, "%s/%s", dir, e->d_name), unlink(p);
+        closedir(d);
+    }
     return rmdir(dir) == 0;
 }
 

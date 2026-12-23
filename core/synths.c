@@ -101,7 +101,7 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
         const float tone = 0.04f + 0.96f * tb * tb, amp = 0.25f + 0.75f * v->vel * SP(PL_VEL) + 0.75f * (1 - SP(PL_VEL));
         int s;
         for (s = 0; s < 2; s++) {
-            const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
+            const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f) * exp2f(md_st[1] / 12);     /* (struck while bent: a burst as long as the line is) */
             const int n = (int)(FD_SR / f) < PLN - 4 ? (int)(FD_SR / f) : PLN - 4;
             const int pos = (int)((0.04f + 0.46f * SP(PL_POS)) * (float)n);
             float *b = z->line[k][s] + PLN - n, lp = 0;     /* just behind where the string starts writing */
@@ -212,7 +212,8 @@ static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, fl
     const int r1 = (int)SP(FM_RATIO), r2 = (int)SP(FM_RATIO2);
     const float fine = powf(2.0f, (SP(FM_FINE) * 2 - 1) * 50.0f / 1200.0f);
     const float vib = powf(2.0f, z->lfo * SP(FM_LPITCH) * SP(FM_LPITCH) * 0.5f);
-    const float dc = v->freq * vib / FD_SR, dm = dc * RATIO[r1 < 0 ? 0 : r1 > 12 ? 12 : r1] * fine, dm2 = dc * RATIO[r2 < 0 ? 0 : r2 > 12 ? 12 : r2];
+    const float bend = exp2f(md_st[1] / 12), b0 = exp2f((md_st[0] - md_st[1]) / 12), bd = (1 - b0) / (float)n;      /* the bend: as the stretch ends, and where it began, as a part of that (1, 1 and 0 with none: 794) */
+    const float dc = v->freq * vib / FD_SR * bend, dm = dc * RATIO[r1 < 0 ? 0 : r1 > 12 ? 12 : r1] * fine, dm2 = dc * RATIO[r2 < 0 ? 0 : r2 > 12 ? 12 : r2];
     /* Up high a deep index reaches past half the rate, and what is past it comes back as tones of no key (docs/M0-AUDIT.md
      * 173). A modulator's index is held to the deepest whose side tones still fit under it (fm_fit). Low down nothing is
      * held back, and no key's sound steps: the most it may be falls evenly as the key rises */
@@ -224,14 +225,15 @@ static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, fl
     const float aa = env_coef(expmap(1, 8000, SP(FM_AA))), ad = env_coef(expmap(1, 8000, SP(FM_AD))), as = SP(FM_AS),
                 ar = env_coef(expmap(1, 8000, SP(FM_AR)));
     const float amp = SP(FM_LEVEL) * SP(FM_LEVEL) * (1 - SP(FM_VEL) + SP(FM_VEL) * v->vel) * 0.8f;
+    float bm = b0;
     int i;
-    for (i = 0; i < n; i++) {
+    for (i = 0; i < n; i++, bm += bd) {
         float m, x;
         v->ienv += ((v->stage == 2 ? 0 : is) - v->ienv) * id;
         if (v->stage == 0) { v->aenv += (1.2f - v->aenv) * aa; if (v->aenv >= 1) v->aenv = 1, v->stage = 1; }
         else if (v->stage == 1) v->aenv += (as - v->aenv) * ad;
         else v->aenv += (0 - v->aenv) * ar;
-        v->pc += dc, v->pm += dm, v->pm2 += dm2;
+        v->pc += dc * bm, v->pm += dm * bm, v->pm2 += dm2 * bm;
         if (v->pc >= 1) v->pc -= 1;
         if (v->pm >= 1) v->pm -= 1;
         if (v->pm2 >= 1) v->pm2 -= 1;
@@ -252,13 +254,13 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
     const float c = 0.3f + 0.7f * SP(PL_DAMP), uni = SP(PL_UNISON), drive = 1.0f + SP(PL_DRIVE) * SP(PL_DRIVE) * 12.0f;
     const float t60 = v->gate ? expmap(0.15f, 14.0f, SP(PL_DECAY)) : expmap(0.03f, 3.0f, SP(PL_RELEASE));
     const float amp = SP(PL_LEVEL) * SP(PL_LEVEL) * 0.85f / (drive > 2 ? sqrtf(drive * 0.5f) : 1.0f);
-    const float inv = 1.0f / (float)(n > 0 ? n : 1);
+    const float inv = 1.0f / (float)(n > 0 ? n : 1), bend = exp2f(md_st[1] / 12);     /* (the bend as the stretch ends: each line comes to its length there across it, 794) */
     float pk = 0;
     int s, i;
     if (!v->len)                                        /* the first stretch: the level as it is; after, a turn is come to across a stretch, not stepped */
         v->amp0 = amp, v->uni0 = uni;
     for (s = 0; s < 2; s++) {
-        const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
+        const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f) * bend;
         const float g = powf(10.0f, -3.0f / (t60 * f));
         const float m0 = v->amp0 * (s ? v->uni0 : 1.0f), dm = (amp * (s ? uni : 1.0f) - m0) * inv;
         const int quiet = m0 == 0 && dm == 0;               /* (unheard now: it rings on, and adds nothing) */
@@ -266,7 +268,8 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
          * pitch, not at the lowest (they part up high, and the top octave was sharp or flat by it: docs/M0-AUDIT.md 173).
          * And the reading between two places of the line holds a high note back by less than the place says: the place is
          * moved to where the note is held back by just what is wanted */
-        float d, *b = z->line[k][s], gl, gr;
+        const float dwas = v->dlf[s] > 0 && md_st[0] != md_st[1] ? v->dl[s] : 0;
+        float d, d0, dd, *b = z->line[k][s], gl, gr;
         if (v->dlc[s] != c || v->dlf[s] != f) {             /* (worked out when the damping or the pitch moves, not every stretch) */
             const float om = 2 * PI * f / FD_SR, held = atan2f((1 - c) * sinf(om), 1 - (1 - c) * cosf(om)) / om, want = FD_SR / f - held;
             const float whole = ceilf(want), te = tanf((whole - want) * om), part = te / (sinf(om) + te * (1 - cosf(om)));
@@ -280,9 +283,10 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
         /* (the second string rings at no level too, so that turned up it is heard where the first is: plucked with it) */
         if (d > PLN - 4) d = PLN - 4;
         if (d < 2) d = 2;
+        d0 = dwas > 0 ? (dwas > PLN - 4 ? PLN - 4 : dwas < 2 ? 2 : dwas) : d, dd = (d - d0) * inv;
         for (i = 0; i < n; i++) {
             const int w = (v->wp + i) & (PLN - 1);
-            const float rp = (float)w - d + PLN;
+            const float rp = (float)w - (d0 + dd * (float)(i + 1)) + PLN;
             const int i0 = (int)rp;
             const float fr = rp - (float)i0, x = b[i0 & (PLN - 1)] + (b[(i0 + 1) & (PLN - 1)] - b[i0 & (PLN - 1)]) * fr;
             float y;

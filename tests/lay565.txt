@@ -1,0 +1,5 @@
+# A file laid on the timeline (AUDIO_LAY, docs/M0-AUDIT.md 565): the Move reads a file a moment after the command that names it. Asked at once, the
+# answer is 0 and nothing is changed; once it is read, the clip is there. A file there is not: refused (-1).
+speech 1
+soundfile tests/lib/sfz/Tones/samples/high.wav 4 1
+soundfile tests/lib/none.wav 5 -1

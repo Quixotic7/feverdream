@@ -10,14 +10,33 @@ export const fromSnapshot = (text) => JSON.parse(text);
 
 // One delta into the copy. Returns false when the engine said "all": the copy is stale and the caller must take the
 // whole project again. Otherwise true, with model.rev set to the revision the copy now stands at.
+// the project's head keys that core/store.c (write_head) writes only while they hold something: a strip's clips and its chosen
+// clip, a strip's macros and mappings, the returns' mix away from unity, the project's colour
+const HEAD_IF_SET = ["sclips", "ssel", "smm", "strips", "col", "stl", "tsec"];      // (tsec: TIME in seconds, 1 or not there, 720; stl: the strips' timelines, written while any holds something: 515)
+// a strip's timeline as the head's "stl" has it (core/store.c write_tl), and whether all three are as a new project's (the head then has none)
+const STL_NEW = (s) => ({ items: [], alanes: [], alfold: 0, apts: [], s });
+const stlBlank = (L) => !L.items.length && !L.alanes.length && !L.alfold && !L.ah && !L.apts.length;
+// a timeline's pieces a delta's "arrs" entry carries (core/store.c write_pts): its items, its lanes, whether they are folded, their points (516)
+const TL_KEYS = ["items", "alanes", "alfold", "apts"];
+const tlTake = (L, a) => { for (const k of TL_KEYS) L[k] = a[k]; if (a.ah) L.ah = a.ah; else delete L.ah; };      // (ah: its row's height, written while it is not small: 550)
 export function applyDelta(model, d) {
   if (d.all) return false;
   if (d.project) for (const k of Object.keys(d.project)) model[k] = d.project[k];         // the project's own values; its tracks are not among them
+  if (d.project) for (const k of HEAD_IF_SET) if (!(k in d.project)) delete model[k];     // (written only while set: gone from the head, they are none, review 10; BETA-18-REVIEW B10, 299)
   for (const tr of d.tracks || []) {                    // a track comes without its clips: they stay as they are
     const { t, ...rest } = tr;
     model.tracks[t] = { ...rest, clips: model.tracks[t].clips };
   }
-  for (const a of d.arrs || []) { const T = model.tracks[a.t]; T.items = a.items; if (a.aview) T.aview = a.aview; if (a.alane && a.alane.length) T.alane = a.alane; else delete T.alane; }      // (alane: its lanes on the timeline, the mixer's moves)
+  for (const a of d.arrs || []) {                       // a timeline: its items, its lanes and their points (516)
+    if (a.t >= 8) {                                     // a strip's (t 8 return A, 9 return B, 10 the master): model.stl[t - 8], the head's "stl" (515)
+      const stl = model.stl || [STL_NEW(0), STL_NEW(1), STL_NEW(2)], L = stl[a.t - 8];
+      tlTake(L, a);
+      if (stl.every(stlBlank)) delete model.stl; else model.stl = stl;
+      continue;
+    }
+    const T = model.tracks[a.t];
+    tlTake(T, a);
+  }
   for (const q of d.clips || []) {                      // a clip whole, or gone; a track's clips are kept in the order of their places
     const list = model.tracks[q.t].clips, at = list.findIndex((c) => c.i === q.clip.i);
     if (q.clip.gone) { if (at >= 0) list.splice(at, 1); }

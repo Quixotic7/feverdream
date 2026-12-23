@@ -1,0 +1,220 @@
+# A value a macro holds names its macro (docs/mockups/move-screen part 14; docs/M0-AUDIT.md 202): its card on a touch,
+# the message on a turn, and the words of both; with no name, with one, and with one of more than ten letters.
+speech 1
+tap 42                  # track 2, a synth: DELAY after its sound
+cc 14 1
+tap 3
+cc 14 7
+tap 3
+said DELAY ADDED
+wait 1300
+cc 49 127               # MACRO MAP: FEEDBACK and MIX follow macro 1
+tap 3
+cc 49 0
+cc 14 7
+tap 3
+said Mapping MACRO 1
+cc 72 40
+said follows MACRO 1
+wait 1300
+cc 75 40
+wait 1300
+tap 51
+wait 1300
+tap 3                   # into DELAY: FEEDBACK touched
+wait 700
+note 1 127
+said Delay Feedback, 45 percent, held by macro 1
+wait 100
+drew FEEDBACK
+drew K2
+shot sb0-held-unnamed
+cc 72 5                 # .. and turned
+said Macro 1 holds that value: turn the macro
+expect toast=HELD BY/MACRO 1
+shot sb1-turned
+note 1 0
+wait 2200
+tap 51
+wait 1300
+cc 14 127               # the sound's list: MACROS, macro 1 turned and named
+cc 49 127
+tap 3
+cc 49 0
+cc 14 7                 # (SAVE FX RACK is under SAVE RACK on a synth with an effect: 281)
+tap 3
+said Macros 1 to 8 of 8
+cc 71 55
+cc 71 55
+said Macro 1: 55%
+wait 1300
+tap 3
+tap 3
+said Name of macro 1: MACRO 1
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+pad 12 100
+pad 12 0
+pad 23 100
+pad 23 0
+pad 22 100
+pad 22 0
+pad 29 100
+pad 29 0
+pad 5 100
+pad 5 0
+pad 11 100
+pad 11 0
+pad 15 100
+pad 15 0
+pad 29 100
+pad 29 0
+pad 29 100
+pad 29 0
+pad 24 100
+pad 24 0
+tap 52
+said TONE SWEEP
+wait 1300
+tap 51
+wait 1300
+cc 14 4                 # from MACROS: past the sequencer, the + and the sound
+wait 1300
+tap 3
+said Delay, MAIN
+wait 700
+note 1 127
+said held by the macro Tone Sweep
+wait 100
+shot sb2-held-named
+cc 72 5
+said The macro Tone Sweep holds that value: turn the macro
+expect toast=HELD BY/TONE SWEEP
+shot sb3-turned-named
+note 1 0
+wait 2200
+note 4 127              # MIX: a picture twice its size stands at the left
+said held by the macro Tone Sweep
+wait 100
+shot sb4-held-mix
+note 4 0
+wait 1500
+note 0 127              # TIME, which no macro holds: its card as before
+said Time
+nosaid held by
+note 0 0
+wait 1500
+tap 51
+wait 1300
+cc 14 127               # the sound: its filter's CUTOFF under macro 1 as well, whose picture is the filter's curve
+cc 49 127
+tap 3
+cc 49 0
+cc 14 8                 # (SAVE FX RACK under SAVE RACK: 281)
+tap 3
+said Mapping TONE SWEEP
+cc 71 30
+said follows TONE SWEEP
+wait 1300
+shot sb5-map
+tap 51
+wait 1300
+tap 3
+wait 700
+note 0 127
+said held by the macro Tone Sweep
+wait 100
+shot sb6-held-block
+note 0 0
+wait 1300
+tap 51
+wait 1300
+cc 49 127               # its name made twelve letters: on the card it is brought to ten as a slot's name is brought to seven
+tap 3
+cc 49 0
+cc 14 7                 # (SAVE FX RACK under SAVE RACK: 281)
+tap 3
+cc 71 6
+wait 1300
+tap 3
+tap 3
+said Name of macro 1: TONE SWEEP. The wheel
+pad 29 100              # (it opens with the name it has: E and R after it)
+pad 29 0
+pad 10 100
+pad 10 0
+tap 52
+said TONE SWEEPER
+wait 1300
+tap 51
+wait 1300
+cc 14 3
+wait 1300
+tap 3
+wait 700
+note 0 127
+said held by the macro Tone Sweeper
+wait 100
+shot sb7-long
+cc 71 5                 # both lines of the message in the small face, as every message too long for the large is
+expect toast=HELD BY/TONE SWEEPER
+shot sb8-long-turned
+note 0 0
+wait 1500
+tap 51                  # EQ 8's first page has knobs of its own: a FREQ and a GAIN a macro holds there too
+wait 1300
+cc 14 2
+tap 3
+cc 14 27
+said EQ 8
+tap 3
+said EQ 8 ADDED
+wait 1300
+cc 49 127               # its list: MACRO MAP; Shift and the wheel to GAINS and FREQS, band 1's of each under the macro
+tap 3
+cc 49 0
+cc 14 7
+tap 3
+said Mapping TONE SWEEPER
+cc 49 127
+cc 14 1
+cc 49 0
+cc 71 30
+said follows TONE SWEEPER
+cc 49 127
+cc 14 1
+cc 49 0
+cc 71 30
+said follows TONE SWEEPER
+wait 1300
+tap 51
+wait 300
+cc 14 126               # to its first page: the chosen band's knobs
+expect page=0
+wait 1300
+note 3 127              # FREQ
+said held by the macro Tone Sweeper
+wait 100
+shot sc0-eq-freq
+cc 74 5
+said The macro Tone Sweeper holds that value: turn the macro
+expect toast=HELD BY/TONE SWEEPER
+note 3 0
+wait 2200
+note 4 127              # GAIN
+said held by the macro Tone Sweeper
+wait 100
+shot sc1-eq-gain
+note 4 0
+wait 1500
+note 5 127              # Q, which no macro can hold: its own card as before
+said Band 1
+wait 100
+shot sc2-eq-q
+note 5 0
+wait 1500

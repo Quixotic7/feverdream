@@ -1,0 +1,161 @@
+# A return's list left, then a track's list: the track's (BETA-18-REVIEW A1 and C8, docs/M0-AUDIT.md 284). The return's
+# target is the list's own: it goes when no list is open and when the returns are left; a return's own chains of lists
+# (options > REPLACE > the kinds; options > SAVE AS, options > LOAD > the library) still reach it, and a track's reach the track
+speech 1
+cc 49 127               # among the returns: return A on its DELAY; Shift and a press: its options list; Back
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A. Delay
+expect ret=25/26
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said DELAY
+tap 51
+cc 49 127               # Shift + Note: the tracks
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 42                  # track 2, a synth, given a CRUSH
+cc 14 1
+tap 3
+cc 14 1
+tap 3
+said CRUSH ADDED
+wait 1300
+cc 49 127               # Shift + step 7 on its CRUSH: what can stand in its place, the track's, opened on CRUSH
+step 7
+cc 49 0
+said CRUSH, in use
+cc 14 1
+tap 3
+said FILTER IN ITS PLACE
+expect ret=25/26        # return A's DELAY as it was
+wait 1300
+cc 49 127               # the track's options list > REPLACE > the kinds: the track's FILTER replaced
+wait 50
+tap 3
+wait 50
+cc 49 0
+said FILTER
+tap 3
+said FILTER, in use
+cc 14 1
+tap 3
+said IN ITS PLACE
+expect ret=25/26
+expect fx=1
+wait 1300
+cc 49 127               # the returns again: return A's options list > REPLACE > the kinds: return A's DELAY replaced
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said DELAY
+tap 3
+said DELAY
+cc 14 1
+tap 3
+said REVERB IN ITS PLACE
+expect ret=26/26
+expect fx=1
+expect bh=0/0/16/1/0    # the track behind untouched
+cc 49 127               # return A's options > SAVE AS: its preset; options > LOAD > the library: loaded on return A
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said SAVE
+tap 3
+said SAVED REVERB 1
+wait 1300
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+said LOAD
+tap 3
+
+said REVERB 1
+tap 3
+said LOADED REVERB 1
+expect fx=1
+expect ret=26/26
+expect bh=0/0/16/1/0
+wait 1300
+cc 49 127               # the tracks: track 2's COMP, options > SAVE AS, then options > LOAD > the library: the track's
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 42
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said COMP
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said SAVED COMP 1
+wait 1300
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said COMP 1
+tap 3
+said LOADED COMP 1
+expect ret=26/26
+expect fx=1
+cc 49 127               # the returns again
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+step 5                  # return A's step 5 on; the tracks, track 2's step 5 on and held, Shift + Note while it is held: among
+expect nl=0             # the returns the knob turns return A's value and writes no lock on return A's step 5 (C8)
+cc 49 127
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 42
+step 5
+hold 5 600
+cc 49 127
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+cc 71 5
+cc 71 5
+cc 71 5
+wait 100
+nosaid Lock
+expect nl=0
+note 20 0
+expect nl=0
+expect bh=1/0/16/1/0

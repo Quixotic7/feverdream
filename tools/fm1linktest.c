@@ -342,7 +342,7 @@ int main(void)
     ok("SESSION with a keepalive of 10 s", U.session && U.keepalive == 10000);
     ok("TOUCH asks velocity and pressure", U.touch == 3);
     ok("said: FM-1 connected", said("FM-1 connected"));
-    ok("the screen sent: the stand-in shows track 1's colour top left", U.screen[2 * 240 + 4] == RGB(0xf07a28) && U.frames >= 1);
+    ok("the screen sent: the stand-in shows track 1's colour top left", U.screen[2 * 240 + 4] == RGB(0xff6e14) && U.frames >= 1);
     {
         int c;
         uint8_t bit;

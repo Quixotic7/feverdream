@@ -1,0 +1,321 @@
+# The page list on a held Capture (docs/mockups/move-screen 22 to 26; docs/M0-AUDIT.md 214), on FM TONE with two
+# effects, two MIDI effects and two modulators
+speech 1
+tap 42                  # track 2, a synth: FM TONE from the list of instruments
+cc 49 127
+step 7
+cc 49 0
+cc 14 4
+tap 3
+said FM TONE IN ITS PLACE
+wait 1300
+cc 14 1                 # two effects
+tap 3
+cc 14 7
+tap 3
+said DELAY ADDED
+wait 1300
+cc 14 1
+tap 3
+cc 14 8
+tap 3
+said REVERB ADDED
+wait 1300
+cc 14 3                 # two modulators
+said Add a modulator
+tap 3
+tap 3
+said LFO 1 added
+wait 1300
+cc 14 1
+tap 3
+tap 3
+said LFO 2 added
+wait 1300
+cc 14 68                # two MIDI effects
+cc 14 2
+said Add a MIDI effect
+tap 3
+cc 14 6
+tap 3
+said ARP
+wait 1300
+cc 14 1
+tap 3
+tap 3
+wait 1300
+cc 14 2
+said F M Tone
+wait 1300
+tap 3                   # into FM TONE, page 1; then page 5, PLAY
+cc 14 4
+wait 800
+said page 5 of 17
+# 22: a click captures as it is let go; nothing shows before 300 ms
+pad 1 100
+wait 120
+pad 1 0
+wait 200
+nosaid Captured
+cc 52 127
+wait 280
+expect ov=0
+nosaid Captured
+cc 52 0
+said Captured 1 note into clip 1
+expect nn=1
+wait 1200
+# a hold opens the list, and captures nothing
+pad 1 100
+wait 120
+pad 1 0
+wait 200
+cc 52 127
+wait 310
+expect ov=32
+said Pages. F M Tone, page 5 of 17, Play
+shot pl40-open
+led cc 52 120
+rgb note 92 282828      # the top row (pads 25 to 32): MACROS
+rgb note 93 282828
+rgb note 94 FFFFFF      # the sound, marked
+rgb note 95 282828      # two effects, and two places with none
+rgb note 96 282828
+rgb note 97 000000
+rgb note 98 000000
+rgb note 99 282828
+rgb note 88 FFFFFF      # page 5 marked, on the row under it; page 4 in the track's colour, dim
+rgb note 69 000000      # page 18: there is none
+pad 22 100              # a pad plays no note while it is open: page 6
+pad 22 0
+said Page 6, Voice
+rgb note 89 FFFFFF
+expect page=4           # nothing has moved behind it
+pad 2 100               # a place with no page does nothing
+pad 2 0
+nosaid Page
+pad 30 100              # nor an effect's empty place
+pad 30 0
+nosaid page
+pad 14 100              # page 14, on the third row
+pad 14 0
+said Page 14, Mod 1 to 2
+shot pl41-page-14
+cc 52 0                 # let go: there
+expect ov=0
+expect page=13
+expect in=1
+said F M Tone, MOD 1-2, page 14 of 17
+expect nn=1             # nothing was captured
+wait 1200
+# hold and let go: nothing changes
+cc 52 127
+wait 310
+said Pages. F M Tone, page 14 of 17, Mod 1 to 2
+cc 52 0
+expect ov=0
+expect page=13
+# the wheel: device by device along the chain, each MIDI effect and modulator in turn, no wrap; each on the page it
+# was left on (docs/mockups/move-screen 32, docs/M0-AUDIT.md 226)
+cc 52 127
+wait 310
+cc 14 1
+said Delay, page 1 of 1, Main
+cc 14 1
+said Reverb, page 1 of 2
+cc 14 1
+said Mix, page 1 of 2
+cc 14 1
+said LFO 1, modulator 1 of 2
+cc 14 1
+said LFO 2, modulator 2 of 2
+cc 14 1                 # the end of the chain
+nosaid
+cc 14 123               # five back: FM TONE, on page 14 as it was left
+said F M Tone, page 14 of 17
+cc 14 127
+said Monitor, MIDI effect 2 of 2
+cc 14 127
+said Arpeggiator, MIDI effect 1 of 2
+cc 14 127
+cc 14 127
+said Macros
+cc 14 127               # the start of the chain
+nosaid
+cc 14 4                 # SEQ, the two MIDI effects, FM TONE
+said F M Tone, page 14
+pad 27 100              # the pads choose pages: the sound's again, its front
+pad 27 0
+said F M Tone, front
+shot pl44-front
+pad 17 100
+pad 17 0
+said Page 1, Ratio
+shot pl42-page-1
+pad 27 100              # the sound's pad, its device marked already: its front
+pad 27 0
+said F M Tone, front
+pad 28 100              # another device, on the page it was left on
+pad 28 0
+said Delay, page 1 of 1, Main
+shot pl43-delay
+pad 28 100              # again: DELAY has no front
+pad 28 0
+nosaid
+# pad 2: SEQ, each MIDI effect, SEQ again; pad 8: MIX, each modulator, MIX
+pad 26 100
+pad 26 0
+said Sequencer, page 1 of
+pad 26 100
+pad 26 0
+said Arpeggiator, MIDI effect 1 of 2, page 1 of
+shot pl45-arp
+rgb note 93 FFFFFF
+pad 26 100
+pad 26 0
+said MIDI effect 2 of 2, page 1 of
+pad 26 100
+pad 26 0
+said Sequencer, page 1 of
+pad 32 100
+pad 32 0
+said Mix, page 1 of 2
+pad 32 100
+pad 32 0
+said LFO 1, modulator 1 of 2, page 1 of
+pad 32 100
+pad 32 0
+said LFO 2, modulator 2 of 2, page 1 of
+shot pl46-lfo
+pad 32 100
+pad 32 0
+said Mix, page 1 of 2
+pad 25 100
+pad 25 0
+said Macros, page 1 of 1, 1 to 8
+shot pl47-macros
+tap 51                  # Back while Capture is held: closed, and where it was; letting go does nothing
+expect ov=0
+expect page=13
+said F M Tone, MOD 1-2, page 14 of 17
+cc 52 0
+nosaid
+expect page=13
+expect nn=1
+wait 1200
+# pinned: a click of the wheel. Capture let go, it stays; every pad press goes there at once and the list stays
+# (docs/mockups/move-screen 23, the owner's words of 14 December 2026; docs/M0-AUDIT.md 215)
+cc 52 127
+wait 310
+tap 3
+said Pages pinned
+cc 52 0
+expect ov=32
+pad 29 100              # a device's pad: there at once
+pad 29 0
+said Reverb, page 1 of
+expect ov=32
+expect dev=5
+expect in=1
+pad 17 100              # a page's pad: there too, and still open
+pad 17 0
+expect ov=32
+expect page=0
+pad 32 100              # MIX, and its page 2: there at once too
+pad 32 0
+pad 18 100
+pad 18 0
+expect dev=3
+expect page=1
+expect ov=32
+pad 29 100
+pad 29 0
+note 0 127              # a knob touched: the page's knob card, and a turn changes the value
+wait 50
+nodrew PAGES
+cc 71 10
+said Reverb
+note 0 0
+wait 1200
+lit 300                 # .. the hand off the knobs: the list again
+expect ov=32
+shot pl48-pinned
+tap 3                   # a second click: closed, where it is
+expect ov=0
+expect dev=5
+expect page=0
+said Reverb
+wait 1200
+cc 52 127               # Back closes it where it is, and does not go back
+wait 310
+tap 3
+cc 52 0
+pad 32 100
+pad 32 0
+expect dev=3
+tap 51
+expect ov=0
+expect dev=3
+expect in=1
+said Mix
+wait 1200
+cc 52 127               # Capture pressed closes it, and captures nothing
+wait 310
+tap 3
+cc 52 0
+pad 27 100
+pad 27 0
+pad 1 100
+pad 1 0
+expect ov=32
+cc 52 127
+expect ov=0
+nosaid Captured
+nosaid Nothing
+cc 52 0
+nosaid Captured
+expect dev=2
+expect nn=1
+wait 1200
+# a note held as the list opens sounds until its pad is let go
+pad 3 100
+cc 52 127
+wait 310
+expect ov=32
+state held
+pad 3 0
+cc 52 0
+wait 100
+# Shift + Capture forgets, and opens nothing
+cc 49 127
+cc 52 127
+wait 400
+cc 52 0
+cc 49 0
+said What was played is forgotten
+expect ov=0
+# Session Mode: a quick click captures as it is let go; a hold is the mixer's pages (29, tests/mixpages218.txt)
+tap 50
+cc 52 127
+cc 52 0
+said Nothing was played to capture
+tap 50
+# a kit: the same list, pad 3 the chosen pad's sound and its pages, PAD and LAYERS last (docs/mockups/move-screen 27)
+tap 43
+wait 1200
+expect type=2
+cc 52 127
+wait 310
+expect ov=32
+said Pages. 
+shot pl49-kit
+pad 23 100              # page 7, LAYERS
+pad 23 0
+said Page 7, Layers
+cc 52 0
+expect ov=0
+said Pad 1, 1 layer
+wait 1200
+cc 52 127               # a quick click captures, as on any track
+cc 52 0
+said Nothing was played to capture

@@ -15,38 +15,31 @@ changed track:2
 shot 61-send-a
 cc 14 1
 said SEND B
-cc 14 1                 # past the sends: return A, which holds the delay
-said Return A, Delay
+cc 14 1                 # past the sends: return A, a strip now (docs/M0-AUDIT.md 227), the delay in its first place
+said Return A. Delay, Mix
 wait 400
 shot 62-belt-return-a
 wait 1200
 shot 63-return-a
-cc 71 30                # its first value: the project's own, not a track's
-said Delay Time
+cc 71 30                # its first knob: its level, the project's own
+said Return Level
 changed project
 note 0 127              # the knob touched: its card
 wait 80
 shot 64-return-touch
 note 0 0
 wait 1200
-tap 3                   # a press: what the return can hold, opened on what it holds
-expect ov=7
-said RETURN A
-shot 65-return-list
-cc 14 1                 # REVERB: return B holds it, so it is refused in words
+tap 3                   # into its chain, then the delay's pages: its first value
 tap 3
-expect ov=0
-said The other return already holds that one
-tap 3
-cc 14 2                 # CHORUS
-tap 3
-said RETURN A CHORUS
-wait 1300
-shot 66-return-a-chorus
+cc 71 30
+said Delay Time
+changed project
+tap 51
+tap 51
 cc 14 1
-said Return B, Reverb
+said Return B. Reverb, Mix
 cc 14 1                 # the master
-said MASTER
+said Master. Mix
 wait 400
 shot 67-belt-master
 wait 1200
@@ -54,7 +47,7 @@ shot 68-master
 note 9 127              # the wheel touched: where we are, said
 said Master. The project is reckoned at
 note 9 0
-cc 71 40                # its drive
+cc 72 40                # its second knob: its drive
 said Master Drive
 cc 14 1                 # the belt ends here: nothing more is said
 wait 3500

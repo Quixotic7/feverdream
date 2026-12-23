@@ -1,0 +1,37 @@
+# A recording onto the timeline that waited for its bar and never began is told why (docs/M0-AUDIT.md 669, 691)
+speech 1
+include tests/arrsong.inc
+page seek 192
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+tap 85
+wait 200
+tap 86
+said Recording onto the timeline, bar 14
+page loop 13 1          # the loop set round the bar before it
+wait 200
+said Not recorded: the loop no longer reaches that bar
+drewbig THE LOOP
+wait 1500
+nosaid Not recorded     # once
+page loop 1 0
+tap 86
+said Record off
+expect rec=0
+page seek 192
+wait 200
+tap 86
+said Recording onto the timeline
+nosaid Not recorded
+tap 51                  # out to the clips, and the track's clip launched: to its session
+wait 340
+pad 26 100
+pad 26 0
+wait 2200
+said Not recorded: this track went to its session

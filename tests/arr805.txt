@@ -1,0 +1,135 @@
+# RENDER: the loop played once and laid as sound on an audio track (docs/mockups/arranger-move-tools 3, docs/M0-AUDIT.md 805)
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 1100
+cc 49 127               # no loop: said, nothing else
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+said Render
+cc 3 127
+cc 3 0
+wait 20
+drewbig NO LOOP YET
+page loop 9 2
+wait 1700
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+said Render, bars 9 to 10, to an audio track
+cc 3 127                # the arranger with the track's row, its clip to come in dots, dark red pads
+cc 3 0
+wait 50
+said To track 6, Audio. It plays once, 4 seconds. Press to start
+drewbig RENDER TO
+drewbig 6 AUDIO
+dot 64 24 1
+dot 65 24 0
+dot 3 30 1
+led note 88 65
+expect play=0
+tap 51                  # Back: to the list
+said Render, bars 9 to 10
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127                # pressed: the loop plays from its start, at once
+cc 3 0
+said Rendering bars 9 to 10 to Audio
+wait 300
+expect play=1
+drewbig RENDER
+drewbig BAR 1/2
+led note 88 127
+pad 20 100              # everything else waits
+pad 20 0
+cc 14 3
+cc 86 127
+cc 86 0
+wait 20
+expect rec=0
+drewbig BAR 1/2
+wait 2000
+drewbig BAR 2/2
+nosaid recorded
+wait 1800               # the loop's end: laid there, and the song stands where it stood
+said Rendered bars 9 to 10 to Audio
+nosaid recorded onto
+drewbig RENDERED
+drewbig 6 AUDIO
+itemlen 6 128 32
+expect play=0
+wait 1700
+drew 5.1
+cc 3 127                # (the clip is chosen)
+cc 3 0
+tap 50
+tap 56                  # one step of undo
+said Undo render, 6 audio
+itemlen 6 128 0
+wait 1700
+cc 49 127               # Back while it plays: called off, nothing changed
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127
+cc 3 0
+wait 1000
+expect play=1
+tap 51
+wait 20
+said Not rendered. Nothing changed
+drewbig NOT RENDERED
+expect play=0
+itemlen 6 128 0
+wait 1700
+drew 5.1
+tap 85                  # the song plays: it goes on round the loop after a render; Play calls one off
+wait 100
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127
+cc 3 0
+wait 1000
+tap 85
+wait 20
+drewbig NOT RENDERED
+expect play=0
+wait 1700
+tap 85
+wait 100
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+cc 3 127
+cc 3 0
+wait 4400
+said Rendered
+expect play=1
+itemlen 6 128 32

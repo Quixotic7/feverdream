@@ -235,6 +235,7 @@ typedef struct {
 typedef struct {
     ev_voice v[EV_NV];
     int track, ready, rate;
+    float bend;                                          /* the bend, in semitones, where the registers were last written (794) */
     uint32_t age, serial, nid, notes, tick, dpos, dframes;
     int held, stack[16], nstack;
     float last;
@@ -402,7 +403,7 @@ static void regs(const evil_t *z, ev_voice *v, const float *vb)
     float base, det;
     int n, cut, res, mode;
     moves(v, vb, d);
-    base = v->semi + d[EVT_PITCH];
+    base = v->semi + d[EVT_PITCH] + z->bend;
     if (v->nuni > 1)
         base += ((float)(2 * v->uni) / (float)(v->nuni - 1) - 1) * clamp01(vb[EV_UDET]) * 0.5f;
     det = clamp01(clamp01(vb[EV_DETUNE]) + d[EVT_DETUNE]);
@@ -845,6 +846,7 @@ static void run_voice(evil_t *z, ev_voice *v, const float *b, float *l, float *r
             }
             if (ev & EV_TICK)
                 controls(z, v, vb);
+            z->bend = md_st[0] + (md_st[1] - md_st[0]) * (float)i / (float)n;
             regs(z, v, vb);
             if ((ev & EV_TICK) && silent(v, vb))
                 v->vgt = 0;                              /* silent: faded out, then it is done */
@@ -875,6 +877,7 @@ static int ev_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             run_voice(z, &z->v[k], b, l, r, n, L, fpsb, &z->v[k] == nv);
             count++;
         }
+    z->bend = md_st[1];
     {   /* the device's own clocks on: the controls' count, its frames, FREE's steps */
         uint32_t rem = (uint32_t)n;
         for (;;) {
@@ -898,7 +901,7 @@ uint32_t ev_selftest(int k)
 {
     static evil_t z;
     static float v[FD_NINSTV], l[128], r[128];
-    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0 };
+    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0, 0 };
     const fd_noteon q = { 50, 100, 0, 0, 0, 0 };
     uint32_t h = 2166136261u;
     int b, i;

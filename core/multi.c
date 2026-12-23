@@ -997,6 +997,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     int k, i, live = 0;
     const int zt = zones_of(s);
     float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, q = 1, gk = 1;
+    const double bm0 = exp2((double)md_st[0] / 12.0), bmd = (exp2((double)md_st[1] / 12.0) - bm0) / (double)n;      /* the bend (794): 1 and 0 with none */
     memset(keys, 0, sizeof keys);
     s->clock += (uint32_t)n;
     if (!in) {
@@ -1056,7 +1057,8 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
 #endif
         (void)ok;
         end = v->end;
-        for (i = 0; i < n && v->on; i++) {
+        double bm = bm0;
+        for (i = 0; i < n && v->on; i++, bm += bmd) {
             const int wrap = v->loops && (v->held || v->cont);
             uint32_t j = (uint32_t)v->pos, a[4];
             const float f = (float)(v->pos - (double)j);
@@ -1131,7 +1133,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
                     e *= (float)(left / (64.0 * v->inc));
                 l[i] += ol * v->gl * e, r[i] += orr * v->gr * e;
             }
-            v->pos += v->inc;
+            v->pos += v->inc * bm < 16 ? v->inc * bm : 16;      /* (16: the most a stream keeps up with, as inc's own) */
             if (wrap && v->pos >= (double)le)
                 v->pos = (double)ls + fmod(v->pos - (double)ls, (double)(le - ls));
             v->starve = 0;

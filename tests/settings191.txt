@@ -1,0 +1,32 @@
+# The settings list's three cursors and two faces (docs/mockups/move-screen part 4; docs/M0-AUDIT.md 191): a switch and a
+# large value where the row changes as it stands; a circle with a dot where a press does something; a dot and a small
+# value where it is only a reading.
+speech 1
+cc 49 127
+step 2
+cc 49 0
+expect ov=1
+wait 300
+shot st0-speech
+cc 14 8                 # FM-1: the switch
+wait 300
+shot st1-switch
+cc 14 1                 # WHEEL: a switch (docs/M0-AUDIT.md 226)
+said Wheel: one device
+cc 14 1                 # PAGE: the circle
+wait 300
+shot st2-page
+cc 14 1                 # SAVE REPORT
+wait 300
+shot st3-report
+cc 14 1                 # VERSION: a reading
+said Version
+wait 300
+shot st4-version
+cc 14 1                 # BETA
+wait 300
+shot st5-beta
+cc 14 1                 # EXIT
+wait 300
+shot st6-exit
+tap 51

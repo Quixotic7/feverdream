@@ -6,7 +6,10 @@
 // The project goes back to the page as { snapshot } (its file's text, whole) and then as { delta } (the pieces that
 // changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes. Nothing
 // of the project is in that: the page words its devices' values itself, from its copy and the catalog it is sent
-// once. A command the engine refuses is posted back as { refused: its reason }.
+// once. Every command is answered, done or refused, as { answer: { id, ok, code, result, rev, words } }: id is the one
+// the page gave it (0 when it gave none), code core/cmd.h's (0 done, 2 a clip being recorded into, 3 the kit stays on,
+// 1 any other refusal), words the engine's reason when refused (docs/REFACTOR-SPEC.md, phase 1). Each { snapshot }
+// carries the project's epoch: it changes when the project is replaced (opened, made new, the demo, a file loaded)
 import { startEngine } from "./extdev.js";
 
 const DT = 128 / 44100;                 // a block in seconds
@@ -19,7 +22,7 @@ class Feverdream extends AudioWorkletProcessor {
     // the engine, the four calls it takes for devices from outside, and each device module the page found (js/extdev.js)
     this.ext = startEngine(new WebAssembly.Module(o.processorOptions.wasm), o.processorOptions.devices || []);
     this.x = this.ext.x;
-    this.sel = { t: 0, c: 0 };
+    this.sel = { t: 0, c: 0 }; this.peaks = [];
     this.fxw = [];
     this.n = 0;
     this.state = new Float32Array(180);
@@ -27,20 +30,20 @@ class Feverdream extends AudioWorkletProcessor {
     this.late = 0; this.got = 0; this.gps = 0;        // blocks that took longer than they last, since it began; the page's messages, and a second's of them (7.5)
     this.ops = {};                                      // the engine's own list of commands: name to number
     for (const line of this.str(this.x.w_cmds()).split("\n")) { const [n, name] = line.split("|"); if (name) this.ops[name] = +n; }
-    this.cseq = 0;
     this.port.onmessage = (e) => {
       const d = e.data, x = this.x;
       this.got++;
       if (d.sel) this.sel = d.sel;
-      if (d.fxw) this.fxw = d.fxw;      // the basics' panels on the screen, [slot, n] each: only these are asked for (docs/DEVICES-PLAN.md 10)
+      if (d.fxw) { this.fxw = d.fxw; this.fxt = d.fxt === undefined ? -1 : d.fxt; }     // (fxt: a strip's pictures, FD_PT_STRIP; -1 the chosen track's)      // the basics' panels on the screen, [slot, n] each: only these are asked for (docs/DEVICES-PLAN.md 10)
       else if (d.big) this.big = d.big;             // the stretch ELASTICAT's large view shows: its outline is sent too
-      else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
+      else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags, d.id);
       else if (d.want === "snapshot") this.tell(true);
+      else if (d.peaks) this.peaks.push(...d.peaks);      // audio clips' peaks, [t, c] each: one at each look (561)
       else if (d.save) {                           // the project as its file's text, back to the page
         const ptr = x.w_save(), n = x.w_savelen();
         if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
       } else if (d.load) {                           // a project file from the page
-        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, true), ok = res >= 1;
+        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, 0, true), ok = res >= 1;
         if (ok) this.fresh();
         this.port.postMessage({ loaded: ok, notes: ok ? res : 0, name: d.name, why: d.why });     // notes: what could not be brought across as it was (core/cmd.def, PROJECT_LOAD)
       } else if (d.fresh) this.fresh();
@@ -62,19 +65,22 @@ class Feverdream extends AudioWorkletProcessor {
   }
 
   // A command into the engine: the 32 bytes of core/cmd.h's record (the layout js/cmds.js packs; an audio thread
-  // cannot be relied on to import it), its blob if it has one, then w_cmd. Returns what the command gave back, or
-  // -1 when it was refused, which the page is told unless quiet.
-  cmd(name, k, blob, flags = 1, quiet = false) {
+  // cannot be relied on to import it), its blob if it has one, then w_cmd. The page's id rides in the record's seq. Returns
+  // what the command gave back, or -1 when it was refused; either way the page is sent its answer, read from w_reply
+  // (plat/web/web.c: seq +0, rev +4, result +8, code +12, the words +16)
+  // own: a command the audio thread runs itself (PROJECT_LOAD, for { load }), answered by { loaded } alone and by no { answer }
+  cmd(name, k, blob, flags = 1, id = 0, own = false) {
     const x = this.x, n = blob ? blob.byteLength : 0, bp = n ? x.w_blob(n) : 0;       // may grow the memory: views are made after it
-    if (n && !bp) return -1;
+    if (n && !bp) { if (!own) this.port.postMessage({ answer: { id: id >>> 0, ok: false, code: 1, result: -1, rev: 0, words: "" } }); return -1; }      // (no room for its blob: refused, without words, as before)
     if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
     const at = x.w_cmdbuf(), v = new DataView(x.memory.buffer);
-    v.setUint16(at, this.ops[name], true); v.setUint16(at + 2, flags, true); v.setUint32(at + 4, ++this.cseq >>> 0, true);
+    v.setUint16(at, this.ops[name], true); v.setUint16(at + 2, flags, true); v.setUint32(at + 4, id >>> 0, true);
     v.setInt16(at + 8, k.t, true); v.setInt16(at + 10, k.c, true); v.setInt16(at + 12, k.dv, true); v.setInt16(at + 14, k.pad, true);
     v.setInt32(at + 16, k.a | 0, true); v.setInt32(at + 20, k.b | 0, true); v.setInt32(at + 24, k.d | 0, true); v.setFloat32(at + 28, k.v, true);
-    if (x.w_cmd(at, bp, n) === 1) return new DataView(x.memory.buffer).getInt32(x.w_reply() + 8, true);
-    if (!quiet) this.port.postMessage({ refused: this.str(x.w_reply() + 12), cmd: name });
-    return -1;
+    const ok = x.w_cmd(at, bp, n) === 1, rp = x.w_reply(), r = new DataView(x.memory.buffer);
+    const result = r.getInt32(rp + 8, true);
+    if (!own) this.port.postMessage({ answer: { id: id >>> 0, ok, code: ok ? 0 : r.getInt32(rp + 12, true), result, rev: r.getUint32(rp + 4, true), words: ok ? "" : this.str(rp + 16) } });
+    return ok ? result : -1;
   }
   // MULTI's instrument, handed over by the page a piece at a time (core/multi.h): its text, which says what recordings
   // it names; each of those as frames; then it is made the track's. drop: the track holds none.
@@ -102,7 +108,7 @@ class Feverdream extends AudioWorkletProcessor {
     }
     if (whole) {
       const p = x.w_save(), s = new Uint8Array(x.memory.buffer, p, x.w_savelen()).slice();
-      this.port.postMessage({ snapshot: s }, [s.buffer]);
+      this.port.postMessage({ snapshot: s, epoch: x.w_epoch() >>> 0, rev: x.w_rev() >>> 0 }, [s.buffer]);      // (rev: the revision it stands at, as a delta's)
     }
   }
 
@@ -143,12 +149,16 @@ class Feverdream extends AudioWorkletProcessor {
       this.n = 0;
       const { t, c } = this.sel;
       x.w_rec_settle();                   // a recording that has ended is put away here: there is no other thread in a page's engine
+      if (this.peaks.length && x.w_peaks) {
+        const [t2, c2] = this.peaks.shift(), p = new Uint8Array(x.memory.buffer, x.w_peaks(t2, c2), 132).slice();
+        this.port.postMessage({ peaks: { t: t2, c: c2, n: new DataView(p.buffer).getUint32(0, true), w: p.slice(4) } });
+      }
       this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
       const mem = x.memory.buffer;
-      const state = this.state = new Float32Array(mem, x.w_state(), 188).slice();
+      const state = this.state = new Float32Array(mem, x.w_state(), 212).slice();     // (188 the tracks' and the transport's; then 8 a strip, part 36)
       const fxv = {};
-      if (x.w_fxview) for (const [s, n] of this.fxw) { const ptr = x.w_fxview(t, s, n), k = ptr ? new Float32Array(mem, ptr, 1)[0] : 0; if (k > 0) fxv[s] = new Float32Array(mem, ptr + 4, k).slice(); }
-      this.port.postMessage({ state, fxv, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, late: this.late, gps: this.gps, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
+      if (x.w_fxview) for (const [s, n] of this.fxw) { const ptr = x.w_fxview(this.fxt >= 0 ? this.fxt : t, s, n), k = ptr ? new Float32Array(mem, ptr, 1)[0] : 0; if (k > 0) fxv[s] = new Float32Array(mem, ptr + 4, k).slice(); }
+      this.port.postMessage({ state, rtl: x.w_rtl ? new Float32Array(mem, x.w_rtl(), 4).slice() : new Float32Array([-1, 0, 0, 0]), fxv, snow: this.fxt >= 10 && x.w_snow ? new Uint8Array(mem, x.w_snow(this.fxt - 10), 1156).slice() : null, smv: this.fxt >= 10 && x.w_modview ? new Uint8Array(mem, x.w_modview(8 + this.fxt - 10), 36).slice() : null, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, late: this.late, gps: this.gps, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
         tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), zs: x.w_zones ? new Int32Array(mem, x.w_zones(t), 5).slice() : null, now: x.w_now ? new Uint8Array(mem, x.w_now(t), 1156).slice() : null, mon: x.w_monitor ? new Uint8Array(mem, x.w_monitor(t), 4 + 4 * 800).slice() : null, zv: x.w_zview ? new Uint8Array(mem, x.w_zview(t), 208).slice() : null, mv: x.w_modview ? new Uint8Array(mem, x.w_modview(t), 32).slice() : null, eview: x.w_elasti ? new Float32Array(mem, x.w_elasti(t), 62).slice() : new Float32Array(62), wview: x.w_waves ? new Float32Array(mem, x.w_waves(t), 1 + 2 * (5 + 128 + 12 * 64)).slice() : null, wthumbs: x.w_wthumbs ? new Float32Array(mem, x.w_wthumbs(t), 56 * 32).slice() : null, sview: x.w_strum ? new Float32Array(mem, x.w_strum(t), 1 + 6 + 6 * 28 + 2).slice() : null, sshapes: x.w_stshapes ? new Float32Array(mem, x.w_stshapes(t), 121 * 7).slice() : null, evview: x.w_evil ? new Float32Array(mem, x.w_evil(t), 385).slice() : null, scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
         live: new Float32Array(mem, x.w_live(t, c), 36).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, (x.w_wave_place && x.w_wave_place((this.sel.wp | 0) - 1), x.w_wave_in)(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice(), wave2: this.big && this.big.b > this.big.a && x.w_elasti ? this.wave2(t, c) : null });
     }

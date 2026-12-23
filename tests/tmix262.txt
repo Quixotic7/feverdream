@@ -1,0 +1,100 @@
+# A track's MIX locked from a held step, as a return's is (the owner's "Yes", docs/M0-AUDIT.md 262): level, pan and the
+# sends. Track 1's four kicks, each step held and its level locked to nothing: silent once the loop has come round. The
+# card shows a held step's lock; an empty step held makes a ghost step; undo takes a turn's locks off
+speech 1
+step 1                  # track 1 (a kit): four kicks, heard
+step 5
+step 9
+step 13
+tap 85
+wait 2000
+peak 1000
+cc 14 1                 # along the chain to its MIX
+cc 14 1
+said Mix
+# each kick's step held in turn: knob 1, the level, down to nothing on it
+note 16 100
+wait 400
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+note 16 0
+said Lock, Track Level: silent
+note 20 100
+wait 400
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+note 20 0
+said Lock, Track Level: silent
+note 24 100
+wait 400
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+note 24 0
+said Lock, Track Level: silent
+note 28 100
+wait 400
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+note 28 0
+said Lock, Track Level: silent
+expect nl=4
+wait 2500               # round the loop: silent
+peak 1
+wait 1500
+peak 0
+tap 85
+hold 5 400              # step 5 held, knob 1 touched: its lock, silent
+note 0 127
+wait 100
+said Track Level: silent
+note 0 0
+note 20 0
+hold 3 400              # an empty step held, knob 3 (send A) turned: a ghost step, its lock on the send
+cc 73 10
+note 18 0
+said Lock, Send A
+expect nl=5
+expect nn=4
+led note 18 3           # (lit as a ghost step: the track's colour)
+tap 56                  # undo: that turn's lock off
+expect nl=4
+tap 42                  # track 2 (a synth): along its chain to its MIX; step 1 held, empty: its level locked
+cc 14 1
+cc 14 1
+said Mix
+hold 1 400
+cc 71 65
+note 16 0
+said Lock, Track Level
+expect nl=1
+cc 60 127               # step 1 copied; pasted onto return A: the level lock lands on A's level (261)
+step 1
+cc 60 0
+said Step 1 copied
+cc 49 127
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+step 3
+said Step 3 pasted
+expect nn=0
+expect nl=1
+cc 49 127               # track 2: as it was
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+expect nn=0
+expect nl=1

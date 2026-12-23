@@ -438,30 +438,32 @@ static double kurt(const float *a, int from, int to)
     m2 /= to - from, m4 /= to - from;
     return m4 / (m2 * m2 + 1e-30);
 }
-static void reverb(void)
+static const char *const FD_RVN[] = { "HALL", "ROOM", "PLATE", "CHAMBER", "STUDIO", "CLOUD", "CLASSIC" };
+static void verb_as(int mode) { defaults(IN_REVERB), PV[4] = 1, PV[5] = 0, PV[6] = 0, PV[RVB_MODE] = (float)mode; }      /* LOCUT and MOD at nothing */
+static void reverb(int mode)
 {
     double a, b, k1, k2;
-    defaults(IN_REVERB), PV[4] = 1, g_wet = 1;
+    verb_as(mode), g_wet = 1;
     silence(), sines(60, 0.3, 60, 0.3, 0, S(2)), run(0, S(2)), a = rms(OL, S(1), S(2));
-    defaults(IN_REVERB), PV[4] = 1, PV[5] = (float)unexp(20, 1000, 500), g_wet = 1;
+    verb_as(mode), PV[5] = (float)unexp(20, 1000, 500), g_wet = 1;
     run(0, S(2)), b = rms(OL, S(1), S(2));
-    ok("REVERB LOCUT at 500 Hz: a 60 Hz sound hardly goes into the room", db(b, a) < -20, "%.1f dB", db(b, a));
-    defaults(IN_REVERB), PV[4] = 1, PV[5] = 0, g_wet = 1;
+    ok("REVERB LOCUT at 500 Hz: a 60 Hz sound hardly goes into the room", db(b, a) < -20, "%s: %.1f dB", FD_RVN[mode], db(b, a));
+    verb_as(mode), g_wet = 1;
     noise(0.3, 1);
     memset(IL + S(0.5), 0, sizeof(float) * (N - S(0.5))), memset(IR + S(0.5), 0, sizeof(float) * (N - S(0.5)));
     run(0, S(3)), memcpy(KL, OL, sizeof(float) * S(3));
-    defaults(IN_REVERB), PV[4] = 1, PV[6] = 1, g_wet = 1, run(0, S(3));
+    verb_as(mode), PV[6] = 1, g_wet = 1, run(0, S(3));
     a = rms(KL, S(0.6), S(2)), b = rms(OL, S(0.6), S(2));
     {
         static float D[N];
         int i;
         for (i = S(0.6); i < S(2); i++)
             D[i] = OL[i] - KL[i];
-        ok("REVERB MOD moves the tail (as loud, not the same; a burst of noise)", fabs(db(b, a)) < 1.5 && db(rms(D, S(0.6), S(2)), a) > -15, "%.2f dB, what moved %.1f dB under it", db(b, a), db(rms(D, S(0.6), S(2)), a));
+        ok("REVERB MOD moves the tail (as loud, not the same; a burst of noise)", fabs(db(b, a)) < 1.5 && db(rms(D, S(0.6), S(2)), a) > -15, "%s: %.2f dB, what moved %.1f dB under it", FD_RVN[mode], db(b, a), db(rms(D, S(0.6), S(2)), a));
     }
-    defaults(IN_REVERB), PV[4] = 1, g_wet = 1, silence(), IL[100] = IR[100] = 1, run(0, S(1));
+    verb_as(mode), g_wet = 1, silence(), IL[100] = IR[100] = 1, run(0, S(1));
     k1 = kurt(OL, 100, 100 + S(0.05)), k2 = kurt(OL, 100 + S(0.1), 100 + S(0.3));
-    printf("     REVERB%s: the tail's kurtosis (3 is noise; more is grainier), 0-50 ms %.1f, 100-300 ms %.1f\n", RV_DENSE_NOTE, k1, k2);
+    printf("     REVERB %s%s: the tail's kurtosis (3 is noise; more is grainier), 0-50 ms %.1f, 100-300 ms %.1f\n", FD_RVN[mode], RV_DENSE_NOTE, k1, k2);
 }
 
 /* ------------------------------------------------------------------ 5. FILTER */
@@ -1146,7 +1148,7 @@ static void retired(void)
         for (k = 0; k < 5; k++)
             in += strstr(cat, GONE[k]) != 0;
         ok("the five retired kinds are in no list: not in the catalog, r_retired for the Move's lists", !in && r_retired(IN_TREM) && r_retired(IN_ECF + 0) && r_retired(IN_ECF + 2) && r_retired(IN_ECF + 3)
-           && r_retired(IN_ECF + 7) && !r_retired(IN_CHORUS) && !r_retired(IN_ECF + 5) && strstr(cat, "\"name\":\"ECHO\"") && strstr(cat, "\"fxpresets\":[\n{\"kind\":17,\"name\":\"CAT DELAY\""), "%d of them listed", in);
+           && r_retired(IN_ECF + 7) && !r_retired(IN_CHORUS) && !r_retired(IN_ECF + 5) && strstr(cat, "\"name\":\"ECHO\"") && strstr(cat, "{\"kind\":17,\"name\":\"CAT DELAY\""), "%d of them listed", in);
     }
     {   /* CAT DELAY: ECHO, OFFSET 0, STEREO, WOBBLE 0, to the bit */
         static const float V[4] = { 6, 0.55f, 0.3f, 0.7f };
@@ -1277,18 +1279,18 @@ static void chorus(void)
         t = old_now(DT_CHORUS_INS, (const float[]){ 0.3f, 0.5f, 0.5f }, 3);
         load(t ? t : "");
         memcpy(keep, P.t[1].insp[0], sizeof keep);
-        w_new(), m_return_set(&P, 0, 2);
+        w_new(), P.ret_ins[0] = 0, P.ret[0] = 2;      /* (the return's own chorus, as a project from before had it: a new one holds the chain's since part 35, 233) */
         t = old_now(DT_CHORUS, (const float[]){ -1 }, 0);
         load(t ? t : "");
         w_new(), w_insadd(1, -1, IN_CHORUS);
         ok("an old CHORUS (insert and return) has VOICE 1, FDBK 0, TONE open, WIDTH 50 %; a new one the mock-up's VOICE 2, TONE 8 kHz, WIDTH 50 %",
            t && keep[3] == 1 && keep[4] == 0 && keep[5] == 1 && keep[6] == 0.5f && P.fx[FX_CH_VOICE] == 2 && P.t[1].insp[0][3] == 2 && fabs(expmap(400, 18000, P.t[1].insp[0][5]) - 8000) < 5,
-           "new TONE %.0f Hz", expmap(400, 18000, P.t[1].insp[0][5]));
+           "new TONE %.0f Hz; old: VOICE %g FDBK %g TONE %g WIDTH %g; the project's VOICE %g, the new one's %g", expmap(400, 18000, P.t[1].insp[0][5]), keep[3], keep[4], keep[5], keep[6], P.fx[FX_CH_VOICE], P.t[1].insp[0][3]);
     }
     {   /* the smoother read is the only change: the old (straight-line) chorus against the new as an old one has it */
-        defaults(IN_CHORUS), PV[3] = 1, PV[4] = 0, PV[5] = 1, PV[6] = 0.5f, memcpy(keep, PV, sizeof keep);
+        defaults(IN_CHORUS), PV[2] = 0.5f, PV[3] = 1, PV[4] = 0, PV[5] = 1, PV[6] = 0.5f, memcpy(keep, PV, sizeof keep);     /* (MIX 50 in the old one's law) */
         music(), memset(&OCH, 0, sizeof OCH), run_with(old_chorus, 0, S(2), 64), memcpy(KL, OL, sizeof(float) * S(2)), memcpy(KR, OR, sizeof(float) * S(2));
-        defaults(IN_CHORUS), memcpy(PV, keep, sizeof PV), run(0, S(2));
+        defaults(IN_CHORUS), memcpy(PV, keep, sizeof PV), PV[2] = m_dw_of_mix(IN_CHORUS, 0.5f), run(0, S(2));     /* .. as DRY/WET, as loud and in the same balance as the old (233) */
         d = fmax(maxdiff(OL, KL, 0, S(2)), maxdiff(OR, KR, 0, S(2)));
         for (i = 0; i < S(2); i++)
             s += (double)KL[i] * KL[i], e += ((double)OL[i] - KL[i]) * (OL[i] - KL[i]);
@@ -1385,7 +1387,7 @@ int main(int argc, char **argv)
     drive();
     comp();
     gate();
-    reverb();
+    reverb(RVM_CLASSIC), reverb(RVM_HALL);
     filter();
     utility();
     width();

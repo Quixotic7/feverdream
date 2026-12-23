@@ -104,6 +104,9 @@ typedef struct {                       /* CASSETTE */
     ec_fxpink_t pink[2];
     float ds, dm, drop, ph, wow, flut, noise, dens, dec[2]; int init;
     float gate; int32_t hold; int gated;   /* Feverdream: HISS GATE, how open it is and how long it stays */
+    /* Feverdream: the crackle's own, by how loud the sound coming in is (ec_fx.c, crackle_gate): how open it is and what it
+     * goes to; each side's power, a 320th of a second a place, the last tenth of one; the most asked for, a 32nd a place */
+    float cgate, cto, cpow[2][32], cmax[33]; int32_t cn, cat, cmat;
 } ec_fxm_cass_t;
 
 typedef struct {                       /* MOTION */

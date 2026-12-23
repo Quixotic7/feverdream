@@ -1,0 +1,40 @@
+# An effect in a strip's place is drawn, turned and said as the same effect on a track (docs/M0-AUDIT.md 231)
+speech 1
+cc 49 127               # among the returns: return A, its chain
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A. Delay, Mix
+cc 14 1                 # the +: COMP added
+tap 3
+cc 14 3
+tap 3
+said COMP ADDED
+wait 1300
+tap 3                   # into its pages: the track's bar, COMP:MAIN with its pages' sign, its knobs' pictures
+said Compressor, MAIN, page 1 of 2
+wait 1300
+drew COMP
+drew MAIN
+cc 14 1                 # the wheel: its next page, said as a track's
+said Compressor
+wait 1300
+drew COMP
+cc 14 1                 # at its end: it stays
+nosaid
+tap 51                  # Back: the chain, and the strip's own picture again
+said Compressor, 4 of 5
+wait 1300
+drew RETURN A
+cc 49 127               # back to the tracks
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 50                  # Session Mode, the mixer's page 6: return A, into its chain and COMP's pages
+cc 14 6
+tap 3
+cc 14 1
+tap 3                   # (the page it was left on, as a track's device keeps its)
+said Compressor, KEY, page 2 of 2
+wait 1300
+drew COMP

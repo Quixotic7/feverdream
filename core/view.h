@@ -17,8 +17,11 @@ void w_catalog_reset(void);
 const char *w_partext(int type, int id, float v);
 const char *w_trignames(void);
 float *w_scope(int t);                  /* FD_SCOPE samples; track FD_NT is the master */
+const float *w_rtl(void);              /* four numbers: notes being recorded onto the timeline (721) */
 float *w_live(int t, int c);            /* thirty-six numbers */
 uint8_t *w_wave(int t, int c);          /* 4 + 128 bytes */
+uint8_t *w_peaks(int t, int c);         /* 4 + 128 bytes: any audio clip's (551) */
+int w_peaks_part(int t, int c, int first, int n, uint8_t *out);
 const char *w_cmds(void);
 uint8_t *w_lanes(int t, int c);         /* sixteen lanes of eight bytes */
 const char *w_fninfo(void);

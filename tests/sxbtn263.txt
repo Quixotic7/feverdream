@@ -1,0 +1,44 @@
+# Among the returns, a strip's button as a track's (docs/M0-AUDIT.md 263): Mute + its button mutes a return and hears it
+# again (the mixer's own mute, one state); the master has no mute and says so. Its button held: the wheel its pan, Volume
+# its level; the master has no pan and says so. Track 1 behind keeps its pan, level and mute
+speech 1
+cc 49 127               # among the returns
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+cc 88 127               # Mute + return A's button: muted
+tap 43
+cc 88 0
+said Return A muted
+cc 88 127               # again: heard
+tap 43
+cc 88 0
+said Return A unmuted
+cc 88 127               # Mute + the master's button: none
+tap 41
+cc 88 0
+said NO MUTE ON THE MASTER
+cc 42 127               # return B's button held: the wheel its pan, Volume its level
+wait 400
+cc 14 1
+said Return B pan
+cc 79 127
+said Return B level
+cc 42 0
+cc 41 127               # the master's button held: no pan; Volume its level
+wait 400
+cc 14 1
+said NO PAN ON THE MASTER
+cc 79 1
+said Master level
+cc 41 0
+cc 49 127               # track 1: its own pan, level and mute as they were
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+cc 43 127
+wait 400
+cc 14 1
+said Track 1 Pan
+cc 43 0

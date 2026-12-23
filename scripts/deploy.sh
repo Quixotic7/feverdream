@@ -58,7 +58,7 @@ if [[ "${1:-}" == --launch || "${1:-}" == --test || "${1:-}" == --leave ]] && [[
 fi
 STOP='P=$(pidof feverdream-host); if [ -n "$P" ]; then kill -TERM $P; n=0; while [ $n -lt 40 ] && pidof feverdream-host >/dev/null; do sleep 0.25; n=$((n+1)); done; sleep 8; echo "deploy: stopped the running one"; fi'
 if [[ "${1:-}" == --leave ]]; then
-    $SSH "$HOST" "$STOP; rm -f /dev/shm/fd-test /dev/shm/fd-cmd /dev/shm/fd-state; /data/UserData/schwung/launch-standalone.sh $DEST/standalone; sleep 9"
+    $SSH "$HOST" "$STOP; rm -f /dev/shm/fd-test /dev/shm/fd-cmd /dev/shm/fd-state /dev/shm/fd-lock; /data/UserData/schwung/launch-standalone.sh $DEST/standalone; sleep 9"
     left_plain && exit 0 || exit $?
 fi
 $SSH "$HOST" "$STOP; mkdir -p $DEST"

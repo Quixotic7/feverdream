@@ -174,8 +174,8 @@ int main(int argc, char **argv)
 
     voice_stop();
     usleep(100000);
-    snprintf(d, sizeof d, "after stopping: the program %s; Schwung's file reads \"%s\"", system("pgrep -f fd-faketts > /dev/null") == 0 ? "is STILL THERE" : "has gone", get("screen_reader_state.txt"));
-    ok("stopping ends the speech program and leaves Schwung's file as it was", system("pgrep -f fd-faketts > /dev/null") != 0 && !strcmp(get("screen_reader_state.txt"), "0"), d);
+    snprintf(d, sizeof d, "after stopping: the program %s; Schwung's file reads \"%s\"", system("pgrep -x fd-faketts > /dev/null") == 0 ? "is STILL THERE" : "has gone", get("screen_reader_state.txt"));
+    ok("stopping ends the speech program and leaves Schwung's file as it was", system("pgrep -x fd-faketts > /dev/null") != 0 && !strcmp(get("screen_reader_state.txt"), "0"), d);
 
     setenv("FD_FAKETTS_MUTE", "1", 1);                  /* a program that starts and never answers */
     g_logged[0] = 0;

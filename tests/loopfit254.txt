@@ -1,0 +1,8 @@
+# The Loop screen's length never meets the corner's mark (docs/M0-AUDIT.md 254): every length from 1 step to 16 pages
+# ends by x 111, and the mark is at x 115-127; no spaces round the plus
+loopfit
+speech 1
+step 1
+tap 58                  # Loop clicked: loop mode, latched, the length shown with the mark beside it
+wait 50
+shot loopfit254

@@ -11,7 +11,8 @@
 #include <stdint.h>
 
 enum { N0, NT, NTC };
-#define FD_CMD(name, num, needs, doc) FC_##name = num,
+enum { RC_NONE, RC_CLIP, RC_SHAPE, RC_PARAM, RC_MOVE, RC_COPY, RC_PUT, RC_ENDS };     /* a command's recording class (cmd.def, core/rec_rule.c) */
+#define FD_CMD(name, num, needs, rc, doc) FC_##name = num,
 enum {
 #include "cmd.def"
     FC_END
@@ -20,6 +21,8 @@ enum {
 
 enum {
     FD_CF_CONT = 1,             /* this goes on with a gesture already begun: no new step for undo */
+    FD_CF_REPLACE = 4,          /* PROJECT_NEW, _DEMO, _LOAD from a page to a host that keeps projects: in place of the open one, meant so (the checks on the Move). Without it
+                                   the server refuses them, as the open project's file would be written over (plat/net/serve.c, 606) */
     FD_CF_BACK = 2,             /* a sound put back where it was (a page giving its engine the sounds it keeps): no change, so no step of undo (docs/M0-AUDIT.md 132) */
 };
 
@@ -33,9 +36,25 @@ typedef struct {
     float v;
 } fd_cmd;
 
-typedef struct {
+/* What a command's answer says, beside its words (docs/REFACTOR-SPEC.md phase 1, docs/M0-AUDIT.md 488). A refusal's
+ * words say why to a person; its code says what kind of refusal it is to a program, which never reads the words */
+enum {
+    FD_OK = 0,                  /* done */
+    FD_E_REFUSED = 1,           /* refused; the words say why (every refusal not below) */
+    FD_E_REC_BUSY = 2,          /* a clip or slot is being recorded into (REC_BUSY, and move's, copy's and paste's recorded-slot refusals) */
+    FD_E_KIT_STAYS = 3,         /* "The kit stays on": an undo of a kit put on, something having been changed since */
+    FD_E_NO_ENGINE = 4,         /* the page has no engine (its link is down): made by the page itself */
+    FD_E_NOT_ANSWERING = 5,     /* the server could not queue it (plat/net/serve.c) */
+    FD_E_HELD_BY_MACRO = 6,     /* "A macro holds that value: turn the macro" */
+    FD_E_NO_ROOM = 7,           /* "More than the Move can play at once: take a device out first" (core/cmd.c NO_ROOM) */
+    FD_E_NOTHING_CAPTURED = 8,  /* "Nothing was played to capture" (CAPTURE) */
+    FD_E_OTHER_PROJECT = 9      /* another project is open than the page that sent it had last seen (core/cross.c, 605) */
+};
+
+typedef struct {               /* 88 bytes, little-endian: seq +0, rev +4, result +8, code +12, err +16 (plat/web/web.c w_reply) */
     uint32_t seq, rev;          /* rev: the project's revision after it */
     int32_t result;             /* what the command gives back, where it gives something; -1 with err set: refused */
+    int32_t code;               /* FD_OK, or the kind of refusal: FD_E_* above */
     char err[64];               /* why it was refused, in words; empty: it was done */
 } fd_reply;
 
@@ -45,6 +64,14 @@ void fd_cmd_undo_name(const char *what);
 
 /* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
 int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
+int fd_cmd_rec_busy(const fd_reply *r);                 /* was it refused because its clip is being recorded into by REC_CLIP (docs/M0-AUDIT.md 461, 470)? */
+
+/* The recording rules, in one place (core/rec_rule.c, docs/REFACTOR-SPEC.md 2.1, docs/M0-AUDIT.md 497): what a REC_CLIP recording or the
+ * transport's Record does to command k, from its class in cmd.def. It changes nothing. Ends: what RR_END says ends, ended */
+enum { RR_ALLOW = 0, RR_REFUSE = 1, RR_NOTHING = 2, RR_END = 3 };
+int rec_rule(const fd_cmd *k);
+void rec_rule_end(const fd_cmd *k);
+int fd_cmd_rec_class(int op);                           /* its class, RC_*; RC_NONE for no such command */
 
 /* A command in three steps, for a host where the thread that asks is not the one that makes the sound (cross.h).
  *   fd_cmd_prepare  by the asker: whatever of the command takes time or memory. A project's text is parsed into a
@@ -59,6 +86,9 @@ typedef struct {
     int ch;                     /* PAD_SAMPLE, PAD_BAKE: 2 when pcm is of two channels, the right's frames after the left's and four more */
     float *lpcm[7]; int lframes[7], nlp;    /* PAD_COPY: the same for each of the pad's further layers that has a sound of its own (docs/M0-AUDIT.md 82); nlp: how many were asked for */
     float *tpcm[48]; int tframes[48];   /* TRACK_COPY: the same for every place of the track copied that has a sound of its own */
+    struct { int8_t t, place, to, same; float *pcm; int frames; } br[16];    /* clips that go to another audio track (604): each sound they play (track t's place), the track it goes to,
+                                                            that track's place holding the very same sound already (-1 none), else the copy */
+    int nbr;
     int bars;                   /* GRAB: how many bars pcm holds */
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */
     char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
@@ -75,6 +105,7 @@ typedef struct {
     char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
     int rack;                           /* .. and it is a rack: a chain with its MIDI effects, modulators and macros (docs/DEVICES-PLAN.md 1.3) */
+    int fxr;                            /* .. and an effects rack (281): how many effects it holds (-1 none), else 0 */
     char why[64];
 } fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
@@ -85,14 +116,19 @@ void fd_cmd_finish(fd_prep *p);
 
 /* The project's revision: it goes up by one with every command that changed the project. */
 uint32_t fd_rev(void);
+/* The project's epoch: 1 at launch, and one more each time the project is replaced (opened, made new, the demo). An undo
+ * does not change it (docs/REFACTOR-SPEC.md phase 1, docs/M0-AUDIT.md 488) */
+uint32_t fd_epoch(void);
 
 /* What has changed since this was last asked: the pieces a client is sent again. Asking clears it. */
 typedef struct {
     uint8_t all;                /* everything: a new, loaded or undone project */
     uint8_t project;            /* tempo, key, master, the returns' and master's values, loop, scene names */
     uint8_t track;              /* a bit a track: its name, mix, devices and pads */
-    uint8_t arr;                /* a bit a track: its arrangement */
+    uint16_t arr;               /* a bit a track: its arrangement (FD_NT + s: a strip's, 515) */
     uint64_t clip[8][2];        /* a bit a clip, for each track: the session's sixteen and the own ones (FD_NCA) */
+    uint64_t sown[3];           /* a bit a strip's own clip (16 to 79: bit c - 16), changed. Each also marks `project`, whose text holds it; a copy of the
+                                   project's memory (cross.c) takes them, and a strip's timeline (arr), apart from the head (515) */
 } fd_dirty;
 #define FD_DIRTY_HAS(d, t, c) (((d).clip[t][(c) >> 6] >> ((c) & 63)) & 1u)
 #define FD_DIRTY_ANY(d, t) ((d).clip[t][0] | (d).clip[t][1])
@@ -113,6 +149,7 @@ int st_preset_zones(const char *text, size_t n, void *track);
 int st_preset_qseq(const char *text, size_t n, void *track);      /* a QUARTET preset's sequences into k: 1 where it has them (else k's emptied) */     /* a ZONES preset's zones into k (its zones, groups and places): 1 where it has them */
 int st_preset_blob(const char *text, size_t n, int16_t *b);     /* a MIDI effect's preset: its numbers beside its values (1: it has them) */
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
+int st_text_effects(const char *text, size_t n);     /* an effects rack's text (281): how many effects it holds (-1 none), 0 another text */
 int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
 int st_chain_parse(const char *text, size_t n, struct fd_project *into, int *left_out);       /* a synth chain's effects and mappings (docs/M0-AUDIT.md 139) */
 void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */

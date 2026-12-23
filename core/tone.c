@@ -116,6 +116,8 @@ static uint8_t pic_of(int i)
     }
     if (i >= QD_QP_LFO0 && i < QD_QP_RB2)
         return (i - QD_QP_LFO0) % 8 == QD_QL_SPEED ? PIC_LRATE : (i - QD_QP_LFO0) % 8 == QD_QL_WAVE ? PIC_LWAVE : PIC_BAR;
+    if (i >= QD_QP_MOD0 && i < QD_QP_VMODE)             /* the matrix: SRC and DEST as WAVES draws its own (docs/mockups/move-screen 8) */
+        return (i - QD_QP_MOD0) % 3 == 0 ? PIC_RT_OUT : (i - QD_QP_MOD0) % 3 == 1 ? PIC_RT_IN : PIC_BAR;
     return PIC_BAR;
 }
 
@@ -369,6 +371,7 @@ static void block(tn_state *s, const fd_inctx *x)
             s->patch[i] = now[i];
         }
     s->owner.bpm = (int16_t)clampi((int)lroundf(x->bpm), 20, 300);
+    s->owner.bendm = md_st[1] != 0 ? (uint32_t)lround(65536.0 * exp2((double)md_st[1] / 12.0)) : 0;       /* (794) */
     qd_pool_block_begin(&s->pool);
     for (k = 0; k < s->pool.nvoice; k++) {              /* a unison note's voices: their detune and pan from the values now */
         qd_pool_voice_t *pv = &s->pool.v[k];

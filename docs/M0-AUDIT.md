@@ -10075,3 +10075,10163 @@ Later the same day, from the owner's test of SCOPE on the FM-1:
   engine-rework's 183 to 185.)
 - Every device, not only SCOPE (the owner, 13 December): the knob's name and value over the well show for 1.5 s after a
   turn, and not at rest, so they no longer cover the device's picture.
+
+## 187. LANES on the Move (docs/mockups/lanes-move/NOTES.md)
+
+The mock-up approved by the owner on 13 December 2026 ("Approve as drawn"), with its open points decided: the three
+signs drawn together; the same signs under STEP and on other tracks. Two answers changed it afterwards. The held step's
+card: the pictures drew the ARP's step card, which is not the card a held step's knob has; the owner chose to keep
+today's card and change only its banner. The header: on the first drawing (the pad's name after LANES) the owner said
+"Maybe just show name of the pad, showing Lanes takes up a lot of real estate"; redrawn (the NOTES' last section,
+`02-pages-pad-name.png`) and approved ("Approve"): the pad's name in LANES' place. The mock-up's header words, a dot
+too low, are the drawing's flaw: the header's text stays where the Move draws it. Built on the Move's screen and voice
+(core/ui.c, core/ctl.c). Nothing in the lights, the LANE page or what a control does changes. Nothing committed.
+
+| The mock-up | Built | The test, and what it measures |
+| --- | --- | --- |
+| 1. (As redrawn) Under LANES the header reads the chosen pad's name where it read LANES: at rest "SNARE", on TRIG "SNARE:TRIG", on LANE "SNARE:LANE"; CLIP stays "LANES:CLIP"; a ten-letter name fits whole; the page marks stay; the belt's card still reads LANES and the voice still says "Lane sequencer" | The header's device name is the pad's, cut to ten letters, never smaller (`lanes_pad`), at rest, on TRIG and on LANE; CLIP keeps LANES. Nothing else in the header moves. A ten-letter name: 39 dots; with three page marks the page's name has 62 dots of room, TRIG and LANE need 15, so "CLOSED HAT:TRIG" is drawn whole (the test kit's longest name is 8 letters, so this is worked from the header's rule, not shot) | `tests/lanesmove187.txt`: at rest KICK is drawn and LANES is not; SNARE chosen, SNARE and not KICK; TRIG: SNARE and TRIG, not LANES; CLIP: LANES and CLIP, not SNARE; LANE: SNARE and LANE, not LANES; the voice still "Lane sequencer, TRIG, page 1 of 3". Shots `b0-lanes-signs` ("KICK"), `b1-lane-page` ("SNARE:LANE") |
+| 2. The step row uses the page's three signs, together when a step has more than one; the hollow block goes; the same under STEP and on other tracks | `steps_row_at`, the one row every step row is drawn with: a note solid; a RATCHET of 2 has its middle column out, 3 and more two columns out; a CHANCE under 100 has every other dot out; a CONDITION a 2 by 2 notch at the upper right; the dots of `gen.py`'s `step()` | Shot `b0-lanes-signs`, read dot by dot: step 1 solid, 3 dithered, 5 two slices, 7 three (ratchet 6), 9 notched, 11 all three (as the sheet's ALL THREE), 13 solid |
+| 3. A held step's card says whose value it is: RATCHET, CHANCE and CONDITION the step and the pad, "STEP 13 SNARE"; every other value the step's | The owner's answer: today's card, its banner only: "STEP 3 KICK CHANCE", with K3 at the right as before; a step's own value "STEP 13 FUNCTION". The picture, value, bar and knob marks as today. Under LANES with one step held; several held, as today | Banners drawn and shot: `b2-card-pad`, `b3-card-step` |
+| 4. A held step where the chosen pad has no note: the value is the step's, the header the step alone | "STEP 13 CHANCE" | `b4-card-no-note`: SNARE chosen, step 13 held where only KICK has a note |
+| 5. Swapping the sequencer says what the page says | A kit between STEP and LANES: the toast as before, and the voice "LANES. EVERY PAD ON A STEP TAKES THE STEP'S RATCHET, CHANCE AND CONDITION." or "STEP. EACH STEP KEEPS THE VALUES OF ITS LOWEST PAD." Another swap is said as before | Both said, swapped there and back |
+| Words: "SNARE, STEP 13, CHANCE 50 PERCENT."; "STEP 13, FUNCTION TIE."; "SNARE HAS NO NOTE ON STEP 6. STEP 6, CHANCE 100 PERCENT." | As written, from the value's own words ("Chance: 92%" as "CHANCE 92 PERCENT"; a condition keeps its "1:2"). Under LANES with one step held | Said: "KICK, STEP 3, CHANCE 92 PERCENT.", "KICK, STEP 5, RATCHET 2.", "KICK, STEP 9, CONDITION 1:2.", "STEP 13, FUNCTION RESTART.", "SNARE HAS NO NOTE ON STEP 13. STEP 13, CHANCE 92 PERCENT." |
+
+The step's number in the words and the banner is its number on the page shown (1 to 16), as the Move's other words
+have it.
+
+`make check`: all passed.
+
+## 188 to 196. The Move's screen and controls, round 1 (docs/mockups/move-screen/NOTES.md)
+
+The owner, 14 December 2026, of the whole round: "I think this round of mockup improvements looks pretty good, lets
+build". The nine parts under "Build", in the spec's order, an entry each; nothing under "Held" is built. The shots were
+put beside the spec's pictures. Nothing committed.
+
+### 188. The knob card loses its eight marks
+The row on rows 57 to 60 is gone from the card (`dv_focus`, which draws it; the spec names `touch_bar`, which draws the
+Volume's and the tempo's line and had lost its own marks before). Nothing else on the card moves.
+`tests/header189.txt`, shot `hd7-card`.
+
+### 189. One header for every device
+`dv_header`: DEVICE:PAGE, from x 1; at the right the page's icon (4 by 5, its left edge 6 dots left of the number) and
+its number, ending at x 126; no boxes, no count. FM TONE, ELASTICAT, EVIL GENIUS and WAVES' matrix pages keep their
+device's name. One page: no icon and no number. A front item: the icon alone, where it stands before a number of one
+figure. The front items of the samplers, MULTI, ZONES, STRUM, FM TONE, ELASTICAT and EVIL GENIUS, EVIL GENIUS's OWN and
+TUMBLE's page had page marks on rows 0 to 2 in place of a header: they have the header now, drawn over the picture's
+rows 0 to 6 (`head_over`). The view shown when the page is turned under a touched knob keeps the page's name large; its
+marks and its row of boxes went, and the header and the strip are there instead.
+The strip (`page_strip`), for 600 ms after the wheel turns a page, and when it is turned at the first or last one: a bar
+of 6 dots a page with 1 between, centred, on row 63, this page's on 62 and 63; dark from one dot left to one dot right.
+On a front item no bar is the thick one.
+Not touched: the header at the chain (the chain's own marks); the pages of a return and of the mixer in Session Mode;
+the fronts of ARP, CHORALROOT, RAKE, GRIII, HARMONOSCOPE and MONITOR, which had no page marks and whose pictures (or, in
+HARMONOSCOPE, a header of its own) use the top rows. Those are back with the owner.
+`tests/header189.txt` (FM TONE: rest, strip, after it, last page, the wheel past it, front, under a touched knob) and
+`tests/greyed193.txt` (the other instruments): the words drawn, and the number; shots `hd0` to `hd8`, `gr0` to `gr8`.
+
+### 190. The Session grid's clip states
+`draw_clips`: the chosen clip (the chosen track's) in brackets, the clip 8 by 7 inside them, with a play mark of three
+columns or a dark square of 4 by 3; getting ready: a frame with a lit play mark, then the frame alone; stopping: filled
+with a dark square of 6 by 5, then the frame alone, both at the grid's 250 ms blink. The chosen clip's own states stand
+still, as the spec draws them. `tests/scenes192.txt`, shots `se0` to `sea`: every state, chosen and not, both halves of
+the blink.
+
+### 191. The settings list: three cursors, two faces
+A row changed where it stands: the switch and a large value, as before. A row a press does something on (PAGE, SAVE
+REPORT, EXIT): the circle with a dot in it, its name in the list's small face. A reading (VERSION, BETA): the dot, its
+value small at the right edge. SOUND is a reading, "SOUND ON", while nothing keeps the Move quiet, since a press then
+lets nothing go; with the test mode or a listening page it is the circle, with its name whole ("SOUND: TEST 10%").
+Every other list keeps its cursors. Two new kinds, CUR_PRESS and CUR_READ; `tests/shiftmap.txt` expects EXIT's. The
+FM-1's list is as it was but for VERSION, BETA and SOUND, whose values stand apart from their names there as well.
+`tests/settings191.txt`, shots `st0` to `st7`.
+
+### 192. Copy and delete a scene
+Session Mode: Copy held and a track button copies that scene; with Copy still held, another track button pastes it
+there, and another again; the same button copies it again. Copy let go forgets which was first, so the next press copies.
+Delete held and a track button deletes that scene; the ones below move up, as on the page. The engine's SCENE_OP, which
+the page uses, a step of undo each. Said: "SCENE 1 COPIED", "SCENE 1 PASTED TO SCENE 3", "SCENE 3 DELETED"; a refusal
+says why. Note Mode's Copy and a track button is as it was. `tests/scenes192.txt`: a copy, two pastes, a delete, one
+Undo.
+
+### 193. A slot is greyed in its picture, never in its name
+`icons_named`: the grey covers the picture's 13 rows; the name stays whole. `tests/greyed193.txt`, shot
+`gr0-zones-grey`: ZONES page 4 in a new project.
+
+### 194. One short form a word
+`lab_fit`: FEEDBACK is FDBK, PREDELAY is PRE, VELOCITY is VEL, whether or not the whole word would have fitted. Spoken
+names and the knob card's full names do not change. `tests/header189.txt`: FDBK drawn and FEEDBCK not, on FM TONE.
+
+### 195. A list choice is not an empty bar
+FM TONE's and ELASTICAT's SRC and DEST 1 to 8 have the signs of WAVES' SOURCE and TARGET (PIC_RT_OUT, PIC_RT_IN); DEPTH
+is as it was. The knob's card shows the same sign larger. Shots `hd3-tone-mod`, `gr6-elasti-mod`.
+
+### 196. SCOPE fills the screen
+Inside SCOPE the picture has all 128 by 64 dots in all ten kinds, with no header. After a page change or a touch of the
+wheel the header is over its top 7 rows and the strip over its foot for 1.5 s. A knob's card is as it was; SCOPE at the
+chain is as it was. Two pictures had been made for 51 rows: ZOETROPE's loops are 53 high, so on the whole screen they
+are drawn 1.2 times nearer, to cover it, with their sides cut (`zoe.c`; the page and the FM-1 as before); and its
+pixels' dither and BARS' blocks now go by the screen's own rows. `tests/scope196.txt`: no header at rest in each kind;
+the header there at 1.3 s and gone at 1.6 s, after a page change; after a touch, the same. Shots `sf0` to `sfb`.
+
+Asked, and not acted on: which of SCOPE's 17 values each kind reads as it draws (KIND apart). What the Move's picture
+reads; in brackets what only the page's picture reads.
+- WAVE: TIME, SYNC, GAIN, CHANNEL, TRIGGER, LEVEL (TRIGGER up or down only), FREEZE, 1 SHOT.
+- XY: the same; CHANNEL only in what TRIGGER listens to.
+- FRACTAL, TUNNEL, STARFIELD, PLASMA: SPEED (not while SYNC is on), SYNC, REACT, FOLLOWS, SHAPE, FREEZE.
+- BARS: SPEED, REACT, SHAPE, FREEZE.
+- FEVER DREAM: SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART, FREEZE (PALETTE).
+- LIGHTHOUSE: SPEED, REACT, FOLLOWS, SHAPE, MADNESS, ART, FREEZE (EVOLVE, PALETTE).
+- ZOETROPE: SYNC, GAIN, TRIGGER, SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART, PALETTE (here only whether it is
+  NEGATIVE, and that it was changed), FREEZE (CHANNEL, and PALETTE whole).
+
+`make check`: all passed.
+
+## 197. SCOPE's first page is headed with its kind
+
+The owner's answers of 14 December 2026 to the questions of 188 to 196. Built: SCOPE's first page, "The kind": its
+header reads SCOPE: and the name of the kind that is drawn, a step's lock included (SCOPE:WAVE, SCOPE:FEVER DREAM), as
+in `21-scope-page-change.png`. The other three pages keep their names, and the spoken words are as they were ("Scope,
+SCOPE, page 1 of 4"). `tests/scope196.txt`: each of the ten kinds drawn in the header, and not on page 2; shot
+`sfc-kind`.
+Decided: the fronts of ARP, CHORALROOT, RAKE, GRIII, HARMONOSCOPE and MONITOR keep no header ("No header"). Held until
+they are drawn: EVIL GENIUS's pictures lower, under the header; the page boxes of Session Mode's returns and mixer.
+
+`make check`: all passed.
+
+## 198 to 200. The Move's screen, round 2 (docs/mockups/move-screen/NOTES.md, parts 10 to 12)
+
+The owner, 14 December 2026: "Mockup board is approved.", and of each part on its own picture, "Agreed". One test for
+the three, `tests/round198.txt`; its shots were compared with the pictures dot by dot. Nothing committed.
+
+### 198. EVIL GENIUS's front: the jar moves down
+The jar with its lid and electrodes, the computer under it with its sparks, the two screens with the beat's light, and
+the three stars beside them are 8 rows lower (`EG_Y0`); the floor, the figure, the lift and the stars over it stay. A
+new note's bolt starts from under the computer where it stands now. Beside `23-evil-front-new.png` only what moves
+differs (sparks, bubbles, the lift), and the header's icon: the picture has it at x 122, the spec's words "as built",
+which is x 118, where it stays. Seen when it plays: the computer's feet reach row 55 and a high note's platform row 53,
+so at the left they cross, and the figure walks behind the computer's feet there. Shots `ra0` to `ra2`.
+
+### 199. EVIL GENIUS's OWN page: the loop flag comes back
+The flag, the columns, the line and the frame of the step held are 3 rows lower, the large name 2: it ends on the last
+row, and the strip is drawn over its foot while it shows. Shots `ra3-own-strip`, `ra4-own`.
+
+### 200. A return's page marks in Session Mode
+The row of boxes is gone (`marks` with it). An effect of more than one page has the page icon at x 116 to 119, rows 55 to
+59, and the page's number ending at x 126; after Shift and the wheel the strip is at the foot for 600 ms, at the first
+and last page too, as a device's. One page: neither. The picture has the number one dot further left than the spec's
+words; the words are built. A return's name had ten letters, and the tenth stood where the icon is: with an icon it has
+nine. So UTILITY gives up the space after the letter (A:UTILITY) and SPECTRUM loses its last letter (A:SPECTRU); back
+with the owner. The mixer's pages are as they were: their title has a row of nine small boxes, a box a page, which the
+spec says they do not draw; back with the owner too. Shots `rb0` to `rb6`.
+
+`make check`: all passed.
+
+## 201, 202. The Move's screen, round 3 (docs/mockups/move-screen/NOTES.md, parts 13 and 14)
+
+The owner, 14 December 2026, asked whether to build the corrected B1 to B3: "Yes, build B1-B3". Part 15 (MACROS on the
+belt) is not built: what the spec leaves open went back as questions. Nothing committed.
+
+### 201. The sign that a device has the steps
+Four step buttons, 2 by 3 dots each, on rows 2 to 4. On the fronts of ARP, CHORALROOT and GRIII a lit tag at the top left
+with the sign and the device's name; in the header of EVIL GENIUS's OWN page, QUARTET while it records and PULSE GATE's
+page, after the title. While an ARP's step is held its screen has a title bar, "STEP 3", so the sign is after that. One
+test says when: `c_steps_own`, which is `own_steps` and PULSE GATE's page. PULSE GATE:MAIN and the sign end at x 73, and
+the page has no number: there is room. Said after the view's own words: "The steps are ARP's"; the others by the name
+they are spoken by ("Choral Root's", "Gree's", "Evil Genius's"). EVIL GENIUS's sentence came to 169 letters, so a spoken
+line holds 199 now, not 159. `tests/round201.txt`: the words and the tag on ARP, CHORALROOT, GRIII, PULSE GATE and
+QUARTET, not on RAKE, and gone on leaving; shots `sa0` to `sa7`. Beside pictures 35 and 36 the only other dots are the
+page strip and the number of steps.
+
+### 202. A value a macro holds
+Touched: the card has MACRO, a bar as far as the macro stands, and the macro's name large, as picture 39. A name of more
+than ten letters goes through `lab_fit` with ten for its limit (TONE SWEEPER: TONE SWEPR). Two cards have a wider
+picture than the one drawn (a pictogram at twice its size, to x 63; a filter, an envelope, a wave, to x 76): there MACRO
+and the bar stand where that card's number and bar stood, x 68 and x 80, and the wide one is 4 rows less high, clear of
+the name. Turned: HELD BY and the macro's name, in the small face when the name is too long for the large one, as any
+message is. Said: "Delay Feedback, 45 percent, held by the macro Tone Sweep" and "The macro Tone Sweep holds that value:
+turn the macro"; a macro with no name is "macro 1". `tests/held202.txt`, shots `sb0` to `sb8`.
+EQ 8's first page has a card and knobs of its own, and a FREQ or a GAIN a macro holds there neither turns nor says why,
+as before this; that is back with the lead. So is a fault found on the way and left alone: the name of a macro that has
+one already is not in the editor when it opens (`m_mac_name`'s answer is not used, core/ctl.c, OV_MACRO).
+
+`make check`: all passed.
+
+## 203 to 205. MACROS on the belt, and two fixes (docs/mockups/move-screen/NOTES.md, part 15 and its answers)
+
+The owner, 14 December 2026, of the answers to the six questions that stopped part 15, and of the two fixes: "The
+answers seem reasonable". Nothing committed.
+
+### 203. MACROS on the belt
+The first box of the belt of every track that is not empty, before its sequencer (`DV_MACS`). Its icon in the middle box
+is the picture's, dot for dot, and not lit as a tile; beside the middle it is the same eight bars small. How full the
+bars stand is the picture's, not the macros'.
+Its page is there at once, as the other boxes' are: the header lit, the track's name and MACROS (MACROS alone for a track
+with no name); eight slots with the macro's name as a slot's is brought to seven letters, and a bar; one that holds
+no value greyed in its bar; a line of 6 dots over the name of the one turned last. More than eight: page 2 by Shift and
+the wheel, with the page icon, the number and the strip. A press opens NAME and COUNT. A step held and a knob turned:
+nothing moves and "Macros take no step locks" is said; the step is not set or cleared by its release. The steps and
+pads are the clip's and the notes'.
+The MACROS row of a list comes here, and the FM-1's macro key; the old KIT MACROS view and its state (`C.macv`,
+`C.mac_bank`) are gone. The list a press opens is still headed KIT MACROS on every kind of track; asked.
+The wheel's place on it is kept with the project as any other box's: DEVICE_CHOOSE takes 19 (`FD_DEV_MACROS`), refused on
+an empty track. A rack loaded from the Move puts the wheel on it if a macro holds a value.
+Found on the way and fixed with it, since MACROS could not have been used with a page open: the page answered a box it
+has none of (a modulator, and now this) with its own choice, which took the Move's wheel off it. It now sends its choice
+only when it changes (`selSync`).
+`tests/macros203.txt`, shots `sd0` to `sd5`; `mfxtest`: chosen, kept when a MIDI effect goes, saved and read back,
+refused on an empty track; `fm1test`: the FM-1's macro key; `web/test.mjs`: thirty turns of the page's loop with the Move on 19 and on 12 send nothing,
+and a device chosen in the page is still sent. `tests/more99.txt` leaves MACROS by the wheel now.
+
+### 204. Part 14 on EQ 8's first page
+A FREQ or a GAIN of the band shown that a macro holds has the card, the message and the words of 202; the page's other
+knobs, and the same two when nothing holds them, keep their own. `tests/held202.txt`, shots `sc0` to `sc2`.
+
+### 205. Renaming a macro that has a name
+The editor opened with whatever was in memory, since the name asked for was not used. It opens with the macro's name.
+`tests/held202.txt`: TONE SWEEP, and two letters typed after it.
+
+`make check`: all passed.
+
+## 206. The macros' list, and a return's name uncut
+
+The owner, 14 December 2026, of four answers to what 200 and 203 had asked: "Your answers seem good to send". Built:
+the list a press on MACROS opens is headed MACROS on every kind of track; and a return's large name is never cut: the
+slot holds ten letters, nine beside the page icon, and where "A: " and the name do not fit it whole the name is drawn
+alone. So SPECTRUM, UTILITY, DESTROY and FLANGER stand alone beside the icon, and with one page the names of eight to
+ten letters, CAT VERB and PULSE GATE among them, which gave up the space after the letter before. The voice keeps the
+letter. Decided as built: MACROS before the sequencer, its icon's fixed bars, and EVIL GENIUS's figure behind the
+computer's feet. The mixer's nine small boxes are not decided. `tests/macros203.txt`, shot `sd6-list`;
+`tests/round198.txt`, shot `rb5-long`; `tests/returns.txt`, shot `ret-2-catverb`.
+
+`make check`: all passed.
+
+## 207. The mixer's page marks
+
+The owner, 14 December 2026, asked whether to replace the mixer's nine page boxes with the page icon and number, as on
+devices: "Yes, replace them". The boxes are gone; the icon and the number stand dark on the mixer's lit bar where a
+device's header has them, the number ending at x 126. The number is the page's place among Session's nine (CLIP, TRACK,
+LEVEL, PAN, SEND A, SEND B, the two returns, MASTER), which is what the boxes marked: TRACK 2, LEVEL 3, SEND B 6. The
+title's words, the bars and the track numbers are as they were.
+The strip after a page change is not built: nine bars are 62 dots wide, and with their dark edge they would cover rows
+61 to 63 from x 32 to 95, where the numbers of tracks 3 to 6 have their last row and the chosen one's tile its last two.
+Back with the owner. `tests/round198.txt`: the number on SEND B, LEVEL and TRACK; shots `rb6-mixer`, `rb7-level`.
+
+`make check`: all passed.
+
+## 208. The mixer's numbers from TRACK, and SCOPE's kind as its large name
+
+Round 4 of docs/mockups/move-screen/NOTES.md, parts 16 to 18, the owner's answers of 14 December 2026.
+- 16, "No strip (Recommended)": the mixer has no page strip. Nothing to build; 207's question is settled.
+- 17, "TRACK is 1 (Recommended)": the number in the mixer's bar counts from TRACK: TRACK 1, LEVEL 2, PAN 3, SEND A 4,
+  SEND B 5. CLIP, the page before them, shows none, as before. The voice names the mixer's pages without a number, so no
+  words change. The spec's "the last page shows 8" is MASTER, which has no bar and no number, and the two returns show
+  which page of their effect it is: where MASTER's 8 would stand is back with the owner.
+- 18, "The kind (Recommended)": when the wheel turns SCOPE's pages with a knob touched, the first page's large name is the
+  kind, as its header has it (`sc_kind_name`). Over ten letters it is shortened by part 14's rule: FEVER DREAM, the only
+  one, is FEVR DREAM there, and whole in the header. The voice gives the page by its kind too, whole: "Scope, FEVER DREAM,
+  page 1 of 4", where it said "Scope, SCOPE".
+`tests/round198.txt`, shots `rb6` to `rb9`; `tests/scope196.txt`, shots `sg0` to `sg3`.
+
+What each kind reads when it draws on the Move (asked for SCOPE's pages by kind; nothing built from it). KIND is read by
+all; SPEED is not read by 3 to 6 while SYNC is on.
+1. WAVE: TIME, SYNC, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, 1 SHOT.
+2. XY: the same; CHANNEL only says which signal RISING and FALLING watch.
+3. FRACTAL: SPEED, SYNC, REACT, FOLLOWS, SHAPE, FREEZE.
+4. TUNNEL: as FRACTAL.
+5. STARFIELD: as FRACTAL.
+6. PLASMA: as FRACTAL.
+7. BARS: SPEED, REACT, SHAPE, FREEZE.
+8. FEVER DREAM: SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART, FREEZE. PALETTE in the page alone.
+9. LIGHTHOUSE: SPEED, REACT, FOLLOWS, SHAPE, MADNESS, ART, FREEZE. PALETTE and EVOLVE in the page alone.
+10. ZOETROPE: SPEED, SYNC, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART, PALETTE (on the Move, NEGATIVE alone shows),
+    TRIGGER, GAIN, FREEZE. CHANNEL in the page alone.
+In WAVE and XY, LEVEL is read while TRIGGER is RISING or FALLING, and SYNC takes over from TRIGGER.
+
+`make check`: all passed.
+
+## 209. The mixer on the pads, and Session Mode's steps
+
+Round 5 of docs/mockups/move-screen/NOTES.md, parts 19 and 20, approved by the owner on 14 December 2026: "I approve the
+new mockups".
+- 19: on LEVEL, PAN, SEND A and SEND B of the mixer that Shift + Step 12 opens in Note Mode (`c_fad`), a pad held is a
+  target for its column's track (`fad_tick`): the whole range in 4 s at no pressure and 0.5 s at the most, in a straight
+  line; two pads beside each other are the place between. The value goes the way a knob's does (`param`), so Record
+  writes it as locks, and a value a macro holds is refused in the same words, once. A hold is one step of undo: the engine
+  kept none for the mixer's values, so there is a new kind (`u_push_mix`), used only where the sender names a step, which
+  a knob and the page do not. The lights are `fad_led` and `mix_led`; the meter is `d_meter`, which the lights can read.
+- 20: S1 and S2 in Session Mode are the same code (`mix_s1`, `mix_s2`). Loop is the stop mode (`C.stopm`). Shift + a
+  double click on a pad opens its track in Note Mode. A knob touched on LEVEL to SEND B chooses its track (`mix_choose`,
+  with no popup), in both mixers; it does not leave the mixer.
+
+Not in the spec, and done the nearest way:
+1. Two fingers do not leave at once, and the one left alone would pull the value to its own target. After the first is up
+   the value waits 0.1 s for the second.
+2. Two pads of a column that are not beside each other, or more than two: the last pressed counts, with the pad beside it
+   if that is held.
+3. S2 on the chosen track changes nothing and says that it is always armed, as the page does (185). On an audio track the
+   engine refuses, in its words.
+4. A track both muted and soloed is silent (a mute wins), so its S1 is dark red. A double click on a muted track leaves it
+   so, since the second click takes back the first one's unmute.
+5. S1 and S2 show no message on the screen ("The screen is unchanged"). The stop mode shows one.
+6. A scene stopped with the stop mode on is said "Scene 1 stops".
+7. Loop's light is dim while the stop mode is off, as it is in Note Mode: a button with a job is lit.
+The words for a value are the knob's: "Track 4 Track Level: 3.9 decibels", not a percentage.
+
+`tests/padmixer209.txt`, new. `tests/session.txt`: its double click on a left step, which opened the track, is now Shift + a
+double click on the clip; no other test used those steps.
+
+`make check`: all passed.
+
+## 210. The mixer's page number on the belt
+
+Part 21 of docs/mockups/move-screen/NOTES.md, the owner, 14 December 2026: "Yes, on the belt". While the wheel turns the
+mixer's pages and the belt shows, the page icon and the number stand right of the large name, rows 55 to 59, the digit
+ending at x 126: TRACK 1 to MASTER 8, CLIP none, in Session Mode and in the mixer of Shift + Step 12. At rest nothing
+changes and nothing more is said. This settles 208's open question. No name is shortened: the longest, RETURN A and
+RETURN B, end short of the icon. `tests/beltnum210.txt`, shots `bn0` to `bn8`.
+
+`make check`: all passed.
+
+## 211. A double click on S1 of a muted track
+
+The owner, 14 December 2026, asked whether a double click on S1 should unmute and solo a track that is muted: "Yes, unmute
+and solo". 209 gave the mute back, which left the track muted, soloed and silent. Now the first click's unmute stands and
+the second solos (`mix_s1`), in both mixers. On a track neither muted nor soloed, and on a soloed one, it is as it was.
+Open, with the owner: a track muted and soloed already. A single click on S1 of a soloed track makes it so, and so can the
+page. A double click there is as 209 built it: the solo goes off and the mute stays. `tests/padmixer209.txt`.
+
+`make check`: all passed.
+
+## 212. A double click on S1 of a track muted and soloed: decided
+
+The owner, 14 December 2026, on 211's open case: "Solo off, stay muted". That is what 209 and 211 built, so no code
+changed: the solo goes off, the track stays muted and the other tracks are heard again. It is in part 19 of
+docs/mockups/move-screen/NOTES.md, under the S1 rules. `tests/padmixer209.txt` now pins it in both mixers: one click on a
+soloed track (muted and soloed), a double click (solo off, S1 dark red), one more click (unmuted, S1 blue and not yellow).
+
+`make check`: all passed.
+
+## 213. SOUND OUT, and a relaunch gives the Move its own sound
+
+The owner, 14 December 2026: after a power cycle or relaunch the sound "was still going to the browser, even with my
+computer off". They want the Move to have its sound after a relaunch, a way back on the Move itself, and the streaming
+kept when they change window or tab. Their answers: "Wait for a click", "SOUND OUT, second row", "Until LISTEN is clicked",
+and, of the time it stayed silent, "Shut down, no other device".
+
+**What was found.** Nothing of the streaming is written to a file. A page left open with LISTEN on found the Move again a
+second after a relaunch and asked for the sound again, so the Move went quiet. And the settings' SOUND row gave the sound
+back only until the page's watch asked afresh.
+
+**Built.**
+1. The host keeps its own sound from its launch, whatever page listens, until LISTEN is clicked in one (`g_keep`,
+   core/listen.c; message 6 has a byte more, the click). A page loaded before this has no such byte and cannot quiet it.
+2. The host's hello says which launch it is (`run`). A page that was listening and finds another launch stops listening and
+   says so; the same launch, after a link lost for a moment, is listened to again as before.
+3. SOUND OUT is the settings' second row, under SPEECH: MOVE or BROWSER, "Sound out: Move", "Sound out: browser". A press or
+   knob 1 gives the Move its sound, until LISTEN is clicked again. SOUND, the twelfth row, is gone.
+
+**Not in the answers, and done the nearest way.**
+- BROWSER cannot be chosen on the Move: with no page there it would be silent. The row then is a reading (a dot).
+- When MOVE is chosen the page goes on hearing it too, as it did.
+- BROWSER has no room in the large face beside its name, so it is in the small one.
+- In the test mode the row says TEST and its percent, and a press ends that mode, as SOUND did.
+
+**The silence with the computer off.** Not the streaming: a page not heard from for six seconds is let go, and a launch
+starts with no page. The project open on the Move had **track 5 soloed**, set on 13 December between 13:25 and 14:38, saved
+with it and so still there after the power cycle of 23:10, with track 1 chosen. On the simulator, with that night's backup,
+track 1's pads give a peak of 0; with the solo off, 10871 of 32767. The resting screen is the same in both. That this is what
+the owner met is likely, not proved. Nothing was changed for it, nor in their project: a question to them.
+
+`tests/soundout213.txt`, new, with a `listen` command in the simulator; three checks in `web/host-test.mjs`. `settings191`,
+`more99`, `more100` and `report8` count the rows anew. In a real page with the desk host, its sound at 0: LISTEN goes on
+behind another tab, comes back after a link lost, waits for a click after a relaunch.
+
+`make check`: all passed.
+
+## 214. The page list on a held Capture
+
+Parts 22 to 26 of docs/mockups/move-screen/NOTES.md, the owner, 14 December 2026: "Round 4 mockups also approved". Built as
+written: Capture clicks as it is let go and held opens the list (`OV_PAGES`, `pl_*` in core/ctl.c; `draw_pages` in core/ui.c;
+`pages_led` in core/leds.c). Pictures 40 to 44 and the simulator's five screens are the same dot for dot.
+
+**A kit is not built**: the spec leaves it open. On a kit track Capture captures as it is pressed, as before, and a hold
+opens nothing. So it does in Session Mode, the mixer, Sampling and Grab.
+
+**Not in the spec, and done the nearest way.**
+1. Colours: a device on the top row dim grey (40, 40, 40); a page its track's colour at the strength of a kit's pad at rest.
+2. The macros' pages have no names. The screen has "1-8", and it is said "Macros, page 1 of 1, 1 to 8".
+3. With the wheel on a + there is no such device: the mark opens on the one before it. At the chain, not inside a
+   device, the page marked is its first, whose values the knobs have.
+4. Going to a device opens it, as a press of the wheel does, and closes a page that stands over the devices (TRIG, the
+   pad layout, the track's settings, the mapping view, a latched Loop Mode).
+5. Pads 2 and 8 pressed from another device's place begin at SEQ and MIX.
+6. While the list is open the knobs, steps and track buttons have no job, as in any list.
+7. Words: a device by its own ("Sequencer", "Arpeggiator", where the spec's example has "Arp"); page names with a capital,
+   but LFO, DCO and FX whole.
+
+`tests/pagelist214.txt`, new.
+
+`make check`: all passed.
+
+## 215. The pinned page list, a kit's, and MOVE stops the page
+
+The owner's answers of 14 December 2026 (docs/mockups/move-screen/NOTES.md parts 23, 27 and round 7).
+
+1. **Pinned** ("If pinned, selecting a pad should not close the page", "At once, and also if you use the knobs/touch them
+   you should see the parameters and be able to change them"): each pad press goes there at once and the list stays.
+   The knobs are that page's: a touch shows its card and a turn changes the value; with the hand off, the list shows
+   again. A second click of the wheel, Back or a press of Capture closes it where it is, and none of them captures.
+2. **A kit** ("Same list, chosen pad's pages"): it opens there too; pad 3 is the chosen pad's sound, its pages ending in
+   PAD and LAYERS. This replaces 214's "a kit is not built".
+3. **MOVE stops the page** ("Stop the page"): choosing MOVE in SOUND OUT tells every listening page to stop (message 141).
+   The page says "THE MOVE HAS ITS SOUND BACK: SOUND OUT, MOVE. CLICK LISTEN TO HEAR IT HERE." A page loaded before this
+   does not know the message and goes on listening, with the Move playing too.
+4. BROWSER on the Move ("No"): as 213 built it.
+
+Not in the answers, and done the nearest way: while pinned **the wheel** goes at once too, as a pad press does, so the
+list never marks a page you are not on.
+
+`tests/pagelist214.txt`: the pinned list's three ways out, its knobs, and a kit.
+
+`make check`: all passed.
+
+## 216. Each effect's icon in the page list's chain
+
+Part 28 of docs/mockups/move-screen/NOTES.md, the owner, 14 December 2026: "Approve". In the page list's chain an effect's
+box holds its kind's icon (`PL_FX` in core/ui.c, made from `45-effect-icons.txt` dot for dot, in FD_INSERT_NAME's
+order: all 37 kinds have one, and a device made outside the engine has the plug). MACROS, SEQ, the sound and MIX, and a
+MIDI effect or modulator reached by pad 2 or 8, keep their icons. The belt is unchanged. `tests/fxicons216.txt`: the
+screens of pictures 46 and 47, the same dot for dot. Only DELAY, REVERB and CASSETTE were drawn by a test; the other 34
+are the file's rows as they are.
+
+`make check`: all passed.
+
+## 217. A saved solo, shown and said at launch
+
+docs/mockups/move-screen/NOTES.md, round 7, picture 48. The owner, 14 December 2026: "Keep, show and say it", "Sounds
+good" to the order, and "Just do one message, if multiple solos just say 3 tracks are soloed", "if 1 track say track 3
+is soloed". The solo is kept. When the logo has gone (closed by a press and dissolved, or run out), the TRACK 5 / SOLO
+message has the screen for its second and "Track 5 is soloed" is said; with more than one, 3 TRACKS / SOLO and "3 tracks
+are soloed". With none, nothing more. `solo_notice` in core/ctl.c; `tests/solo217.txt`, its message the same as
+picture 48 dot for dot.
+
+Not in the answers, and done the nearest way:
+1. The message waits for the logo's 0.8 s dissolve, so it is seen whole for its second; "Fever Dream" is said at the
+   press as before, and the solo's words 0.8 s after.
+2. With no logo (the test mode shows none) it comes at the start.
+3. "The other tracks are silent" is dropped: the design session's reading of the owner's words.
+
+`make check`: all passed.
+
+## 218. The mixer's pages on a held Capture
+
+Part 29 of docs/mockups/move-screen/NOTES.md, the owner, 14 December 2026: "Approve". In Session Mode and the Shift + step 12
+mixer a 300 ms hold of Capture opens the page list for the mixer's nine pages (`mx_*` in core/ctl.c, `draw_mix_pages` in
+core/ui.c, its lights in `pages_led`); the six icons and CLIP's glyph are 49-mixer-icons.txt's dot for dot, and a return's
+box is its effect's icon of 216. Pictures 50 to 52 and the simulator's three screens are the same dot for dot.
+
+**What a quick click does there today, found:** it captures what the chosen track just played into that track's chosen
+clip, or says "Nothing was played to capture", as in Note Mode. It now does so as it is let go, as part 29 says; a hold
+past 300 ms opens the list and captures nothing. The same change part 22 made in Note Mode.
+
+Not in the spec, and done the nearest way:
+1. CLIP and a return's pages are lit in the chosen track's colour, dim, as a page is in Note Mode.
+2. A return holding its own delay, reverb or chorus has one page, as Shift and the wheel find today.
+3. Going there is said as the wheel says it today ("Return A, Delay"; "SEND A"); held and let go untouched, the view's
+   words as in Note Mode.
+
+`tests/mixpages218.txt`, new; `tests/pagelist214.txt`'s Session Mode lines now click.
+
+`make check`: all passed.
+
+## 219. The owner's notes from the Move: dithered tracks, Capture and Sample lit, levels when stopped
+
+docs/mockups/move-screen/NOTES.md, round 8, the owner's words of 14 December 2026.
+
+1. **"No String F#9" (found, not changed).** It is STRUM's message for a note no string can play (`strum_tick`). In
+   WEIRD_DROP, track 5's clip 1 (STRUM) holds a note of pitch 126, F#9, on step 17, velocity 83: in every backup since
+   12 December between 09:54 and 13:38, and not before. How it was written is not known from the files. The clip is
+   22 steps at 1/2X, 5.5 s a loop, so while track 5 is the chosen track and its clip plays the message comes once a loop:
+   once for each key, again for the same key after 3 s. Two notes of pitch 18 (F#0) lie past the clip's end and do not play.
+2. **"drop the diagonal slashes"**: the line through a muted track's column is gone. A track not heard, muted or left out
+   by another's solo (`q_shut`), has its whole column dithered as a switched-off device is on the belt; its number whole.
+3. **"no LEDs lit"**: Capture is dim (124) at rest, bright as before; dark only while another list is open, where it does
+   nothing. Sample is dim on an audio track and on a kit, where it opens Sampling Mode, and on a sampler while Shift is
+   held, where it is Grab; dark on a synth, an empty track and a sampler without Shift, where a press only says it
+   cannot. (Dim is the design session's choice.)
+4. **"when stopped ... always show the level values"**: on the LEVEL page's pads, stopped, every column is its level;
+   playing, the meters as before. It changes at once either way.
+5. A return's effect: not built, asked back. Today the mixer's belt shows the effect's icon and RETURN A, said "Return A,
+   Delay"; the page at rest shows "A: DELAY" and its picture; the Capture list shows the icon and RETURN A, said "Return A,
+   Delay, page 6".
+
+`tests/owner219.txt`, new; `tests/padmixer209.txt` now plays for its meter lines.
+
+`make check`: all passed.
+
+## 220. A marked return's effect named in the mixer's Capture list
+
+docs/mockups/move-screen/NOTES.md, round 8, item 5. The owner, 14 December 2026, on where the effect's name was missing:
+"The Capture list". With RETURN A or B marked in the mixer's page list (218), rows 0 to 4 read the name of the effect it
+holds (DELAY, or a chain effect's own name) in place of MIXER; the large name stays RETURN A. Every other page keeps MIXER,
+and the belt is unchanged. Where the name goes is the design session's choice. So picture 52, which has MIXER there, is
+no longer the screen dot for dot. `tests/mixpages218.txt`: DELAY drawn with a return marked, MIXER with PAN.
+
+`make check`: all passed.
+
+## 221. STRUM's NO STRING message off the screen
+
+docs/mockups/move-screen/NOTES.md, round 8, item 1. The owner, 14 December 2026: "Get rid of the 'No String F#9' device
+messages please". A key no string can play is no longer shown, for any note; it is still said ("F#9: no string can play
+it"), once a key and again after 3 s, until the owner says whether that goes too. Nothing else on the screen tells of it:
+STRUM's picture draws no missed key, and the knob card's NO STRING is for a fret knob past the last string, turned by the
+hand. No other device has a message that comes from a clip as it plays; the others answer the player's own press (a bake
+done, an instrument loaded, a sound that cannot be read). The stray note in WEIRD_DROP is left. `tests/review153s.txt`.
+
+`make check`: all passed.
+
+## 222. STRUM's no-string line no longer said
+
+docs/mockups/move-screen/NOTES.md, round 8, item 1. The owner, 14 December 2026, asked whether "no string can play it"
+should go as well: "Yes, remove it too". A key STRUM's strings cannot play is now neither shown (221) nor said:
+`strum_tick` is gone. The engine still counts such keys (ST_VMISS), and nothing reads the count now. The knob card's own
+NO STRING, for a fret knob turned past the last string, is unchanged. The stray note in WEIRD_DROP is left.
+`tests/review153s.txt`: nothing said and nothing shown for E1 and D#7.
+
+`make check`: all passed.
+
+## 223. The owner's notes on the mixer: TRACK's pads, a solo that lets track 4 through, arming track 4
+
+docs/mockups/move-screen/NOTES.md, round 9, the owner's words of 14 December 2026.
+
+1. **"Track view should use pads and UI and only show the values for what I'm manipulating with the knobs."** In the
+   Shift + step 12 mixer, the TRACK page's pads are now the pad faders of part 19 for the value its last touched knob
+   turns: level, pan, send A or send B, drawn as that value's page draws them; level until a knob is touched (`C.tpar`,
+   `c_fad_pg`). The screen's columns follow the same `C.tpar`, set once a tick, not while drawing. Before, on TRACK the
+   pads played the chosen track's notes and the steps were its clip's; the steps are now S1 and S2 there too, as on the
+   other four pages (part 19). Session Mode is unchanged. This is the design session's reading of the words.
+2. **"if I double click track 3 to solo, every track mutes but track 4 is showing as unmuted"**: not a fault, the routes'
+   rule (`gate`, core/seq.c). In WEIRD_DROP track 4 (AUDIO) sends its sound to track 3 (its output, `outs`, holds track 3)
+   as well as to the master. With track 3 soloed, a track whose way out passes a soloed track is part of it, and is heard.
+   Reproduced on a copy of the project: track 4's column whole, the other six dithered, its S1 blue. Nothing changed.
+3. **"Pressing record arm button for track 4 shows 'Not Done'"**: S2 under track 4 in the mixer, and the engine's refusal
+   is the rule of the arm (docs/mockups/arm/NOTES.md): "An audio track is not armed as well yet: it records sound while
+   it is the chosen track". That sentence is said; the screen's NOT DONE is all `refused` has for it. The words for the
+   screen are asked back. Nothing changed.
+
+`tests/trackpads223.txt`, new.
+
+`make check`: all passed.
+
+## 224. A dot over an armed track's number in the mixer
+
+docs/mockups/move-screen/NOTES.md, round 9, item 4. The owner, 14 December 2026: "Dot over its number"; its place, the
+columns ending a row higher, is the design session's. On every page of the mixer that has the row of track numbers (LEVEL,
+TRACK, PAN, SEND A, SEND B, in the Shift + step 12 mixer and in Session Mode) a record-armed track (`q_armed`: the chosen
+track always, and every track armed as well) has a filled dot 3 by 3 in rows 52 to 54, over its number.
+
+What moved with the lost row: a column's box is rows 11 to 51 (it was 11 to 52); its meter and its level's mark are drawn
+on 39 rows in place of 40, so the mark can sit a row higher than before at most, and the dither of a track not heard
+stops at row 51 so the dot is never dithered. PAN's dials do not move. The dot touches the bottom of its column's box, and
+on the chosen track it joins the filled box of its number below it.
+
+`tests/armdot224.txt`: LEVEL, PAN and Session Mode's SEND B, tracks 1, 2 and 4 armed.
+
+`make check`: all passed.
+
+## 225. CLIP out of the mixer's Capture list
+
+docs/mockups/move-screen/NOTES.md, round 9, item 5. The owner, 14 December 2026: "Ok think this adds confusion because it's
+not the clip normal mode, we're in the mixer mode, and I can just hit back to get back into the main clip mode." In the
+mixer's page list (218) CLIP is gone: the second row's first pad is dark and does nothing, its place on the screen is a
+dotted box, "Clips" is never said, and the wheel walks TRACK to MASTER only. Opened on the CLIP page, the list opens with
+TRACK marked (the design session's choice). The CLIP page and Back are unchanged. Picture 51 no longer applies.
+
+**What Back does from a mixer page today**, tried on the simulator: in the Shift + step 12 mixer a click of Back closes the
+mixer and Note Mode's view comes back. In Session Mode a click of Back on a mixer page (LEVEL, PAN ...) does nothing and
+says nothing; held, it says the view and stays on that page. Only the wheel goes back to CLIP there.
+
+`tests/mixpages218.txt`: the dark pad, the wheel stopping at TRACK, and the list opened on CLIP.
+
+`make check`: all passed.
+
+## 226. Round 10: the TRACK page drawn, the pad mixer from Session Mode, the list's wheel by device, WHEEL
+
+docs/mockups/move-screen/NOTES.md, round 10, parts 30 to 33, the owner's words of 14 December 2026.
+
+1. **Part 30, "Mockup is good."** The mixer's TRACK page: no lit bar; "TRACK 3" in the 5 by 7 face, the four values'
+   signs at x 47, 58, 69 and 80 with the last touched knob's in a filled box 11 by 9, its name at the right edge, a line
+   along row 10. The columns are three rows shorter (rows 14 to 51) and drawn as that value's own page draws them; the
+   target track framed from row 12 to the bottom. Said: "Track 3, pan, centre" on a knob, "Track 5, pan" when a pad in
+   another column makes it the target. Pictures 53 to 55 show the columns filled; the text's "as its own page shows it"
+   was followed (a box, the meter and the value's mark; PAN's dials).
+2. **Part 31.** Shift + step 12 in Session Mode opens the pad mixer of part 19 (Note Mode's, the pads faders); Back, or
+   Shift + step 12 again, closes it back to Session Mode on CLIP (`C.mix_from`).
+3. **Part 32.** In a track's Capture page list the wheel moves the mark device by device along the chain, through each
+   MIDI effect and each modulator, with no wrap; a fast turn moves several. Each lands on the page it was left on. The pads
+   go on choosing pages. The mixer's list is unchanged.
+4. **Part 33.** WHEEL, a row of the settings after FM-1 (its place is mine), ONE DEVICE as shipped or ALL DEVICES, kept
+   with the other settings. With ALL DEVICES, past a device's last page the wheel goes to the first page of the next
+   device in the chain with pages, and before its first to the last page of the one before, the view said as any page is;
+   it stops at the chain's ends. The +, MACROS and a device with no pages are passed over or stop it.
+
+Read only, for the returns and the master: a return today holds one effect, its own delay, reverb or chorus (`P.ret`) or
+one effect of the chains' kinds (`P.ret_ins`, its values `P.retp`), fed by the tracks' sends and added whole to the mix,
+with no level and no pan of its own. The master is DRIVE and GLUE, then its level, the metronome and the limiter. A chain
+of places each would need, for each return and the master, the tracks' arrays (kinds, values, ids, on-off bits), their
+own effect states in the engine (one each now, `PLR`), the project file's fields read and written, and the screens and
+the page.
+
+`tests/round10.txt`, new; `tests/pagelist214.txt` walks devices with the wheel; the settings tests count one more row.
+
+`make check`: all passed (after `tests/round198.txt` was told of the TRACK page's new line).
+
+## 227. The returns and the master as strips (part 34 A and B)
+
+docs/mockups/move-screen/NOTES.md, part 34, the owner, 14 December 2026: "I approve of it as it stands"; the four answers
+of the design session (unity, the master's order, a return heard under a solo, a mute that only silences) are in part 34.
+
+**A, the engine and the file.** Return A, return B and the master each have up to four effect places (`P.xk`, `P.xp`,
+`P.xid`, switched off by `P.xoff`), and each return a level, a pan and a mute (`P.rlv`, `P.rpn`, `P.rmute`). A return's first
+place is what it held before (`ret`, `ret_ins`, `retp`, `id_fx`), so an old file, and the page, read it as they did; its
+other three and the master's four are new. Order: a return's places in turn, then its level and pan by the tracks' laws
+(0.8 is unity; the middle of the pan exactly unity), its mute silencing only its output; the master's DRIVE and GLUE,
+its four places, then its level and the limiter. An empty return passes nothing. The file writes the new places as
+devices of role `sfx` (at strip * 4 + place) and `"strips":[levels, pans, mute, empty]` only where a value is not as a new
+project has it, so a project that uses none of it writes the same file as before. FD_NINST and the engine's pool of
+places grew to hold them; they count against the budget as any effect. Command `STRIP_FX` (119): add, take out, move,
+switch, mute; values by `PARAM_SET` with the new device numbers (DV_SFX, DV_SMIX). No step of undo, as a return's
+effect had none.
+
+**B, the Move's mixer pages 6, 7 and 8.** The chain, as pictures 56 to 58 (57 the same dot for dot): MIX, the effects, a
++ while a place is free, the free places dotted, the marked box filled, its name large. The knobs are MIX; a press goes
+into the chain, the wheel walks it ("Delay, 2 of 3"), a press on an effect goes into its pages (the wheel walks them), on
+the + opens the effects; Delete held with a press takes one out, Mute held switches it, Shift and the wheel move it; Back
+comes out a level. Spoken: "Return A. Mix, Delay, Equaliser"; "Return A level, 80 percent". The Capture list on a strip:
+its chain on the second row of pads, the marked effect's pages on the third; rows 0 to 4 name the marked box.
+
+**Not in the spec, and done the nearest way; or changed by it.**
+1. A return's first place gives only what its effect makes, as before (the sends are its input); its other places are as
+   a track's effects, what they are given passes and their MIX is theirs. A first place's MIX starts all wet, the others'
+   as on a track. Moving an effect into or out of the first place therefore changes how it mixes.
+2. A return's own delay, reverb or chorus becomes the chain's DELAY, REVERB or CHORUS with the same values when it is
+   moved or a place before it emptied; the engine plays them with the same code and row, so it sounds the same.
+3. EQ 8 on a strip plays its first bands: its bands' numbers are a track's.
+4. On the Move a press on a return's page no longer opens the list of what it holds (OV_RET); the page still sets a return's
+   first place. The master's page no longer shows the processor's meter and the limiter's: the chain is there now.
+5. The mute of a return has no control on the Move yet: part 34 C gives it the second bank's S1.
+6. Level and pan are shown as percent and as the tracks' pan; the knobs at the page are level and pan (a return), level,
+   DRIVE and GLUE (the master).
+
+**The cost.** `fd-bench --strips`: a synth holding four notes with both sends up, then ten of the dearer kinds put on
+(REVERB, TAPE ECHO, PHASER; BLACK HOLE, RINGS, PHASER; COMP, EQ, REVERB, LIMIT). On this Mac, scaled by 15 to the Move:
+9.3% of a block more, the 99th percentile 14.5% before and 23.8% after, against the budget of 70%. On the Move itself (`build/move/fd-bench --strips --core 1`, run from /tmp beside the host, which was playing nothing): 217 us a block before, 494 us after, 277 us more, **9.5% of a block**; the 99th percentile 26.4% before and 20.5% after, which the host beside it makes uneven.
+
+**The page.** It is the same engine, so it plays the new places; it finds a project's devices by role and place, so the
+new role is passed over. `web/test.mjs`: a project with DRIVE in the master's first place and the strips' values is
+opened, rendered with no fault and written back with them.
+
+Tests: `tools/routetest.c` (second place fed by the first, level, pan and mute, the master's four and a fifth refused,
+the file, 200 changes leaving nothing behind); `tests/strips227.txt`; `tests/returns.txt` replaced (its list is the
+page's now); `tests/round198.txt`, `tests/beltnum210.txt` and `tests/mixpages218.txt` follow the strips.
+
+`make check`: all passed (after `tests/buses.txt` and `tests/returns111.txt` followed the strips, and `tools/cmdtest.c`'s session took STRIP_FX).
+
+## 228. A mixer's second bank: the returns and the master (part 34 C)
+
+docs/mockups/move-screen/NOTES.md, part 34 C, picture 59; the owner's words: "use the hamburger button that normally switches
+between clips and session view to switch between mixing tracks and mixing returns/master".
+
+While a mixer is up (the Shift + step 12 mixer, and Session Mode's own pages with columns: TRACK, LEVEL, PAN, SEND A,
+SEND B) a click of Note/Session switches between the eight tracks and the returns and master (`C.mixbank`, `c_mixbank`),
+said "Returns and master" and "Tracks"; its light is bright in the second bank. Back closes the Shift + step 12 mixer and
+its bank with it. In the second bank the first three columns are RETURN A, RETURN B and MASTER, numbered A, B and M, the
+other five dotted and dark; the bar reads RETURNS. LEVEL: the three levels; PAN: the two returns' pans; SEND A, SEND B:
+empty. On the pads the columns are faders as a track's (`c_mcol` gives a column's value), the meters each return's output
+(`x_ret_meter`, new) and the master's; S1 mutes a return ("Return A muted"), dark red while it is; the master's S1 and every
+S2 have no job. TRACK: the chosen one of the three (`C.strk`), chosen by a pad in its column or a knob touched, its level
+and a return's pan on knobs 1 and 2, its name RET A, RET B or MASTER on the line (RETURN A does not fit beside the signs).
+
+**Found, and asked:** on Session Mode's own pages with columns the button now switches the bank, so Session Mode is left
+from them by the wheel to CLIP first; Back there does nothing yet (that is the open question about Back on those pages).
+The meters of a muted return show nothing. The strips' faders are white.
+
+`tests/bank228.txt`, new; `tests/padmixer209.txt` and `tests/mixpages218.txt` go to CLIP, or are in Session Mode already,
+before they leave it.
+
+`make check`: all passed.
+
+## 229. The returns and the master as tracks, outside a mixer (part 34 D)
+
+docs/mockups/move-screen/NOTES.md, part 34 D; the owner's words: "When not in mixer maybe use Shift + 'Note/Session' button to
+switch the banks to the returns and master, and you switch between each using the track buttons and can see and edit
+their devices in the same way as any other track."
+
+Shift + a click of Note/Session, outside a mixer, puts the returns and the master in place of the tracks (`C.sview`,
+`c_sview`), in Note Mode; again, and the track that was chosen is back. The first three track buttons are RETURN A, RETURN B
+and the MASTER, the chosen one white, the others grey, the fourth dark; each says "Return B. Mix, Reverb". The chosen one
+is shown as its chain (the page of part 34 B, its name alone on the bar), and edited as a track is: the wheel along the
+chain, the knobs the marked box's values (MIX, or an effect's page), a press into an effect's pages, Back out to the chain
+and no further, the + opening the effects, Delete or Mute held with a press, Shift and the wheel to move one. A held
+Capture opens its page list: its chain on the top row of pads (MIX, then its effects), the marked box's pages below, the
+mark, going and the pin as a track's, the wheel along the boxes. Note/Session's light blinks slowly while there; the pads
+and the steps are dark and do nothing (part 34 E gives the steps locks); a quick click of Capture says "Nothing to capture
+here: the returns and the master keep no notes".
+
+Not in the spec, and done the nearest way: in Session Mode, Shift + Note/Session also goes to Note Mode and the returns
+(part 34 E puts their clips in Session Mode); Note/Session alone is the mode's, as before. The Shift + step shortcuts are
+the chosen track's as ever, unseen behind the returns.
+
+`tests/sview229.txt`, new.
+
+`make check`: all passed.
+
+## 230. The returns' and the master's clips of locks (part 34 E)
+
+docs/mockups/move-screen/NOTES.md, part 34 E. The owner: "Should work the same as main seq sequencer". Picks 1, 2, 3 and 6
+stand (locks as a track's, clip settings through Loop, strip edits undone, a press alone selects); the design session's
+calls: the strips stay off the timeline, and Shift + Note/Session in Session Mode stays there.
+
+Each strip (return A, return B, the master) has 16 clips of its own (`P.sclip[3][FD_NC]`, the chosen one `P.ssel`), steps
+of locks only: kept in the file as `"sclips"` and `"ssel"`, written only when a strip's clip was edited or another chosen, so
+a project without them writes the same file as before. A lock names a strip's device by its id: MIX is `SX_MIX_INST(s)` (0 level, 1 pan or drive, 2 glue,
+3 mute), an effect its place's id, a return's first place its `id_fx`. A lock on a return's own delay, reverb or chorus
+first makes it the chain's kind of that effect, its values kept, so the lock has a row to hold; it sounds the same.
+
+The engine (`core/seq.c`, `core/fx.c`): a strip's clip launches, queues and advances as a track's does (`q_slaunch`,
+`Q.sx[3]`, `Q.sxcur`), at its own speed, length, first page and direction; Play starts the launched ones, Stop clears what
+they hold. Its locks are put on its places, its MIX (the return's level, pan and mute; the master's level, DRIVE and GLUE)
+and its effects as they play, and taken back when it stops. Recorded moves play stepped.
+
+Commands: `FC_SCLIP` (120): launch, stop, choose, length, speed, first page, direction, clear, clear a step, double; the
+edits a step of undo each (`u_push_sclip`, kind -12). `FC_SLOCK` (121): a lock on a step, or on the step playing with
+Record on. A scene launches the strips' clips in its row with the tracks'; STOP ALL stops them too.
+
+On the Move, among the returns (part 34 D's view): the steps are the chosen strip's clip, lit white where a step holds
+locks, the step playing grey, the loop dim, past it dark. A press alone says the step and its locks. A step held and a
+knob turned locks that value; with Record on, a knob turned while its clip plays locks the step playing. Delete and a step
+clears it; Copy and a step copies, Copy and another pastes. Loop held: the wheel its length (Shift a page), the third row
+of pads its speed, the top row its direction. The arrows its pages. Play starts its clip if it is stopped. In Session
+Mode, Shift + Note/Session stays in Session Mode: the three strips' clips on the first three pad columns, launched and
+stopped as a track's, the chosen strip's bar on top. This replaces 229's choice of Note Mode.
+
+Shift + step among the returns: 1, 2, 5, 6 and 12 as ever. 11 switches the marked effect on or off. 14 a new clip (the
+first empty one), 15 the loop doubled, 16 says the clip tools are for notes. 3, 4, 7, 8, 9, 10 and 13 are dark and say
+why.
+
+Not in the spec, and done the nearest way: Shift + 16 on a track opens the clip tools for notes; a strip's clip has none,
+so it only says so. Copied locks are kept in the order they lie.
+
+`tests/sclips230.txt`, new. `tools/cmdtest.c`: SCLIP and SLOCK in its session. `tools/routetest.c`: a return's clip of locks holds its level when launched and when its
+scene launches it; it is kept in the file and undone.
+
+## 231. A strip's effect drawn as the same effect on a track
+
+The owner, 14 December 2026, after trying part 34: the DELAY on return A was drawn "completely different" from the same
+DELAY on a track. The fault: when 227 built the strips' pages, the page inside an effect was drawn by `draw_strip` itself:
+the strip's bar, the eight knob signs small (`icons8`) and the effect's name large (`page_name`), the way the old return
+page drew its one effect. The knob cards were already the track's (`dv_focus` through `c_target`); the page at rest was not.
+
+Inside an effect in a strip's place (mixer pages 6 to 8, and the returns shown as tracks) the page is now drawn by the
+track's own code: `dv_header` (DELAY:MAIN, the pages' sign and number), then `dv_hero` and `dv_strip` or `dv_icons`, as
+`dv_page` draws it on a track; the pages' strip along the bottom for a moment after a turn; the corner as in Note Mode. It is
+said as a track's ("Delay, MAIN, page 1 of 1"), and with WHEEL set to ALL DEVICES the wheel goes on past a last page to the
+next effect's first, as on a track. `lanes_pad` no longer reads the track behind a strip.
+
+Checked for all 31 effect kinds, both ways in, against the same effect on track 2, pixel by pixel: the bar the same for
+all; the body the same but for the animated signs (drawn at another moment), except:
+
+1. PULSE GATE: the track's bar has the sign that the steps are its PATTERN; on a strip the steps are its clip of locks, so
+   the sign is not drawn.
+2. SCOPE, SPECTRUM and EQ 8: on a track their first page is a live picture (`dv_basics`, `sc_paint`), from what the engine
+   keeps for a track's place (`x_scope_view`, `x_spectrum_view`, `x_eq8_view` and EQ 8's band settings). The engine keeps
+   none of it for a strip's place, so a strip shows their knobs' pictures. Left as a question.
+3. A return's own delay, reverb or chorus is another device than the chain's kind: five or seven values with RETURN, not
+   the chain's with MIX. Its page is drawn by the same code, but shows its own values. Left as a question.
+
+`tests/stripfx231.txt`, new.
+
+## 232. SCOPE, SPECTRUM and EQ 8 on a return or the master (part 35, piece 1)
+
+docs/mockups/move-screen/NOTES.md, part 35: "Live pictures. SCOPE, SPECTRUM and EQ 8 on a return or the master show their
+live picture, and EQ 8's bands are edited there, as on a track." The owner: "1. fix this gap".
+
+Model: every strip place, a return's first too, has its data beside its values (`P.xblob[3][FD_NINS][FD_MBLOB]`, as a
+track's `iblob`): made as a new one's when an effect is put there (`x_blob_init`), moved with it, saved with its device
+in the file (`registry.c` gives it to the writer; `store.c` reads it back) and given to the effect as it plays (the
+context's `blob`, in `fx.c x_mix` and the master's places). EQ 8 on a strip read no bands before: it played as a new one.
+
+Pictures: a strip's place is asked for as `FD_PT_STRIP(s)` and its place (`pic_at` in `fx.c`): `x_ins_now` (its values
+with its step's locks), `x_scope_view`, `x_scope_art`, `x_spectrum_view`, `x_eq8_view` and `x_fx_view` take it as they
+take a track's. On the Move the strip's effect page draws them with the track's own code (`dv_basics_at`, `sc_paint`);
+inside SCOPE its picture has the whole screen and its header comes over it for a moment after a turn, and its first page
+is called by the kind it draws, on the screen and in words, as on a track.
+
+EQ 8's bands: its first page's knobs are the chosen band's (`c_sx_e8`, `e8_here`; the track's `e8_knob`, `e8_card`,
+`c_e8_text` now take a track's slot or a strip's place), the knob card and words as on a track. `FC_DEV_BLOB` takes a
+strip's device: as a strip's values are the project's, it is no step of undo.
+
+Checked against the same effect on track 2, pixel by pixel, both ways in: SCOPE, SPECTRUM and EQ 8 the same.
+
+Found kept for tracks only, not mended here (part 35 asks for them to be reported):
+1. Undo: a track's effect edits are steps of undo; a strip's effect values and bands are not (as the returns' were).
+2. Macros, modulators and the expression mapper reach a track's effects, not a strip's.
+3. A SCOPE's SHAPE brought to NEXT by hand is counted for a track's SCOPE only (`x_scope_next`).
+4. STUTTER's pads and PULSE GATE's PATTERN on the steps: a strip's pads are dark and its steps are its clip of locks
+   (part 34).
+
+`tests/stripeq232.txt`, new. `tools/routetest.c`: SCOPE and SPECTRUM on return A show the sound that reaches them, EQ 8
+on the master draws its curve, reads its own bands (band 4 on the tone, on and off) and keeps them in the file.
+
+## 233. DRY/WET, and a return's places alike (part 35, piece 2)
+
+docs/mockups/move-screen/NOTES.md, part 35. The owner: "Why do we have alternative FX on returns? Use the same FX we have
+available on tracks." And, on how the three become fully wet: "I would copy the Ableton Live Dry/Wet knob, when at 100%
+that FX is fully wet. if a user adjusts the FX to be more dry, then yes dry signal will pass through adding to the
+loudness." Only the behaviour is taken: no code, words or look.
+
+DRY/WET: DELAY's, REVERB's and CHORUS's MIX is now DRY/WET (`fx.c`): the sound at full from 0 to 50 and fading to
+nothing at 100; the effect rising to full by 50 and full from there to 100, full being the old MIX 100's on a track. Not a
+straight line (the design session's first detail): the owner asked that old tracks open as loud as they were, and with
+this law an old MIX m is DRY/WET m^2 / 2 exactly, in level and balance, with no new value; the design session chose it
+(part 35). On the screen and in the page DRY/WET; said "Delay Dry Wet". A new one on a track starts at 12.5: the old MIX
+50. A new project's returns read 64 (their DELAY and REVERB fully wet are the old MIX 100's, 1.5625 times the old
+returns' first setting): the same sound as before.
+
+A return is a track's: every place passes its sound as a track's effect does (`x_mix`: no place gives only its effect;
+each gets the return's sound before its chain, as a track's effects get the track's). A new effect on a return, in any
+place, comes fully wet (MIX, WET or DRY/WET at 100). The returns' own delay, reverb and chorus are no longer devices: a
+new project's returns hold the chain's DELAY and REVERB, fully wet, with the old ones' first values; the page's old list
+of three puts the chain's in, fully wet; an old preset of one goes into the return that holds the chain's of its kind.
+Both returns may hold the same.
+
+Brought over once (`m_dw_convert`, the file marked `"dw":1`; presets, kits and chains too, the page's own as well):
+1. A return's first place goes fully wet, and what it gave is carried into the return's level (DELAY and REVERB: m^2 of
+   the full one, the CHORUS 1.5625 m^2, by the returns' law; RESONATOR's and PITCH's MIX straight; the Elasticat effects
+   played at full on a return whatever their MIX said, so it is set to full, and a lock or a map on that MIX, which did
+   nothing, goes: `g_dw_gone` counts them). Proven for every kind, the three own ones too, at MIX 30, 60 and
+   100: what it gives against what it gave, the most apart 3e-8 of the loudest (`tools/routetest.c`).
+2. A track's DELAY, REVERB or CHORUS: DRY/WET m^2 / 2 (MIX 25: 3.1, 50: 12.5, 80: 32, 100: 50). Proven exact against
+   the old law at MIX 25, 50, 80 and 100, in level and balance: the most apart 2e-7 of the loudest.
+3. Locks, lanes and maps on an old RETURN move to the return's level at the nearest value; on an old MIX, to DRY/WET with
+   the converted value; on the own ones' other values, to their places in the chain's row.
+
+Presets, kits and chains from before (the file without `"dw"`) and the built-in effect presets are brought over the same
+way; an old preset of a return's own delay, reverb or chorus goes into the return that holds the chain's of its kind.
+The demo's KEYS chorus is given as its old MIX 30, brought over.
+
+Tests changed with the rules: `tools/cmdtest.c` (the three own come back: now the chain's, fully wet, both may hold
+the same), `tools/devtest.c` (a delay's mix given as the old MIX; a return's preset), `tools/fxctltest.c` (an old
+chorus, as DRY/WET), `tools/seqtest.c`, `tests/returns.txt`, `web/test.mjs` (its own presets and kits marked
+`dw`), and three strip tests in `tools/routetest.c` for the returns' new 64. The goldens are as recorded, all seven.
+New: `tests/drywet233.txt`, and in `tools/routetest.c` every kind brought over, the tracks' level and balance, the locks
+moved once, an Elasticat MIX's lock gone, and presets old and new.
+
+## 234. The strips' effects as a track's: undo, and SCOPE (part 35, piece 3)
+
+Two of the things 232 found kept for tracks only, mended as the design session asked:
+
+1. Undo: a strip's effect put in, taken out, moved or switched (`FC_STRIP_FX`), a return's effect swapped
+   (`FC_RETURN_SET`), EQ 8's bands set (`FC_DEV_BLOB`, the first of a gesture) and a preset put into a return are each a
+   step of undo, as on a track (the journal keeps the strips' effects as they were: kind -13, `u_push_strips`; a command
+   refused leaves none: `u_strips_hold`, `u_strips_keep`). As on a track, a knob's turn is not; a return's mute is the
+   mixer's and is not either.
+2. SCOPE on a strip keeps to its KIND as a track's does (SHAPE, ART, PALETTE, FOLLOWS; `scope_set`, shared), and
+   FEVER DREAM's SCENE put to NEXT, by hand or by a step's lock, is counted for its picture (`SCNX` at `FD_PT_STRIP`).
+
+Left for a design: macros, modulators and the expression mapper reaching a strip's effects.
+
+`tools/routetest.c`: each kind of edit undone (and one redone); a SCOPE on the master counted twice for two NEXTs and its
+SHAPE kept.
+
+## 235. An ELASTICAT's moved slices and its further sounds lost on opening
+
+Found installing 233: opening WEIRD_DROP dropped track 7's four slices moved by hand and its second sound. Not new
+with 233: the file had them, but the reader took a track's `"cuts"` and its sixteen `"sounds"` before its devices, when
+it did not yet know the track's instrument is an ELASTICAT (or a WAVES), and so left them out; any opening did. They are
+read after its devices now (`store.c`). `tools/routetest.c`: an ELASTICAT's two cuts and its second sound come back.
+
+## 236. A lock on a strip's effect from the mixer's pages
+
+The owner, 14 December 2026: "I cannot steplock or sequence FX on the buses." Checked in the build on the Move: among the
+returns (Shift + Note/Session) a step held and a knob turned in an effect's page locks it, and the lock is heard. But on
+the mixer's pages 6 to 8, the way the returns were reached since 227, the steps were still the mixer's (S1 and S2 of
+each track's column) and a knob turned with a step held only set the value: no lock could be made there. A fault against
+part 34 E since 230, which gave the steps to the strips only among the returns.
+
+Now on a strip's mixer page the steps are the strip's chosen clip, as among the returns: lit where a step holds locks,
+the playing step grey, a press says the step, a step held and a knob turned locks it, Record and a knob lock the step
+playing, Delete and Copy as there (`svs`, `c_sx_strip`; `c_mix_steps` leaves those pages). Loop and the arrows stay the
+mixer's there; among the returns they are the clip's.
+
+The owner's own path, given later ("Shift + session button, clicked track 1 for bus 1, entered the delay pages and then
+used the steps to try and sequence the FX like I would on a track"), checked on the same build:
+1. Among the returns, while playing, a step held and a knob turned made the lock, but the strip's clips started with none
+   playing (230's choice), so nothing was heard until one was launched. A track's first clip plays from the start; a
+   strip's now does too (`q_init`).
+2. Its steps were lit unlike a track's: a lock white, the playing step grey. Now as a track's: pressed white, held and a
+   lock in the strip's colour (A #7AA5D8, B #B29CF5, the MASTER #EAE6D4: the colours proposed for part 36), the playing step green,
+   the loop dim in its colour, past it grey.
+3. From Session Mode, Shift + Note/Session stays in Session Mode (230): there the track buttons are the scenes' and the
+   steps the mixer's, so that way does not reach the effect's pages.
+4. A press alone still only says the step (the owner's pick 4 of part 34 E); on a track it puts a note there. Left as it
+   is: a strip has no notes.
+
+Nothing on the screen says the steps are the strip's clip; only their lights do.
+
+`tests/mixlock236.txt`, new. `tools/routetest.c`: return A's DELAY locked to DRY/WET 0 on every step of its clip sounds
+as the DELAY set there by hand, and not as it does unlocked.
+
+## 237. The returns and the master in the browser page (part 36, first stage)
+
+docs/mockups/move-screen/NOTES.md, part 36; the owner: "Mockup 15 seems good". The three colours, from the page's own
+look: return A #7AA5D8 (the page's FX_STEEL), return B #B29CF5 (track 6's purple toward the page's INK, apart from
+track 6), the master #EAE6D4 (INK); the Move's step lights for a strip's clip use the same (236).
+
+The page (web/js/main.js):
+1. SESS and MIX: with MST on (as shipped; `ui.strips`) three columns at the right of track 8, before the scenes, as a
+   track's: a header (its letter and first effect, "A DELAY"; MASTER), clip slots (launch, stop, choose; double-click for
+   the lanes; right-click to rename, copy to the next empty slot, delete), a stop, a fader and a meter, a return's pan and
+   its mute (its letter, lit when heard), the master's limiter bar. The master's old place in the scenes column goes
+   while they are shown. MST shows or hides them; its old lower view of the returns and the master goes.
+2. A strip chosen, the lower part is its own: DEVICES its MIX (a return's LEVEL and PAN, the master's LEVEL, DRIVE and
+   GLUE), its effects as the same panels a track's effects have (switched, swapped, taken out, dragged along), a +;
+   CLIP its chosen clip's lanes of locks, one lane a value (ADD A LANE; a press or a drag puts a lock, a double-click
+   takes it off, a right-click on its name clears or takes away the lane), its length, speed, direction, double; ROUTES
+   says a strip has none. The page's DELAY, REVERB and CHORUS panels now say DRY/WET (233 had left them MIX).
+3. A strip's effects' live pictures are asked of the strip's place (`fxt`, FD_PT_STRIP).
+
+The engine: `w_state` gives each strip's clip, waiting clip, step, meter, clips that hold something, level, pan and
+mute (`core/view.c`); `SLOCK` takes a lock off with pad 1; `SCLIP` copies (10), names (11) and deletes (12) a clip; the
+strips' clips are written in the project's head, so a change of them reaches a page's copy (`core/store.c`). The page's
+commands: `w_stripfx`, `w_sclip`, `w_slock`, `w_sunlock` (web/js/cmds.js). Help for a strip's MIX (web/js/help.js).
+
+Checked in a page, silent (?fresh&vol=0): the three columns and their mixers; return A chosen, its MIX (LEVEL -3.9 dB,
+the new 64) and its DELAY's panel; its CLIP tab, a lane for DELAY FEEDBACK added and locks put on steps 3 and 5, drawn
+there and the clip slot then marked as holding something. `web/test.mjs`: an effect put on a strip, locks put and taken
+off, a clip named, copied and deleted, each in a client's copy.
+
+Not yet checked in a page: moving a strip's effect by dragging, the MIX view's tall mixer for the strips, a strip effect's
+live picture, a lane's value dragged.
+
+## 238. A held step's lock on a strip, on the knob's card
+
+The owner, after 236: "Step locks on the return FX's still do not work. I hold a step and when I turn the knob the knob
+parameter is locked and does not change." The lock was made and was heard, and the words said it ("Lock, Delay Feedback:
+50%"), but the knob's card, the one thing on the screen while a knob is turned, showed the effect's own value: with a
+step held it looked for that step's lock in the chosen track's clip, never in the strip's (`c_target_get`). So the value
+stood still under the hand. Since 230, on every strip page. 236's checks listened to the words and to the sound, not to
+the card.
+
+Now with a step held on a strip's page the card shows that step's lock in the strip's clip (`c_sx_lock_at`), or the
+value itself where the step has none, as a track's does.
+
+`tests/svcard238.txt`, new: step 3 held past the hold time, knob 2 touched and turned a click at a time, the card's
+value followed (50%, then 55%), and held again it shows the lock.
+
+## 239. A strip's page follows its locks as they play
+
+The owner, after 238: "The FX parameters were locked now, during playback though the move's screen shows the parameters
+and this does not animate as the parameters modulate." A track's page shows its values as they are heard
+(`c_target_live`: the engine's `d_live_at` for a track's devices), its knob pictures and knob lights moving with its
+clip's locks; a strip's device numbers were not among the ones it asks there, so a strip's page and lights showed the
+values as set. Not a second path: the played value never reached what the screen reads. Since 230.
+
+Now a strip's effects are read as they play (`x_ins_now` at the strip's place: its values with the step's locks over
+them) and its MIX too (`x_smix_now`): the page's pictures and the knob lights follow, as a track's. As on a track, a
+touched knob's card shows the value set, and the mixer's columns and pad faders the value set (a track's do the same).
+
+The browser page: a strip's panels follow its locks while the clock runs, as a track's (`w_snow`, a strip's locked values
+now, as `w_now` a track's; the worklet sends it while a strip is chosen). Checked in a page, silent: return A's DELAY
+FEEDBACK locked high on every step of its clip by its lane: 45 % stopped, 100 % (in the lock's colour) playing.
+
+`tests/live239.txt`, new: FEEDBACK locked to 100 on every step, first of a track's DELAY, then of return A's; knob 2's
+light, the value as heard, is the same for both: its own value stopped, the lock's playing.
+
+## 240. A strip's clips in the page over the link to the Move
+
+docs/mockups/move-screen/NOTES.md, part 37, item 1. The owner: "In browser GUI I am not seeing clips that appear in
+session for the returns and master." The page the Move serves reads what moves from the Move over the link (`w_tele`):
+its first 188 numbers, the tracks'. 237 put the strips' 24 after them in `w_state` and in the page's own engine, but the
+link still sent 188 and the page read 188: over the link a strip had no clips, no meter and its level at nothing. A page
+with its own engine (what 237 was checked in) had them. Since 237.
+
+Now the link sends 212 (`core/view.c`) and the page reads 212 (`web/js/remote.js`). A strip chosen in a page over the
+link is said to the Move with the pictures it asks for (message 8's last byte, `plat/net/serve.c`), and the Move answers
+with that strip's effects' pictures and, after them, its locked values (`w_tele_fx`, `w_snow`), as the page's own
+engine gives them.
+
+`tools/routetest.c`: the telemetry holds return A's level and return B's clip that holds a lock.
+
+## 241. MIX last in a strip's chain
+
+Part 37, item 2: "The MIX device should be placed at the end like on tracks." On the Move a strip's chain is its effects,
+a + while a place is free, then MIX: on its page, along the wheel, in the words ("Return A. Delay, Mix"; "Delay, 1 of 2"),
+in the page list (its effects, then MIX). A box keeps its number (0 MIX), so locks, pages and the rest are as they were
+(`c_sx_box_at`, `c_sx_pos_of`, `c_sx_pl_box`, `c_sx_pl_col`). Going into a strip, or choosing one, lands on its first
+box. In the page, MIX after its effects and the +.
+
+Thirteen simulator scripts walked the chain with MIX first; their counts and words are moved to the new order.
+
+## 242. A strip's step plays as a track's
+
+docs/mockups/move-screen/NOTES.md, part 37, item 3, the engine. A strip's step is on or off, as a track's: on, it holds a
+note the strip does not sound (pitch 60), whose LENGTH is how long its locks hold and whose NUDGE moves it; its CHANCE,
+CONDITION, FUNCTION and AMOUNT are the clip's trig for that step, as on a track. An on step plays its locks for its
+LENGTH, moved by its NUDGE, when its CHANCE and CONDITION allow, and does its FUNCTION; after its length the values go
+back to the strip's own. A step with locks and off is a ghost step, as a track's: its locks hold until the next step
+that locks.
+
+`core/seq.c` plays a strip's clip with the track's own step code (`do_step`, `passes`, the functions, the directions):
+a play head is a track's (0 to 7) or a strip's (8 to 10). A strip's due steps are held (`ssched`) and let go after their
+length (`sx_holds`). `FC_SSTEP` (122): a step on or off, its LENGTH, NUDGE, CHANCE, CONDITION, FUNCTION and AMOUNT, a
+step of undo each. A lock put on a step (`FC_SLOCK`) puts it on, as a hold and a knob do on a track. `core/store.c`
+reads a strip's clip with the track's clip reader (`read_clip`), so its notes and trigs come back.
+
+`tools/routetest.c`: a strip's step plays its locks for its length, by its chance and its condition, as a track's
+(LENGTH 2: off, off, then the lock; CHANCE 0: never; 1:2: every other pass).
+
+## 243. A strip's steps and SEQ on the Move
+
+Part 37, item 3, the Move. A strip's chain begins with its SEQ, as a track's: SEQ, its effects, a + while a place is
+free, MIX. Going into a strip still lands on its first effect; SEQ is a turn to the left ("Sequencer, 1 of 3"). In it,
+two pages as a track's SEQ, less what needs a note: TRIG (LENGTH, MICRO, CHANCE, CONDITION, FUNCTION, AMOUNT) and CLIP
+(SPEED, LOOP LEN, DIRECTION). With a step held, a knob sets that step's value, two clicks a step as on a track; with
+none, a TRIG knob says "Hold a step to set its Note Length".
+
+The steps, among the returns and on a strip's mixer page: a quick click puts a step on (white) or takes it off, with its
+values and locks (as a track's step clicked off). A step held and the wheel: its LENGTH, a third of a step a click,
+Shift a whole step. Held and Left or Right: its NUDGE, a 24th of a step, Shift a quarter. A held step that is off is put
+on first. Delete and an on step: cleared, whole. Lights: on white, off with locks the strip's colour, playing green.
+
+Screen and words: SEQ's box drawn as steps in the chain and in the page list; "Sequencer, TRIG, page 1 of 2"; "Step 3,
+Chance: 99%"; "Step 3, Note Length: 1.33 steps"; "Step 3, Micro Timing: 1 late"; "Step 3 on" / "off". The page list's
+chain counts SEQ ("Return A, Delay, 2 of 3").
+
+`tests/sseq243.txt`, new. Nine scripts moved to the new counts and to a click that puts a step on (strips227, returns,
+mixpages218, mixlock236, sclips230, stripfx231, and the rest unchanged in what they test).
+
+## 244. A strip's steps and SEQ > STEP in the page
+
+Part 37, item 3, the browser page. A strip's devices begin with its SEQ > STEP, as a track's: the bar of what the
+columns show (LEN, NUDGE, CHANCE, COND, FN; no NOTE, VEL or RATCH), the sixteen columns, its pages and loop, its
+DIRECTION as pictures, the dice, and EXPAND: every row at once and the card's GEN and TOOLS (its STEP card is a note's
+values, which a strip's step has not). Under the devices, its sixteen steps, as a track's: a click puts one on or off, a
+hold or the tab under it chooses it, and a knob of the strip's MIX or effects turned is then locked there.
+
+It is the track's own SEQ code, not a copy. A strip has a track's address below 0 there (-1 - s): `clipOf`
+(js/view.js), `tr`, `trigAt`, `ghostAt` and `seqG` read the strip's chosen clip by it, and what that code sends for a
+track's step goes to the strip's commands at one place (`sxSend` in `send1`): a note's length and nudge, the trig's
+chance, condition, function and amount, a step on or off, a value let go, the loop's pages, the direction, and a SEQ
+tool (`FC_SSTEP` op 7, the track's `m_tool_span` on the strip's clip, its steps one row of pitch 60). What a strip's step
+has not (velocity, ratchet, slide, a pitch) goes nowhere. The row a strip shows is its own, so a track's comes back.
+Info help `ret:seq`. Its trig values (CHANCE to AMOUNT) an off step keeps, as a track's.
+
+Checked in a page, silent (`?fresh&vol=0`): return A's step 3 put on (its clip appears in the session); its LENGTH
+dragged up; its CHANCE down to 45 %; step 3 chosen and DELAY's FEEDBACK turned: the lock in the CLIP tab's lane; the
+direction RANDOM; EXPAND's TOOLS: REVERSE moved steps 3 and 6 to 11 and 14, said. `web/test.mjs`: a strip's step on,
+its six values, a tool, its file, off, and a length refused on an off step.
+
+## 245. A strip's macros and modulators: the shared piece (begun)
+
+Part 37, item 4, first step. A track's mappings, macros and modulators (`nmap`, `nmac`, `map`, `mac`, `macname`, `mod`,
+`modoff`, `modp`, `id_mod`) are one piece, `fd_mm` (core.h `FD_MM_FIELDS`), which a track holds as its own fields and as
+`mm`, the same memory: no code that reads them changed. A strip is to hold one too, so the track's code for them serves
+both. Nothing a person sees has changed yet; `make check` passes and the owner's projects are written back as before.
+
+## 246. The design session's review of the strips (part 37), mended
+
+The design session read and ran the builder's work and found fourteen faults and four lower ones. Each was checked
+against the code; what was real is mended, each with a check that a strip does as a track does.
+
+1. **Real.** Session Mode among the returns: a press on an empty slot only chose it, and the strip's clip played on; on a
+   track the same press stops the track. Now chosen, and the strip stops ("Return A stops"), playing or not
+   (`core/ctl.c` session_pad). `tests/sclips230.txt`: the same press on a strip and on a track.
+2. **Real.** A return's first place switched off silenced the return: an empty first place does that by design, a
+   switched-off one now passes what it is given, as its other places and a track's effects (`core/fx.c` x_mix).
+   `tools/routetest.c`.
+3. **Real.** The page: EQ 8's bands and SCOPE's options on a strip read and wrote the chosen track's effect. The
+   panel's slot now carries a strip place's device number (`ibSlot`, `iblobDev`, `insDv` in `web/js/main.js`).
+4. **Real.** Retrigger began the tracks again and not the strips. Now the strips too (`core/seq.c` q_retrigger).
+   `tools/routetest.c`: a track and a strip each where Play would put them.
+5. **Real.** The page cut DRY/WET to DRY/WE (DELAY's row and CHORUS's small panel now give it room) and a strip lane's
+   name ("DELAY: FEED"): now its device over its value, each whole.
+6. **Real.** The page made no strip edit a step of undo (its gestures went on with the step before). STRIP_FX, SLOCK,
+   SSTEP and SCLIP's edits are now steps, a gesture one step, as a track's clip's; launching, stopping and choosing
+   a clip are not (`web/js/cmds.js`). `web/test.mjs`.
+7. **Real.** Opening or making a project left the strips' play heads where the last project had them. Each strip now
+   plays its chosen clip, which is saved, from its start (`q_sx_home`, on the Move and in the page). `tools/routetest.c`:
+   a project whose locks are in return A's clip 2 opens with clip 2 playing and its lock heard.
+8. **Real, three ways.** The DRY/WET conversion converted a source's signed depth as a value (a negative became 0),
+   left a modulator's depth as it was, and missed a kit's or a chain's maps that name the effect by place. A macro's
+   MIN and MAX are values; a modulator's, the randomizer's and the expression mapper's depth is now the change it
+   made, made again from where DRY/WET stands; place-named maps are matched (`core/model.c`). `tools/routetest.c`.
+9. **Real.** Over the link a strip's locked values went only when a picture was asked for (`core/cross.c` used the
+   track): the job now carries the strip. And the page's MIX of a strip did not follow its locks: they go with its
+   effects' (`x_snow`, by SX_MIX_INST), and the MIX knobs read them. `tools/routetest.c`.
+10. **Real.** The page's copy kept the strips' clips after the last one that held anything went (the file leaves
+    them out then): gone from a delta's head, they are none (`web/js/model.js`). `web/test.mjs`.
+11. **Real.** SLOCK took any id and any value: a value the device has not is now refused, and a value held to its
+    range; a file's strip locks are held as a track's are (`m_sx_param`, `m_lock_clamp`, `locks_fix`). `tools/routetest.c`.
+12. **Real, two ways.** The loader moved a strip place up without its data and its off bit; and return B's own
+    effect was changed to another kind when it matched return A's, even with A empty. Both mended (`core/store.c`).
+    `tools/routetest.c`.
+13. **Real.** The page had no right-click list on a strip's effect and Delete did nothing (every key but Space was
+    ignored while a strip is shown); a swap was three commands, and a refused one left the old effect gone. Now a
+    right-click list (SWITCH ON/OFF, SWAP FOR ..., DELETE), Delete takes it out, and a swap is one command,
+    STRIP_FX op 5, refused whole. `web/test.mjs`; checked in a page, silent.
+14. **Not a fault by part 37.** A step stays on when its locks go: a step is on or off on its own, as a track's step
+    keeps its note when its locks are taken off. An on step with no lock still plays its FUNCTION.
+
+Lower:
+- **Real.** Undo of an effect put on return A took back later turns on return B and the master's DRIVE and GLUE: the
+  step now names its strip, and undo puts back that strip's effects alone (`st_put_one`). `tools/routetest.c`.
+- **Real.** A step pasted onto another strip pasted nothing and said "pasted". A strip's step is now copied whole (on,
+  its six values, its locks and the place of each); on another strip a lock lands on its MIX, or on the place of the
+  same kind; what cannot land is said. `tests/sxpaste.txt`. Found on the way: letting go of a step that was never
+  pressed put it on; now it does nothing.
+- **Not a fault.** Locks naming a removed effect stay, as a track's do (unresolved, so undo brings the effect back
+  with them).
+- **Real.** The file's format number stayed 3, so a build from before DRY/WET could write a converted file back
+  without its mark and have it converted again. Projects are now written as format 4 (format 3 with DRY/WET), read
+  as 3; a build from before refuses them. Files of formats 1 to 3 open as before.
+
+## 247. A strip's chosen step shows its locks on the page's panels
+
+The owner, of the page: "selecting a step and locking it does not work or update on the device." A strip's step chosen
+(the tab under it, or a hold) and a knob of its effects or MIX turned did make the lock (the CLIP tab's lanes had it),
+but the panels went on showing the strip's own values: the turn seemed to do nothing, and a chosen step did not show
+what it held. A track's panels read the chosen step's locks (`params`' locked); a strip's did not. Now they do, through
+the same call (`sxLockAt`): an effect's panel and the MIX show the chosen step's lock in the lock colour, a knob turned
+shows the lock it makes, and letting go shows the strip's own values again.
+
+Checked in a page, silent, with its own engine: return A's step 3 chosen and DELAY's FEEDBACK dragged: 97 % in the lock
+colour, step 3 on and marked as holding a lock; let go: 45 %, its own; step 5 chosen and the MIX's LEVEL turned down:
+-17.4 dB in the lock colour, step 5 marked. Over the link to the Move: not yet, as the Move was in use.
+
+## 248. A strip's own macros and modulators: the engine and the Move
+
+Part 37, item 4. Each strip (return A, return B, the master) has its own macros, mappings and modulators, as a track
+has, through the track's code: the piece `fd_mm` (245) is a track's and `P.sxm[s]` a strip's, and the track's map,
+macro and modulator functions now work on the piece (`mm_*`; the `m_*` names stay for a track). A strip is addressed as
+FD_NT + s.
+
+- **Engine.** The modulator engine runs the eight tracks and the three strips with the same code (`core/modz.c`). A
+  strip's effects and MIX hear its modulators through `md_mod`, as a track's effects do: modulators first, a step's
+  lock over that (`sl_vals`, `x_smix_now`). A strip's macros write its effects' values, and its MIX's through
+  `dev_set` (its values are not one row). A strip's on step is its note to its modulators: an ENVELOPE runs on it, an
+  LFO or RANDOM set to begin again by each note begins again by it.
+- **Registry and commands.** `r_list(p, FD_NT + s)` lists a strip's places, its MIX (`RL_SMIX`) and its modulators
+  (`RL_SMOD`, device numbers DV_SMOD 64 + 8 s + slot). MAP, MACRO and MOD take a strip's address; a value a strip's
+  macro holds is refused to a knob, as a track's.
+- **File and undo.** A strip's macros and mappings are in the head as `"smm"` (the track's `write_maps`/`read_maps`),
+  written only where a strip has any; its modulators among the project's devices as role `"smod"` (the track's
+  `write_dev`). A strip's mapping onto a device it no longer has is let go on loading. A modulator put in, taken out or
+  moved is a step of undo with the strip's effects (`fd_strips`, per strip since 246).
+- **The Move.** A strip's chain is a track's belt: MACROS, SEQ, its effects, a +, MIX, its modulators, a +. Going in
+  still lands on its first effect. MACROS: eight knobs a page, each a macro of the strip. A modulator's page: its
+  values and its moving picture (`draw_modz`, the track's). The + after the modulators: the list of them. On a
+  modulator: Delete takes it out, Mute switches it, Shift and a press maps it. Shift and a press on an effect or on MIX:
+  that device's values mapped to the strip's macros (each knob how far it follows; a press of the wheel the next macro;
+  Back ends it). Words for each ("Macros, 1 of 5"; "LFO 1 added to Return A"; "Return A, modulator 1 of 1, LFO ...").
+  The chain shows five boxes at a time around the marked one; the page list shows the chain without its + boxes.
+
+What needs notes, on a strip: the expression mapper is left out (nothing plays a strip; mapping to it is refused, and
+the Move says so). A note's own velocity and lateness cannot be a strip's random target. The randomizer on strips waits
+for the design session's answer (a new value on each on step, or by hand only).
+
+Tests: `tools/routetest.c` (return A's LFO moves its LEVEL as track 2's moves its own; a macro holds DELAY's FEEDBACK;
+both kept in the file; a modulator added is undone), `tests/smm248.txt` (the chain, mapping to a macro, the macro
+turned, an LFO added and mapped). Nine scripts moved to the counts with MACROS first.
+
+Not yet: the page's side bar for strips (MACROS, MODULATORS, RANDOM tabs), and the page's pictures of a strip's
+modulators.
+
+## 249. A strip's macros and modulators in the page
+
+Part 37, item 4, the browser page. A strip's devices begin with the track's bar at the chain's far left, with two tabs:
+MACROS and MODULATORS (no EXPRESSION: nothing plays a strip; RANDOM waits on a question). Each opens the track's own
+strip of them (`macStrip`, `modStrip`), on the strip's own: the page's accessors read the strip's while one is shown
+(`mmOf`, `mapsOf`, `nmacOf`, `macName`, `modDev`, `modp`, `modView`), a modulator's knobs are its device number
+(64 + 8 s + slot), and the track's MAP, MACRO and MOD commands go to the strip's address (`send1`, FD_NT + s). Mapping
+works as on a track: a macro's or a modulator's MAP, then a drag on any of the strip's knobs (its effects, its MIX, a
+modulator below); the mapping list names its rows by the strip's own devices, its MIX worded as a track's mixer.
+
+While a strip is shown its panels follow what plays, its modulators as well as its locks, stopped too (`x_snow` sends
+each value as played; 1024 marks a modulator's from a step's lock), and its modulators' pictures move (`w_modview` of
+the strip, from the page's own engine and over the link after the strip's values).
+
+Checked in a page, silent: return A's MACROS open, macro 1 mapped to DELAY's FEEDBACK (45 % to 83 %) and to the MIX's
+LEVEL (-33 %), the macro turned: FEEDBACK followed in the macro's colour; an LFO added from MODULATORS, mapped to
+FEEDBACK: the panel's FEEDBACK moving (37 %, 34 %, 56 % a moment apart). `web/test.mjs`: a strip's macro on its MIX and
+its effect, and a modulator on it, from the page's commands, in a client's copy.
+
+## 250. A strip's randomizer
+
+Part 37, item 4, as the design session answered: a strip's four random sources take a new number on each of its on
+steps (`md_strip_roll`, from the step's hold in `core/seq.c`), and its own devices read them as a track's devices no note
+carries read the track's (`md_mod`, layer RANDOM, MF_BI both ways). Its controls by hand are a track's: each source's
+MAP and BI/UNI. What a note's own is (how hard, how late) a strip has not: the page says so where a track's shows EACH
+NOTE.
+
+- **Move.** On a strip's effect or MIX, Shift and a press maps to its macros; again, to its random sources ("Mapping,
+  Delay. Each knob sets how far its value follows RANDOM 1"), and back. `tests/smr248.txt`.
+- **Page.** A third tab, RANDOM, on the strip's bar: the track's `rndStrip` on the strip's own, each source's number now
+  from the strip's view (`w_modview(FD_NT + s)`, four more bytes after its modulators', over the link too).
+- `tools/routetest.c`: a strip's random source mapped to DELAY's FEEDBACK gives it a new number at step 1 and at step 5,
+  each inside its reach.
+
+Checked in a page, silent: RND 1 mapped to return A's DELAY FEEDBACK (45 % to 86 %), steps 1 and 5 on, played: the
+panel's FEEDBACK 59, 65, 72, 63 % across the on steps.
+
+## 251. A strip's MACROS header and its mapping screen on the Move
+
+From the design session's review of the installed 248–250.
+
+- **The header.** A strip's MACROS page and a strip modulator's page drew the track's header on top of the strip's own
+  white bar, so "RETURN A" came out as broken dots. The strip's bar is now cleared first, and the track's header draws
+  as it does on a track. `tests/smm248.txt`: `drew RETURN A` on the MACROS page.
+- **Mapping.** Shift and a press on a strip's effect showed the effect's ordinary page until a knob was turned. The
+  screen asked for a track's device to be open (`C.indev`), which a strip never has. It now shows the track's mapping
+  screen ("FOLLOW: MACRO 1", or "FOLLOW: RANDOM 1", and each knob's amount) on a strip too. `tests/smm248.txt` and
+  `tests/smr248.txt`.
+
+Not changed, answered instead: a track's card for a value in steps reads the same "1STEPS" as a strip's SEQ LENGTH
+(`dv_value` in `core/ui.c` joins number and unit with no space, and every U_STEPS value says "STEPS" whatever the
+number). The page's "EACH ON STEP…" sentence on a strip's RANDOM tab is left as it is until the owner answers.
+
+## 252. A strip's MIX title fits its box; the RANDOM tab's sentences go to its help
+
+The owner's answers, from the design session.
+
+- **The MIX's width.** The title "RETURN A > MIX" ran past the right edge of the strip's MIX box. The box is now as wide
+  as its title needs (`28 + tw(title) + 6`) and never narrower than before. RETURN B is the same width. MASTER's three
+  knobs are already wider than its title. Nothing is shortened or clipped.
+- **RANDOM's sentences.** A strip's RANDOM tab drew "EACH ON STEP GIVES THEM NEW NUMBERS. A STRIP PLAYS NO NOTES: NO
+  HOW HARD OR HOW LATE." on the device. Those words are now the tab's help, in the Info box when it is pointed at. With
+  no EACH NOTE column left, a strip's panel is only its sources' column (`RNC`, 84 wide) rather than leaving a blank
+  half. A track's EACH NOTE side has no sentences, only controls and their labels, so it is unchanged.
+
+Checked in a page, silent: return A's MIX title inside its box; return A's RANDOM tab with no sentences on it, and its
+help in the Info box ("THE RANDOMIZER. EACH OF ITS FOUR SOURCES IS GIVEN A NEW NUMBER BY EVERY ON STEP OF THIS STRIP'S
+CLIP. A STRIP PLAYS NO NOTES, SO IT HAS NO HOW HARD OR HOW LATE…").
+
+## 253. A step's LENGTH card: always two decimals, STEPS under it
+
+The owner's decision, from the design session. On the Move, the card for a step's LENGTH (Note Length, `U_LEN`) drew
+in two forms: a fraction as "5.88" large with "STEPS" small under it, and a whole length as "6STEPS" on one line. It
+now always draws the first way: the number with two decimals ("6.00", "5.88", "1.00"), "STEPS" on the line under it,
+the bar below. This is the same on a track's step and a strip's, since both use `dv_focus` in `core/ui.c` (`dv_split`).
+The spoken words are unchanged, and so is the page.
+
+`tests/sseq243.txt`: a held step's LENGTH card shows "1.00" and "STEPS" apart, never "1STEPS", and "1.33" after the wheel.
+
+Not changed: the other cards counted in steps (`U_STEPS`), which the owner did not speak of.
+
+## 254. The Loop screen's length keeps clear of the corner's mark
+
+The owner reported, and the design session decided. On the Loop screen the length could run under the corner's mark: "1
+PAGE + 8" at double size reached x 119, and the mark is at x 115–127. The mark's place is shared with REC, FILL, T and S.
+
+- The length's slot now ends at x 111 (110 dots from x 2) whether loop mode is latched or not, so the number does not
+  jump when the mark appears. This applies to a track's Loop screen and a strip's, under LANES too (`LOOP_LEN_ROOM`).
+- No spaces round the plus: "1 PAGE+8", "3 PAGES+4", "1 PAGE+15". Whole pages and steps are as before ("2 PAGES",
+  "15 STEPS").
+- Double size when the length fits in 110 dots (9 letters or fewer), single size when it does not ("10 PAGES+8").
+- The spoken words are unchanged.
+
+`tests/loopfit254.txt`, by `ui_test_loop_fit` in `core/ui.c` (the sim's `loopfit`): every length from 1 step to 16 pages
+is drawn by the screen's own code, and none has a dot from x 112 on.
+
+## 255. Loop among the strips, by the track's own code (the lane owner)
+
+The owner reported that Loop on a strip's clip did not work as on a track: a quick click did not take, the pads'
+shortcuts and the step keys did nothing, and Loop's light did not follow. The design session's direction: no strip
+copy of Loop. The track's own code serves a strip.
+
+**The lane owner.** The track's step and Loop code now asks for "the lane owner" rather than the chosen track:
+- On the Move: `c_lo()`, the chosen track, or `FD_NT + s` while a strip's steps are shown (among the returns, or on a
+  strip's mixer page).
+- `c_clip()`, `clip()`, `C.spage[]`, `laning()`, `c_step_on()`, `c_step_dead()` and `q_step()` take it, so a strip's
+  clip is worked by the same functions as a track's.
+- `C.spage` now has a place for each strip; the separate `C.sspg` is gone.
+- The FM-1 reads the chosen track's clip by name (`c_trk_clip()`), whatever the Move shows.
+
+**The engine.** The track's clip commands take a strip's address, `t = FD_NT + s` (`SXCL`, `SXTR`, `sx_clip_op` in
+`core/cmd.c`):
+- `FC_CLIP_SPAN`, `FC_STEP_CLEAR`, `FC_NOTE_PUT`, `FC_NOTE_EDIT`, `FC_NOTE_DEL`, `FC_TRIG_SET` and `FC_CLIP_OP`.
+- `FC_PARAM_SET` for a clip's own values (SPEED, FEEL, LENGTH, DIRECTION) and for a lock on a step by its device's id.
+- The same handlers serve both. A strip's undo is its own (`mark` → `u_push_sclip`), and its changes are saved with
+  the project's head.
+
+**Loop on a strip now does what it does on a track:**
+- a quick click latches loop mode, said ("Loop: 1 PAGE") and lit;
+- holding shows the Loop screen;
+- the lower two rows of pads set the last page's length, the third row the speed, the top row the direction and FEEL;
+- the wheel sets the length a step at a time, Shift and the wheel a page at a time;
+- the step keys are the pages: show one, set a range, double-click one, Copy and Delete pages;
+- Back and Loop trims to the pages with steps;
+- the pads and step keys light as a track's, in the strip's own colour (`lo_send`, `LC_COL`, `LC_DIM` in `core/leds.c`).
+
+**Also changed:**
+- A step put on a strip whose clip is stopped starts its clip, as a track's does (`grow`).
+- While a strip's steps are shown, the track's device fronts (ARP, CHORALROOT, GRIII, EVIL GENIUS OWN, QUARTET
+  recording, PULSE GATE, STUTTER) no longer take the steps or the wheel (`LO_STRIP`).
+- The strip copies of Loop are deleted: `sv_loop_turn`, `sv_loop_pad`, the strip's Loop-held pad lights, and the
+  `!c_sview()` guards on Loop's hold.
+
+`tests/loopsx255.txt` covers, on return A: quick click, light, the pads (length, speed, direction, feel), the wheel,
+Shift and the wheel, undo, a page key, Loop off, Back and Loop with and without steps. It ends on track 1, whose clip
+is untouched.
+
+## 256. A strip's steps by the track's own step code
+
+The owner: "I would expect this to work exactly the same as it does on a track." The strips' own step code
+(`sv_step_down`, `sv_step_up` and their clipboard `C.svcb*`) is deleted. Among the returns and on a strip's mixer page, a
+step key goes to the track's `note_step_down` and `note_step_up` on the lane owner's clip.
+
+- **The lane owner** (`c_lo()`) is now the strip wherever a strip's steps are shown, in Session Mode too (a strip's mixer
+  page, 236). Until now it was the strip in Note Mode only, and the strip copy covered Session Mode.
+- **The held steps** (`c_held_steps`) are the lane owner's page, so a strip's held step is its own clip's.
+- A strip's step put on is one note at pitch 60, velocity 100, as `FC_SSTEP` puts it. A strip keeps no "last notes"
+  (`set_last` is a track's only). A held strip step is not auditioned: it plays no note.
+- **What a strip's steps now do, as a track's:**
+  - a click puts a step on or takes it off; a late release leaves it;
+  - a step held and a later one: the held step's length by span;
+  - Copy and a step copies it, Copy and an empty step pastes, Copy let go and the next step pastes once;
+  - Delete and a step **cuts** it to the clipboard (it used to only clear), Delete and an empty step pastes.
+  The clipboard is the track's, so a step copied on a strip pastes on a track and back. A lock whose device the
+  target does not have is not pasted (the track's rule). The strip copy used to move it to the same kind of effect in
+  the same place, or to the MIX. Both points are put to the design session.
+- `c_describe` has two new keys for tests: `bh=` is the chosen track's own clip (notes/locks/length/pages/playing clip),
+  whatever the steps show; `sxp=` is each strip's playing clip.
+
+`tests/sxsteps256.txt` covers, on return A: a click on and off, held + later step, Copy/paste, paste after Copy let go,
+Delete cut and paste. It checks track 1's clip (`bh=`) is untouched during and after. `tests/sclips230.txt`: Delete and a
+step now says "Step 1 cut".
+
+## 257. A strip's held step: the wheel, the arrows, Mute, Plus/Minus, Volume and the Trig page by the track's code
+
+The strip copy `sv_step_edit` is deleted. A held step on a strip is edited by the track's `edit_steps`, through the lane
+owner (256):
+- **The wheel:** its length, a twelfth of a step a click, Shift a whole step. The strip copy moved it a third of a step.
+- **Left/Right:** its micro timing, Shift six at a time. The words are the track's ("Length: 1.08 steps",
+  "Micro timing: +1").
+- **An off step held:** the wheel and the arrows do nothing, as on a track. The strip copy put the step on first.
+- **Mute + held step:** mutes the step (the track's `CC_MUTE` on the strip's clip).
+- **Plus/Minus and Volume:** a strip's step has no note and no velocity. They change nothing and say so: "NO NOTE ON A
+  STRIP" and "NO VELOCITY ON A STRIP", shown and said as the track's refusals are (part C).
+- **Held step + wheel press:** opens the Trig page, as on a track ("Trig page"). On a strip that page is its SEQ's
+  TRIG page (the design session's answer to Q3): the knobs are its LENGTH, NUDGE, CHANCE, COND, FUNC and AMOUNT, drawn
+  with the SEQ device's header. Back closes it first, before going out of the chain. `ui_words` says "Return A, trig
+  page" (`c_sx_trig()`).
+- Left/Right with a step held now edit the step before the strip's page arrows are asked.
+
+`tests/sxheld257.txt` covers, on return A: wheel, Right, Plus, Volume, Mute, wheel press to TRIG, Back. It checks track
+1's clip is untouched. `tests/sseq243.txt` now expects the track's wheel step and words, and an off step left off.
+
+## 258. A strip's knobs on a held step by the track's knob code; a strip's knob never records into a track's clip
+
+The strip copies `sv_knob`, `sv_seq_knob` and `sv_held` are deleted. A knob among the strips goes through the track's
+`enc_turned`.
+
+- **A held step + an effect's knob:** a lock on the strip's own clip, named by the device's id (`sx_inst`), as a pasted
+  lock is. It locks the values a track's insert can lock (`PF_LOCK`).
+- **A held step + its MIX:** locked too (part 34 E). This differs by design: a track's MIX is not lockable from a held
+  step.
+- **A macro or a modulator** takes no lock, and its knob is dead while a step is held, as a track's is (`sx_held_ok`).
+- **An empty step held + a knob:** writes a ghost step, as on a track (the design session's answer to Q4). The lock
+  has no note and the step stays off. Until now a strip's lock put the step on (243). The ghost lock is heard: in
+  `tests/sxknob258.txt` the master's level, locked to 0 on step 2 of the master's clip, takes the project's peak from
+  9653 to 0 once the loop has come round to step 2.
+- **How long a ghost lock holds:**
+  - On a track (`x_locks`, `core/seq.c`), from its step until the next step that plays: a step with a note, or another
+    ghost step.
+  - On a strip (`x_slocks`, `ssched`/`sx_holds`), the same: from its step until the next on step or ghost step.
+  - With no other step in the clip, it holds round the loop.
+  - An on step's own locks differ: a track's hold until the next step that plays; a strip's hold for the step's LENGTH,
+    then the strip's own values come back (part 37).
+- **The SEQ on the Trig page (257) or in its pages:** with a step held, its values are the step's trig values,
+  through the track's `trig_set`/`trig_get` (`o->trig`, `LT()`). With no step held, its CLIP values are the strip
+  clip's (`param` on the lane owner). Its step values say "Hold a step to set its Chance" (part C). The words are now
+  the track's ("Chance: 98%"), a step a click. They were "Step 3, Chance: 99%", a step in two clicks.
+- **The words on a held step:** the LANES sentence ("KICK HAS NO NOTE ON STEP 3…") now asks the lane owner, so it
+  never speaks of the kit behind a strip.
+- **Record (a leak, closed):** with Record on, the transport playing and the strip's clip stopped, a strip's knob went
+  to the engine as a track's value with no step. It could record a lock into the track's clip. A strip's value is now
+  sent as "never record" (`b = -2`) unless the strip's own clip plays. Then it is a lock on the step that plays, in
+  the strip's clip (`FC_SLOCK`, as before), said "Recording lock".
+- **Two crashes found by the test, mended:** on a strip's MACROS page a knob's target is `FD_NT + s` (248).
+  `c_idle`, `c_route_text`, `c_tone_pair` and `c_ev_range` read `P.t[]` past its end with it, and the sim crashed now
+  and then on a knob touch or a light. Each now returns at once for a target that is no track.
+- `c_describe` has `sxs=`, the step each strip plays.
+
+`tests/sxknob258.txt`: the ghost lock and its sound, undo, the SEQ with no step held, the master's clip stopped from
+Session Mode, then Record + a MIX knob, which records nothing. Track 1's clip (four kicks, no locks) is checked
+throughout. `tests/sseq243.txt` and `tests/sclips230.txt` now expect the track's words and a ghost step's light.
+- **Older tests moved to the track's behaviour:**
+  - `tests/mixlock236.txt`: a lock makes a ghost step; a click on it puts it on, as on a track.
+  - `tests/svcard238.txt`: the track's knob step, so five clicks from 45% read 47%.
+  - `tests/sxpaste.txt`: return A's ghost step pasted onto return B brings nothing, since its only lock is A's MIX
+    (Q2: the track's rule).
+
+## 259. Play, Delete + Play, Record and the arrows among the strips, by the track's code
+
+The strip copy `sv_arrows` is deleted. These gestures now act on the lane owner (256), so among the returns they act on
+the strip's clip and never on the track behind it:
+- **Delete + Play** clears the strip's clip and shows its page 1. Until now it reset the track's page.
+- **Play** with the transport stopped starts the strip's chosen clip if it is stopped: when it holds something, or
+  with Record on, as a track's. It no longer also starts the track's clip.
+- **Record** on, with the clock running and the strip's clip stopped, starts the strip's clip, said as a track's
+  ("Record on. Clip 1 from the next bar"). It no longer starts the track's clip.
+- **Left/Right:** the strip's pages, by the track's code. Up to a new page past the last ("Page 2, new"); the strip
+  copy stopped at the last page.
+- **Shift + Left/Right:** the strip's clip before or after (`clip_step` on the lane owner, through the strip's own
+  `FC_SCLIP` choose and launch). "Clip 1, the last" when there is none.
+- **Back + Left/Right:** the first page, the last.
+
+**What a track does with a step put on a stopped clip,** checked in the sim (the design session's question): the
+clip starts at the bar (`grow`, `FC_LAUNCH` mode 2). A strip's does the same (255, kept).
+
+`tests/sxplay259.txt`:
+- On track 1, a step put on its stopped clip starts it.
+- On the master: a step on its stopped clip starts it; Delete + Play; Record with the master's and the track's clips
+  stopped (only the master's starts); Right, Shift + Right, Back + Left.
+- Track 1's clip, page and stopped state are checked to stay as they were.
+
+`tests/sxknob258.txt`: its Record check now turns Record on before the master's clip is stopped. Record now starts a
+stopped strip clip, as a track's.
+
+## 260. A strip's step lights by the track's code; refusals among the returns; the owner's words
+
+- **The step lights.** The strip block in `leds_update` is deleted. A strip's steps are lit by the track's `step_led` on
+  the lane owner, with `LC_COL`/`LC_DIM` (255) for the strip's own colour:
+  - pressed white, held in its colour;
+  - the step playing green;
+  - an on step white, past the loop light grey;
+  - a ghost step or a step with a function in its colour;
+  - the loop dim, past it and on a new page dark grey;
+  - a copied step blinks off.
+  A track's steps are lit as before.
+- **Refusals with words** (part C), shown and said as a track's refusals are, ending in "ON A RETURN" or "ON THE
+  MASTER" (`lo_refuse`, `c_lo_on`):
+  - Plus/Minus with no step held: "NO OCTAVE UP" / "NO OCTAVE DOWN" ("It has no pads to play"). Until now it moved the
+    track's octave or kit bank.
+  - Sampling: "NO SAMPLING", and Shift + Sampling: "NO GRAB" ("It has no pads to put a sound on"). Until now they
+    started on the chosen track.
+  - A held step's Plus/Minus and Volume (257): "NO NOTE", "NO VELOCITY".
+- **The owner's words.** "Strip" is a working word and never reaches the owner. Strings changed:
+  - Move: "NO NOTE ON A STRIP" and "NO VELOCITY ON A STRIP" → "… ON A RETURN" / "… ON THE MASTER".
+  - Move: "NO EXPRESSION ON A STRIP" → "NO EXPRESSION ON A RETURN" / "ON THE MASTER".
+  - Move: "The clip tools work on notes. A strip's clip holds locks only" → "… A return's clip holds locks only" /
+    "… The master's clip holds locks only".
+  - Engine refusals, said by the Move when refused: "No such value on that strip" → "No such value on that return or
+    the master"; "No such thing to do to a strip" → "… to that return or the master"; "No such thing to do to a
+    strip's clip" → "No such thing to do to that clip".
+  - Page, the RANDOM tab's help: "…every on step of this strip's clip. A strip plays no notes… this strip's effects…" →
+    "…of this return's clip. A return plays no notes… this return's effects…" (the master: "the master's clip. The
+    master plays no notes… the master's effects").
+  - Page, the SEQ help (`ret:seq`): "the values are the strip's own again" → "the return's or the master's own again".
+
+`tests/sxleds260.txt`: return A's step lights (dim, on, held, ghost); Plus, Sampling and Grab on return A; Minus on the
+master. Track 1's octave, clip and Sampling are checked to stay as they were. `tests/sxheld257.txt` takes the new words.
+Not checked in a page here: the two page strings (`node --check` passes).
+
+## 261. Pasted locks carry to the same kind of device (the owner's rule)
+
+The owner, asked whether pasted locks should carry across to a different track or return when it has the same kind of
+device, and always for the MIX: "Yes". The details are the design session's.
+
+- **One rule, in shared code:** `r_lock_carry` in `core/registry.c`, for tracks and strips alike (`FD_NT + s`):
+  - A lock whose device the target has (its own track, or one of the project's) stays as it is.
+  - Otherwise the source's nth device of a type, counted along its chain (`r_list` order), gives the target's nth of
+    that type, with the same value number. The sound counts as a kind too: the same instrument type carries.
+  - A MIX lock goes to the target's MIX for a value both have, matched by what each value is: level, pan, mute, send
+    A, send B, DRIVE, GLUE. A track's level, pan, sends and mute; a return's level, pan and mute; the master's level,
+    DRIVE and GLUE.
+  - Anything else is dropped.
+- **The Move's step paste** (`cb_put`, a kit pad's paste too) takes it from the lane owner the step was copied or cut
+  from (`C.cb_clip`, now set by a cut too). Words: all carried, "Step 5 pasted" as before; any dropped, "Step 5
+  pasted, 1 lock dropped" ("2 locks dropped"). The screen's message: "STEP 5 PASTED" over "1 LOCK DROPPED".
+- **A clip copied to another track** (`FC_CLIP_COPY`, Copy + a clip pad in Session Mode). It used to copy its locks
+  raw, still naming the source track's devices, which then played nothing on the target. It now carries them by the
+  same rule and drops the rest. The result is the number dropped, said "Clip pasted, 1 lock dropped". On its own
+  track a copied clip keeps its locks as they are. A strip's clips are copied only within the strip (`FC_SCLIP` op
+  10), so the rule never applies there.
+- A track's MIX cannot yet be locked from a held step (that is 262), so a return's MIX lock pasted onto a track is
+  dropped until then.
+
+Tests:
+- `tests/carry261.txt`: return A's step with a DELAY lock and a level lock. Pasted onto return B (a REVERB): the level
+  carried, shown on B's MIX card at 33%, the DELAY's dropped and said. Pasted onto the master: its level carried.
+  Track 1 untouched.
+- `tools/cmdtest.c`: a clip of track 5 (DELAY, CHORUS) copied to track 6 (REVERB, DELAY). Its DELAY lock moves to
+  track 6's DELAY at its value, and the CHORUS lock is dropped (result 1). Copied on its own track, both locks stay.
+- `tests/sxpaste.txt`: return A's level lock now lands on return B's level.
+
+## 262. A track's MIX locked from a held step (the owner's rule)
+
+The owner, asked whether a track's MIX should become lockable from a held step, as a return's is: "Yes".
+
+- **On the Move:** a held step + a knob on a track's MIX (LEVEL, PAN, SEND A, SEND B) locks that value on the step
+  (`c_target`, held-step rule), as a return's MIX does:
+  - the knob's card and words ("Lock, Track Level: silent"; touched with the step held, the lock's value);
+  - a ghost step on an empty step, lit in the track's colour;
+  - playback by the engine's own `x_locks`, which already applied a track's mixer locks;
+  - one step of undo for a turn;
+  - Delete + step or a cut takes the step's locks with it, as for any lock.
+- **The sends:** locked too. The engine already plays a lock on send A and send B (`x_locks`, `MX_S1`, `MX_S2`), so it
+  needed no new design.
+- **The mute:** neither a track's MIX page on the Move nor a return's has a mute knob. A track's has LEVEL, PAN, SEND A
+  and SEND B; a return's has LEVEL and PAN. Mute with a held step mutes the step itself. So a mute lock is made in the
+  page only (its MUTE lane). A MUTE knob is asked of the design session and will be its own audit.
+- **In the page:** nothing to change. A track's MIX knobs already lock on the chosen step (`w_set` in `web/js/cmds.js`:
+  level, pan and the sends of the track whose step is chosen), and the CLIP tab's lanes already list MIXER values with
+  MUTE.
+- With 261, a track's MIX lock pasted onto a return lands on its MIX (level, pan, mute), and back.
+- The "differs by design" entry "a track's MIX is not lockable from a held step" (258) no longer stands.
+
+`tests/tmix262.txt`:
+- Track 1's four kicks each get a level lock to silent: the peak goes from 9475 to 0 once the loop has come round.
+- Touching knob 1 with step 5 held reads the lock.
+- An empty step + SEND A makes a ghost step, lit in the track's colour. Undo takes it off.
+- Track 2 (a synth): a level lock copied and pasted onto return A lands as a lock on A's MIX ("Step 3 pasted"), and
+  track 2 keeps its own.
+- Track 1 is a kit: its step copy takes only the chosen pad's own locks (164), so its mixer locks stay behind. That is
+  the kit's rule, unchanged.
+
+## 263. Among the returns, a strip's button does what a track's does: Mute + button, held + wheel and Volume
+
+- **Mute + a strip's button:** mutes a return or hears it again. This is the mixer's own mute (`P.rmute`,
+  `FC_STRIP_FX` op 4), one state, the one the mixer's S1 sets. Said "Return A muted" / "Return A unmuted". The master
+  has no mute (part 34 A): "NO MUTE ON THE MASTER". Until now Mute + a strip's button chose the strip and did nothing
+  else.
+- **A strip's button held:**
+  - The wheel sets a return's pan, as a track's button held sets the track's ("Return B pan: …"). The master has no
+    pan: "NO PAN ON THE MASTER".
+  - Volume sets the strip's level ("Return B level: …", "Master level: …"), Shift finer, as a track's.
+  - Each is sent as never recorded (`b = -2`), as a strip's value is outside its own clip (258).
+- `held_track()` now says no track is held among the returns (`held_sx()` says which strip is). Until now a strip's
+  button held could not be seen at all, and a track's button held among the returns spoke the track's name.
+- Already done in earlier steps, checked again here: the Loop hold popup and Loop held + pads (255); held step + a
+  second step (256); Shift and Back + Left/Right (259).
+- Not built, asked of the design session: Copy + a press of the wheel on a strip's effect. A track's copy writes the
+  device as preset text and pastes it from a device's list; neither takes a strip today.
+
+`tests/sxbtn263.txt`: Mute + return A's button twice, Mute + the master's, return B's button held + wheel and Volume,
+the master's held + wheel (refused) and Volume. Then track 1's own button held + wheel still sets track 1's pan.
+
+## 264. A strip's effect has the track's own list; an effect copied and pasted between tracks, returns and the master
+
+The design session's answer (a), under the owner's rule that a return works exactly as a track. One engine path and one
+list for both.
+
+- **The engine** (the track's own commands, made to take a strip's place):
+  - `st_preset_text(p, FD_NT + s, place, …)` writes a strip's effect as a track's effect is written, the same preset
+    text. A preset of an effect is the same on a track or a strip.
+  - `FC_PRESET_LOAD` with `t = FD_NT + s` puts an effect's preset into the strip's place `a`, swapping in another
+    kind there; past the last place, or `a` under 0, it adds one at the end. Its values and EQ 8's bands come with
+    it. One step of the strips' undo, and refused past four effects or past the budget.
+  - An instrument, a MIDI effect or a modulator offered to a strip is refused in words: "A return or the master has
+    no instrument: its chain is effects", "… takes no notes, so no MIDI effect".
+- **On the Move:**
+  - Copy + a press of the wheel on a strip's effect copies it into the same device clipboard a track's uses
+    ("DELAY copied").
+  - Shift + a press of the wheel on a strip's effect opens the track's options list (`OV_FXOPT`): the same rows in the
+    same order and words. REPLACE, TURN OFF/ON, REMOVE, LOAD, SAVE AS, RANDOM, HAND MAP, MACRO MAP, MACROS, EQ 8's
+    switches on an EQ 8, COPY, PASTE.
+  - Each row acts on the strip (`C.fx_sx`):
+    - REPLACE opens the effects list on the one there and swaps in its place;
+    - TURN OFF/ON and REMOVE are the strip's;
+    - LOAD and SAVE AS go to the same preset folders, loaded into or saved from the strip's place (`C.lib_t =
+      FD_NT + s`, `app.c`);
+    - RANDOM and MACRO MAP enter the strip's mapping on that effect;
+    - HAND MAP says why a return has none (no expression);
+    - MACROS opens the strip's MACROS page;
+    - PASTE puts the copied effect into that effect when it is the same kind, else adds one at the end.
+  - An effect copied on a track pastes onto a strip, and the other way round. An instrument copied is refused on a
+    strip: "Return A holds effects only: SUB is not one".
+- **Audit 248's gesture changed.** Shift + a press on a strip's effect used to map it straight to the macros, and a
+  second press to the random sources. It now opens the list, and mapping is reached from its rows, as on a track.
+  Shift + a press on a strip's MIX now does what it does on a track's MIX: what a press does (on a track it goes into
+  the MIX; on a return, it says what its knobs are).
+- `c_describe` has `sxn=`, the number of effects each strip holds.
+
+Tests:
+- `tests/fxopt264.txt`: return A's DELAY copied and pasted onto return B through its list; TURN OFF; HAND MAP refused
+  with words; REPLACE swapping B's REVERB in its place; track 3's instrument refused on return A.
+- `tests/smm248.txt` and `tests/smr248.txt` reach MACRO MAP and RANDOM through the list.
+- `tools/cmdtest.c` (four checks): return A's effect onto return B and onto a track with its values; a track's CHORUS
+  onto the master; an instrument refused in words.
+
+Not checked: LOAD and SAVE AS on a strip's effect, which read and write preset files (the sim's data folder holds none
+for these effects). The code path is the track's with the strip's address.
+
+## 265. A mute is no step lock (the owner's decision)
+
+The owner: "Mutes should only be available as an arranger lane". The design session read all four projects on the Move
+(WEIRD_DROP, PROJECT_1, default, PROJECT_2): none holds a mute lock. So a mute lock is no longer a thing, for tracks,
+returns and the master alike. The arranger's own mute lane (`ARR_LANE`, parameter 4) is not touched, and comes with
+the arranger.
+
+- **The engine refuses to make one** with its usual words ("No such value on that device", "No such value on that
+  return or the master"):
+  - a track's mute on a step (`PARAM_SET`, the mixer's `MX_LMUTE`, by its place or by its MIX's id);
+  - a return's (`FC_SLOCK` or `PARAM_SET` by id, the MIX's value 3; `m_sx_param` now knows a return's MIX as level
+    and pan, the master's as level, DRIVE and GLUE).
+- **The engine no longer plays one:** `x_locks`/`x_lanes` hold a track's mixer locks below `MX_LMUTE` only; `x_slocks`
+  a return's MIX values below 3.
+- **An old file's mute locks are dropped as it is read** (`mute_locks_drop` in `locks_fix`, `core/store.c`):
+  - a track's: device id = its MIX's, parameter 4;
+  - a return's: id `0xFFFFFF00 + s`, parameter 3.
+  Saved again, the file is without them. Every other lock stays.
+- **The carry rule (261)** carries level, pan, send A and send B, and the master's DRIVE and GLUE; never a mute.
+- **The page:** MUTE leaves a track's MIXER lock lanes and their add-lane list (`MUTEQ` is gone), and a return's lane
+  list (`stripValues`). No control makes a mute lock.
+- **The Move:** nothing made one before, and nothing does.
+- **Untouched:** the mixer's own mute (Mute + track button, the mixer pages, the page's mute buttons) and a step's own
+  mute (Mute with a held step, `TF_MUTE`).
+
+Tests:
+- `tools/cmdtest.c`: a project with a track's mute lock and a return's, written and read back, keeps neither and keeps
+  its level locks. A track's mute lock is refused, and so is a return's by `SLOCK` and by its id.
+- `web/test.mjs`: the page's lane test no longer locks a mute. It checks the mute lock is refused (two locks, the
+  level's) and that step 9 is heard.
+- `tools/seqtest.c`: the mixer's lane test now checks that a mute lock is refused and never held. The level's GLIDE
+  lane is unchanged.
+- The goldens are as recorded ("golden: the sound is as recorded").
+
+## 266. The page among the strips: the track's own step commands on the strip's address; what acted on the hidden track
+
+The page translated a strip's step commands into the strips' own commands (`sxSend`). Those it could not translate
+were dropped (`w_lockput`, `w_lockdel`), and several gestures read the chosen track (`sel.t`), the one hidden behind the
+strip.
+
+- **One path.** The engine now takes more of the track's clip commands on a strip's address `8 + s`, on the strip's
+  clip (`SXCL`, `SXTR`): NOTE_TOGGLE, STEP_UNSET, PARAM_UNLOCK (the device always named; a strip's MIX id `0xFFFFFF00
+  + s` comes as a number below 0 and is read as an id) and UNDO_MARK. The page sends its step calls on a strip by
+  that address (`SXE` in `send1`): toggle, note put/delete/edit, step clear, trig values, a value back to its own, lock
+  put/delete, the clip's span, the undo mark. LANE_MODE is not widened: a strip's lanes play no modes yet (not built).
+- **A new command, LOCK_CARRY** (`w_lockcarry`): a lock pasted from another lane owner. The engine applies 261's
+  `r_lock_carry` and then sets the lock as `PARAM_SET` does. It is kept and replayed as that `PARAM_SET`.
+- **What acted on the hidden track, now the strip's:**
+  - Cmd+C / Cmd+X / Cmd+V and clear of steps: copied, cut, pasted and cleared on the lane owner (`loT`, `loC`). A
+    paste from another track or strip carries its locks by the shared rule ("ITS LOCKS GO ONTO THE SAME KIND OF DEVICE
+    HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED"). The page cannot know at once how many were dropped, so it gives no
+    count, where the Move does. Put to the design session.
+  - The unlock (Alt-click, REMOVE LOCK) on a strip's knob: `unlockPar` sent the track's `w_unlock`, which looked in
+    the track's clip. It now takes the lock off the strip's chosen steps (`w_sunlock`).
+  - An effect from the browser, double-clicked, by Enter, by its menu's LOAD ON, or dropped on the device lane: added
+    to the strip shown ("ADDED CHORUS TO RETURN A."). An effect's preset of yours loads into the strip's chosen effect
+    of that kind, else at the end. Anything else is refused in the Move's words ("RETURN A HOLDS EFFECTS ONLY: SUB IS
+    NOT ONE."). The browser's help names the strip.
+  - Cmd+C with a strip's effect chosen copies that effect, as a track's effect is copied (`presetOfFx`). Cmd+V with a
+    strip shown pastes an effect onto it (`loadPresetStrip`, `FC_PRESET_LOAD` on `8 + s`, 264). A copied instrument
+    or kit is refused in words.
+  - Cmd+R with a strip shown: a strip's name is its own: "RETURN A KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM
+    THEIR SLOT'S RIGHT-CLICK." It never renames the track behind it (part C).
+  - A strip's value turned with Record on and no step chosen: a lock on the playing step of the strip's own clip when
+    it plays (`w_slock`, step -1), else never recorded (`arm` off), never into the track's clip. `recCheck` no longer
+    speaks of the track for a strip's value.
+  - ROLL and the dice on a strip roll only its rows: LEN, NUDGE, CHANCE, COND, FN. A dice of a row it has not says
+    "A RETURN'S STEPS PLAY NO NOTES: THAT ROW IS NOT THEIRS TO ROLL." Run in the page: no error.
+
+Checked silently in the page (`?fresh&vol=0`, the preview):
+- return A's step 1 on, chosen, Ctrl+C, step 5 chosen, Ctrl+V: step 5 on, "PASTED ONE STEP AT STEP 5 OF CLIP 1",
+  track 7 behind it unchanged;
+- CHORUS double-clicked in the browser: added to return A;
+- return A's DELAY chosen, Ctrl+C, return B, Ctrl+V: "PASTED DELAY ONTO THE END OF RETURN B.";
+- ROLL in the large view: rolled, no error in the console.
+
+Seen, not changed: a step chosen among the strips stays chosen when a track is chosen again ("S5 LOCK" on track 7).
+Selecting a strip lets a track's chosen steps go (244), but not the other way round.
+
+Tests:
+- `web/test.mjs`: the page's own calls on return A by `8`. A step on and off by NOTE_TOGGLE, a value back by
+  STEP_UNSET, a MIX lock put and taken off by its id. Track 2's level lock carried onto A's level and its CHORUS lock
+  dropped by LOCK_CARRY. A CHORUS preset onto return A by PRESET_LOAD.
+- `tools/cmdtest.c`: its "every command" check skips LOCK_CARRY, which is kept as the `PARAM_SET` it becomes.
+  Its refusal check used track 9 as "no such track"; 9 is return B's address now, so it uses `FD_NT + 3`.
+
+Not checked: Cmd+R in the page (Control+R reloads the preview); the unlock on a strip's effect knob in the page (a lock
+could not be dragged in the preview's narrow view); the Move.
+
+## 267. The page's keys among the strips
+
+Until now every key but Space did nothing while a strip was shown (`if (showMaster && e.key !== " ") return;`), and
+"ESCAPE LETS GO" on a strip's chosen step was not true. The early return is gone. Each key does what it does on a
+track, on the strip, or says why it has no meaning there (part C):
+- **Escape** lets the chosen steps go, closes a menu, ends a mapping, as on a track.
+- **Left/Right** with a step chosen choose the step before or after, within the strip's own clip; the words count the
+  strip's locks on it.
+- **Delete** with steps chosen clears them on the strip's clip ("STEP 1 CLEARED: ITS VALUES AND LOCKS.").
+- **Delete** with a strip's effect chosen takes it out (as before, 236).
+- **Enter** with the strip's clip slot in hand launches its chosen clip, or stops it if it plays.
+- **Tab** switches DEVICES and CLIP, as on a track.
+- **No meaning on a strip, said, never acting on the track behind:**
+  - the note keys A to K, Z and X, and 1 to 7 (STRUM's chords): "A RETURN PLAYS NO NOTES: THE KEYS PLAY A TRACK.
+    CHOOSE ONE TO PLAY IT." ("THE MASTER PLAYS NO NOTES…");
+  - R with Record on: "A RETURN'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM.";
+  - F2: "RETURN A KEEPS ITS OWN NAME…", as Cmd+R (266).
+- Delete with a clip slot or a note in hand keeps to the track's own: no strip clip is deleted by Delete (its slot's
+  right-click deletes it).
+
+Checked silently in the page: on return A,
+- "a" says the strip plays no notes, and no note is played;
+- step 1 on and chosen, Right and Left move the choice ("STEP 1 CHOSEN FOR LOCKS.");
+- Delete clears step 1 ("STEP 1 CLEARED…");
+- Escape lets it go ("NO STEP IS CHOSEN FOR LOCKS.").
+
+Not checked: Enter, R and F2 in the page; the wording "ITS VALUES AND LOCKS" (changed after the look).
+
+## 268. The page's not-built list, part 1: a strip's step row by the track's code, its step menu, its effect menu, the large view
+
+- **The step row under the devices is one code** (`drawStrip`, on the lane owner). The strips' second copy
+  `drawStripSteps` is deleted. A strip's row now has what a track's has:
+  - the UNLOCK button with steps chosen (every lock off the strip's chosen steps, one step of undo, `w_lockdel` on its
+    address);
+  - the page buttons and the FOLLOW toggle of a clip longer than a bar;
+  - the unresolved-lock mark (a lock whose device has gone from the strip), with its words.
+  A strip's own words stay: its name and its clip's name at the left, and a step's tip ("Step 1 of return a: on…").
+- **A strip step's right-click menu** has CUT, COPY and PASTE, as a track step's has, through the same clipboard
+  (266).
+- **A strip effect's right-click menu** has the rows a track effect's has:
+  - SAVE AS A PRESET (the same preset a track's effect makes, `presetOfFx`, kept as yours);
+  - COPY and PASTE (264, 266);
+  - the effect's factory presets, and yours for that effect (loaded into it, `FC_PRESET_LOAD` on `8 + s`);
+  - beside SWITCH OFF/ON, the swaps, DELETE as before.
+- **The large view** on a strip no longer shows SCALE LOCK and PREVIEW, which did nothing there: its steps play no
+  notes. ROLL and FOLLOW stay.
+- **Same as a track, not a gap:** a modulator's knob with a step chosen is not locked. It is not on a track either
+  (cmds.js `LOCKABLE`).
+
+Checked silently in the page, on return A: step 1 on and chosen, "S1 LOCK" and UNLOCK shown; its right-click menu
+lists PUT IT OFF, CUT, COPY, PASTE, LET GO.
+
+Not checked in the page: UNLOCK clicked; the effect menu's rows (the effect panel was past the narrow preview's edge);
+a factory preset of an effect on a strip, whose values are copied into the preset as the catalog gives them (the
+DELAY has none to try).
+
+Still not built in the page, sent to the design session:
+- EXPAND on a strip's effects (EQ 8, SPECTRUM);
+- the CLIP tab's PLAY/STOP, page buttons, grid, TOOLS and the lanes' play modes;
+- the session column's right-click menu and the slot menu's PLAY/STOP, COPY/PASTE, NEW CLIP;
+- the phone layout's steps;
+- the rack bar.
+
+## 269. Chosen steps let go between a strip and a track; R on a strip; the page's own check of the strips
+
+- **The fault** (the design session): steps chosen on a strip stayed chosen when the track behind it was chosen again
+  ("S5 LOCK" on track 7). The track-to-track rule is in `select`: when another track or another clip is chosen, the
+  chosen steps are let go (`lockNone`). Choosing a strip already let a track's steps go (`selectStrip`, 244). Going from
+  a strip to a track now does the same, even to the track and clip that were chosen before (`select`, `|| showMaster`).
+- **R on a strip:**
+  - With no sound being recorded: "A RETURN'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM."
+  - With a sound being recorded (the page's recorder, `recOn`), R still stops it, as it does wherever the page
+    stands.
+  - 267 had this the other way round: it read `recOn` as the sequencer's Record.
+- **The page's own check of the strips** (`?selftest`, `fdSelfTest.strips()`), run in the preview by JavaScript, all
+  passing:
+  - a step chosen on return A is let go when a track is chosen, and a track's when return A is chosen;
+  - Enter with the clip slot in hand on return A: "RETURN A STOPS.";
+  - F2 and Cmd+R (a `keydown` with `metaKey`, sent by JavaScript in the preview): "RETURN A KEEPS ITS OWN NAME…", and
+    the track's name is unchanged;
+  - R: the sentence above;
+  - a lock put on return A's step 3 is taken off by the knob unlock (`unlockPar`) on the strip's clip;
+  - the lane lists: a track's ADD A LANE lists MIXER, whose values are LEVEL, PAN, SEND A and SEND B, no MUTE; return
+    A's lane values are MIX: LEVEL, MIX: PAN and its effects' values, no MUTE (265).
+- **Known gap, listed:** LANE_MODE on a strip, with the page's lane play modes. The engine does not take it on a
+  strip's address: its lanes play no modes yet.
+
+## 270. Two more strip copies gone; the closing lists
+
+- **A held strip step's lock on a knob's card** is read by the track's own `m_lock_get` on the lane owner's clip, by
+  the strip device's id (`sx_inst`). The strip copies `c_sx_lock_at`, `c_sx_step_val`, `sv_dv_of`, `svs` and `sv_clip`
+  are deleted. `c_sx_step_val` was reached only for a strip's SEQ value on a held step, which the track's `trig_get`
+  answers first since 258. It also read the held step as a place on the page shown when it was given the step's place
+  in the clip, wrong past page 1. Shift + step 15 among the returns says the doubled loop's length from `c_clip()`.
+- **The closing lists** are in the shared notes folder (`strip-closing-lists.md`):
+  - every gesture of the handoff's "acts on the track" and "not built" lists, with the audit and test that fixed it,
+    or as a known gap;
+  - the "differs by design" list with each reason;
+  - the strip code that remains, and why each piece stays.
+
+The strip tests (each `tests/*.txt` among the returns) pass after this change.
+
+## 271. A strip's lanes play by themselves, as a track's (item 1, the engine half)
+
+- **LANE_MODE takes a strip's address** (`8 + s`, `sx_clip_op`). Its handler already took the strip's clip (`SXCL`).
+  A strip's MIX id `0xFFFFFF00 + s` arrives as a number below 0 and now counts as a device named, as in PARAM_UNLOCK
+  (266).
+- **They play** (`x_slanes`, `core/fx.c`): every stretch the sequencer puts each strip's lanes where its playhead is
+  (`m_lanes_at`, the track's own: TRIG, STEP, HOLD, GLIDE), as `d_lanes` does a track's (`core/seq.c`). What they hold
+  is kept beside a step's locks (`SLNM`/`SLNV`, `SMLM`/`SMLV`). A step's lock wins over a lane, which wins over the
+  strip's own value and its modulators. This covers its places' values (`sl_vals`) and its MIX (`x_smix_now`), and
+  the page is told of them as locks (`x_snow`).
+- A strip clip's lane modes are saved with it ("lmodes", the shared `write_clip` and `read_clip`).
+
+`web/test.mjs`: the master's level locked at both ends of its clip's loop, its lane set to GLIDE by the track's own
+LANE_MODE on the master's address (`w_lanemode(10, …)`), and the project is heard rising (0.0002 to 0.0163 RMS from the
+first quarter to the last).
+
+The page half of item 1 is not done yet: the CLIP tab on a strip as the track's `drawClip` without the note grid, with
+the lock lanes and their play-mode menus.
+
+## 272. A return's CLIP tab is the track's (item 1, the page half)
+
+The design session's answer (a): the track's `drawClip` runs on the lane owner (a return or the master: `t` below 0) without
+the note grid. The strips' own CLIP part is deleted: `drawStripClip`, `stripValues`, `sLaneAdd`, `stripInstOf`.
+
+- **The left column, as a track's:** the clip's name (double-click names it, `w_sclip` 11), PLAY/STOP, the rate, the
+  direction, LENGTH and TOOLS. The page's calls are the track's; `sxSend` says the clip's own ones as the strip's:
+  `w_launch` (PLAY/STOP, SCLIP 0/1), `w_cliplen` (SCLIP 3), the rate (`w_set` DV_SEQ 8: SCLIP 4) and the direction (11:
+  SCLIP 6), each on the strip's chosen clip, the one the tab shows. The GRID button goes with the note grid.
+- **The lanes of locks in the grid's room:** the track's own `seqLanes`, `seqLane` and `laneMenuAdd`, which the large
+  SEQ view draws for a track, here for the strip, drawn by `drawClipLanes` with the clip's pages over them (`seqPages`)
+  and ADD A LANE under them; the wheel scrolls them when there are more than the room. A lane's TRIG, STEP, HOLD and
+  GLIDE are the track's `w_lanemode`, on the strip's address since 271 (`w_lanemode` moved from `SXF` to `SXE`).
+  - `laneDevs(t)` / `laneType(d)`: the lane owner's devices as the lanes read them. A track's are its devices; a
+    strip's are its places and its MIX, a device of the page's own (id `0xFFFFFF00 + s`) worded as `sxMixType` words it.
+    Its LEVEL and PAN are named "Level" and "Pan" now, not the track mixer's "Track level" ("TRACK LEVEL LOCKED" was
+    said on a return).
+  - ADD A LANE on a strip lists its MIX, then its effects; THE LAST KNOB is the strip's knob last turned. No MUTE (265).
+  - A lane's words say "The return's own value" ("The master's") where a track's say "The track's own value".
+- **The lower lanes** (the answer to Q1, (a)): the track's `drawStepLanes` under the lanes of locks, as many as the left
+  column's room leaves, reading the strip's step values (`sxView(s).trigs`), offering only CHANCE, CONDITION,
+  FUNCTION and FN AMOUNT (`SXLANES`). A lane set on a track to VELOCITY or RATCHET shows, on a return, the first of
+  those four that no other lane shows.
+- **TOOLS** (Q2, (a)): the track's `drawTools` on the strip's steps: ROT, SHIFT, REVERSE, INVERT, THIN, FILL and SPREAD,
+  their locks moving with the steps (the strip's SEQ tool, SCLIP 7, as the strip's SEQ card already used); the tools for
+  one row of notes take the steps themselves, said as steps ("SPREAD 7 STEPS EVENLY IN CLIP 1 OF RETURN A"). BAKE is
+  refused: "BAKE WRITES NOTES: A RETURN'S CLIP HOLDS LOCKS ONLY." (the master: "THE MASTER'S").
+- **Not yet:** FUNCTIONS (Q3, last, after items 2 to 4) and the LAUNCH half (Q4, with item 2): on a return the column
+  shows neither for now.
+
+Tests:
+- `make check`: EXIT 0 on the first part, before 273, and EXIT 0 on the whole with 273.
+- The page's own check `fdSelfTest.strips()`, run in the preview, all passing: on return A's CLIP tab its rate, length,
+  direction, a lock in a MIX: LEVEL lane and that lane's GLIDE, each by the track's own calls, reach return A's clip; ADD A
+  LANE lists MIX; ROT > moves a step's lock one step on and none stays behind; BAKE's words; the first lower lane's
+  list is CHANCE, CONDITION, FUNCTION, FN AMOUNT; the track behind return A is unchanged.
+
+Checked silently in the page (`?fresh&vol=0`, the preview widened): every control of the left column acts on return A
+(STOP, rate 1X, direction, LENGTH +); a click in the LEVEL lane puts a lock ("LEVEL LOCKED ON STEP 9: -2.5 DB", "THE
+RETURN'S OWN VALUE"); STEP and GLIDE; TOOLS: SPREAD 7, BAKE refused; the lower lanes FUNCTION, CHANCE, CONDITION; a track's
+CLIP tab as before (its notes, a note put in and taken out, VELOCITY, CHANCE, CONDITION). No error in the console.
+
+The first part (left column and lanes of locks) went onto the Move with the install of 15 December; the lower lanes and
+TOOLS have not.
+
+## 273. Three faults the Move showed (after the install of 15 December): a held step among the returns, a paste that waited, the browser's words
+
+Found on the Move with the tree of 271 and 272's first part (PROJECT_2, silent), each mended by the track's own code:
+
+- **A held step among the returns drew nothing of the step.** The screen among the returns is `draw_strip`, which never
+  asked whether a step was held; a track's (`draw_note`) draws `draw_held` then. Now, among the returns, a held step's
+  screen is the track's `draw_held` while the chain or the Trig page is up (inside an effect's pages the effect stays, as a
+  track's device does). A return's step has no note and no velocity: "STEP 3" large where a track's notes are named (the
+  number as the screen reader says it, on its page), the velocity's place empty, and under it the track's ruler with the
+  length bar and the early/late place, and the tags: chance, condition, function, MUTE, the count of locks (the design
+  session's answer (b)). The wheel shows no LENGTH card, as on a track. 257's test checked only the spoken words; the new
+  test checks the picture.
+- **A paste that waited.** "Copy let go after copying: the next step pastes once" (`C.cb_armed`) stayed armed through a
+  paste made with Copy held. Several gestures later a step held on track 1 to lock its MIX's level pasted return A's step
+  instead ("Step 4 pasted"), was then no held step, and the knob set the track's level (0.72 to 0.75). Found by replaying
+  the whole Move session in the simulator on a copy of PROJECT_2. Any paste now uses it up (`cb_paste`), on tracks and
+  returns (the design session accepted it). An EMPTY track's held step + LEVEL always locked: the fault was the paste.
+  An audio track has no steps: nothing to lock there, the track's own rule.
+- **The browser's Info box** said "LOAD IT ON TRACK 1" with return A shown: the browser's drawing has its own local
+  `strip`, so the test for a shown return never saw one. It reads the lane owner (`SQS`): "LOAD IT ON RETURN A".
+
+The simulator has a new word for tests, `drewbig` / `nodrewbig`: the screen shows the words whole in the large face
+(`g_text`, recorded as `drew` records the small face's).
+
+Tests:
+- `tests/sxheld273.txt`: return A from its chain, step 3 held: "STEP 3" large, no velocity, the chain gone; the wheel,
+  Right and Mute (its MUTE tag) keep the step's screen; let go, the chain again; an empty step held: "STEP 5"; inside
+  DELAY's pages a held step leaves the effect; the master the same; the track behind untouched.
+- `tests/cbarm273.txt`: the Move's sequence (step copied on A, pasted with Copy held on B, an effect copied), then on a
+  kit, a synth, a sampler and a track made empty, a held step + knob 1 on the MIX: "Lock, Track Level", nothing pasted.
+
+Checked silently in the page: return A shown, CHORUS chosen in the browser: "DOUBLE-CLICK OR ENTER TO LOAD IT ON RETURN A".
+
+Not checked: the Move (the next install waits for the owner's word).
+
+## 274. A return's clips launched, set and copied by the track's code (item 2, part 1)
+
+The design session's answer to Q4: a return's and the master's clips have the track's MODE, LAUNCH AT, FOLLOW and AFTER,
+through the track's launch code; and the track's clip menu.
+
+- **Engine, the track's code on a strip's address `FD_NT + s`** (`sx_clip_op` takes LAUNCH, CLIP_LAUNCH, CLIP_COPY,
+  CLIP_NAME, CLIP_LEN):
+  - LAUNCH, with its press and release (`a & 24`): TRIGGER, GATE and TOGGLE as on a track; the strip's chosen clip is its
+    `ssel` (`launch_at`); a launch with the clock stopped starts it, as a track's does.
+  - `q_launch_at` and `q_when` take a strip's play head and its clip's own LAUNCH AT; `q_slaunch` is the track's
+    `q_launch_at` now (kept as a one-line name for its callers: FC_SCLIP, SCENE, STOP_ALL).
+  - FOLLOW and AFTER: `follow()` runs for each strip as for each track, among the strip's own clips.
+  - CLIP_LAUNCH, CLIP_NAME, CLIP_LEN on the strip's clip (`SXCL`).
+  - CLIP_COPY between the returns and the master, its locks carried by the 261 rule. A clip is never copied between a
+    track and a return or the master (refused in words: a return's clip holds locks only).
+- **A fault in the 261 carry rule, found here:** a return's first effect is kept among the project's devices (the old
+  return place), so `r_lock_carry` took a lock on it as "one of the project's" and kept it as it was, onto the other
+  return's clip, pointing at return A's device. Now a device that is the source strip's own is carried by its kind as the
+  others are (`core/registry.c`). The same applied to a step pasted between the returns.
+- **Page:**
+  - A return's slot right-click is the track's `clipMenu`: RENAME, PLAY/STOP, COPY, PASTE HERE, DELETE or NEW CLIP. A
+    track's clip pasted onto a return, or a return's onto a track, is refused in words. The return-only `stripClipMenu`
+    is deleted.
+  - A double-click on an empty slot of a return makes a new clip there (`newClip`), as on a track.
+  - The slot's launch button is the track's `pressOf` / `pressTip`: its MODE decides what a press does.
+  - A slot whose FOLLOW does something shows the track's arrow (`folMark`, one drawing for both).
+  - The CLIP tab's LAUNCH half (MODE, LAUNCH AT, FOLLOW, AFTER) on a return.
+  - `trackName(t)` names a return or the master for an address below 0. The clip commands go to the engine on the strip's
+    address (`SXE`: w_launch, w_press, w_cliplaunch, w_cliplen, w_clipname, w_clipop, w_clipcopy, both addresses of a
+    copy); `sxSend`'s translations of w_launch and w_cliplen (272) are gone.
+
+Tests:
+- `web/test.mjs`: return A's clip in TOGGLE pressed twice plays and stops; FOLLOW NEXT after one time round gives way to
+  the next clip; return A's clip copied to return B's slot 4 keeps its MIX lock (onto B's MIX) and drops its DELAY lock;
+  copies between a track and a return refused; every track's clips untouched.
+- `fdSelfTest.strips()`: the slot menu's rows on return A; a clip pasted onto return B; a return's clip onto a track
+  refused in words; MODE TOGGLE by the track's call on its address.
+- `make check`: EXIT 0 on a still tree.
+
+Installed on the Move (15 December, 14:20) with 272 and 273; tested on PROJECT_2 (`install-274-report.md` in the notes
+folder): the page served by the Move launches a return's clip in TOGGLE, on and off.
+
+Not built yet (item 2, part 2): the column's right-click menu of a return (the design session's answers 1 to 7), and on
+the Move a return's clip pad through LAUNCH's press and release (it still uses FC_SCLIP: a press on the playing clip
+stops it; no GATE or TOGGLE by MODE). FOLLOW's tips still say "its track" on a return.
+
+## 275. A return's clip pad on the Move by the track's press code (item 1); a new copy ends the waiting paste; FOLLOW names the return
+
+The owner: "I would expect this to work exactly the same as it does on a track." The return-only branch of `session_pad`
+(`core/ctl.c`) is deleted. Among the returns in Session Mode, a pad of the first three columns is a clip of the lane owner
+`FD_NT + s` and runs the track's own press code there:
+
+- **A press is the clip's MODE** (FC_LAUNCH with its press, `2 | 8`, and a double click `3 | 8`, on the strip's address,
+  274's engine): TRIGGER starts it again, TOGGLE stops a playing clip, GATE plays while the pad is held and stops when it
+  is let go (the release `2 | 16` from `g_sess_held`, the track's, which now holds a strip's address too).
+- **The rest of the track's pad, on the return:** the stop mode; an empty slot chosen and the return stopped; Shift + pad
+  chosen and not launched ("Return A clip 2 selected"), Shift + a double click the return in Note Mode; Copy + pad copies
+  the clip and Copy + an empty pad pastes it (between the returns and the master, its locks carried by the 261 rule:
+  FC_CLIP_COPY on the strip's address, 274); Delete + pad deletes it, with the track's undo name. The words are the
+  track's: "Clip 1 queued", "Clip 1 now", with the return's name where a track's says "Track 1" ("Return A stops").
+  `sclips230.txt`'s "Return A clip 1" is now the track's "Clip 1".
+- **A copy between a track and a return or the master** is refused in the page's words (the design session: the Move
+  matches the page): "A clip of Return A holds locks only: it is pasted onto a return or the master", "A clip of a track
+  holds notes: it is pasted onto a track. Return A's clips hold locks only", with the refusal's NOT DONE.
+- **The pad lights** among the returns show the copied clip while Copy is held and a playing clip about to stop, as a
+  track's do (`core/leds.c`).
+- **The other Move launches of a strip's clip** now go by the track's FC_LAUNCH on `FD_NT + s` too: a step put into a
+  stopped return's clip (`grow`), Shift + Left/Right (`clip_step`: one path for both now), Play and Record among the
+  returns, and Shift + step 14's new clip (chosen, `a = 4`). FC_SCLIP stays for the doubled loop (op 9) and the page's
+  older calls.
+
+The design session's answers folded in:
+- (a) **A new copy of any kind replaces "the next step pastes once" waiting** (`cb_unarm`): an effect or device copied
+  (Copy + wheel press, on a track or a return), a clip, a page, a scene or a track copied.
+- (b) **FOLLOW's tips name the return** (`folT` in `web/js/main.js`): "the next clip down on Return A starts", "the
+  master's first clip starts", where a track's say "its track".
+
+The simulator has a new word, `page trigger|gate|toggle T C`: clip C of T (9 to 11: return A, B, the master) set to that
+MODE as the page's MODE list sets it.
+
+Tests:
+- `tests/sxpad275.txt`: return A's clip 1 by its pad: TRIGGER (stopped, then playing: started again), TOGGLE (stops,
+  starts), GATE (held plays, let go stops, from stopped and from playing), each by the strips' playing clips (`sxp=`);
+  Shift + pad, an empty slot; Copy + pad onto return B's slot (lit), Delete + pad (dark); return A's clip onto a track and
+  a track's onto return A refused in the page's words; the track behind return A unchanged (`bh=`); on track 1 a step
+  copied, then a device copied with Copy + wheel press, Copy let go: the next step is put on, not pasted.
+- `fdSelfTest.strips()`: all passing, with `folNamesReturn` (FOLLOW's words on return A, the master and a track).
+- Checked silently in the page (`?fresh&vol=0`, widened): return A's CLIP > LAUNCH > FOLLOW, the pointer on FIRST CLIP:
+  "RETURN A'S FIRST CLIP STARTS". No error in the console (the `/engine` probe's 404 is the page looking for a Move).
+
+Not verified: the Move itself (no install asked for). Seen in passing, not changed: the Info box over a return's CLIP
+tab says "The chosen clip is shown: its notes, or on an audio track its sound" (for the closing lists, item 7).
+
+## 276. The column's menu on a return and the master; a return copied whole over the other (item 2)
+
+The design session's answers: MUTE/UNMUTE on A and B, absent on the master; STOP ITS CLIP on all three; SOLO, KIND OF TRACK,
+ROUTES absent; COPY THE TRACK / PASTE OVER IT between the two returns only, a return copied whole, with the track's undo.
+
+- **Page:** a right-click on a return's or the master's header opens the track's `trackMenu` (`stripTrackMenu` for an
+  address below 0): "RETURN A DELAY" (as "TRACK 1 KIT") with MUTE, STOP ITS CLIP, COPY THE TRACK, PASTE OVER IT; the
+  master's "MASTER" with STOP ITS CLIP. `copyTrack` and `pasteTrack` are the track's, worded for a return ("RETURN B IS NOW
+  A COPY OF RETURN A: ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS. UNDO BRINGS BACK WHAT IT WAS."). A copied return is
+  not offered on a track's menu (its PASTE OVER IT row is left out while a return is what was copied), nor a copied track
+  on a return's. PASTE OVER IT with a device copied puts the device on the return, as on a track. `w_trackcopy` goes on
+  both strip addresses (`SXE`). The track's paste-over asks nothing, so neither does a return's.
+- **Engine:** FC_TRACK_COPY takes a return's address (`sx_clip_op`): return `to` becomes a copy of return `from`
+  (`m_sx_copy`, `core/model.c`): its effects with their values, data (`xblob`) and switches, its level, pan and mute, its
+  macros, mappings and modulators (`P.sxm`), its sixteen clips and the one chosen. Its devices are its own: each effect and
+  modulator gets a new id and the clips' locks, their lanes' ways of playing and the mappings follow (the MIX by
+  `SX_MIX_INST`). The master and a track neither give nor take one: "A return is copied over the other return only".
+  More than the host can play is refused as one more device is (`NO_ROOM`), the return put back as it was (`u_undo_drop`).
+- **Undo:** one step, "COPY TRACK", as a track's: `u_push_strip_whole` (undo kind -14) keeps the return's effects, macros
+  and modulators (as -13) and, in one of two places, its clips, chosen clip, level, pan and mute (218 KB a place). A third
+  such step lets the oldest one's place go, which then does nothing, as a track's whole copy does (`NTSN`).
+- **The Move** (the design session's answer (1), the track's way): among the returns, Copy + a return's button copies it
+  whole, Copy + the other return's puts it there, with the track's words ("Return A copied to Return B. Undo brings back
+  what Return B held") and undo; the master's button with Copy held is refused in words, and a track copied is never put
+  on a return. This was in the "differs by design" list (34 D: "Copy + a strip's button does nothing"): it is no longer.
+  **A gesture changed:** a step was pasted across the returns by keeping Copy held and pressing the other return's
+  button; that press now copies the return. A step goes across as it does across tracks: copy it, let Copy go, choose
+  the other return, press a step (the waiting paste). `tests/sxpaste.txt` follows the new path.
+
+Tests:
+- `web/test.mjs`: return A with DRIVE added, a value set, its level and mute, two locks (MIX, DRIVE), a macro mapped on
+  DRIVE and an LFO, copied over return B: B's chain and values are A's with ids of its own, B's locks on B's MIX and B's
+  DRIVE, its macro and map (on B's DRIVE) and LFO; return A unchanged; undo brings B back whole (chain, clips, level, pan,
+  mute), redo the copy; the master and a track refused both ways; every track untouched.
+- `tests/sxcopy276.txt`: the Move's Copy + buttons among the returns: B becomes A's DELAY with A's step, Undo brings its
+  REVERB and empty step back; the master refused; track 1 copied and pressed onto a return refused; the track behind
+  untouched.
+- `fdSelfTest.strips()`: the rows of return A's and the master's menus; a copied return absent on a track's menu; return A
+  pasted over B by its menu row and taken back by undo.
+- Checked silently in the page (`?fresh&vol=0`, widened): return A's header right-clicked, COPY THE TRACK; return B's,
+  PASTE OVER IT: B's header reads "B DELA..", the words above; the master's menu holds STOP ITS CLIP only. No error.
+
+SAVE/LOAD A RACK on a return: with item 3.
+
+## 277. EXPAND on a return's and the master's effects (item 3)
+
+- **EXPAND** is on a return's and the master's SCOPE, SPECTRUM and EQ 8, as on a track's: the frame's button opens the
+  track's large view (`BIGS.scope`, `.spectrum`, `.eq8`) in the clips' room. Those views read the effect through
+  `bigFx()`: a track's insert by its place, or a strip's place (`bigKey` "sfx<s>:<i>") by the same device number and data
+  slot its panel uses (`ibSlot`, 232), so a band dragged in the large view moves the strip's own EQ 8 and the panel under
+  it follows. `bigDev()` answers for a strip's effect only while that strip is shown; the view then goes with it, as a
+  track's does when another track is chosen.
+- **Racks:** a rack is always a kit's or an instrument's file (`"chain":1,"rack":1` on a kit's text or a synth preset's:
+  docs/DEVICES-PLAN.md 1.3). No rack holds effects alone, so SAVE AS A RACK and LOAD A RACK are not offered on a return
+  or the master (the handoff's rule); the design session is told.
+
+Tests:
+- `fdSelfTest.strips()`: an EQ 8 put on the master and opened large: the view is the master's (its data slot a strip's),
+  its graph's square controls are there, CLOSE shuts it; all passing. (In the preview's narrow pane the EQ 8 is past the
+  lane's right edge, so the check opens it by its key when the button is not on screen: `bigBtn`.)
+- Checked silently in the page (`?fresh&vol=0`, widened): MASTER chosen, + > EQ 8 ("ADDED EQ 8 TO MASTER."), the lane
+  scrolled to it, EXPAND: "LARGE VIEW: EQ 8. ..."; band 3 dragged up in the large view to +12 dB, the panel under it shows
+  the same curve; CLOSE. No error in the console.
+
+## 278. The Move's clip tools on a return's and the master's clip, by the track's belt and STEP_TOOL (item 4)
+
+- **Shift + step 16 among the returns** opens the track's Clip Tools belt (`OV_TOOLS`) on the lane owner's clip; it used to
+  refuse ("The clip tools work on notes"). The belt is the track's: EUCLID, ROTATE, SHIFT, REVERSE, INVERT, DENSITY,
+  QUANTIZE (the Move's own names; the page's TOOLS rows are the page's), the wheel chooses, knob 1 sets how much, a press
+  does it, Back leaves, Undo takes the last back. SLICE TO KIT is a clip of sound's alone (`tools_sound`: never a
+  return's). The Move has no BAKE row, so it needs no refusal there.
+- `tool_apply` reads the lane owner: on a return its steps are one row at the pitch they are put at (60), which EUCLID,
+  INVERT and DENSITY take as their row, as the strip SEQ's tools did; the words are the track's ("ROTATE +1, done").
+- **Engine:** FC_STEP_TOOL takes a return's or the master's address (`sx_clip_op`), its clip `SXCL`, the steps worked as a
+  synth's row (`m_tool_span` with no track, a step a sixteenth long), locks moving with their steps as on a track.
+- **A copy gone:** the page's translation of `w_tool` into the strip SEQ's own tool command (`sxSend`'s `w_sstep` op 7) is
+  deleted: the page's TOOLS and the SEQ card's ROTATE, SHIFT and DENSITY send the track's `w_tool` on the strip's address
+  (`SXE`), the row's pitch set as the engine's strip tool set it. FC_SSTEP op 7 stays in the engine (older pages, the
+  tests of 244).
+
+Tests:
+- `tests/sxtools278.txt`: return A, steps 1 and 5 and a lock on step 1: Shift + step 16 opens the belt ("EUCLID 4" large on
+  the screen), ROTATE +1 keeps two steps and the lock, REVERSE and its undo, QUANTIZE, EUCLID 4 makes four steps; the
+  master the same; the track behind return A untouched.
+- `fdSelfTest.strips()`: all passing, its ROT > now by the track's STEP_TOOL on return A's address.
+- Checked silently in the page (`?fresh&vol=0`, widened): return A's step 1 on, CLIP > TOOLS > ROT >: "ROTATED THE STEPS ONE
+  STEP RIGHT IN CLIP 1 OF RETURN A.", the step row shows step 2 lit. No error.
+- 277's `make check` failed twice on timing checks alone (a seqtest block of 5.6 ms, a SPECTRUM test's block of 73.8 ms)
+  while other programs loaded the computer, and passed on the third run of the same tree.
+
+## 279. The phone layout shows a return and the master as it shows a track (item 5)
+
+The design session's answer (its own, accepted 15 Dec): while MENU > RETURNS AND MASTER is on, every phone view's eight
+columns are RETURN A, RETURN B and MASTER, then five empty, as the Move's second bank (part 34 C/D); off, the eight tracks.
+
+- **The top row:** A, B and MASTER in their colours, the chosen one lit and boxed; a tap chooses it, a right-click (a long
+  press) is 276's column menu. The other five cells are dark. Leaving RETURNS AND MASTER goes back to the track chosen
+  before (the menu's `select(sel.t, sel.c)`, as it was).
+- **The second row** is the chosen strip's clips, by the track's code: a tap chooses one, a tap on the chosen one presses it
+  by its MODE (`pressOf`, `w_press`), a double tap opens NOTES, a right-click the slot menu (274).
+- **SOUND:** its devices as before, then its steps (`phoneSteps` on the lane owner: the strip's chosen clip as `sxView`
+  derives it, the track's `w_toggle` on its address, the row's pitch 60). No keys or pads: it plays no notes.
+- **NOTES:** the CLIP tab as on the desk (272: lanes, no note grid).
+- **CLIPS:** the grid's first three columns are the three strips' clips (`phoneStripCol`: the track's press and slot menu),
+  with each one's meter and level, and A's and B's mute; the other five columns empty.
+
+Tests:
+- `fdSelfTest.strips()`: the phone's step row drawn for return A, its step 11 tapped: return A's clip gains that step, the
+  track behind it unchanged; all passing.
+- Checked silently in the page at a phone's size (375 by 812, `?fresh&vol=0`): MENU > RETURNS AND MASTER: the top row A, B,
+  MAST, the master chosen, its clips' row and steps; A tapped, its step 1 tapped on (lit in A's colour, its LEN on the SEQ
+  card); CLIPS: A's clip, B, MASTER columns with their faders and A/B mutes, five empty; MENU > RETURNS AND MASTER again:
+  track 1, the kit's steps and pads. After that look `phoneSteps` was changed to name the strip itself rather than read
+  the frame's lane owner (the self-test draws it outside a frame); the self-test passed after it.
+
+## 280. The clip's live functions on a return's and the master's clip, by the track's own code (item 6)
+
+The design session's answer to Q3: QUANTIZE, HUMANIZE, SWING and LENGTH on a return's and the master's clip through the track's own
+function code; TRANSPOSE, STRUM and VELOCITY are not there (a return's clip holds locks only: differs by design).
+
+- **Engine:** FC_FN takes a strip's address (`sx_clip_op`), its clip `SXCL`, with the track's own undo (`edit`). TRANSPOSE, STRUM and
+  VELOCITY, added or made, are refused on a strip: "That function works on notes. A return's clip holds locks only".
+- **Played:** a strip's on step is timed by the track's own `fn_apply` (`ssched`, `core/seq.c`), as a track's note is in `sched`: its
+  start (QUANTIZE pulls a nudge in, HUMANIZE moves it by chance, SWING delays an odd step) and its hold (LENGTH). `fn_apply`'s
+  TRANSPOSE reads a track's kind only below FD_NT.
+- **Page:** the CLIP tab's FUNCTIONS on a return and the master (`drawFns` on the lane owner, reading `sxView(s).fns`); its ADD A
+  FUNCTION list and a row's MAKE IT list hold QUANTIZE, HUMANIZE, SWING and LENGTH only (`SXFN`). `w_fn` goes on the strip's address
+  (`SXE`; it was in `SXF`, translated to nothing). The add row's tip on a return (the design session's words): "Add a live function.
+  It moves the steps and how long their locks hold as they play; the steps stay as written".
+- **The Move:** a track's clip functions have no gesture on the Move (no FC_FN in `core/ctl.c`): page-only on a return too, as on a track.
+
+Tests:
+- `web/test.mjs`: the master's level locked to nothing on its step 2 silences that step under a playing track; measured in blocks of
+  128 from the step's place: plain 1 to 43; SWING 100 starts it at 15; LENGTH 25 ends it at 11; a step nudged half a step late (22)
+  is put back at 1 by QUANTIZE 100; HUMANIZE 100 starts it at 1 to 12 over six bars; TRANSPOSE, STRUM, VELOCITY refused added and
+  made; the tracks' clips unchanged.
+- `fdSelfTest.strips()`: on return A's CLIP tab the add list is QUANTIZE, HUMANIZE, SWING, LENGTH; SWING added by it reaches return A's
+  clip ([4,0,40]); its row's list is TAKE IT OUT and the four MAKE IT rows; taken out again; the track behind unchanged. All passing
+  (with `bigBtn` false as in 277: the EQ 8 is past the lane's edge in the preview).
+- Checked silently in the page (`?fresh&vol=0`, 1400 by 1200: FUNCTIONS needs a tall panel, on a track as on a return): return A's
+  CLIP tab, FUNCTIONS +: QUANTIZE, HUMANIZE, SWING, LENGTH; SWING added, its row "SWING 40". No error in the console (the `/engine`
+  probe's 404 is the page looking for a Move).
+
+## 281. The effects rack: a track's, a return's and the master's audio effects saved and loaded as one
+
+The owner: "yes" to an effects rack, "Yes" to a track loading one, and: "An FX Rack should carry macros and modulators saved with it.
+When applied to a bus, these are loaded, if applied to a track they are ignored and only the FX load." The design session's answers
+Q2 to Q6 (15 December).
+
+- **What it is:** a chain of audio effects in order, each with its kind, values, data and on/off, with the macros, modulators and the
+  mappings whose target is in it (its effects and its modulators; never the instrument, MIDI effects or the MIX). Nothing that plays
+  notes. Its text is the track rack's own ("feverdream-kit":1,"chain":1,"rack":1) with no pads or instrument and the mark
+  "effects":1; read by the track rack's own reader (`st_kit_parse`).
+- **Written** by the engine for the Move (`st_kit_text` with 3, `fx_rack_text`, `core/store.c`: a return's or the master's effects
+  written as a track's through `m_sx_as_track`; `write_maps` with 3 keeps what reaches its effects and modulators) and by the page
+  (`fxRackText`, `web/js/library.js`, from the same parts of the page's model).
+- **Loaded** by the track's KIT_LOAD with b 4 (or the mark), on any track and on a return's or the master's address (`fx_rack_load`,
+  `core/cmd.c`), one step of undo "LOAD RACK":
+  - on a track its effects take the place of the track's, new devices there; the track keeps its instrument, MIDI effects, macros,
+    modulators, clips and name; the track's mappings onto the effects replaced go, the rest stay; the rack's macros and modulators are
+    not loaded (the owner's rule). The track as it was is kept for undo as a full rack's load keeps it (`track_keep`).
+  - on a return or the master its effects, macros, modulators and mappings take the place of the strip's (`m_sx_from_track`), each
+    mapping finding its device by place, as a full rack's do on a track (`rack_take`); undo as the strip's effects (-13).
+  - locks on the effects replaced: as a full rack's load on a track today: they stay in the clips and act on nothing (their device is
+    gone); undo brings the effects back and they play again.
+  - refused in words before anything changes: more effects than the four places ("That rack holds more effects than a return or the
+    master has places for: nothing was changed"); a kit's or a synth's rack on a return or the master ("A return or the master has no
+    instrument: its chain is effects"). The page refuses the first itself in its own words.
+- **Kept** in the owner's library only: in the page among the kits (`library.kits`), shown in the browser's RACKS tagged EFFECTS; on the
+  Move in its own folder `fx-chains`, beside `chains` and `synth-chains`. Never in the factory library.
+- **Page rows:**
+  - a return's and the master's column menu: SAVE AS A RACK (its effects; shown when it has one; the MIX is not in it) and LOAD A RACK
+    (effects racks only).
+  - a track: SAVE EFFECTS AS A RACK directly under SAVE AS A RACK in the column menu, the instrument's device menu and EDIT, shown when
+    the track has an audio effect; LOAD A RACK on every kind of track, its list holding the track's kind of rack and then the effects
+    racks, marked "EFFECTS" (a sampler's and an audio track's: effects racks only). The rack bar's LOAD RACK... list has them too.
+  - while a return is shown, a rack with an instrument chosen in the browser is refused: "RETURN A HOLDS EFFECTS ONLY: YOUR RACK X HAS AN
+    INSTRUMENT. AN EFFECTS RACK LOADS HERE."
+  - `merge` tells an effects rack from a kit's rack of the same name.
+- **The Move:**
+  - among the returns, Shift + step 3 opens the return's own list (the master's the same), lit as a track's: LOAD RACK and SAVE RACK
+    (when it has an effect), both of effects racks; Shift + step 3 again closes it. Its title is the return's name. Words: "Load rack:
+    one of your effects racks in place of Return A's effects, macros and modulators", "Save rack: Return A's effects with its macros and
+    modulators, kept as an effects rack of yours". This step said "The returns and the master have no track settings" before.
+  - a track's list (a wheel press on its settings): LOAD RACK on every kind of track (a sampler's and an audio track's lists effects
+    racks alone), its racks then "FX: NAME" rows; SAVE FX RACK last, when the track has an effect, said "Save effects rack: this track's
+    audio effects with its macros and modulators, kept as an effects rack of yours". The instrument's sheet (Shift + a press) has SAVE FX
+    RACK under SAVE RACK on a synth or a kit with an effect. An effects rack row is said "NAME, an effects rack", is never asked to
+    convert the track, and is not put on the pads to be heard first.
+  - saved under a name made ready, "FX RACK 1", as a rack is "RACK 1"; "RACK SAVED", "RACK LOADED" as a rack's.
+
+Tests:
+- `web/test.mjs`: return A's DELAY and DRIVE with macro 1 at 0.7 on DRIVE and an LFO, saved by the page's writer: its text holds ins 0, ins 1,
+  mod 0; loaded on return B: B's effects and values are A's with ids of its own, its macro at 0.7, the map on B's own DRIVE, its LFO; A and
+  the tracks unchanged; undo brings B back. Loaded on track 2 (with CRUSH, a macro map on its instrument and one on CRUSH, an LFO): its
+  effects are the rack's, its instrument, modulator, macros, clips and name unchanged, only the map on its instrument left, which still
+  moves it (3 at macro 0.9, 0 at 0.1); undo brings CRUSH and both maps back. Track 2's rack loaded on the master: CRUSH, its map
+  re-pointed to the master's CRUSH, its LFO; the map on the instrument is not in the text; undo. Five effects refused and a kit's rack on
+  a return refused, nothing changed.
+- `tests/fxrack281.txt` (the Move): track 2's REVERB saved by SAVE FX RACK (its list: 8 rows); among the returns Shift + step 3: return
+  A's list (2 rows), its first row said; FX RACK 1 loaded on return A (it holds REVERB now), the track behind untouched; undo (DELAY
+  again); return A's saved by SAVE RACK; the list opened and closed by Shift + step 3; track 2's LOAD RACK lists both as effects racks,
+  return A's loaded on it, its instrument kept; undo. The engine's own text was read back: "effects":1, its DELAY as ins 0.
+- Changed with the new rows: `synthchains139.txt` and `chains138.txt` (one more row on a sheet with an effect), `held202.txt` (the wheel
+  one row further to MACROS and the macro map), `sclips230.txt` (Shift + step 3 among the returns opens the list now).
+- `fdSelfTest.strips()`: the return's and the master's menus with their new rows; return A's rack saved by the page and loaded on return
+  B by its LOAD A RACK row ("ST FX  EFFECTS"), undone; a track with an effect has SAVE EFFECTS AS A RACK; the track's LOAD A RACK lists
+  the effects rack. All passing (with `bigBtn` as in 277).
+- Checked silently in the page (`?fresh&vol=0`, 1400 by 1200): return A's header, SAVE AS A RACK, Enter: "SAVED YOUR EFFECTS RACK
+  RETURN A: 1 EFFECT. ..."; RACKS shows it tagged EFFECTS; track 2's header: no SAVE EFFECTS row (no effect there), LOAD A RACK lists
+  "RETURN A  EFFECTS"; loaded: "LOADED YOUR EFFECTS RACK RETURN A ON BASS: ITS EFFECT IN PLACE OF BASS'S. ITS INSTRUMENT, MIDI
+  EFFECTS, MACROS AND MODULATORS STAY. UNDO BRINGS BACK WHAT IT HAD." No error in the console. Seen in passing: after the name entry the
+  page was scrolled sideways in the widened preview (the track's LOAD A RACK list then opened off the left edge); not looked into.
+
+Differs by design: on a track an effects rack's macros and modulators are not loaded (the owner's rule).
+
+## 282. The closing of the returns' and the master's rework (item 7)
+
+- **The Info box over a return's or the master's CLIP tab** reads "The chosen clip is shown: its lanes of locks" (the design session's
+  words), "Show the chosen clip: its lanes of locks. Tab" before it is chosen; a track's as before.
+- **Copies the track's code now covers, deleted:** `sxSend`'s cases for a step's length, nudge, chance, condition, function, unset,
+  toggle, put, delete, clear and loop, with `SXUN` (never reached: `SXE` sends those on 8 + s first); `SXF` is down to the clip's rate
+  and direction and the calls that play notes. A click on a return's step goes by the track's `w_toggle` on its address (it was the
+  strip's own `w_sstep`): off, its values and locks go with it, undo brings them back.
+- **No SWAP FOR rows on a right-click, the owner's instruction.** The owner, in their words: "right clicking on a device should not
+  include swap options since there is a dedicated swap button on devices." Taken out of a return's and the master's effect menu and of a track's MIDI effect menu, the two
+  that had them; the device's swap button still swaps (checked on return A).
+- **A fault found by mouse:** a factory preset chosen from a return's effect menu threw ("(P0.dev.p || []) is not iterable") and did
+  nothing: an effect's values are an object by id. Now "CAT DELAY LOADED ON RETURN A.", one step of undo.
+- **The page scrolled sideways after a name was asked for** (seen in 281; the design session asked whether it was the page or the
+  preview). It was the page, at a normal window width too (1024 wide): a name asked for near the right edge (return A's SAVE AS A
+  RACK) put the hidden name field at 1161 px, past the window's edge; the page became 1282 wide and focusing the field scrolled it
+  258 px sideways, so a later list opened off the left. The field is now kept inside the window and focused without scrolling
+  (`rename`); the same steps leave the page at 0.
+- **A modulator's "REPLACE WITH ..." rows stay:** a modulator's slot has no swap button of its own, so they are the only way to swap
+  it (told to the design session).
+- **The closing lists** (shared notes folder, `strip-closing-lists-282.md`): differs by design with a reason each, the known gaps, and
+  every return-only piece left in `core/` and `web/js/` with why it stays.
+
+Checked by mouse in the page (`?fresh&vol=0`, 1400 by 1200):
+- UNLOCK on return A's step row: step 3 on, CHOOSE FOR LOCKS, DELAY's FEEDBK dragged to 72 % (marked locked), UNLOCK: "EVERY LOCK
+  TAKEN OFF STEP 3.", FEEDBK 45 % again, the step still on. Locked again and the step clicked off: "STEP 3 OF RETURN A OFF: ITS VALUES
+  AND LOCKS WITH IT. UNDO PUTS THEM BACK."
+- The effect menu's rows on return A: SAVE AS A PRESET, COPY, PASTE, (factory presets), (yours), SWITCH OFF / ON, DELETE.
+- A factory preset on a return's effect: DELAY swapped for ECHO by the swap button; CAT DELAY from the menu: MIX 100 % to 50 %.
+- SAVE AS and LOAD on a return's effect: SAVE AS A PRESET, Enter: "SAVED YOUR ECHO PRESET ECHO."; FDBK turned to 65 %; YOURS  ECHO:
+  "LOADED YOUR PRESET ECHO INTO THE ECHO OF RETURN A.", FDBK 30 % again.
+- The CLIP tab's Info box on return A and on track 1. No new error in the console.
+
+Tests:
+- `web/test.mjs`: a return's step clicked off by the track's toggle takes its lock with it; undo brings it back.
+- `fdSelfTest.strips()`: a name asked for at return A's SAVE AS A RACK keeps the hidden field inside the window and the page unscrolled;
+  return A's effect menu has no SWAP row; CAT DELAY applied from it changes ECHO's values and says so; undone.
+  All passing (with `bigBtn` as in 277).
+
+## 283. The left side bar's right-click: save as a rack, on a track, a return and the master
+
+The owner, in their words: "Right clicking left side bar should include option to save as a rack." and "There is no empty space SAVE
+RACK I can find"; then, of the returns: "Still unable to click on the left side and save a rack for FX on the Buses. It works on
+Tracks, not on buses." (that was the page as installed, before this change).
+
+- **A track's left bar** (MACROS, MODULATORS, EXPRESSION, RANDOMIZER): a right-click on any of its tabs opens the bar's rack list,
+  which until now only the bar under the tabs opened, and the tabs cover it (`sideTab` takes a right-click list; `macBar`). The list
+  gains SAVE EFFECTS AS A RACK under SAVE RACK when the track has an audio effect (`rackBarMenu`). No tab had a right-click list of its
+  own, so nothing was replaced and no divider was needed (the design session's rule).
+- **A return's and the master's left bar** (MACROS, MODULATORS, RANDOMIZER): a right-click on a tab or on the bar opens "RETURN A >
+  RACK": SAVE AS A RACK (its effects as an effects rack, shown when it has one) and LOAD A RACK (its effects racks), the same list
+  everywhere on the bar (`stripRackBarMenu`).
+- **Words (the design session's):** the SEQ card over a return's or the master's empty step: "No lock there: draw, and the step keeps
+  it" (and its ghost step "a ghost step: no lock there"; the tip's own line "No lock there: the step keeps it"); a return effect's
+  SAVE AS A PRESET ends ", UNTIL THIS PAGE IS CLOSED." in a fresh page, as a track's does.
+
+Tests:
+- `fdSelfTest.strips()`: a track with an effect, its modulators tab right-clicked: "KEYS > RACK: SAVE RACK|SAVE EFFECTS AS A RACK|LOAD
+  RACK...|RENAME"; return A's modulators tab and its bar: "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK". All passing (with `bigBtn` as
+  in 277).
+- Checked silently in the page (`?fresh&vol=0`): track 1's modulators tab right-clicked: KIT > RACK, SAVE RACK, Enter: "SAVED YOUR RACK
+  KIT, WITH NO EFFECTS. ... UNTIL THIS PAGE IS CLOSED."; return A's modulators tab right-clicked: RETURN A > RACK with its two rows; the
+  SEQ card over return A's empty step 6: "Length of step 6: No lock there: draw, and the step keeps it. ..."; return A's DELAY, SAVE AS A
+  PRESET: "SAVED YOUR DELAY PRESET DELAY. IT IS IN THE BROWSER, UNDER YOUR PRESETS, UNTIL THIS PAGE IS CLOSED." The page not scrolled.
+
+## 284. A return's list target ends with its list; Shift + Note leaves nothing behind (BETA-18-REVIEW A1, C8)
+
+The review before beta 18 (`docs/reviews/BETA-18-REVIEW.md`), A1: among the returns, Shift and a press on return A's effect (its
+options list), Back, Shift + Note to the tracks, Shift + step 7 on a track's effect: the kind picked went in place of return A's DELAY,
+the track's effect stayed. The same through the FM-1's device lists (ALGORITHM on a track's effect, or on its modulator: return A's
+effect replaced, or a modulator added to return A). C8: a step held on a track through Shift + Note became the return's: a knob then
+locked return A's step.
+
+- **The cause:** what a return's list acts on (`C.fx_sx` an effect's options list and the lists it opens, `C.mod_sx` the modulators'
+  list, `C.trow_sx` the return's own list) was set when the list opened and cleared only by some track gestures (the wheel's press);
+  Back closed the list and left it set, so the next track list that keeps it (the kinds list, the library) acted on the return.
+- **The fix, in one place:** that target belongs to the list open on it. With no list open there is none: `sx_target_sweep` before
+  and after every event from the surface (`c_midi`, which the FM-1's own presses also pass through) and on every tick. A track's
+  list about to open clears it too (`trk_lists`: Shift + step 7, the wheel on the +, the FM-1's device lists and BROWSE).
+  A return's own chains still reach it: options > REPLACE > the kinds, options > LOAD > the library, options > SAVE AS.
+- **Shift + Note** (the tracks, or the returns and the master) now does what the mode's quick click does when it changes side
+  (`view_reset`, shared by both): ends Sampling Mode (its recording ended and kept), puts a layout being tried back, closes any list,
+  lets go of held steps and Loop, and drops a return's list target.
+- **Same pattern searched:** every `ov_open(OV_FX)`, `ov_open(OV_MOD)`, `ov_open(OV_FXOPT)`, `ov_open(OV_TRACK)`, `lib_open(0, …)` and
+  `lib_save(0, …)` in `core/ctl.c` and `core/fm1.c`: the track's + (the wheel on DV_ADD) was a further way in (now `trk_lists`);
+  the others open from a list already open (theirs) or already cleared the target. `C.lib_fxt` (an effects rack's target) is set each
+  time its list opens: not stale.
+
+Found in passing, not in the review, not changed: on the Move a return's effect put in, taken out, replaced or switched leaves no step
+of undo. The Move's `cmd()` sends `FC_STRIP_FX` without a step (`FD_CF_CONT`), and the engine keeps one only without that flag; a
+track's effect keeps one. Told to the design session.
+
+Tests:
+- `tests/stale284.txt`: the review's steps (track 2's CRUSH replaced by FILTER from a list opened on CRUSH; return A's DELAY as it
+  was); the track's options > REPLACE > the kinds (track 2's); return A's options > REPLACE > the kinds (return A's REVERB, the
+  track behind untouched); return A's options > SAVE AS, then options > LOAD > the library (loaded on return A); track 2's options >
+  SAVE AS and LOAD (the track's, return A unchanged); C8: return A's step 5 on, track 2's step 5 held through Shift + Note, three
+  knob turns among the returns: no lock on return A's step 5, nothing said of a lock. On the tree before this change the script
+  fails 17 times (the review's result, and C8's "Lock, Bit Depth: 9"); now all pass.
+- `tools/fm1test.c`: return A's options list left with Back, the tracks; the FM-1's ALGORITHM on the track's effect replaces the
+  track's, return A's as it was; return A's modulators' list left with Back; ALGORITHM on the track's modulator replaces the
+  track's, return A gains none. Before: four failures; now passing.
+
+## 285. A save keeps every return's and the master's device and modulator (BETA-18-REVIEW A2, C4)
+
+A2: the project file's writer listed the project's own devices into a list of 16 (`write_head`, `core/store.c`). The project
+holds up to 39 now (both returns' first places, the master, the strips' further places, their 24 modulators); `put()` drops what
+is past the list's end, in the order returns, master, further places, modulators: the master's modulators went first, then return
+B's. The same writer makes the page's copy and the deltas, so a page never saw them either.
+
+- **The fix:** one named maximum, `FD_NPINST` (`core/core.h`: 3 + 3 × FD_NINS + 3 × FD_NMOD = 39), the writer's list sized by it;
+  `core/registry.c` checks at compile time that it holds everything `r_list` puts in the project's list and that `FD_NINST` (every
+  other caller's size) is at least as large. The further places' loop counts by `FD_NINS` rather than 12.
+- **C4:** in a strip's own list (`r_list` with FD_NT + s) an effect's data was set on the last entry even when `put()` had added
+  nothing (the list full): the entry before took the later effect's data. It is now set only where that effect was put, as the
+  project's branch already did. C4's second part (`static smix[2]` filled in two statements, read by two threads) was not
+  reproduced: no test reaches the race; left as it is and reported.
+- **Same pattern searched:** every `fd_inst x[N]` and `r_list(…, N)` in `core/`, `plat/` and `tools/`: the engine's other lists are
+  `FD_NINST`; only tests ask for short lists on purpose.
+
+Owed from 282, measured on the unit then: GATE from return A's pad, held: `sxp` 0; let go: -1; from playing and from stopped, on
+PROJECT_2.
+
+Measured at 284's install (the unit, PROJECT_2, test mode, both returns' clips with locks and the master's clip playing, 23 s): the
+middle block 8.8 % of a block, the 99th of a hundred 12.5 %, the worst ten seconds 14.6 % (31.0 % in the ten seconds where Play
+started, also the worst since launch), none over 70 %, the reckoned cost 85 of 700. Not confirmed: that the master's clip held a
+lock in that run.
+
+Tests:
+- `tools/cmdtest.c`: every place of both returns and the master filled (4/4/4) and all 24 modulators, each with a value of its own;
+  saved and read back: places, kinds, modulators, ids and values as they were. Before: "3 modulators kept". C4: return A's devices
+  listed into a list of one: its first effect's data is its own (before: the fourth effect's).
+- `web/test.mjs`: 8 modulators each on return A, return B and the master from the page's calls: all 24 in a page's copy (before:
+  8/5/0).
+
+## 286. An effects rack is never a kit in the page (BETA-18-REVIEW A3, A4)
+
+A3: the browser's row for an effects rack carried the kit's `kit: () => k`. With a kit track chosen and PREVIEW on, one click put it
+on the track's pads to be heard (`kitTryOn` → `kitPut`), which forgot every sound loaded into that track's pads (`userSamples`,
+`keepSamples`) while the engine replaced the track's effects: "HEARING YOUR KIT …". With a return shown the click went to the hidden
+track. A4: its right-click LOAD ON row called `loadKit(one, sel.t)`: the hidden track with a return shown, and on a synth, sampler or
+audio track a CONVERT question whose yes cleared that track's pad sounds.
+
+- **The fix, at what they share:** `loadKit` loads an effects rack as one (`loadFxRack`) whoever asks, so no path reaches `kitPut`
+  with one (the clipboard's paste, a row, a menu); `kitTryOn` refuses one in words and ends any kit being heard; the browser's row has
+  no `kit`, so a click never tries it on the pads.
+- **One click with PREVIEW on** says, the design session's rule in the kit's style: "RETURN B, YOUR EFFECTS RACK: IT IS NOT HEARD
+  BEFORE IT LOADS. DOUBLE-CLICK OR DRAG TO LOAD IT." The row's tip is now a loading row's: "Double-click or Enter to load it on KIT,
+  or drag it to a track".
+- **LOAD ON** goes as a double-click goes (`loadOn`): on the return or the master shown, else on the chosen track, as an effects rack.
+  The menu's title, RENAME's and FORGET's words call it "YOUR EFFECTS RACK" (they said "YOUR KIT").
+- **Same pattern searched:** every caller of `kitPut` (`loadKit`, `kitTryOn`) and of `loadKit` (the kit and rack rows, `keptMenu`, the
+  clipboard's paste of a kit at Cmd+V, the drop): all now go through the guard. Cmd+V with a return shown is A5's (287).
+
+Tests (`fdSelfTest.strips()`, run silently with `?fresh&vol=0&selftest`): return A's rack "ST FXK" saved; its browser row has no kit;
+the menu's title; on the kit track with PREVIEW on one click: no kit heard, the kit track's effects and both tracks' kept pad sounds
+unchanged, the words said; LOAD ON with return B shown: return B holds the rack's effects, return A and the kit track unchanged, no
+question asked; undo; LOAD ON on the synth track and on the kit track: their effects replaced, kind kept, pad sounds kept, nothing
+asked; undo each. Before the change: "HEARING YOUR KIT ST FXK ON KIT." and all three LOAD ON rows failed. All passing now (with
+`bigBtn` as in 277).
+
+Checked silently by mouse (`?fresh&vol=0`, 1400 by 1200): return B's SAVE AS A RACK; RACKS: "RETURN B  EFFECTS"; clicked with the kit
+track chosen and PREVIEW on: the words above, the pads untouched; right-click: "YOUR EFFECTS RACK RETURN B", LOAD ON KIT: "LOADED YOUR
+EFFECTS RACK RETURN B ON KIT: ITS EFFECT IN PLACE OF KIT'S. …". No error in the console.
+
+## 287. Cmd+C and Cmd+V with a return shown act on the return (BETA-18-REVIEW A5)
+
+A5: with a return or the master shown, Cmd+C copied the hidden track (its header chosen) or its clip; Cmd+V pasted a copied clip
+into the hidden track's slot, made the hidden track a copy of a copied track, and a copied return was always refused ("A RETURN IS
+COPIED OVER THE OTHER RETURN ONLY"), because `copyChosen` and `pasteChosen` (`web/js/main.js`) read `sel.t` and `sel.c`.
+
+- **The fix:** both name what is shown first, the return's own address and its chosen clip (`sxT(strip)`, `sselOf(strip)`), and go
+  where its menus go: with its header chosen, COPY THE TRACK and PASTE OVER IT (`copyTrack`, `pasteTrack`, their words and refusals);
+  a clip, the slot menu's COPY and PASTE HERE. The slot menu's PASTE HERE is now one function, `pasteClip(t, k)`, that Cmd+V calls too,
+  on a track as on a return, so its refusals are the same everywhere: a track's clip on a return "A CLIP OF A TRACK HOLDS NOTES: IT IS
+  PASTED ONTO A TRACK. RETURN A'S CLIPS HOLD LOCKS ONLY."; a return's clip on a track "A CLIP OF RETURN A HOLDS LOCKS ONLY: IT IS PASTED
+  ONTO A RETURN OR THE MASTER." (Cmd+V of a clip on a track now says the menu's "PASTED INTO CLIP n OF X" in place of "PASTED <NAME>
+  INTO CLIP n OF X".) Cmd+X cuts chosen steps only, already on the lane owner (`copySteps`, 267). A device as before (264, 266).
+- **The master's header** has no COPY THE TRACK row: Cmd+C there copies nothing and says "THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP
+  FROM ITS SLOT, OR ONE OF ITS EFFECTS." (the builder's words, sent to the design session for its own).
+- **Same pattern searched:** the page's keydown handler: Delete of the chosen clip, a note, a device, the arrows, Enter, R and F2 already
+  go by `sxOn` or the lane owner (267, 269); copy and paste were the two left.
+
+Tests (`fdSelfTest.strips()`, `?fresh&vol=0&selftest`): return A shown, its header chosen, Cmd+C: return A copied; return B shown,
+Cmd+V: return B a copy of return A, the track behind unchanged; undo. A lock on return A's clip, Cmd+C on its clip: return A's clip
+copied; return B's slot 6 chosen, Cmd+V: pasted there, the track behind unchanged; undo. A track's slot, Cmd+V of the return's clip:
+refused in the slot menu's words; a track's clip copied, return A's slot 7, Cmd+V: refused, nothing pasted on return A or the track.
+Before the change: "COPIED TRACK KIT", "THAT IS THE TRACK THAT WAS COPIED", "THAT SLOT HOLDS NO CLIP TO COPY", "PASTED BEAT A INTO CLIP
+1 OF KIT". All passing now (with `bigBtn` as in 277).
+
+## 288. A MIDI note in with a return shown writes into no clip (BETA-18-REVIEW A6)
+
+A6: the computer's keys are refused with a return shown (267), but a note from a MIDI keyboard was not: `onMidi` → `handDown(sel.t)`
+→ `stepKey`, which writes the note into the chosen steps of `sel.c` of `sel.t` when steps are chosen. With a return shown the chosen
+steps are the return's, so return A's step 5 chosen and a key played put the note on step 5 of the hidden track's clip.
+
+- **The fix, at the one place every path shares:** `stepKey` writes nothing while a return or the master is shown (the design
+  session's rule: a return holds no notes; the note still plays the chosen track's instrument, as with nothing chosen, by the same
+  `w_midiin`). It covers the MIDI keyboard, the on-screen keys and pads, and the computer's keys (refused earlier anyway).
+- **Same pattern searched:** every caller of `stepKey` and `handDown` (`onMidi`, the keys panel's press, the chord held, the
+  computer's keys): all reach the guard; TUMBLE's `dropNote` throws a note into the sequencer, not into a clip, and is left as it is.
+- **From 287:** the master's header with Cmd+C is now tested ("THE MASTER IS NOT COPIED WHOLE. …").
+
+Tests (`fdSelfTest.strips()`): a synth track behind return A, return A's step 5 chosen, a MIDI note 67 in and out: neither the track's
+clips nor return A's clip change; the same note with the track's own step 5 chosen goes into the track's clip; undo. Before: the note
+went into the hidden track's clip. All passing (with `bigBtn` as in 277).
+
+## 289. Session Mode among the returns and the mixer's second bank act on what the columns show (BETA-18-REVIEW A7)
+
+A7: in Session Mode among the returns the pads and the screen show the returns' and the master's clips, but the lane owner (`c_lo()`)
+was still the chosen track: Shift + step 16's tools changed the hidden track's clip, Shift + step 15 doubled the return's loop and
+said the track's length, Delete + Play cleared the hidden track's clip; the step buttons muted, soloed, armed and stopped tracks 1 to
+8; a knob touched at CLIP chose a hidden track. In the mixer's second bank, Mute held + S1 under return A muted track 1
+(`mix_step_down` did not ask which bank).
+
+- **The cause and the fix:** in Session Mode among the returns the lane owner is the chosen return (`c_lo()` gives FD_NT + C.strk
+  when `c_ssview()`), so every gesture that goes by it (the tools, Shift + 15, Delete + Play, the clip's pages) reaches the return's
+  clip. The step buttons there stay the columns' buttons (not the clip's steps) and, like the second bank's, are the returns' and
+  the master's whenever the columns are theirs (`c_cols_sx`: the second bank or Session Mode among the returns), in both the press and
+  the release (`mix_step_down`, `mix_step_up`):
+  - S1: return A's and B's mute; the master's refused in the words Mute + the master's button already has ("NO MUTE ON THE MASTER. It
+    is what is heard"); S1 twice (a track's solo): the mute taken back, then "Return A has no solo"; S2 (a track's arm): "Return A has no
+    arm"; with the stop mode on, S2 stops its clip ("Return A stops"); the five empty columns nothing. Mute held + S1 the same mute.
+  - a knob touched at CLIP: knobs 1 to 3 choose return A, B and the master as their buttons do; the rest nothing.
+  - Play and Record launch nothing there, as on a track in Session Mode (the strip's Note-Mode launch is not taken there).
+  - Sampling there is refused as among the returns in Note Mode ("NO SAMPLING: It has no pads to put a sound on").
+- **The words for solo and arm are the builder's** (no solo, no arm), sent to the design session.
+- **Same pattern searched:** the 54 uses of `c_lo()` in `core/ctl.c`, the 8 in `core/ui.c` and the 5 in `core/leds.c`: the step-button
+  dispatch is the one that had to keep its old meaning in Session Mode (excluded by `c_ssview()`); Play and Record keep a track's
+  Session-Mode rule; the rest are Note-Mode paths (held steps, knobs on a held step, the Loop screen, the arrows) or already ask the
+  lane owner on purpose. `tests/bank228.txt` changed: S1 under the master says its refusal where it said nothing.
+
+Tests: `tests/sess289.txt`: a step on track 1's clip and on return A's; Session Mode among the returns: S1 under return A mutes and
+unmutes it, nothing said of a track; S1 under the master refused in words; S1 twice "Return A has no solo"; S2 "Return A has no arm";
+the stop mode, S2: return A stops, track 1 does not; Shift + 15: "Loop doubled, 32 steps" (return A's), the track behind 1/0/16;
+Shift + 16, EUCLID 4: on return A's clip (2 to 4 steps), the track behind still 1 note; Delete + Play: return A's clip cleared, the
+track's note stays; knob 2 touched: return B chosen, the chosen track still track 1; the mixer's second bank, Mute held + S1: "Return A
+muted", nothing of track 1. On the tree before this change: 12 failures (track 1 muted, soloed, armed, stopped; track 3 muted under the
+master's column; track 2 chosen; "Loop doubled, 16 steps"; EUCLID on the track's clip; "TRACK 1 MUTED" in the second bank). All pass now.
+
+## 290. Every edit of a return's clip is a step of undo, after an undo too (BETA-18-REVIEW B1)
+
+B1: a clip's edit is kept for undo when its clip differs from the one last kept (`mark`, `core/cmd.c`: a hash of the clip as it was
+kept). The tracks' hashes are forgotten after an undo, a scene's row change and a project opened; the strips' (`g_markhs`) never were.
+So on a return's clip: a lock on step 1, a lock on step 2, undo, a lock on step 3: the clip was again as last kept, nothing was kept,
+and the next undo took two edits away (step 1's lock with step 3's); and after a project was opened, the first edit of a return's
+empty clip kept nothing when the last one kept before was of an empty clip too.
+
+- **The fix:** one `marks_forget()` forgets both, used at every place the tracks' were forgotten whole (undo and redo, a scene's row
+  and its undo, a new project, a project opened); a return copied whole over the other (276) forgets that return's own, as a track
+  copied forgets its own.
+- **Same pattern searched:** the six places a track's own marks are forgotten (a track removed, copied, made another kind, a rack or a
+  kit loaded, its type changed): of these only the whole copy has a return's counterpart (`u_push_strip_whole`); an effects rack on a
+  return changes no clip.
+
+Tests (`tools/cmdtest.c`): return A's clip from a page's calls (a mark, then a lock by the DELAY's id): locks on steps 1 and 2, undo,
+a lock on step 3, undo: step 1 locked, steps 2 and 3 not (before: step 1's lock gone too). A lock on an empty clip, a new project, a
+lock on its return A's empty clip, undo: taken off (before: it stayed, no step had been kept).
+
+## 291. A held step on a return is said (BETA-18-REVIEW B3)
+
+B3: holding a return's step drew "STEP n" (273) and said nothing: the hold's words were asked only when the lane owner is a track
+(`c_tick`, `core/ctl.c`), and the screen reader's words for the returns (`ui_words`, `core/ui.c`) returned before the held-step words.
+
+- **The fix:** a step held among the returns is said as a track's is, when its hold begins, in Note Mode outside the Loop screen.
+  The words are the track's held-step words ("Step n: …" with its chance, condition, repeats, function); a return's step holds no
+  notes, so in place of the notes "ON" or "EMPTY", and its locks: "Step 3: ON, 1 LOCK". A track's held step does not name the track,
+  so neither does a return's (the builder's words, sent to the design session).
+- **Same pattern searched:** the other `c_lo() < FD_NT` guards in `core/ctl.c` (35, 1120, 3279, 7086, 9378): each keeps a track-only
+  job (an audition, LANES, a sound clip's tools), not words.
+
+Tests: `tests/sxheld291.txt`: track 1's step held: "Step 2: KICK"; return A's step 3 on and held: "Step 3: ON"; an empty step held:
+"Step 5: EMPTY"; a lock put on step 3 while held, held again: "Step 3: ON, 1 LOCK". Before: nothing said for a return's step.
+
+## 292. The returns' and the master's clips move with the scene rows (BETA-18-REVIEW B2)
+
+B2: a scene's row ops (`core/cmd.c`: COPY, PASTE OVER IT, INSERT A SCENE, DELETE, each a step of undo kept in `rowsnap`) moved and kept
+the tracks' clips only; the returns' and the master's (`P.sclip`), their chosen clip (`P.ssel`) and what they play or wait to play
+(`Q.sx`) stayed where they were. Insert a scene above row 3: the tracks' clips moved down, the returns' did not.
+
+- **The fix:** the returns' and the master's clips are in the row as the tracks' are (the design session's answer): a row's snapshot
+  and the copied row hold them (`sclip[3]`); `row_open` and `row_close` move them with their chosen clip and their play heads
+  (`row_sindex`, as `row_index` does a track's); `row_swap_in` swaps them and stops one left empty under a clip that played; `row_take`
+  keeps and stops them, `row_give` puts them back; a row holding a return's clip counts as holding something (INSERT's refusal when the
+  sixteenth row is not empty).
+- **Same pattern searched:** the Move's scene gestures (Copy + a scene's button and a second, Delete + a scene's button) and the page's
+  scene menu use the same `SCENE_OP` (there is no separate duplicate or move); a scene launched (`FC_SCENE`) already took the returns'
+  clips in its row (230).
+
+Tests (`tools/cmdtest.c`): track 1's clip and return A's (a lock) in row 3, return A's chosen clip row 3; INSERT under row 2: both
+in row 4, return A's chosen clip row 4; undo: both in row 3; DELETE row 1: both in row 2; undo; COPY row 3 and PASTE OVER row 7: both
+there, the original stays; undo: row 7 empty again. Before: "insert LEFT THE RETURN … delete LEFT THE RETURN … NOT THE RETURN".
+
+## 293. Mapping from a return's page in the mixer works there (BETA-18-REVIEW B5, C6)
+
+B5: on a return's or the master's page in the mixer (Session Mode or the Note Mode mixer), an effect's MACRO MAP, RANDOM or a
+modulator's MAP entered the mapping view: the voice said "Mapping", but the knob's turn, its touch and the wheel's press asked for
+Note Mode outside the mixer, so the knob moved the effect's own value, and `ui_draw` drew the session before the map. C6: the mapping
+view's knob lights read the hidden track's `C.indev[t]` on a return.
+
+- **The fix (the design session's first choice: it works there, by the track's code):** `c_map_here()` is the mapping view where it
+  can be worked: Note Mode outside the mixer as before, or a return's or the master's page (`c_sx_strip() >= 0`). The knob's turn
+  (`map_turn`), the wheel's press (the next source), the knob's touch (Delete + a touch lets a value go) and the knob lights go by it;
+  the map is drawn on that page before the session's screen; Back ends it as among the returns. The lights read a return's own mapping
+  (`c_map_amount`), never the hidden track's `C.indev` (C6).
+- **Same pattern searched:** every `C.mapv` test in `core/ctl.c`, `core/ui.c` and `core/leds.c`: the four that asked `MODE_NOTE &&
+  !C.mixer` now ask `c_map_here()`; the screen reader's "Mapping, …" words for a track (`ui_words`) are a track's only and stay.
+
+Tests: `tests/map293.txt`: Session Mode, the mixer's RETURN A page, its DELAY's list, MACRO MAP: "Mapping MACRO 1, on Delay", the
+map drawn ("FOLLOW: MACRO 1"), two knob turns "Delay Time follows MACRO 1 from …", Back ends it; the same from the Note Mode mixer's
+RETURN A page. Before: the screen stayed "MIXER: RETURN A" and the knob turned the DELAY's time (3 failures).
+
+## 294. A return's effects rack is written outside the audio lock (BETA-18-REVIEW B4, C2)
+
+B4 (a MAYBE, measured first): saving a return's or the master's effects rack on the Move built its text under the audio lock
+(`core/app.c`, `g_mu`), and that text needs a scratch project (`fx_rack_text`, `core/store.c`: a track of the strip's effects alone).
+A project is 10,174,904 bytes (9.7 MB). Measured with a program of the builder's (not kept) calling `st_kit_text(&P, FD_NT, …, 3)` on
+return A with four effects and eight modulators, 200 times: on the Mac 319 µs at best, 404 µs on average, 1,074 µs at worst; **on the
+Move (its own aarch64 build, run in test mode on PROJECT_2) 12,283 µs at best, 12,766 µs on average, 25,186 µs at worst: four to nine
+blocks of 2,902 µs** with the sound waiting on the lock.
+
+- **The fix:** the rack is written in three parts (`st_fx_rack_prep`, `st_fx_rack_take`, `st_fx_rack_from`): the scratch project is
+  made ready before the lock is taken, only the strip is copied into it under the lock (`m_sx_as_track`, a few kilobytes), and the text
+  is written after the lock is let go. A track's effects rack, a kit and a preset are written as before (no scratch project).
+  `fx_rack_text` itself is the three parts in a row, so the engine's other callers write the same text.
+- **C2, made necessary by this:** the scratch project's making (`m_project_init`) runs `m_dw_convert`, whose working lists were
+  statics (`g_dwt`, `g_ndwt`, `g_dwr`), shared by every thread that makes or reads a project (the audio thread's new project, a file
+  parsed before it is taken, and now this). They are one call's own now (`dw_ctx` on its stack); `g_dw_gone` is only written at the
+  end, for the checks. The race itself was not reproduced by a test.
+
+Tests: `tools/cmdtest.c`: return A with three effects and an LFO: its rack text made in three parts is byte for byte the text made
+in one (809 bytes). `routetest`'s bringing-over checks (233) pass with the new working lists. The time under the lock after the change
+is measured at 294's install (below, in the commit's report).
+
+## 295. Among the returns, nothing reads the hidden track's state (BETA-18-REVIEW B6, B7, B8, C7)
+
+- **B6:** with the hidden track's wheel on its MACROS, a return's held step and a knob were refused "Macros take no step locks":
+  `c_macs()` read `C.dev[C.trk]`. It now holds only while a track's steps are shown (`c_lo() < FD_NT`). The MAYBE part (knobs 1 and 2
+  sent to the hidden track's EVIL GENIUS or ARP step) is **not a fault**: `c_ev_own` and `c_mfx_front` (under `c_arp_front`) return
+  nothing while a return's steps are shown (`LO_STRIP()`, since 255).
+- **B7:** a return's button held 300 ms drew a track's popup ("2 SYNTH BASS" for return B): `track_pop(C.bank * 4 + i)`. Among the
+  returns a button is a return's: no track's popup is drawn (the return's view stays; the button's hold already gives the wheel its pan
+  and Volume its level, 263).
+- **B8:** a value held by a return's macro named the hidden track's macro: the refusal's "HELD BY" toast and words (`refused`,
+  `c_mac_said(C.trk, …)`), the knob's touch ("…, held by …") and the drawn card (name and the macro's bar from `P.t[g.track]`). Each
+  now asks whose macro holds it (`g_owner`, exported as `c_tgt_owner`) and reads that owner's names and values (`m_mm`).
+- **C7:** a return's held step on its TRIG page drew the hidden kit's LANES banner ("STEP 7 CHANCE", and with a matching pad its pad's
+  name); the banner asks the lane owner now as the voice already did (`c_lo() < FD_NT`).
+- **Same pattern searched:** `T()`, `C.trk`, `P.t[C.trk]` and `C.dev[C.trk]` in the Move's knob, held-step, refusal and drawing paths
+  that run among the returns: `c_macs` (B6), the track popup (B7), the three macro-name places (B8), the LANES banner (C7), the mapping
+  lights (C6, done in 293). The others found are already behind `LO_STRIP()` or `c_lo() < FD_NT`.
+
+Tests: `tests/lane295.txt`: track 1's wheel on its MACROS and its macro 1 named TONE SWEEP; among the returns return A's step 3 held and
+a knob: "Lock, …", nothing of macros, one lock; return B's button held: no "2", "SYNTH" drawn; return A's DELAY TIME mapped to return
+A's macro 1: its touch "held by macro 1", a turn "Macro 1 holds that value", nothing of Tone Sweep; a return's step held on its TRIG
+page: the banner "CHANCE", not "STEP 7 CHANCE". On the tree before: 8 failures. Now all pass.
+
+## 296. A copied clip's lanes play as they did, on the device they land on (BETA-18-REVIEW B9)
+
+B9: a clip copied to another track or return (`FC_CLIP_COPY`, `core/cmd.c`) carried each lock onto the same kind of device there
+(`r_lock_carry`, 261), but its lanes' play modes (`cl->lm[]`: STEP, HOLD, GLIDE) kept the source's device ids, so on the new owner they
+named nothing and the locks played as plain step locks: a recorded glide copied from return A to return B played as steps.
+
+- **The fix:** the copy carries its play modes by the same rule as its locks; one whose device is not there goes with its locks.
+  (A return copied whole, `m_sx_copy`, and a track copied whole already re-point theirs.)
+- **Same pattern searched:** every place a clip's locks are given other ids (`core/cmd.c` 1650 a track copied, `core/model.c` 1185 a
+  return copied: both re-point `lm[]` too; `core/store.c` 1561 and 1712, two readers of old files from before lanes existed, which
+  carry no play modes).
+
+Tests (`tools/cmdtest.c`): return B given a DELAY as return A has; two locks on return A's DELAY FEEDBACK and its lane set to GLIDE;
+the clip copied to return B's slot 3: two locks on B's own DELAY, its lane GLIDE, the play mode naming B's DELAY. Before: "its lane
+TRIG, … naming A'S DELAY".
+
+## 297. In the page, a return's state never outlives its view; a column's action goes to its own track (BETA-18-REVIEW B11, B12, C9, C11, C12)
+
+- **B11:** View > DEVICES and View > ROUTES set `showMaster = false` alone: return A's chosen step and device stayed, and the next knob
+  turned locked step 5 of the track's clip. They now leave a return as choosing a track leaves it (`select`), which also forgets a
+  return's chosen device (`seldev`).
+- **C9:** another clip of the same return chosen kept the first clip's chosen steps (`selectStrip` let them go only when the return
+  changed); now also when its clip changes.
+- **C11:** among the returns the SEQ card's row ("the columns show …") was swapped into the track's `ui.seqKind`, and a save while a return
+  was shown stored the return's row as the track's; after a reload the track's card showed it. The two rows are kept apart now: the
+  track's `ui.seqKind`, the returns' `ui.sxKind`, and every reader asks `seqKindOf()`.
+- **B12:** an action on the chosen track's own column went to the return shown: the column menu's PASTE OVER IT of a device, its SAVE AS
+  A RACK and the other rows that first choose their track (`if (t !== sel.t) select(…)`, six of them), and a browser drop on the track's
+  own column (`loadOn` decided by `t === sel.t` with a return shown). Each now chooses its track when a return is shown, and `loadOn`
+  takes its target as said: a track, or a return or the master (`sxT`). A double-click, Enter and LOAD ON load on what is shown
+  (`shownT()`); a drop on a track's column loads on that track. Its MAYBE (the pads' and layers' rectangles stale while a return is
+  drawn) cannot happen any more: a drop over the lane while a return is shown is the return's and never reads them.
+- **C12:** a browser item dropped on a return's or the master's column did nothing and said nothing (`dropTrack` gave -1 there). A
+  drop there now goes to that return (`dropStrip`, `browserDrop`): an AUDIO FX loads as its menu's LOAD does; anything else is refused in
+  its words ("RETURN B HOLDS EFFECTS ONLY: … IS NOT ONE."); the return is chosen to show it.
+- **Same pattern searched:** every `showMaster =` in `web/js/main.js` (four: `select`, `selectStrip`, View > DEVICES, View > ROUTES), every
+  `if (t !== sel.t) select(` (six, all changed), and every caller of `loadOn` (five).
+
+Tests (`fdSelfTest.strips()`, `?fresh&vol=0&selftest`): View > DEVICES with return A's step chosen: no return shown, no step, no device
+chosen; another clip of return A chosen: its steps let go; the SEQ row of the track kept at its own while a return's is shown and
+after; with return A shown, PASTE OVER IT of return A's copied DELAY on the track's column: on the track, return A unchanged; undo; an AUDIO
+FX dropped on return B's column: on return B, the track's effects unchanged; on the track's own column with return A shown: on the
+track, return A unchanged; an instrument dropped on return B's column: refused "HOLDS EFFECTS ONLY"; the track's clips unchanged
+throughout. Before: all seven of these rows failed. All passing (with `bigBtn` as in 277).
+
+## 298. A return's modulator saved as a preset is the return's (BETA-18-REVIEW B13)
+
+B13: a modulator's SAVE AS A PRESET (its slot's right-click, and the modulator dragged to the browser) called `savePresetAsk(96 + i)`,
+which builds the preset from `model.tracks[sel.t]`: with a return shown, the hidden track's modulator, or "THERE IS NOTHING THERE TO SAVE".
+
+- **The fix:** with a return or the master shown, its own modulator is saved (`stripModPresetAsk`): the track's own preset code
+  (`presetOf`) on the return's device, named and kept as a return's effect is (`stripKeepAsk`, shared with `stripPresetAsk`).
+- **Same pattern searched:** the other places that save a device of the page as yours (`savePresetAsk` with an effect or the
+  instrument, `stripPresetAsk`, `saveKitAsk`, `saveFxRackAsk`): an effect of a return goes by `stripPresetAsk` already (264), racks by
+  their own (281, 283).
+
+Tests (`fdSelfTest.strips()`): return A shown, its first modulator saved as "ST MOD" by `savePresetAsk(96)`: the preset is of that
+modulator's kind and type, and the track behind holds no such first modulator. Before: "THERE IS NOTHING THERE TO SAVE." Passing.
+
+## 299. A page's copy follows a return's maps, mix and modulator values (BETA-18-REVIEW B10, C1)
+
+- **B10:** a page keeps its copy of the project by the engine's deltas (`applyDelta`, `web/js/model.js`). The head's writer
+  (`write_head`, `core/store.c`) writes some keys only while they hold something: a strip's clips and chosen clip (`sclips`, `ssel`, done
+  in review 10), a strip's macros and mappings (`smm`), the returns' mix away from unity (`strips`) and the project's colour (`col`). A key
+  that went away from the head stayed in the copy: a return's macro mapping taken away still showed, and `setPar` refused its knob ("MACRO
+  1 HOLDS TIME") until a full snapshot. Every such key (`HEAD_IF_SET`) is now dropped when a head comes without it.
+- **C1:** a return's or the master's modulator's value, as a page sends it (on the chosen track's address, its device number 64 +
+  8 s + slot: `modDv`), marked only that track changed (`touch_track`), so a page's copy kept the old value until something touched the
+  head. It marks the project now, as a return's effect's and mix's values do (`core/cmd.c`, `FC_PARAM_SET`).
+- **Same pattern searched:** every key `write_head` writes under a condition (the five above; `scenes` is always written), and every
+  device-number family of the strips in that `touch_project` test (DELAY to MASTER, the returns' buses, their further places, their mix,
+  and now their modulators).
+
+Tests (`web/test.mjs`): a copy kept by deltas alone, compared with the project after each of: return A's macro mapped, its mapping taken
+away, return A muted, unmuted, an LFO added on it, its first value set as a page sends it (the value checked to have changed). Before the
+page's change: "its mapping taken away (smm)"; with the page's change on the engine before C1's: "its first value set, as a page sends it".
+Both pass now.
+
+## 300. The page's self-test refuses to run without ?fresh (BETA-18-REVIEW C14)
+
+C14: `fdSelfTest.strips()` without `?fresh` saved, replaced and deleted an effects rack named "ST FX" in the owner's library and edited the
+project; the other self-tests change the project as they go too (they send commands: `shots` and `fxshots` among them).
+
+- **The fix (the design session's second choice, at the one place every self-test shares):** in a page opened without `?fresh`,
+  every function of `window.fdSelfTest` refuses before it touches anything: "THE SELF-TEST CHANGES THE PROJECT AND YOUR LIBRARY: OPEN THE
+  PAGE WITH ?fresh TO RUN IT. NOTHING WAS CHANGED." (said, and returned as `refused`). With `?fresh` nothing of them is kept, as before.
+
+Tests: the page opened with `?vol=0&selftest` (no `?fresh`): `strips()` returns the refusal, `pass` false, and the browser's storage is
+the same before and after; with `?fresh` the self-tests run as before (`strips()` all passing, with `bigBtn` as in 277).
+
+## 301. On the Move a return's effect change is one step of undo; 289's words and lights (E1)
+
+E1 (found at 284, not in the review; the design session: fix it, before the rest): on the Move a return's or the master's effect put
+in, replaced, moved, switched or taken out kept no step of undo, so the next Undo undid the track's last step instead ("UNDO EFFECT",
+and track 2's CRUSH went while return A stayed REVERB). The engine keeps a strip's step only when the command is not sent continuing
+(`FC_STRIP_FX`: the page groups one gesture's edits of a return so, review 6), and the Move's `cmd()` sends every change continuing.
+
+- **The fix, on the Move's side** (the engine's rule stays, the page's grouping relies on it): a return's effect change goes by
+  `sx_fx`, which asks for its own step ("EFFECT", "EFFECT ORDER" for a move: the track's words), at all eight places in `core/ctl.c`
+  (put in from the + or the kinds list, REPLACE, TURN OFF and Mute + a press, REMOVE and Delete + a press, a move). A mute stays no
+  step, as a track's (the mixer's). A pasted effect was already one (`PRESET_LOAD`: "UNDO PRESET").
+- **289's corrections (the design session's):** the master's S1 twice says "The master has no solo" (MASTER / NO SOLO) and its S2
+  "The master has no arm" (MASTER / NO ARM); a return's stay "Return A has no solo", "Return A has no arm"; the master's S1 keeps "NO MUTE
+  ON THE MASTER. It is what is heard". The lights in Session Mode among the returns are now the second bank's: S1 under return A and B
+  as a track's mute light (blue, dark red while muted), the master's S1 and every S2 dark. Before, they were tracks 1 to 3's.
+- **Same pattern searched:** every `cmd(FC_STRIP_FX` in `core/ctl.c` (ten: eight changed, two are mutes), and the Move's other changes of a
+  return that go by `cmd()`: its modulators (`FC_MOD` keeps its own step), its clips (the track's clip commands keep theirs).
+
+Tests: `tests/sxundo301.txt`: track 2 given a CRUSH; return A's DELAY replaced by REVERB, Undo: "UNDO EFFECT", DELAY again and the
+track's CRUSH still there; TURN OFF, Undo; Delete + a press (REMOVED), Undo: back; the next Undo is the track's (its CRUSH goes);
+return A's DELAY pasted on return B, Undo: B as it was. Before: 10 failures. `tests/sess289.txt`: the master's no arm and no solo, and
+the step lights (S1 under return A 003CFF; the master's S1 and the S2 under A and the master dark).
+
+## 302. C3 is not a fault; C10 not reproduced (BETA-18-REVIEW C3, C10)
+
+- **C3 (MAYBE):** a device from outside on a return's first place in an old project "now also passes its input". The design session's
+  test: does any outside device honour `wet_only`? None does. The repository's outside devices (`devices/modal`, `devices/ping`,
+  `devices/wobble`; `devices/prebuilt` is empty) never read it, and the host mixes nothing for them (`core/fx.c`: `wet_only` is read inside
+  the engine's own effects only). The Move holds none (no `.so` in the module's folder or `/data/UserData/feverdream`). So such a device
+  always passed its input on a return, before 233 and after: an old project sounds the same. Nothing changed.
+- **C10 (MAYBE):** "PART OF THE SCREEN COULD NOT BE DRAWN" when the lane owner changes with MODULATORS open. Not reproduced: with the
+  side bar's MODULATORS open, ten switches between a track with a modulator, return A, return B and a track without one, a frame drawn
+  after each, no frame faulted. The check stays in the self-test as a guard (`out.modsFrame`).
+
+## 303. Among the returns the chain mark survives an undo and a delete; Copy arms on a return's page (BETA-18-REVIEW C5, C13)
+
+- **C5 (MAYBE, reproduced):** inside a return's modulator's pages, Undo took the modulator away and left the mark on its gone box with
+  the pages open (`C.sxin` 2): the wheel then ran the effect branch of `sx_turn` with a place of 9 or more (`C.sxpg` is [3][4]: a write
+  past its row), and nothing it did was said; the wheel's press did nothing either. `chain_fix`, run before every event, repaired the
+  tracks' marks only. It now repairs the returns' and the master's the same way: a box gone (a modulator or an effect an undo took away)
+  puts the mark on the last box of all for a modulator, else the box before MIX, out of its pages, as a track's.
+- **C13 (a):** a return's modulator taken out with Delete + a press put the mark on MACROS: the mark's place was looked up after the
+  modulator was gone (`c_sx_pos_of` of a box no longer there). The place is taken first now; the mark stays there, on the neighbour that
+  takes it (the next modulator, or the +).
+- **C13 (c):** Copy let go after copying a step armed "the next step pastes once" only in Note Mode; on a return's page in Session Mode
+  (its steps are its clip's, 236) it never armed. It arms there too now.
+- **C13 (b)** (the FM-1's steps among the returns) is reproduced and waits on the design session's answer: with the Move among the
+  returns the FM-1's STEPS view draws the track's clip while its white keys reach the return's (white key 5 put step 5 on return A).
+- **Same pattern searched:** the Move's other places that set a strip's mark after a change (`C.sxsel[s] =`): an effect taken out (the
+  options list and Delete + a press) takes its place before the change already; an effect or modulator put in sets the mark on the new one.
+
+Tests: `tests/sxfix303.txt`: C5: return A's LFO added, its pages entered, Undo; the wheel says "Mix, 4 of 4" and its press "Mix: …";
+C13 (a): two LFOs, the second taken out with Delete + a press: a press then opens the modulators' list (the +), not MACROS; C13 (c):
+Session Mode, the mixer's RETURN A page, step 2 copied, Copy let go, step 9 pressed: "Step 9 pasted". On the tree before: 9 failures.
+
+## 304. The EDIT menu acts on what is shown (BETA-18-REVIEW-2 R1)
+
+R1 (CHECKED): with a return shown, the page's EDIT menu read the chosen track (`sel.t`, `sel.c`) in most of its rows. EMPTY THE CLIP
+emptied the hidden track's clip ("EMPTIED CLIP 4 OF BASS"), DUPLICATE THE CLIP copied it, COPY THE CLIP then PASTE INTO THIS SLOT was
+refused ("A CLIP OF A TRACK HOLDS NOTES"), SAVE AS A PRESET with a return's effect chosen saved the hidden track's instrument ("SUB
+PRESET"), SAVE AS A RACK saved the track's ("SUB RACK"). Audit 287's search had covered the key handler only.
+
+- **The shared cause:** the page had one answer for "which owner is shown" (`shownT`, 297), but none for its chosen clip, so each row
+  read `sel.c` and most read `sel.t`. There is one now, `shownC()`, next to `shownT()`. `copyChosen` and `pasteChosen` (Cmd+C, Cmd+V)
+  use the pair instead of their own inline copy of it. `editMenu` takes `t = shownT(), c = shownC()` once, and every row acts on them.
+- **Rows a return cannot do are not listed** (the design session's answer): KIND OF TRACK, BAKE TO STEPS, SAVE THE KIT. SAVE EFFECTS AS
+  A RACK is not listed either: on a return, SAVE AS A RACK already saves its effects rack, as the return's bar menu (283) does, so a
+  second row would do the same thing (builder's choice, open for the design session).
+- **The rows that act on what is shown, by the functions every other caller uses:** NAME THE CLIP (`nameClip` names a return's clip by
+  its own rename, as the slot menu did; the slot menu's RENAME now calls `nameClip`), COPY THE CLIP, PASTE INTO THIS SLOT, DUPLICATE THE
+  CLIP (into the return's next empty slot, which is then chosen), COPY THE TRACK (`copyTrack` refuses the master in 287's words, wherever
+  it is asked from), COPY THE DEVICE, PASTE, SAVE AS A PRESET (`savePresetAsk` saves the return's chosen effect, or says "CHOOSE ONE OF
+  RETURN A'S EFFECTS FIRST. ITS MIX IS NOT SAVED BY ITSELF."), SAVE AS A RACK (`saveKitAsk`: a return's effects rack; asked for a kit, it
+  says "RETURN A HOLDS EFFECTS ONLY: IT HAS NO KIT TO SAVE."), LOAD A RACK (`rackMenu`, effects racks), EMPTY THE CLIP and DOUBLE THE
+  CLIP (said with the owner's name: "EMPTIED CLIP 1 OF RETURN A"). The tips name the return, never the hidden track.
+- **Same pattern searched** (`pick:` rows in `web/js/main.js` that read `sel.t`/`sel.c`): 2594-2615 (a track's device menu), 9043-9045,
+  9184-9186, 9804, 9818 (a track's instrument panels) and 13771 (a clip's DIRECTION in the track's own clip editor) are drawn only while
+  the track is shown. 3185-3188 and 14935 (VIEW rows) go back to the track on purpose. 3770-3771 (`trackMenu`) choose the track before
+  they act. 1126, 1143 (mapping rows) go through `send1`, which turns them into the return's (248). One more hit, fixed here: the Move's
+  kits in the browser (4656) had LOAD ON + the hidden track's name, and loaded there; the row is now `LOAD ON` + `loName()` by
+  `loadOn(row, shownT())`, as every other LOAD ON row, so a return shown refuses it in the Move's words.
+
+Tests: `fdSelfTest.edit304()` (page, `?fresh&vol=0&selftest`): track 2 holds two notes; on the track, KIND OF TRACK, BAKE TO STEPS and SAVE
+THE KIT are listed; return A shown with a lock on step 3: none of the three is listed; DUPLICATE THE CLIP puts the locks in return A's next
+slot; COPY THE CLIP remembers return A's clip; PASTE INTO THIS SLOT on return A's slot 6 puts them there; DOUBLE THE CLIP doubles its length;
+EMPTY THE CLIP empties return A's clip 1; SAVE AS A PRESET with return A's effect chosen asks a name for a DELAY PRESET; NAME THE CLIP names a
+return's clip; SAVE AS A RACK asks for an EFFECTS RACK; the track's clip stays as it was throughout. On the tree before: 8 checks failed
+(noHiddenRows, dupOnReturn, copied, emptied, doubled, presetIsReturns "SUB PRESET", nameIsReturns, rackIsFx "SUB RACK"). The test was then
+changed to paste into another slot (a clip pasted onto its own slot is no change, by the engine's rule); it was not run again on the tree
+before. After: all pass. `fdSelfTest.strips()`: only `bigBtn` false (the 1400x1200 preview, as before).
+Not verified by a test: the Move's kits' LOAD ON row (no Move library in the page's own server).
+
+## 305. A kit in the browser is not tried with a return shown (BETA-18-REVIEW-2 R2)
+
+R2 (READ, reproduced): with return A shown and PREVIEW on, one click on a kit in the browser put it on the hidden kit track to be heard
+("HEARING YOUR KIT TESTKIT ON KIT."): `kitPut` replaced that track's pads. A drag of return A's fader in its column then ended the trial
+as kept ("KIT TESTKIT KEPT ON KIT: IT WAS CHANGED"), since the return's MIX value is sent on the chosen track's address (dv 52 + s).
+
+- **The shared cause:** the kit trial asked `sel.t`, not what is shown. `kitTryOn` now takes `shownT()`, and a return or the master shown
+  is said as any track that is not a kit track: "TESTKIT: CHOOSE A KIT TRACK TO HEAR IT THERE. DOUBLE-CLICK OR DRAG TO LOAD IT." (the
+  design session's answer). `kitTryWatch` ends a trial when what is shown is no longer its track, so showing a return gives the kit track
+  its own pads back ("KIT HAS ITS OWN PADS AGAIN.").
+- **A return's knob is not the kit track's:** `send1`'s "changed, so kept" rule leaves out a value of a return's or the master's device
+  (`sxDv`), the one way such a value reaches the chosen track's address.
+- **Same pattern searched** (the browser's code, 4480-5240, reads of `sel.t`): two tips named the hidden track with a return shown and are
+  fixed. A kit's row says "A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it".
+  SAMPLER's says "the chosen track". 4572-4574, 4714-4719, 4772 and 4825 serve a load onto a track named by the caller (`loadOn`'s
+  t >= 0). 4995-5003 is `browserDrop`'s track half. 5015 is `dropTrack`: `dropStrip` is asked first. 5193, 5194 and 5217 are colours (T8).
+  `u_newest_is("LOAD KIT", t)` in the engine (`cmd.c` KIT_TRY_BACK) compares a step's `t` with a track's: left for T6, where it belongs.
+
+Tests: `fdSelfTest.kit305()` (page, `?fresh&vol=0&selftest`): a kit made from the kit track's own kit; with return A shown a click hears
+nothing and is refused in the words above, and the kit track's devices are as they were; on the kit track it is heard; return A's fader
+moved leaves it heard; return A shown ends it, the track as it was. On the tree before: `noTrialOnReturn`, `saidNotKit`, `faderNotKept`
+failed. After: all pass; `fdSelfTest.edit304()` passes; `fdSelfTest.strips()` only `bigBtn` (the preview's size).
+
+## 306. A step chosen on a return locks only the return's values (BETA-18-REVIEW-2 R3)
+
+R3 (READ on the page, reproduced): with return A shown and its step 4 chosen, the chosen track's level, pan or send moved in its column
+(`w_set` of the track's mixer, dv 3) was written as a lock into the hidden track's clip at step 4: the lock context (`cmds.js` `X.lock`) held
+the chosen track's clip and the step chosen on the return, and `w_set` locked the mixer whenever `x.sel.t === t`.
+
+- **The shared cause:** the lock context named a clip and a step, not whose they are. It names its owner now, the lane owner: `send1`
+  hands `{ t: loT(), c: loC(), step }` (the return's clip while a return's steps are shown, the track's otherwise), and `w_set` and
+  `w_unlock` make a lock only on that owner's own values (`L.t === t`). A return's own values never reach this rule: `send1` sends them
+  as the return's lock (`w_slock`, 244) before it. A caller that names no owner (the tools' `{ c: 0, step: -1 }`) keeps the old rule.
+- **What changed besides:** a sound or effect value (`LOCKABLE`) sent for a track other than the lane owner while a step is chosen is set,
+  no longer locked into that track's clip at the chosen step (before, the mixer alone was held to the chosen track).
+- **Same pattern searched:** the page's other senders of locks. `unlockPar` (735) sends `w_unlock` for a track's value; with a return's
+  steps shown its value goes by `w_sunlock` first, and a track's value is now refused by `w_unlock` (it was the hidden track's step).
+  `w_lockput`, `w_lockdel` and `w_lockcarry` name their clip outright (lanes, pastes). The Move: `enc_turned` locks by the lane owner
+  already (258); not changed.
+
+Tests: `fdSelfTest.lock306()` (page, `?fresh&vol=0&selftest`): return A shown, its step 4 chosen; the track's level, pan and send A sent as its
+column sends them: the track's clip has no new lock, return A's clip none either, the track's level is the value sent; then on the track its
+own step 4 chosen, its level is locked there as before.
+On the tree before: `trackNotLocked` and `levelSet` failed (the level was locked at the track's step 4 instead of set). The test's first
+form chose the step before a frame was drawn (`SQS` follows a frame) and is corrected. After: all pass; `edit304`, `kit305` pass;
+`strips()` only `bigBtn`.
+
+## 307. A scene row deleted stops its return's clip at once, the transport running (BETA-18-REVIEW-2 R4)
+
+R4 (CHECKED, reproduced with the transport running): `row_take` (`core/cmd.c`, DELETE of a scene row) stopped a return's clip of that
+row by `q_slaunch(t, -1, LAT_ONCE)` and then set `queued = -1`. With the transport running `q_launch_at` only queues the stop
+(`queued = -2`), and the second half cancelled it: `Q.sx[t].clip` stayed on the row's number and played the clip that moved up into it.
+The 292 tests ran with the transport stopped, where the stop is immediate.
+
+- **The shared cause:** a track and a strip each had their own stop in `row_take`, and only the track's stopped outright. One function now
+  stops a play head of the deleted row, a track's or a strip's (`row_stop(h, k)`, by the lane owner's address h). It uses one stop that
+  takes effect at once in `core/seq.c` (`q_stop_now`: nothing left waiting; a track's notes end, a strip's holds and locks let go). A clip
+  of the row that plays stops at once. A clip of the row only waiting to start waits no more, and the clip of another row that plays goes
+  on.
+- **What changed for tracks:** before, a track whose clip of the deleted row was only waiting to start was stopped outright, its playing
+  clip of another row too. It now goes on playing that clip, as a return does (the review's second case, for both).
+- **Same pattern searched** (`q_slaunch(…, -1, LAT_ONCE)` and `q_launch(t, -1, 1)` followed by a change of `queued`, in `core/cmd.c`): none
+  other. `row_swap_in` (an undo of a row's insert or delete) queues a stop at the current tick for a slot left empty and leaves it
+  queued: the next block stops it, transport running or not. `FC_STOP_ALL` and `FC_SCENE` queue as intended.
+
+Tests: `tools/seqtest.c` `test_row_delete` (the transport runs, 0.5 s and 2.5 s of blocks): return A plays its clip in row 3, row 3 deleted:
+after 2.5 s return A plays no clip; return A and track 1 each play row 1 with row 3 waiting for the next bar, row 3 deleted: both still play
+row 1, nothing waits, and after 2.5 s both still play row 1.
+On the tree before: both failed ("after 2.5 s return A plays clip 3"; "track 1 plays 0": stopped). After: all pass. Not tested on the
+unit by its buttons (the test hook has no scene-row delete in a script yet); the engine is the same there.
+
+## 308. A track's change of kind leaves the returns' and the project's steps of undo (BETA-18-REVIEW-2 R5)
+
+R5 (CHECKED, reproduced): `u_track_devices_gone` (`core/model.c`) voided every step whose `t` was the track's and whose kind was below 0
+(but -5). A return's steps keep the strip's number in `t` (-12 its clip, -13 its effects, -14 it whole) and the project's keep 0 (-7 the
+tempo, -8 LAUNCH AT, -9 a scene row). So track 1's change of kind, or a rack loaded on it, voided return A's steps and every tempo, LAUNCH
+AT and scene-row step. Track 2's voided return B's, track 3's the master's.
+
+- **The shared cause:** the rule asked "below 0", not "of this track's devices". One function says which steps are a track's devices'
+  (`u_of_devices`: its chain -1, a pad -2, pads swapped -4, a place's sound -6), and only those are voided. Kept now besides the strips'
+  and the project's: the track's timeline (-10) and its mixer's values (-11), which a change of kind leaves in place, as it leaves its
+  clips.
+- **Same pattern searched** (`U[…].t == t` in `core/model.c`): `u_newest_is` (by the step's name, used by a kit's trial: T6),
+  `u_last_place` (-2 and -6 only), `u_rename` (a clip's number, never below 0). `u_swap`'s `u_was_chain` lists the kinds that are not a
+  track's chain one by one; it names no track and is left.
+
+Tests: `tools/cmdtest.c`: return A's lock on step 3, the tempo 133, LAUNCH AT the next beat, a scene row put in, then track 1 made a kit; five
+undos: the kind, the row, LAUNCH AT, the tempo and return A's lock each come back.
+On the tree before (the old rule put back in `u_of_devices` for the run): it failed, "the row LEFT, LAUNCH AT LEFT, the tempo LEFT (133.0),
+return A's lock LEFT ON". After: it passes, and the earlier kind tests (a track's devices' steps do nothing after its kind changes) pass.
+The test's first form counted one undo short (the note put in is a step of its own) and is corrected.
+
+## 309. A preset dragged onto the shown return's lane goes into its chosen effect (BETA-18-REVIEW-2 R6)
+
+R6 (CHECKED, NEW at 297, reproduced): `browserDrop` calls `selectStrip(s)` before `loadOn`, and `selectStrip` cleared the chosen
+effect (`seldev = ""`) and the lane's place (`scrollX = 0`) even when s was the return already shown. `loadPresetStrip` then never
+found the chosen effect: a DELAY preset dropped on return A's lane, with its DELAY chosen, was added as a second DELAY ("ONTO THE END
+OF RETURN A"); with four effects it was refused with advice a drag cannot follow, and the lane jumped to its start.
+
+- **The shared cause:** `selectStrip` treated choosing the return shown as choosing another one. It now clears the chosen effect and the
+  lane's place only when another return is chosen, or a return after a track, as `select` keeps a track's chosen device when the same
+  track is chosen again. Its chosen steps are let go as before (another clip of the same return lets them go too, 297).
+- **Same pattern searched** (callers of `selectStrip` in `web/js/main.js` that act on the chosen effect after it): `browserDrop` (the
+  fault), the column header and slot clicks (choosing the shown return again keeps its effect, as a track's header does), `clipMenu`,
+  the EDIT menu's DUPLICATE (304), VIEW > RETURNS AND MASTER (from a track: cleared as before). None needed the clearing.
+
+Tests: `fdSelfTest.drop309()` (page, `?fresh&vol=0&selftest`): return A shown, its DELAY chosen, the lane moved along; a DELAY preset of
+yours dropped on the lane: "LOADED YOUR PRESET MYDRAG INTO THE DELAY OF RETURN A.", no effect more, the DELAY still chosen, the lane where it
+was; return B chosen then: nothing chosen, its lane from its start. On the tree before: `intoChosen`, `noMore`, `keptChoice`, `keptPlace`
+failed ("ONTO THE END OF RETURN A"). After: all pass; `edit304`, `kit305`, `lock306` pass. `fdSelfTest.strips()`: only `bigBtn` in two
+runs; in one run before them its overall `pass` was false while no single check read false, and it did not come again (not found).
+The install (`make web`, `make package`, deploy) began while the check's last tools still ran, on the same sources; the check ended EXIT 0, and the next check (310) ran the tree with this change on a still tree.
+
+## 310. The Move's scene launch takes the returns' and the master's clips with the tracks' (BETA-18-REVIEW-2 S5, treated as an R)
+
+S5 (MAYBE, found by a test first, then treated as an R as the design session asked): the Move's scene launch (`scene_launch`,
+`core/ctl.c`; a track button in Session Mode) sent the track's launch to the eight tracks only. The engine's scene (`FC_SCENE`, the page's
+LAUNCH) launches the returns' and the master's clips of the row too, and stops those with no clip there (230). On the Move, a scene left
+them on whatever they played. The test showed it: scene 2, with no return or master clip in row 2, left them on clip 1 (`sxp=0/0/0`).
+
+- **The shared cause:** the Move's scene asked a track ("does it hold a clip here") where it should ask a lane owner. `scene_launch` now goes
+  over every lane owner, the eight tracks then the returns and the master (`FD_NT + s`), with the lane owner's own questions (`lo_has`,
+  and `lo_clip`, new beside `lo_playing`, which now asks it), sending each the track's launch on its address (275). A clip launched is
+  the chosen one, as a track's is.
+- **Same pattern searched** (`core/ctl.c`: loops `for (t = 0; t < FD_NT; t++)` that launch or stop clips): the stop mode's scene press,
+  four lines above, stopped only the tracks' clips of the row; it goes over every lane owner now. `FC_STOP_ALL` (a double click) already
+  takes the strips (230). Session Mode's columns among the returns launch by `session_pad` on the lane owner already (275).
+
+Tests: `tests/scene310.txt`: Session Mode, scene 2 then scene 1 launched by their track buttons, with no return or master clip in either
+row: `sxp=-1/-1/-1` after each (they stop, as the engine's scene stops them). On the tree before: both failed, `sxp=0/0/0` (left where
+they were). After: it passes; `tests/sess289.txt`, `tests/sxpad275.txt`, `tests/sxknob258.txt` pass. Not tested: the stop mode's scene
+press among the returns (by reading: it now takes the returns' playing clips of the row too).
+On the unit (PROJECT_2, test mode): Session Mode, scene 2 then scene 1 from the track buttons: `sxp` 0/2/0 before, -1/-1/-1 after scene 2, 0/0/0 after scene 1 (PROJECT_2's returns hold clips in row 1; return B's chosen clip there is now clip 1, was 3).
+
+## 311. A return's held step is said wherever its steps are shown (BETA-18-REVIEW-2 S1)
+
+S1 (READ, reproduced): 291 said a return's held step only among the returns in Note Mode and only at its chain's level. `ui_words`
+(`core/ui.c`) asked `c_sview()` and put the held step after the returns' MACROS, modulator, SEQ and effect pages, which return first while a
+return's page is entered (`C.sxin == 2`), exactly where a value gets locked. And the hold window in `core/ctl.c` spoke only in Note Mode, so
+on Session Mode's return page of the mixer a held step said nothing.
+
+- **The shared cause:** "are the steps a return's" was asked by the view (`c_sview()`, Note Mode among the returns) and not by the lane owner,
+  which already answers it everywhere the steps are a return's (`c_lo() >= FD_NT`: among the returns, a return's page of the mixer in
+  either mode, inside its chain or one of its pages). The held step's words now come first for the lane owner, before every page's own
+  words, as a track's held step is said over its page. The hold window speaks in Session Mode too when the lane owner is a return.
+- **Same pattern searched** (`core/ui.c` and `core/ctl.c`: `c_sview()` where steps are meant): `ui.c`'s other uses are its drawing among
+  the returns (the view, rightly). In `ctl.c` the step press, its lights and the clipboard already go by `c_lo()` (256, 260, 261).
+
+Tests: `tests/sxheld311.txt`: Session Mode, the mixer's page 6 (return A): step 2 held says "Step 2: EMPTY"; into its chain and its DELAY's
+page, step 2 put on and held says "Step 2: ON" (before: "Delay, MAIN, page 1 of 1", and nothing on the page). On the tree before: 2
+failures. After: it passes; `sxheld291`, `sxheld257`, `sxheld273`, `mixlock236` pass.
+
+## 312. Session Mode among the returns: Left and Right move among them (BETA-18-REVIEW-2 S3)
+
+S3 (READ, reproduced): in Session Mode with the returns and the master on the columns, Left and Right (`arrows`, `core/ctl.c`) moved the
+chosen track (`C.trk`) and said "Track 2, BASS" under a screen of returns: the hidden track changed and nothing shown moved.
+
+- **The shared cause:** the arrows asked the mode, not what the columns show. Where the columns show the returns and the master
+  (`c_cols_sx()`, 289: among the returns, or the mixer's second bank), Left and Right now move the chosen one of them (`C.strk`), said as
+  a return is when chosen ("Return B. Delay, Mix", `sx_page_say`), as Left and Right move and say the chosen track among the tracks. The
+  hidden track stays.
+- **Same pattern searched** (`core/ctl.c`: what moves `C.trk` in Session Mode): the track buttons there launch scenes (310); a pad under a
+  column goes by its lane owner (275); the fader's touch on the second bank chooses `C.strk` (289). No other.
+
+Tests: `tests/sess312.txt`: among the returns, Session Mode: Right says "Return B.", Right again "Master.", Left "Return B.", never "Track".
+On the tree before: 3 failures ("Track 2, BASS", "Track 3, LEAD"). After: it passes; `sess289`, `scene310` pass.
+
+## 313. A modulator's preset loads on a return as on a track (BETA-18-REVIEW-2 S2)
+
+S2 (READ, reproduced): 298 made a return's modulator saved as a preset the return's own, but the preset could not be loaded back on a
+return: `loadPresetStrip` (page) refused it ("RETURN A HOLDS EFFECTS ONLY: LFO IS NOT ONE"), and so did the engine (`FC_PRESET_LOAD` on a
+strip's address: "Its modulators are added from its own list"). A return has held modulators since 248.
+
+- **The shared cause:** the modulator branch of `FC_PRESET_LOAD` (`core/cmd.c`) was written on a track (`fd_track`), where every other
+  modulator change (`FC_MOD`) goes by `m_mm` and serves a track and a strip alike (248). It now goes by `m_mm` too, before the strip's
+  effect branch: into the slot named when it is that kind, else one more; refused at eight; one step of undo (a track's chain, a strip's
+  `-13`); its macros re-applied. In the page, the track's modulator branch of `loadPreset` became `loadModPreset(p, f, t)`, used by a
+  track and by `loadPresetStrip` alike, on the engine's address (`engT`): into the chosen modulator of the preset's kind, else one more
+  (the design session's answer), said as on a track ("LOADED YOUR PRESET S2P INTO MODULATOR 1 OF RETURN A.", "ADDED LFO TO RETURN A'S
+  MODULATORS WITH YOUR PRESET S2P.").
+- **The refusals name what a return really cannot hold:** "HOLDS EFFECTS ONLY" was untrue in five places (`loadPresetStrip`, `loadOn`
+  twice, `pasteChosen`, and 304's `saveKitAsk`); they say "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: … IS NEITHER." The engine says "A
+  return or the master holds effects and modulators only". The self-test's 297 row reads the new words.
+- **Same pattern searched** (`core/cmd.c` handlers on `fd_track` for what `fd_mm` holds: modulators, macros, mappings): `FC_MOD`, `FC_MAP`,
+  `FC_MACRO` already go by `m_mm`. No other.
+
+Tests: `fdSelfTest.smod313()` (page, `?fresh&vol=0&selftest`, the page's engine rebuilt): return A given an LFO, a preset made of it; with
+that LFO chosen the preset goes into it (no modulator more); with an ENVELOPE chosen it is added as one more LFO; one undo takes it away;
+the track behind keeps its modulators. On the tree before: `into`, `added`, `undone` failed ("RETURN A HOLDS EFFECTS ONLY: LFO IS NOT
+ONE."). After: all pass; `drop309`, `edit304` pass; `strips()` only `bigBtn` (its 297 drop row with the new words).
+
+## 314. No play head is moved past the last row (BETA-18-REVIEW-2 S4)
+
+S4 (MAYBE, reproduced with play heads set by hand on the unused clip 16): a row put in (`row_open`) moves every play head from that row on
+down one (`row_index`, `row_sindex`). One on the last row became 16: for a strip `core/seq.c` 605 then read `P.sclip[s][16]` unmasked, the
+next strip's clip 1 (past the array for the master); for a track, clip 16 is the timeline's first own clip. A clip waiting there the same.
+Whether a play head can be left on an unused clip 16 by the controls was not found; it is bounded whether or not.
+
+- **The shared cause:** the two row functions moved a play head with no bound. One function moves a play head and its wait, a track's or a
+  strip's (`row_head`): one moved past the last row stops (`q_stop_now`, 307), a wait there ends. An arrangement item's clip is moved only
+  if it is a session clip (an own clip, 16 and up, is no row's). `sx_start` reads the strip's clip through `QC`, which bounds it, as every
+  other read of a strip's clip in `core/seq.c` does.
+- **Same pattern searched** (`core/seq.c` and `core/cmd.c`: `P.sclip[…][…clip]` unmasked): `seq.c` 1314 is bounded already; `QC` and
+  `SXCL` mask. No other.
+
+Tests: `tools/cmdtest.c`: return A and track 1 left on clip 16, return B on clip 4 waiting for clip 16; a row put in under row 2: return A
+and track 1 stop, return B plays 5 and waits no more. On the tree before: "return A plays 16, track 1 plays 16, return B plays 4 and waits
+for 16". After: it passes.
+
+## 315. A return's clip kept for undo by its own commands keeps its mark (BETA-18-REVIEW-2 T1)
+
+T1 (MAYBE, reproduced): `core/cmd.c` kept a return's clip for undo directly (`u_push_sclip`) in six of the strip's own commands (a clip
+copied or deleted, named, edited, a lock, a step tool, a step's value) without the clip's mark (`g_markhs`), which only `mark` set. When such
+commands brought the clip back to the state last marked, the next marked edit found the mark equal and kept no step: it joined the step
+before, and one undo took both away. Shown: return A's step 1 locked and the clip marked; step 6's chance set to 50 and back to 100 by the
+strip's step command; step 3 locked; one undo left step 6's chance at 50 (B1's residue, as the review says).
+
+- **The shared cause:** two ways to keep a strip's clip, only one of them with its mark. One function keeps it now (`sx_keep`: the step, and
+  the mark set to the clip as kept, as `mark` sets it); the six direct pushes go by it. `mark` keeps its own.
+- **Same pattern searched** (`u_push_sclip` and `u_push` in `core/cmd.c`): `u_push` for a track's clip is only called from `mark` and the
+  Record pass, which sets its mark; the strips' whole-clip steps of a row (292) forget every mark afterwards (`marks_forget`).
+
+Tests: `tools/cmdtest.c` (the steps above). On the tree before: it failed ("step 6's chance 50 (was 100)"). After: it passes.
+
+## 316. The mapping view ends with the return's page it was opened on (BETA-18-REVIEW-2 T2)
+
+T2 (MAYBE, reproduced): the mapping view opened on a return's page of the mixer (293) stayed on (`C.mapv`) after the mixer was closed with
+Shift + step 12 (`case 11` toggles the mixer with no `view_reset`) or the wheel left the page: the next screen was the track's with a
+mapping view of the return's macro. Back ended it, since Back ends a mapping view before it closes the mixer.
+
+## 317. A step held on a return's page is let go when the page is left (BETA-18-REVIEW-2 T3)
+
+T3 (MAYBE, reproduced): a step held on a return's page of the mixer stayed held after the mixer was closed with Back (or Shift + step 12):
+it became the track's held step, and a pad then put its note on the track's step 2 (`bh` 1 note).
+
+- **The shared cause of T2 and T3:** what is bound to the lane owner (the mapping view, the steps held) was ended only by the paths that
+  call `view_reset` or `track_select`; the mixer's own close and its page change do not, and the lane owner changed under them. One
+  watcher (`lo_watch`, `core/ctl.c`), run before and after every event as 284's list target sweep is, ends both when the lane owner changes
+  with a return or the master one of the two, as `view_reset` ends them. A track to a track is left to its buttons, which end them already.
+- **Same pattern searched** (`core/ctl.c`: what changes the lane owner without `view_reset`): the mixer's toggle (Shift + step 12), its
+  close by Back, the wheel's page change, Session Mode's Left and Right among the returns (312), the fader's touch on the second bank
+  (289): all covered by the watcher, which asks the lane owner itself rather than each path.
+
+Tests: `tests/view316.txt`: Note Mode, the mixer's RETURN A page, MACRO MAP (`mapv=3`), Shift + step 12: `mixer=0`, `mapv=0`.
+`tests/held317.txt`: the mixer's RETURN A page, step 2 held, Back, a pad pressed, the step let go: the track's clip unchanged
+(`bh=0/0/16/1/0`). On the tree before: `view316` failed (`mapv=3` stayed), `held317` failed (`bh=1/0/16/1/0`). After: both pass; `map293`,
+`mixlock236`, `sxheld291`, `sxheld311`, `sess289`, `sess312`, `stale284`, `sxfix303`, `lane295` pass.
+On the unit (PROJECT_2, test mode): T3's steps by its buttons: after Back `mixer=0`; the pad left track 1's clip as it was (`bh=0/0/16/1/0` before and after the pad).
+
+## 318. What is shown changes with the choice, not a frame later (BETA-18-REVIEW-2 T4)
+
+T4 (MAYBE, reproduced): the page's `SQS` (whose steps and modulators the track's code reads: a return's while one is shown) was set once a
+frame, in `draw`. Between `select()` and the next frame it still named the return: a modulator preset dropped on a track's column with
+return A shown (`browserDrop` selects the track, then `loadPreset`) counted and chose return A's modulators. Shown: return A with eight
+LFOs, its first chosen; an LFO preset dropped on BASS, which has none, was said "LOADED YOUR PRESET T4P INTO MODULATOR 1 OF BASS." (it
+went in as one more, by the engine's own rule).
+
+- **The shared cause:** `SQS` follows `showMaster` and `strip`, which only `select` and `selectStrip` set: they set `SQS` too now, so it
+  changes with the choice. The frame's own line stays (it sets the same value).
+- **Same pattern searched** (writes of `showMaster` and `strip` in `web/js/main.js`): those two only.
+
+## 319. A track's steps pasted on a return are one note at its row (BETA-18-REVIEW-2 T5)
+
+T5 (MAYBE, reproduced): `pasteSteps` onto a return sent the track's notes as they were (`stepsPut`, `web/js/view.js`): BASS's step 1, four
+notes (36, 48, 52, 55), pasted on return A's step put four notes there. A return's step plays one hold whatever its notes (`ssched` takes the
+first), and its tools and the Move put one note at its one row, 60 (278).
+
+- **The shared cause:** `stepsPut` is the one function that turns copied steps into commands; on a return or the master (t below 0) it now
+  puts one note at the row, 60, with the first note's length and nudge (what a return's step has of a note), as the tools do.
+- **Same pattern searched** (`w_noteput` senders that may name a return): the clip tools (278, already one row), the lanes' draw (locks
+  only), MIDI in (288, writes nothing with a return shown). No other.
+
+## 320. An effects rack loaded where a kit is being heard keeps that kit (BETA-18-REVIEW-2 T6)
+
+T6 (MAYBE, reproduced): `KIT_HEAR_OK` let every `w_kitload` through as "the kit being heard put on", so an effects rack loaded on the kit
+track during a trial neither kept nor ended it. A later click on the kit, or Escape, then asked the engine to take the kit off; the engine
+refused it (its newest step is "LOAD RACK", not "LOAD KIT": `cmd.c` KIT_TRY_BACK) and the page still said "KIT HAS ITS OWN PADS AGAIN".
+
+- **The shared cause:** the trial's rule "a change keeps the kit" let an effects rack count as the trial's own load. `send1` now counts an
+  effects rack (`w_kitload` with its effects flag) as a change: the kit is kept, said as any change keeps it.
+- **Same pattern searched:** the other members of `KIT_HEAR_OK` (`w_kittryback`, mute, solo) change no pads or devices; `kitPut` is the
+  trial's only `w_kitload` without the flag. The engine's `u_newest_is("LOAD KIT", t)` compares a step's `t` with the kit track's: a
+  return's steps are named "LOAD RACK", so none is taken for the kit's.
+
+Tests: `fdSelfTest.t456()` (page, `?fresh&vol=0&selftest`): T4: return A with eight LFOs; an LFO preset dropped on BASS's column: "ADDED LFO TO
+BASS'S MODULATORS WITH YOUR PRESET T4P.", one modulator on BASS. T5: BASS's step 1 copied, pasted on an empty step of return A: one note
+there, at 60. T6: a kit heard on the kit track, then an effects rack loaded on it: the trial ends as kept. On the tree before: T4's words
+"INTO MODULATOR 1 OF BASS", T5 four notes (36, 48, 52, 55), T6 the trial still running: all three failed. After: all pass; `edit304`,
+`kit305`, `lock306`, `drop309`, `smod313` pass; `strips()` only `bigBtn`.
+
+## 321. A kit of yours is named by its kind everywhere (BETA-18-REVIEW-2 T7)
+
+T7 (READ, words, reproduced): an effects rack renamed in the browser chose "your kit" + its name, while its row's key is "your effects rack"
++ its name, so the renamed row was no longer the chosen one (kit racks the same, older: "your kit" for a row keyed "your rack"). FORGET
+listed an effects rack as "T7FY  RACK" and said "FORGOT YOUR KIT T7FY.".
+
+- **The shared cause:** each place named a kit of yours by its own test. One answer now (`kitWord`: EFFECTS RACK, RACK in the RACKS list or
+  for a kit with its effects, KIT; `kitRowKind` its row's kind): the browser's rows, the rename's words and the row it chooses after,
+  the kit's own menu (`keptMenu`), FORGET's rows and words.
+- **Same pattern searched** ("your kit", "your rack", "your effects rack" in `web/js/main.js`): the save paths (`saveKit`, `saveFxRack`) set
+  their row as their list keys it; left as they are.
+
+## 322. A thing carried over a return is marked there, in its colour (BETA-18-REVIEW-2 T8)
+
+T8 (READ, look, reproduced): a thing from the browser carried over a return's or the master's column drew no drop mark, and over the shown
+return's lane the mark and the tag took the hidden track's colour (`dropTrack` answers the chosen track for the lower part).
+
+- **The shared cause:** the mark asked `dropTrack`, while the drop itself asks `dropStrip` first (297). The mark asks `dropStrip` first
+  too: over a return's or the master's column, or the shown one's lane, the box and the tag are drawn in its colour (`SCOL`).
+
+## 323. The self-test refuses a page whose engine is the Move's or the desk host's (BETA-18-REVIEW-2 T9)
+
+T9 (MAYBE, reproduced by the guard's own logic): 300's guard asked only for `?fresh`; a page served by the Move or the desk host with
+`?fresh&selftest` would have sent every test's commands to that host's live project (`?fresh` keeps the browser's data apart, not the
+host's project).
+
+- **The fix:** the guard is asked when a test is called (the page knows its engine only once it has reached it): without `?fresh`, 300's
+  words; with an engine on the Move or the desk host, "THE SELF-TEST CHANGES THE PROJECT: THIS PAGE PLAYS THE MOVE'S PROJECT, WHICH ?fresh
+  DOES NOT KEEP APART. RUN IT IN A PAGE WITH ITS OWN ENGINE. NOTHING WAS CHANGED." (builder's words). An allowed call runs as before,
+  returning what the test returns.
+
+Tests: `fdSelfTest.t789()` (page, `?fresh&vol=0&selftest`): T7 an effects rack made of return A's effects, renamed: the chosen row is "your
+effects rack" + its new name; FORGET lists "T7FY  EFFECTS RACK" and says "FORGOT YOUR EFFECTS RACK T7FY."; T8 a thing carried over return
+A's column: the tag is drawn in return A's colour (its pixel read back); T9 with the page's engine set to the Move's for the call, `edit304`
+refuses in the words above. On the tree before: all three failed ("your kitT7FY", "T7FY  RACK", "FORGOT YOUR KIT T7FY.", no mark, no
+refusal). After: all pass (the T7 check's first form looked for the row in the list before the list was drawn again, and was corrected to
+the row's key); `edit304`, `kit305`, `lock306`, `drop309`, `smod313`, `t456` pass; `strips()` only `bigBtn`; a page without `?fresh` still
+refuses in 300's words. Not tested: a page served by the Move (by reading only, as the test sets the engine by hand).
+
+## 324. The stop mode's scene press launches a row that plays nothing (BETA-18-REVIEW-3 U1)
+
+U1 (CHECKED, new with 310): in Session Mode with the stop mode on, a track button asks whether any lane owner plays the
+scene's clip; if one does, the row's clips stop, else the scene is launched. It asked `lo_clip(lo) == sc`: whether the
+head is on that clip. Every head sits on its chosen clip once the transport runs, an empty one too: a return's and the
+master's from the start (`q_sx_home`), a track's that holds nothing in that row likewise. So in a project that never
+touched a return's clip, scene 1's button said "Scene 1 stops" and launched nothing (the returns and the empty tracks
+"played" row 1). Before 310 the tracks alone did the same in a project whose tracks were empty in row 1.
+
+- **The shared cause:** "plays the scene's clip" was asked as "its head is on it". One function answers it now
+  (`lo_plays(lo, c)`, `core/ctl.c`, beside `lo_clip` and `lo_has`): the head is on clip c and c holds something. The stop
+  mode's scene press asks it. `lo_clip` and `lo_playing` (Shift + Left/Right's "queued") are left as they were.
+- **Same pattern searched** (`core/ctl.c`, `core/leds.c`, `core/ui.c`, `core/fm1.c`: a head's clip compared with a row):
+  `c_scene_playing` (ctl.c, the tracks only, `Q.tr[t].clip == scene`): the scene lights, V3, next. Session Mode's pad
+  press (`pl->clip == sc` in the stop mode, the press and the release): a press on that column's slot, its own column's
+  head, left. `leds.c` 137-139 and 514, `ui.c` 1374: each asks the slot's content too already.
+
+Tests: `tests/stop324.txt`: a fresh project, a step on track 1's clip 1, Play, Session Mode, the stop mode on, track 1
+stopped by its pad (`pclip=-1`, `sxp=0/0/0`); scene 1's button: "Scene 1 queued" and track 1 plays clip 1. On the tree
+before: it failed ("Scene 1 stops", `pclip=-1`). After: it passes; `scene310`, `sxplay259`, `sess289`, `padmixer209`
+pass.
+On the unit (PROJECT_2, test mode; speech is off there, so the words were not checked): Play, Session Mode, the stop mode on, scene 1's
+button: `sxp` 0/0/0 to -1/-1/-1 (the returns' clips of row 1 hold locks: they stop); pressed again, nothing of row 1 playing: 0/0/0 (launched).
+
+## 325. A return's effect chosen by its title is the one its rows act on (BETA-18-REVIEW-3 U3)
+
+U3 (CHECKED, new with 304): EDIT > SAVE AS A PRESET with a return or the master shown tested `seldev.startsWith("sfx:")`, while the key
+the page makes for a return's effect is `"sfx" + s + ":" + i` (its title bar's click, `drawStrip`; a move, `stripMove`), e.g. `sfx0:0`.
+It always said "CHOOSE ONE OF RETURN A'S EFFECTS FIRST…". The tests hid it: `edit304` and `drop309` set `seldev = "sfx:0"` by hand, a
+key the page never makes.
+
+- **The shared cause:** four places each read the key in their own way (2266 with the wrong prefix; 2340, 2647 and the Delete rule by
+  `startsWith("sfx")` and the number after the colon, never asking whose effect it is). One function answers "the shown return's chosen
+  effect, or -1" now (`shownFx`, beside `selectStrip`): a key `sfx<s>:<i>` of the shown return or the master with an effect in that
+  place. SAVE AS A PRESET, `loadPresetStrip`, `copyDevice` and Delete ask it, as a track's rows ask `chosenEffect`.
+- **Same pattern searched** (`seldev` and `key` read by `split`/`slice` in `web/js/main.js`): `chosenEffect` and `chosenMfx` (a track's,
+  left); `deviceMenu` (2574, its key comes from the title bar's right-click, which makes it); `bigFx`/`bigDev` (parse `s` and `i` and ask
+  `strip === s`). The self-tests: `edit304`, `drop309` and two rows of `strips()` set `"sfx:0"` by hand; they choose by the title bar
+  now (`stFxHead`, a click through the page's pointer handlers); `strips()`'s `deviceMenu("sfx:0")` takes the page's key.
+
+## 326. Delete among the returns goes by what was last pressed, as on a track (BETA-18-REVIEW-3 U2)
+
+U2 (CHECKED, new with 309): RETURN A shown, DELAY's title clicked, then one of return A's slots, then Delete: DELAY was taken out. The
+return's effect rule came before every other Delete rule and never asked what was last pressed; since 309 a slot click of the shown
+return keeps its chosen effect. The track's slot rule (`gridFocus && focusKind === "clip" && !sxOn`) left a return's clip with no
+Delete at all.
+
+- **The shared cause:** the track's Delete asks what was last pressed (the slots: `gridFocus`, set by every press); the return's did
+  not. The slots' rule now holds for both: a return's or the master's chosen clip is deleted (`deleteClip` on its address, as its slot
+  menu's DELETE does). The effect's rule sits beside the track's device rule, after the slots' and the steps' rules, and asks `shownFx`
+  (325). The design session's answer: as a track.
+- **Same pattern searched** (the Delete rules of the key handler): the arrangement's point and item, the chosen note (`!sxOn`), the chosen
+  steps (`stepsOn`, a return's own), the track's device: each asks its own focus; no other rule comes before what was last pressed.
+
+Tests: `fdSelfTest.u23()` (page, `?fresh&vol=0&selftest`): return A's chosen clip given a lock; DELAY chosen by a click on its title
+bar (`sfx0:0`); SAVE AS A PRESET opens "DELAY PRESET"; a click on return A's chosen slot, then Delete: "CLIP 1 OF RETURN A DELETED.",
+DELAY stays; a click on DELAY's title, then Delete: "DELAY TAKEN OUT OF RETURN A.". On the tree before: SAVE AS A PRESET said "CHOOSE ONE
+OF RETURN A'S EFFECTS FIRST…" and the slot's Delete took DELAY out (the clip stayed). After: all pass; `edit304`, `drop309`, `kit305`,
+`lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false (as before, the narrow preview).
+On the unit: installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `shownFx`. Not checked there: the
+page's clicks against the Move's engine (the self-test refuses a page whose engine is the Move's, 323).
+
+## 327. A scene row put in or taken out leaves a track's own timeline clip playing (BETA-18-REVIEW-3 U4)
+
+U4 (CHECKED, new with 314): `row_head` moved a play head and its wait if their clip was at or below the row, `p->clip >= from`. A track
+playing one of its own clips (16 and up, the timeline's: an arrangement item made its own) qualified: a row put in made it 17, past the
+last row, and `q_stop_now` cut it; a row taken out made it 15, a session clip, played from the middle until the next item began. A waiting
+own clip was set to -1 the same way. `row_index` had the right guard for the arrangement's items (`< FD_NC`); the head and the wait had not.
+
+- **The shared cause:** "is this a session clip of that row or below" was asked in one place and not in the next. One function answers it
+  (`row_moves(c, from)`, `core/cmd.c`): a clip at or below the row and below `FD_NC`. `row_head` (the play head and the wait),
+  `row_index` (the items and the chosen clip) and `row_sindex` (a strip's chosen clip) ask it.
+- **Same pattern searched** (`core/cmd.c`, `core/seq.c`: a play head's or an item's clip compared with a row or moved by one): `row_stop`,
+  `row_swap_in` and `row_holds` compare with one row below 16 (an own clip never equals it); `seq.c` moves no clip by rows. No other.
+
+Tests: `tools/seqtest.c` `test_row_own`: track 2's clip 1 laid on the timeline and made its own, the arrangement playing (track 2 on own
+clip 17); scene 1 deleted: it plays 17, and 0.5 s on still; again, a scene put in under scene 1: the same; an own clip waiting (set by
+hand: the arrangement never makes one wait), a scene deleted: it still waits. On the tree before: it failed ("scene 1 deleted: plays 16";
+"a scene put in: plays 0", stopped; the wait dropped). After: it passes; `cmdtest`'s 314 row (a session clip on the last row stops) passes.
+On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: the Move's controls make no own clip (the timeline is
+the page's), so the case is the engine's alone, run by seqtest.
+
+## 328. The FM-1's STEPS among the returns show and edit the return's clip (BETA-18-REVIEW-3 U5; BETA-18-REVIEW C13 b)
+
+C13 (b), the first review's last open item (reproduced by builder 6): with the Move among the returns, the FM-1's STEPS drew the chosen
+track's clip, its knobs edited the track's steps, while a white key (the Move's step button, `move_note`) put a step on the return's clip.
+The design session's answer (a): it shows and edits the return's clip exactly as the Move's steps do; LENGTH and MICRO work; only pitch and
+velocity are dark and refused in the Move's words.
+
+- **The shared cause:** `core/fm1.c` asked the chosen track (`C.trk`, `c_trk_clip()`, `P.t[t].clip_sel`) where the Move's steps ask the
+  lane owner (`c_lo()`, `c_clip()`, `c_lo_sel()`). Every steps site asks the lane owner now, and never indexes `P.t` with `FD_NT + s`:
+  - the 13 reads of `c_trk_clip()` (the lanes' text and turn, `step_fill`, `chord_turn`, `step_turn` twice, the page by B11 + B1-B8,
+    SWING's `swing_at`, its turn and its drawing, `draw_steps`, `draw_stepview`, the keys' lights): `c_clip()`; `c_trk_clip()` is read
+    nowhere in the file now;
+  - the commands (`FC_NOTE_PUT`, `FC_NOTE_EDIT`, `FC_TRIG_SET`, `FC_PARAM_UNLOCK` by B11 with a step held, `FC_FN` for SWING): on the lane
+    owner's address and chosen clip, each a strip command of the engine (`sx_clip_op`);
+  - `bank_id`: a return's banks are a synth's (NOTES, STEP, TRIG, FUNC); `C.spage`, `q_step`, `step_kind`, `c_step_on` by the lane owner;
+  - `draw_steps`' title: the return's letter in its colour (the Move's `SX_RGB`: A #7AA5D8, B #B29CF5, the master #EAE6D4) and
+    "RETURN A STEPS" (RETURN B, MASTER), its meter `x_ret_meter` (the master's `d_meter(FD_NT)`), "CLIP n" its chosen clip; the view's
+    words "FM-1, steps, Return A, clip n, …".
+- **What a return's step has not:** NOTE (NOTES' four knobs) and VEL are dark (the dark knob's look, as an empty knob's) and refused in the
+  Move's words through `c_lo_refuse` (the Move's `lo_refuse`, now shared): "NO NOTE ON A RETURN. Its steps play no notes to move",
+  "NO VELOCITY …to strike". STEPS' black keys (a melodic track's scale notes) are dark; with a step held, "NO NOTE". With no step held a
+  knob says "Hold a step to set its …" (the Move's words for a return's SEQ, 257): a return has no values of its own for new steps. A
+  knob turned on an empty held step puts the step in at 60, as the Move's step press does on a return (256).
+- **Same pattern searched** (`core/fm1.c`: `C.trk`, `P.t[t]`, `clip_sel`, `TRK_HEX[t`): the remaining reads are the views of the chosen
+  track itself (TRACK's devices, KEYS, MIX, PRESETS' track, SESSION's columns) and the SEL layout list, each a track's by its own map
+  (C13 a and c, 303). The scene lights (2038, 2509) are V3.
+
+Tests: `tools/fm1test.c` (U5 block): the track's clip given a step 6 and no step 4; the Move among the returns (Shift + Note); STEPS says
+"FM-1, steps, Return A"; a white key puts step 4 on return A's clip, the track's clip unchanged; the keys' lights: 4 lit, 6 not; step 4
+held, TRIG's K1: return A's step's chance down, the track's clip unchanged; the drawn bars: step 4 a bar, 6 none; STEP's K2 (LENGTH): the
+return's step longer; K1 (VELOCITY): refused, "NO VELOCITY", unchanged; the tracks again: 6 lit, 4 not. On the tree before: 8 of the 10
+failed. After: all pass; shots `22-steps-return`, `23-steps-return-dark`.
+On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: no FM-1 was linked to the Move (its log names none).
+
+## 329. INSERT A SCENE undone stops what plays the row it takes out (BETA-18-REVIEW-3 V1)
+
+V1 (READ, there before): the undo of INSERT A SCENE (`u_row_swap` case 2) took the row out with `row_close` and stopped nothing. A track or
+a return that played the inserted row (its empty slot chosen, Record on so it started) was left on that clip number, which the next row's
+clip now held: it played that clip from the middle.
+
+- **The shared cause:** taking a row out stopped what played it in one caller (`row_take`, DELETE: `row_stop`) and not in the other.
+  `row_close`, the one function that takes a row out, stops what plays it now (`row_stop` on every lane owner, the tracks, the returns and
+  the master), and `row_take`'s own two calls are gone.
+- **Same pattern searched** (`row_close`, `row_open` in `core/cmd.c`): `row_close` has two callers, DELETE and INSERT A SCENE undone; both
+  go through it. `row_open` (INSERT A SCENE, DELETE undone) puts an empty row in: nothing plays it.
+
+## 330. A row deleted under a playing clip leaves another row's waiting clip to start (BETA-18-REVIEW-3 V2)
+
+V2 (READ, there before, kept by 307's shared stop): `q_stop_now` set `queued = -1`; a row deleted while its clip played (`row_stop`) also
+dropped a clip of another row waiting to start, and a head moved off row 16 (`row_head`) the same.
+
+- **The shared cause:** the stop ended every wait, where only a wait for the row going is the row's. `q_stop_now` (`core/seq.c`) stops
+  the play head and leaves the wait; `row_stop` ends a wait for its own row first, then stops a head on it. `row_head` had already moved
+  or ended the wait before its stop.
+- **Same pattern searched** (`q_stop_now` and `queued = -1` in `core/cmd.c`, `core/seq.c`): `q_stop_now`'s two callers above; the other
+  `queued = -1` are launches, the stop of all, and the start of a waiting clip, each meaning it.
+
+## 331. The scene lights know the returns' and the master's clips (BETA-18-REVIEW-3 V3)
+
+V3 (READ): the scene buttons launch and stop the returns' and the master's clips with the tracks' (310), but their lights asked the
+tracks only: `c_scene_playing` (`core/ctl.c`, every track on the row's clip, none on another), the Move's Session Mode track-button
+colours (`core/leds.c`) and the FM-1's scene row and session keys (`core/fm1.c`) with their "the row holds a clip". A scene whose only clip
+was return A's was dark while it played.
+
+- **The shared cause:** the lights asked a track where the button asks a lane owner. `c_scene_playing` goes over every lane owner with
+  `lo_plays` (324: a head on an empty clip plays nothing), and `c_scene_has` (new beside it) answers "the row holds a clip" over every lane
+  owner; the Move's track-button colours, the FM-1's scene row and its session keys ask the two.
+- **Same pattern searched** (`c_clip_has` loops over the tracks for a row, in `core/ui.c`, `core/leds.c`, `core/fm1.c`, `core/ctl.c`): the
+  others are one column's (a track's or a strip's slot, `ui.c` 1372 asks the strip's) or a track's own clips. No other.
+
+Tests: `tools/seqtest.c`: `test_row_undo_insert` (V1): a scene put in under scene 1, Record on, the empty slots of the new row started on
+track 1 and return A, the insert undone: both stop. On the tree before: "track 1 plays 2, return A plays 2" (the next row's clips). After: it
+passes. `test_row_delete_wait` (V2): row 3 playing and row 1 waiting on track 1 and return A, row 3 deleted: both stop and still wait for
+row 1, which starts. Before: "plays 0 waits 0" (the waits dropped). After: it passes. `tools/fm1test.c` (V3): a row whose only clip is
+return A's launched: `c_scene_playing` true and the FM-1's session key lit; stopped, the key dim. Before: both failed. After: they pass;
+`stop324`, `scene310`, `scenes192`, `sess289`, `cmdtest` pass.
+On the unit (329-331): installed (PROJECT_2, test mode, then left plainly); 324's stop-mode run again: the same (`sxp` -1/-1/-1, then
+0/0/0). Not checked there: the lights (the test hook reads no light) and the undo and wait cases (by the engine's tests).
+
+## 332. A kit taken off is said as the engine answered (BETA-18-REVIEW-3 V4)
+
+V4 (READ, T6 half-fixed, reproduced): a kit heard on the kit track, an effects rack loaded on return A's column meanwhile (it does not
+touch the kit track, so the trial runs on), then the kit clicked off: the engine refused to take it off (its rule: only while the kit's
+LOAD KIT is the newest step of undo; the rack's is now) and said nothing (`FC_UNDO` with b 1 set result 0), while the page said
+"KIT HAS ITS OWN PADS AGAIN." with the kit still on.
+
+- **The shared cause:** the page spoke before the engine answered, and the engine gave no answer the page could read. The engine now
+  refuses with its words ("The kit stays on: something was changed after it was put on", builder's words), said by the page's one
+  refusal line. The page's `kitTryCancel` says nothing itself once a kit is on: it waits for the answer (`kitBack`): the project back
+  whole (the snapshot an undo sends) is "… HAS ITS OWN PADS AGAIN."; a refusal is said in the engine's words.
+- **Same pattern searched** (`w_kittryback` senders in `web/js/main.js`): `kitTryUndo` alone sends it; from `kitTryOn` (one kit for
+  another) and `kitTryEnd` nothing is said, and a refusal there is said by the same line. The Move sends no kit trial.
+
+## 333. A return's clip in a row past the tracks' is shown (BETA-18-REVIEW-3 V5)
+
+V5 (READ, reproduced): `rowsWanted` counted the tracks' used slots and `sel.c` only, and the chosen clip was brought into view by
+`sel.c`. EDIT > DUPLICATE THE CLIP on return A, whose clip sat in the last row shown, put the copy in row 9 and chose it; the grid kept
+eight rows, so neither the copy nor the chosen slot was shown.
+
+- **The shared cause:** the rows asked the tracks' clips and the track's chosen clip, where what is shown may be a return's. The rows
+  wanted count every lane owner's used slots (the tracks', the returns' and the master's) and the shown clip (`shownC`, 304); the chosen
+  clip brought into view is the shown one's.
+- **Same pattern searched** (`sel.c` in the session grid's sizing and scrolling, `web/js/main.js`): those two. The slot menu's NEW CLIP
+  and PASTE HERE act on a slot already shown.
+
+## 334. A return's slot menu > RENAME names the slot right-clicked (BETA-18-REVIEW-3 V6)
+
+V6 (MAYBE, reproduced at once, not at a person's speed): RENAME in a return's slot menu named what was shown when it was picked
+(`nameClip`: `shownC`, which is `model.ssel`, set by the engine's answer to the slot's choice). Picked before that answer, it named the
+clip chosen before: return A's clip 1 named "V6ZERO", the menu opened on slot 4 and RENAME picked at once: the box held "V6ZERO". The
+smaller half: the name box for a return was placed at its row whether or not the row was shown.
+
+- **The shared cause:** the menu named its slot by what the engine had chosen by then. `nameClip` takes the slot (`nameClip(t, k)`
+  from the slot menu; EDIT > NAME THE CLIP still names the shown clip); a return's box goes where a track's goes, at its row when the row
+  is shown, else where it can be seen (`spotAt`).
+- **Same pattern searched** (the slot menu's rows, `clipMenu`): PLAY/STOP, COPY, PASTE HERE, DELETE and NEW CLIP take `t` and `k` already.
+
+Tests: `fdSelfTest.v456()` (page, `?fresh&vol=0&selftest`): V4 a kit heard on the kit track, an effects rack loaded on return A's column,
+the kit clicked off: "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT ON." and the kit stays; then with nothing changed: "KIT HAS
+ITS OWN PADS AGAIN." and the pads as before. V5 return A's clip in the row after the tracks' last used and the eight shown, DUPLICATE THE
+CLIP: the copy lands in row 9, the grid has 9 rows and row 9 is shown. V6 as above. On the tree before: V4 said "KIT HAS ITS OWN PADS
+AGAIN." with the kit on; V5 eight rows, row 9 not shown; V6 the box held "V6ZERO". After: all pass.
+`edit304`, `u23`, `drop309`, `kit305`, `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false. `web/test.mjs`'s kit trial row (133) is
+changed: the take-off after an edit is now refused with the engine's words (it was a result of 0), and the kit stays on, as before. Left by the test: its pad source change on the kit track of its fresh page (not undone by
+undo; the page is `?fresh`).
+On the unit (332-334): installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `kitBack`. WEIRD_DROP's md5
+was b0e28b15cb6d435b0fd3eafb319b45da before (f1adcab1… after 331's install: changed while it ran plainly) and 851dae053ee64423e2258bd88e75d197
+after the stop, which saved it.
+
+## 335. A return's held step stopped half way lets its modulators' key go (BETA-18-REVIEW-3 W1)
+
+W1 (MAYBE, reproduced): a return's clip stopped in the middle of a held step (`sx_start`, run by every start and stop of a strip's clip)
+set `SH[s].on = 0` without `mods_key(FD_NT + s, 0, 0)`, which only the step's own end sent. Return A with an ENVELOPE, its step 1 held a
+bar, the clip stopped at once half way: the envelope stayed at its sustain (0.502 two seconds on); it released only at the next held step.
+The same in `do_step`: a ghost step's locks after a held step set `SH.on = 0` with the key left held.
+
+- **The shared cause:** three places ended a hold, one of them letting the key go. One function ends a hold (`sx_unhold`, `core/seq.c`):
+  the key let go if one was held, the hold off. `sx_start`, the hold's end in `sx_holds` and the ghost step in `do_step` call it.
+- **Same pattern searched** (`SH[` in `core/seq.c`): those three and the hold's start. A track's keys go by its notes (`midifx.c`); a
+  track stopped hushes them (`q_hush`).
+
+## 336. A drop mark over a return only for what can be dropped there (BETA-18-REVIEW-3 W3)
+
+W3 (READ, look, reproduced): 322 marked a return's column (and the shown return's lane) for every carried thing but a pad's sound and a
+device being moved, while only a row of the browser is dropped there (`browserDrop`). A return's effect being moved, a MIDI effect, a
+device or a rack carried to the browser and a pad's sound carried over return A's column were all drawn in return A's colour.
+
+- **The shared cause:** the mark guessed what goes where by what the carried thing is not. One answer now (`carryBrowsed`: a row of the
+  browser, which has a kind): the mark asks `dropStrip` only for it, as `browserDrop` is the only drop that asks `dropStrip`.
+- **Same pattern searched** (`carry.` tests in the frame's mark, `web/js/main.js`): the track's mark (`dropTrack`, `insertAt` for a
+  device moved, the pads for a sound) is each drop's own. `t789`'s T8 carried `{ label }` only; it carries a browser row now.
+
+## 337. The self-tests leave what they found; a return's own values lock on its chosen step, committed (BETA-18-REVIEW-3 W4)
+
+W4 (tests, reproduced): `kit305` left return A's level at 0.5 and the browser open on KITS; `t456` sent eight undos whatever it had added:
+with two modulators on return A already, it took one of them and the tempo set before it away (120, was 123; 1 of 2 modulators).
+
+- **The fix:** `kit305` puts return A's level and the browser's tab back; `t456` undoes the modulators it added and no more. A committed
+  row for 306's other half (checked by hand by builder 7): return B shown, its step 5 chosen, its REVERB (dv 17, id 1), level and pan (dv
+  53, ids 0, 1) sent on the chosen track's address as its knobs send them: three locks on return B's step 5, the tracks' clips unchanged.
+- **Same pattern searched** (fixed counts of `w_undo` in the self-tests): `smod313` undoes four, which it added; `edit304`, `drop309`
+  undo nothing; `v456` undoes until the pads are back.
+
+Tests: `tools/seqtest.c` `test_strip_mod_key` (W1): before "0.502 held, 0.502 two seconds on"; after "0.400 just after the stop, 0.000
+two seconds on". `fdSelfTest.w34()` (page): W3 a browser row over return A's column marked in its colour, the five other carried things not;
+W4 `kit305` leaves the level and the tab, `t456` leaves the tempo and the modulators from before it, return B's three locks on step 5.
+On the tree before: W3's five marked, W4's level, tab, tempo and modulator changed. After: all pass. (The test runs a new ENVELOPE once
+before anything keys it: a key in the block where a modulator first runs is lost to its setting up; not a fault of W1.)
+`v456`, `u23`, `edit304`, `drop309`, `kit305`, `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false.
+
+## 338. A track recording into an empty clip plays its row; W2's edge kept; 328's three track sites (BETA-18-REVIEW-3 W2; 324, 328 checks)
+
+The design session's checks on 324 and 328, and W2's answer (c).
+
+- **324's edge, reproduced (a fault 324 added):** with the stop mode on, a track recording into its empty clip of row 1 (Record on, the
+  track armed) did not count as playing the row (`lo_plays` asked for a clip with something in it). Alone in the row, scene 1's button
+  launched the row, which stopped the track at the bar ("Scene 1: all clips stop"): the same end. With return A's clip playing in the row,
+  "Scene 1 stops" stopped return A and left the track recording. Before 324 it stopped with the row.
+  **The fix:** `lo_plays` asks the engine's own answer for a track that records: a track's head on clip c plays it when c holds something,
+  or Record is on and the track is armed (`q_armed`, `core/seq.c`). Now in both cases the row's playing clips stop, the recording
+  track's with them, "Scene 1 stops"; returns on their empty clips are left (324). The scene lights (`c_scene_playing`, 331) count a
+  recording track's row as playing.
+- **W2, answer (c): left as it is, a known edge:** a return on its empty clip 16 when a row is put in above is left stopped on what was
+  row 15's (its head stops, 314; its chosen clip stays 16). A guard test that it stops and reads in bounds.
+- **328's three track sites** (`core/fm1.c`): 341, the view's words "FM-1, steps, track …": the `else` of `lo >= FD_NT`, a track only.
+  691, `step_fill`'s `FC_NOTE_PUT` on `P.t[t].clip_sel`: after the return's own branch (60), which returns; a track only. 1210, STEPS'
+  black key `FC_NOTE_TOGGLE` on `P.t[t].clip_sel`: after the returns' branch (328), which refuses with "NO NOTE" and returns. None is
+  reached with the Move among the returns; the third is the one a return could reach before 328, so it gets a guard test.
+
+Tests: `tests/rec338.txt`: Record and Play, track 1 recording into its empty clip 1, the stop mode, scene 1: "Scene 1 stops", track 1
+stopped; again with return A's clip 1 playing: "Scene 1 stops", track 1 and return A stopped, return B and the master left on their
+empty clips. On the tree before (3451cb8): "Scene 1: all clips stop" the first time, and the second time track 1 recorded on (`pclip=0`).
+After: it passes; `stop324`, `scene310`, `sxplay259`, `sess289` pass. `tools/seqtest.c` `test_row_last_guard` (W2): return A sat on its
+empty, never made clip 16 (chosen, then the project's start), a row put in: it plays nothing, no step, chosen clip 16 with row 15's lock;
+passes before and after (a guard). `tools/fm1test.c` (328): among the returns, return A's step 4 held, a black key: "NO NOTE", the step's
+one note at 60, the track's clip unchanged; passes (by reading, before 328 it toggled a note into the track's clip).
+Not installed: the owner is at the Move (the design session's word); the unit runs 332's build.
+
+## 339. A press inside a large view is a press on the device lane: Delete clears the chosen steps (BETA-18-REVIEW-4 X1)
+
+X1 (CHECKED; new for a return with 326, a track's there before): RETURN A shown, EXPAND on its SEQ, a step chosen in the large view,
+Delete: "CLIP 1 OF RETURN A DELETED.", every lock gone. The same on a track's SEQ ("CLIP 4 OF BASS DELETED.") and after a press inside an
+effect's large view. The page's press set `gridFocus` and `focusKind` by its height alone: a press at the slots' height inside the large
+view counted as a press on the slots, and the slots' Delete rule comes before the steps'.
+
+- **The shared cause:** nothing answered "does a large view lie over the session". One function answers it now (`bigOver`, `web/js/main.js`:
+  ELASTICAT's large view or `bigDev()`), and the frame (which view it draws there), the press (`onBig`: a press inside it is a press on the
+  device lane, `focusKind` "device", `gridFocus` off, for a track and a return alike) and `stepsOn` (which asked `!!bigKey`, true too when
+  the key was left set with no large view drawn) ask it.
+- **Same pattern searched** (`web/js/main.js`: a press or the mouse placed by `TABY`, `MIXY`, `SY + HEAD` alone): the press's focus (fixed);
+  the carried thing's mark and drop, `dropStrip`, `dropTrack` and an audio sound's row at its drop (`browserDrop`): they go by the height alone
+  too, so a thing from the browser let go inside a large view lands on the column or the slot under it. Not changed here: asked of the design
+  session (whether a drop there is a drop on the device lane). The mixer's line under a drag (3755) is a look only.
+
+Tests: `fdSelfTest.x1()` (page, `?fresh&vol=0&selftest`, every choice by a press): return A on an empty slot with locks on steps 3, 6 and 10;
+EXPAND on its SEQ pressed; step 3 chosen by its number in the large view; Delete: "STEP 3 CLEARED: ITS VALUES AND LOCKS.", 6 and 10 kept,
+the clip kept; CLOSE; step 10 chosen on the lane, Delete: cleared, 6 kept; EQ 8 put on return A, the lane scrolled to it, its EXPAND
+pressed, a press inside the large view, Delete: the clip kept; its title pressed, Delete: "EQ 8 TAKEN OUT OF RETURN A."; return A's chosen
+slot pressed, Delete: "CLIP 1 OF RETURN A DELETED."; the same for track 1 (BASS): notes on steps 3, 6, 10 of an empty slot, its SEQ's large
+view, step 3 by its number, Delete: "STEP 3 CLEARED: NOTES, VALUES AND LOCKS.", the clip kept; the lane's step 10 cleared; its slot pressed,
+Delete: "CLIP 4 OF BASS DELETED.". The test then chooses again what was chosen before. On the tree before: "CLIP 1 OF RETURN A DELETED." and
+"CLIP 4 OF BASS DELETED." at the large view's Delete (the effect's case masked by the clip already gone). After: all pass (1600x1200 preview).
+Not installed (the owner is at the Move). Not checked on the unit: the page's clicks against the Move's engine (the self-test refuses it, 323).
+
+## 340. The FM-1 among the returns: whose the view is, asked by every press; a key's note ends where it began (BETA-18-REVIEW-4 Y1, Y3, Y4)
+
+Y1 (CHECKED; new with 328): the Move in Session Mode, its knob page on RETURN A; the FM-1 in STEPS said "RETURN A STEPS" and lit return
+A's steps, but a white key first clicked the mode button (`note_mode`), which put the Move in Note Mode with no mixer: the lane owner became
+the chosen track, its step was toggled, and the Move was thrown out of Session Mode. The same from FX (`bus_show`, `C.mixer`), first press.
+Y3 (CHECKED; new with 328): B11 held and a white key asked the chosen track's type (`P.t[C.trk].type == TY_KIT`), while the lights and the
+picture ask the lane owner's: with a kit behind return A, the hidden kit's pad was chosen. Y4 (CHECKED; new with 328): a black key held in
+STEPS on a melodic track played its note; the view went to the returns while it was held; at the release the returns' branch returned
+before `pad_off`, and the note sounded on.
+
+- **The shared cause:** the FM-1's views DRAW by the lane owner since 328, but several presses still acted by the chosen track, or left
+  the returns before they acted. One function in `core/fm1.c` answers "whose is this view now": `fm1_lo()` (the Move's own `c_lo()`), with
+  `fm1_sx()` for a return or the master. Every `c_lo()` in the file is now `fm1_lo()`, so the drawing and the presses ask the same.
+- **Y1:** `note_mode()` clicks only where the click keeps whose the view is: `fm1_lo()` the same after the click (`C.sview ? FD_NT + C.strk
+  : C.trk`), and, among the returns, only from Session Mode among them (`c_ssview()`, where the steps are the columns' buttons: Note Mode,
+  still among them). On a return's mixer page (Session Mode or FX) the Move's own step code already works the return's clip (`ctl.c`
+  9169), so the key goes there and the Move stays where it is.
+- **Y3:** B11 + a white key asks the view's owner: a kit shown, its pad picked as before; among the returns, which have no pads, refused in
+  the Move's words: "NO PADS ON A RETURN. It has no pads to choose" (`c_lo_refuse`).
+- **Y4:** each key keeps the track its note began on (`F.key_trk`); a key let go with a note ends it on that track before any view is asked
+  (`key_event`, first thing on a release); `pad_off` and `release_all` use it. The white keys' own guard (a note begun before the keys were
+  flipped back) is now this one.
+- **Same pattern searched** (`core/fm1.c`: a press acting by `C.trk` in a view that can be a return's; `note_mode` before a press):
+  `steps_key` (fixed), `device_key` and the TRACK knobs (341), `go()` (asks `note_mode`, fixed with it), the STEPS black keys (guarded since
+  338), B11 + B1-B8 (asked the owner already). Not changed, asked of the design session: (1) a track's layout (`lay_active`: keyboard, drum
+  pads, CHORALROOT) and B11's scale keyboard (`F.keys_on`) still play the chosen track's notes among the returns in TRACK, STEPS and
+  TRANSPORT; (2) on the Move's mixer pages of the tracks (TRACK, LEVEL, PAN, SEND A, SEND B) in Session Mode, `note_mode`'s click flips the
+  mixer's bank (tracks, returns) instead of the mode, and the white key is then the mixer's S1 or S2: there before this review, found by
+  the test. KEYS, MIX, SESSION and BROWSE are the tracks' views by design (their pictures name the track). TRANSPORT's SWING is Y5.
+
+Tests: `tools/fm1test.c` Y1: the Move's mode clicked to Session, its wheel to RETURN A's page; a white key puts return A's step 3, the
+track's clip as it was, the Move still in Session Mode on that page; then on CLIP (the tracks' clips) the same key goes to Note Mode and
+puts the track's step 3, as before. Y3: a kit track chosen, the returns shown (Shift + Note); B11 held + a white key: "NO PADS", the kit's
+pad as it was; the tracks shown: B11 + the key picks the pad, as before. Y4: a synth track, STEPS, B1 held (it sounds); the returns shown;
+B1 let go there: the track's meter falls silent; the same with no switch. On the tree before (the tests built against `HEAD`'s `fm1.c`,
+`ctl.c`, `ctl.h`): Y1's return step and Session Mode, Y3's refusal and Y4's release FAIL (and the checks after them that the stuck note
+and the changed mode upset). After: all pass. FM-1 behaviour is proven by `tools/fm1test.c` only: no FM-1 is linked to the unit. Not
+installed (the owner is at the Move).
+
+## 341. TRACK among the returns is the return's: its name, its effects as the keys, and every press on them (BETA-18-REVIEW-4 Y2)
+
+Y2 (CHECKED; there before 328): among the returns the FM-1's TRACK view drew and said the hidden track's device, its black keys were the
+track's chain, and K1-K4 named it; but the Move's own controls, which the FM-1 drives, were on the return: F2 + a key took out the return's
+marked effect while asking "Delete <the track's device>?"; F1 + a key copied the return's; ALGORITHM and a held key + SELECT walked the
+return's chain; K1-K4 turned the return's values under the track's device's name.
+
+- **The shared cause:** the same as 340: TRACK asked `C.trk`. It asks `fm1_sx()` now (340's function), and among the returns works the
+  return's own chain as the Move marks it (`C.sxsel`, `C.sxin`, its pages `sxb_pg`): `sx_keys` (its effects, then its modulators, ten at a
+  time), `sx_box_dev`, `sx_pages`, `view_page`.
+- **What is the return's now:** the top bar (RETURN A, B or MASTER, its letter and colour, its meter); the device line, the page dots and the
+  page's banner; the keys' belt and their lights; the words ("FM-1, Return A, Drive, ..., knobs 1 to 4"); a black key chooses the effect
+  (into its pages, so the Move's knobs are its own on a mixer page too) and says its name; the same key again its next page; SELECT its
+  pages and on into the next effect; ALGORITHM the return's chain at the Move's wheel; F1 + a key copies it (the Move's Copy and a press),
+  another pastes the copy there (`c_fm1_sx_paste`, the Move's PASTE row); F2 + a key twice takes it out (the Move's Delete and a press),
+  asking by its name; a key held + ALGORITHM its REPLACE list, + PRESETS its presets (`c_fm1_sx_list`, the Move's own options rows; a
+  return's modulator has none: "Nothing can replace this device here"), + SELECT moves an effect along the chain (the Move's Shift and
+  wheel; a modulator keeps its place), + K4 switches it off or on (`c_fm1_sx_power`, as the Move's Mute and a press). K1-K4 were already
+  the Move's knobs (`c_target`), and now are drawn under the return's names. A track's TRACK is as it was.
+- **Same pattern searched:** `on_view` (a track's SCOPE or SPECTRUM only: false among the returns), `half_count`, `fm1_pages`,
+  `page_banner`, `algo_turn`, `page_next`, `page_walk`, `keybelt`, `fm1_leds` (the devices' lights) and `fm1_say_view` (all asked now);
+  `dev_pic` (a track's EQ 8, SCOPE, SPECTRUM picture: a return's EQ 8 draws its knobs' icon, not its curve: not built, a look question for
+  Y5); TRANSPORT's black keys are `device_key` too (asked with it).
+
+Tests: `tools/fm1test.c` Y2: LOFI and DRIVE put on return A; the returns shown; TRACK: DRIVE's key chooses it, said by its name; the top
+bar's square in return A's colour; DRIVE's key lit, LOFI's dim; K1 turns DRIVE's first value; F2 + LOFI's key asks for it by its name,
+again takes it out, DRIVE kept; F1 + DRIVE's key copies it; the tracks shown: the first key the track's own device, said by its name, not in
+return A's colour. Picture: `build/fm1shots/24-track-return.png` (RETURN A, DRIVE, its four knobs, B1-B3 DELAY LOFI DRIVE). On the tree
+before: the choice, the colour, K1's name, F2's question and F1's copy FAIL. After: all pass. FM-1 behaviour is proven by `tools/fm1test.c`
+only. Not installed.
+
+## 342. The FM-1's look among the returns: no velocity bars, a refused knob leaves the picture, TRANSPORT's chip the owner's (BETA-18-REVIEW-4 Y5)
+
+Y5 (CHECKED; new with 328): among the returns STEPS still drew VEL bars (a return's step has no velocity: 328 darkens the knob, not the
+lane); NOTES' knob was refused in the Move's words but switched the picture to the pitch lane first; TRANSPORT's SWING works the lane
+owner's clip (328) under the chosen track's chip.
+
+- **The fix, at 340's function:** the lane drawn asks `lo_dark` (which asks `fm1_lo()`): a lane a return's step has none of (VEL, NOTE)
+  draws each step as a step with no value, the line at the foot, the rule a track's step with no value already has; NOTES' knob sets the
+  lane only where it is not refused; TRANSPORT's top bar is `top(fm1_lo(), ...)`, and `top()` draws a return's or the master's letter and
+  colour where a track's number is (341).
+- **Same pattern searched** (`core/fm1.c`: a picture switched or named before a refusal; a chip by `C.trk` over a lane owner's value):
+  `step_turn`'s own refusal returns before it sets the lane (338); `chord_turn` (fixed here); `draw_steps`, `draw_stepview` and `draw_track`
+  ask the owner; the MIX, SESSION, KEYS and BROWSE top bars are the tracks' views by design (340). Look note for the design session: with
+  VEL shown, a return's step on is a foot line like a step off; the white key's light still shows it on.
+
+Tests: `tools/fm1test.c` Y5: a track's step 4 with VEL shown: its bar drawn, as before; the returns shown, return A's step 4 put: a line at
+the foot, no bar; its chance chosen (TRIG's K1), then NOTES' K1: "NO NOTE", the lane's name and return A's chance bar as they were;
+TRANSPORT among the returns: return A's chip; with a track shown: the track's, as before. Picture: `build/fm1shots/25-steps-return-vel.png`.
+On the tree before (the test built against 98138ab's `fm1.c`): the three return checks FAIL. After: all pass. FM-1 behaviour is proven by
+`tools/fm1test.c` only. Not installed.
+
+## 343. The transport stopped in a return's held step lets its modulators' key go (BETA-18-REVIEW-4 Z1)
+
+Z1 (CHECKED; there before, 335 fixed the clip's stop only): a return's step held over a bar keys its modulators (an ENVELOPE rises); the
+transport stopped in the middle of it: `q_play(0)` let the strips' locks go (`x_slock_clear`) but never their held step (`sx_unhold`), so
+the ENVELOPE sat at its sustain until the next Play.
+
+- **The fix, at the shared place:** `q_play(0)` lets a strip's held step go with its locks: `x_slock_clear(t), sx_unhold(t)`, as
+  `sx_start` (a clip started, stopped or restarted) already does.
+- **Same pattern searched** (`core/seq.c`: a strip's play head or locks ended without its held step): `sx_start` (both), `q_stop_now`
+  (through `sx_start`), the step's own end in `sx_holds` (both), `q_launch_at` with the transport stopped (locks only; nothing can be held
+  then, the transport stop having let it go), `q_init` (at boot, nothing held). Only `q_play(0)` was missing it.
+
+Tests: `tools/seqtest.c` `test_strip_mod_key_transport`: return A with an ENVELOPE, its step 1 held the whole bar, launched, Play; 0.65 s
+on, the envelope 0.502; the transport stopped; 2.1 s on: 0.000. 335's test (the clip stopped) passes as before. On the tree before (the test
+built against HEAD's `seq.c`): 0.502 two seconds after the stop, FAIL. After: pass. Not installed; the Move runs the same engine code.
+
+## 344. A kit's take-off waits for its own answer (BETA-18-REVIEW-4 Z3)
+
+Z3 (CHECKED, rare): the page waits for the engine's answer to a kit's take-off (`kitBack`) to say "HAS ITS OWN PADS AGAIN", or the
+engine's refusal. The wait was marked after the take-off was sent, so with the engine out of reach (`remote.js` answers at once, "The engine
+is not connected. Nothing was changed") the answer came first and the wait stayed set, for a later snapshot to answer falsely; and any
+command's refusal ended it, so a refusal of another command arriving first swallowed the take-off's own answer.
+
+- **The fix, at the shared cause:** the wait is marked before the take-off is sent (`kitTryCancel`), and only the take-off's own answer
+  ends it (`kitBackAnswer`: the engine's "The kit stays on" refusal, or the page's own "not connected"). Every refusal is still said.
+- **Same pattern searched** (`web/js/main.js`: a page waiting for an engine's answer by a slot any message may fill): `kitBack` (fixed);
+  `muAsks`, `soundAsks` (by the ask's own number); `pendingKit` (by its revision and time). Z2 (`kitTryOn`'s own take-off, with no wait) is
+  a question to the design session: what the page does with the second kit when the first one's take-off is refused.
+
+Tests: `fdSelfTest.z3()` (page, `?fresh&vol=0&selftest`): a kit heard on the kit track; the engine made out of reach (every command
+answered at once, as `remote.js` does); Escape's take-off: "THE ENGINE IS NOT CONNECTED. NOTHING WAS CHANGED.", the wait ended, no "HAS ITS
+OWN PADS AGAIN"; the kit undone; heard again; another command refused ("No such strip") on its way as the take-off is sent: the take-off's
+own answer said, "KIT HAS ITS OWN PADS AGAIN."; the page left as found. On the tree before (the two lines put back for one run, the file
+then restored, md5 the same): the wait left set, and "NO SUCH STRIP." the last word: FAIL. After: pass; `v456` passes as before.
+
+## 345. A return's effect carried along its own lane is the return's colour (BETA-18-REVIEW-4 Z4)
+
+Z4 (CHECKED, look; new with 336): return A's effect dragged along its own lane was framed, and its tag drawn, in the hidden track's colour.
+Since 336 the carry asks `dropStrip` only for a thing from the browser; a return's effect moved (`carry.smove`) fell to `dropTrack()`,
+which on the lane answers `sel.t`.
+
+- **The fix:** a return's effect moved along its lane is drawn as a track's device moved along the track's (`carry.move`): its tag in the
+  lane's owner's colour (`showMaster && strip >= 0`: `SCOL`), no frame. The drop is `stripMove`'s, as before.
+- **Same pattern searched** (`web/js/main.js`: a carry's colour by `sel.t` or `dropTrack()` with a return shown): `carry.move` (a track's
+  device: its track, as drawn), `carry.pad` (a return has no pads), the browser's things (`dropStrip`, 322, 336), `carry.mmove` (a track's
+  MIDI effect moved along its lane is framed in its track's colour, which a track's device moved is not: a look question, not changed),
+  the drop (`r.drop(dropTrack())`: `stripMove` takes no track).
+
+Tests: `fdSelfTest.z4()` (page, `?fresh&vol=0&selftest`): return A's first effect chosen by its title (`stFxHead`), it carried along its
+lane: the tag in return A's colour, no frame of the hidden track's; a track's first device carried along its lane: the track's colour, as
+before. On the tree before (the old lines put back for one run, the file restored, md5 the same): the tag and the frame FAIL. After: pass.
+
+## 346. In the arrangement, Delete asks what was last pressed: a title since the point is the effect's (BETA-18-REVIEW-4 Z5)
+
+Z5 (CHECKED; new order with 326): in the arrangement, a lane's point chosen, then an effect's title pressed: Delete took the point. The
+timeline's two Delete rules (a point, an item) come before the devices' and asked only that one had been chosen; a title press let go of
+the item (`selArr`) but not the point (`selPt`).
+
+- **The fix, at the shared cause (as 339's):** the timeline's rules ask what was last pressed: `focusKind === "track"`, which a press in
+  the timeline sets (a point, an item, a lane). A press on the device lane makes Delete the lane's.
+- **Same pattern searched** (`selArr`, `selPt`: every place that sets or lets go of one; about twenty): an item chosen, pasted, duplicated
+  or dropped sets `selArr` from a press in the timeline or a key there (`focusKind` "track" already); a device's title or body, a pad, a
+  layer and a track's head let go of `selArr` only; with the rules asking `focusKind`, none of them needs to let go of `selPt` too.
+
+Tests: `fdSelfTest.z5()`: the arrangement shown, a LEVEL point put on track 1's timeline and chosen (the test's lane is closed, so it is
+chosen as a press on it leaves it: `selPt`, `focusKind` "track"); return A's effect's title pressed; Delete: "DELAY TAKEN OUT OF RETURN A.",
+the point kept; the point chosen again, Delete: "THE LEVEL POINT AT BAR 1, SIXTEENTH 9 IS TAKEN OUT.", as before. On the tree before: the
+point taken at the first Delete, the effect kept: FAIL. After: pass.
+
+## 347. The rows and the returns: counted only while shown; a return's chosen empty slot put away with them (BETA-18-REVIEW-4 Z6)
+
+Z6 (CHECKED, low; new with 333): `rowsWanted` counted the returns' and the master's rows with MST hiding their columns, so rows showed for
+clips no column showed; and TAKE EMPTY ROWS AWAY moved the track's chosen slot back into the eight rows but not a shown return's, so it said
+"THE EMPTY ROWS AT THE END ARE PUT AWAY." while the return's chosen empty slot kept them.
+
+- **The fix:** `rowsWanted` counts the strips' rows only while MST shows them (`stripsOn()`); TAKE EMPTY ROWS AWAY puts a shown return's
+  chosen empty slot back on row 1, as it does the track's.
+- **Same pattern searched:** `shownC()` (the shown clip's row: kept, as a return's lane can be shown with MST off), the other `ROWS` users
+  (drawn rows only), a return not shown (its chosen slot is not counted).
+
+Tests: `fdSelfTest.z6()`: return A's clip in row 12 with a lock; MST off: 8 rows; MST on: 12, as before; its clip emptied, return A shown
+on it; the scene's TAKE EMPTY ROWS AWAY: "THE EMPTY ROWS AT THE END ARE PUT AWAY.", 8 rows. On the tree before: 12 rows with MST off, and
+12 after the words: FAIL. After: pass. The tests of 339, 325, 332 and 336 (`x1`, `u23`, `v456`, `w34`) and 344's pass with them.
+
+## 348. The page's tests leave the page as found and ask for the words said (BETA-18-REVIEW-4 Z7)
+
+Z7 (CHECKED; the tests of 332-337): `v456` left the browser open on KITS and the chosen track changed; `u23` ended by emptying return A's
+chosen clip whole, whatever it held before, and left return A's play head stopped; `v4Said` passed when nothing was said at all (it asked
+only that "HAS ITS OWN PADS AGAIN" was not said); `v6NamesSlot` opened RENAME on the slot right-clicked but entered no name.
+
+- **The fix:** `u23` keeps what it found (the selection, return A's play head, the chosen clip's locks), undoes the lock it put instead of
+  emptying the clip, launches return A's play head again where it was, and checks it (`leftAsFound`); `v456` keeps the browser and the
+  selection and puts them back (`leftAsFound`); `v4Said` asks for the engine's own words ("THE KIT STAYS ON"); V6 enters a name, which
+  must land on the slot right-clicked (slot 4) and not on the chosen one (slot 1, "V6ZERO"), then takes both names away (`v6Named`).
+- **Same pattern searched** (this review's new tests, 339 and 344-347): each saves and puts back what it changes (the selection, the
+  shown return, the browser, the lane's scroll, the arrangement, MST, the rows) and undoes what it put; each asks for the words it expects.
+  The tests choose a return's effect by its title (`stFxHead`), a slot and a menu row by a press or a pick, as the owner does; a few
+  set-ups (a track selected, MST switched, a timeline point that its closed lane does not draw) are made directly and say so.
+
+Tests: `u23`, `v456` and `w34` pass with the stricter checks (`v4Words` "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT ON.";
+V6's name on slot 4). Z8 of the same review (Record on: a chosen track's head on an empty clip counts as playing its row, for the scene
+lights too; a lock-only step inside a long held step lets the key go at that step) asks for nothing to be built; none of this review's tests
+showed either consequence wrong.
+
+## 349. A second kit clicked while one is heard waits for the first one's take-off (BETA-18-REVIEW-4 Z2)
+
+Z2 (CHECKED, 332 half-fixed): kit A heard on the kit track, kit B clicked: the page sent A's take-off (`kitTryUndo`) and put B on at once.
+With a change made since A went on that the page did not send (the Move's own controls, or a change on another column, as V4's rack), the
+engine refused the take-off, said "The kit stays on", and B went on over A; Escape then said "HAS ITS OWN PADS AGAIN" with A's pads on.
+
+- **The fix (the design session's answer (a)):** every take-off is one waited-for answer (`kitOff`, ended by `kitBackEnd`: the snapshot
+  when it is taken off, the engine's "The kit stays on" or the page's "not connected" when it is not; 344's `kitBack`/`kitBackAnswer`
+  reused). `kitTryOn` waits for it before B goes on. Refused: the hearing ends with A kept, the engine's words said and nothing over them;
+  B not put on; B's row stays chosen (`bsel`) but is not heard; Escape has nothing to take back. A click on B then is a new hearing, with A
+  as the track's own pads; Escape gives A back. Allowed: B is put on as before. Escape's take-off (`kitTryCancel`) is the same wait, so a
+  kit clicked straight after Escape waits for that answer too; Escape while a take-off is on its way says its answer when it comes.
+- **Same pattern searched** (`web/js/main.js`: a take-off or undo sent and acted on before its answer): `kitTryUndo`'s other callers (a
+  return shown, another track shown, an effects rack row: nothing is put on after them), `loadKit` while a kit is heard (keeps the heard
+  one, sends no take-off), UNDO/REDO from the menu and Cmd+Z (nothing follows them), `pendingKit` (waits by revision). Only `kitTryOn` put a
+  thing on before the answer.
+- **Asked of the design session, not changed:** after the refusal B's row stays chosen, so the next click on it is a second click on the
+  chosen row: on a kit of your own it also opens the name for typing over after 430 ms (the rename rule of every row; the same today after
+  a heard kit is kept by a change).
+
+Tests: `fdSelfTest.z2()` (page, `?fresh&vol=0&selftest`; each kit chosen by a click on its row in KITS, Escape as a key): two kits made
+from the kit track (each with one pad unlike its own, the change undone, put in the list for the test only). (1) A clicked: heard; B
+clicked: A off, B heard; Escape: the own pads, "KIT HAS ITS OWN PADS AGAIN." (2) A clicked: heard; a pad's source changed in the engine
+directly, as the Move's controls change it (the page sends nothing); B clicked: "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT
+ON.", nothing after it, the pads A's with the change, no kit heard, B's row chosen; Escape: the pads the same, no "HAS ITS OWN PADS AGAIN".
+(3) B clicked again (the rename timer cleared by the test): B heard over A; Escape: A's pads back, "HAS ITS OWN PADS AGAIN". The page is
+left as found (the kits taken out, the changes undone, the browser, the clock). On the tree before (the old lines put back for one run, the
+file then restored, md5 the same): (2) B put on over A and Escape changed the pads: FAIL. After: pass; `z3`, `kit305` and `v456` pass with
+it. Not installed (the owner is at the Move). Not checked on the unit: a refusal from the Move's engine reaches the page as the same
+`refused` (remote.js 83).
+
+## 350. The FM-1's white key on a tracks' mixer page is the chosen track's step; a return's lane shows LENGTH, not VEL (BETA-18-REVIEW-4 Y6, Y5's look)
+
+Y6 (found by 340's test; new since 6b7c6a7): `note_mode()` (`core/fm1.c`) took one click on Note/Session to reach Note Mode. In Session
+Mode on a tracks' mixer page (TRACK, LEVEL, PAN, SEND A, SEND B, either bank), that click flips the mixer's bank (`core/ctl.c` CC_MODE,
+34 C), and the white key that follows is the mixer's S1 or S2: the FM-1 showed the chosen track's steps, and the key muted or armed a
+track or a return instead. In Note Mode with the mixer up (Shift + step 12, `c_fad()`) no click was sent and the key reached
+`mix_step_down` the same way.
+
+- **The rule (the design session's):** a white key (TRACK, STEPS, MIX, TRANSPORT, every caller of `note_mode`) is a step of the lane owner
+  drawn at the press (`fm1_lo()`). The FM-1 never flips the bank and never fires S1/S2.
+- **The fix:** on a tracks' mixer page (Session Mode, or Note Mode with the mixer up; the view the track's, `fm1_sx() < 0`) `note_mode`
+  asks the Move, through one new function `c_fm1_note_mode()` (`core/ctl.c`), for Note Mode on the chosen track with no click: as the
+  quick-click branch does it (`C.mixbank = 0`, `view_reset()`, `C.mode = MODE_NOTE`, `C.mixer = 0`, `say_view()`), and `C.sview` let go
+  (else Note Mode would be the returns' and the step not the one the FM-1 showed). Then the step press, as before. A return's or the
+  master's own page stays as 340 (the Move stays where it is); Session Mode on CLIP still clicks, as before.
+- **The look (Y5's follow-up):** among the returns the STEPS lane picture never shows a lane a return has none of: where it would be VEL
+  or NOTE (`lo_dark`) it draws LENGTH in its place (the word at the upper right, a step on its length bar, a step off a line at the foot).
+  Drawn only: `s_lane` as remembered is unchanged, so on a track VEL and NOTE show as before and a refused NOTES knob still leaves it.
+- **Same pattern searched** (`core/fm1.c`: a press that clicks the Move's mode or reaches the mixer's steps): `note_mode` is the only
+  `move_click(CC_MODE)`; its callers `go()` (into TRACK, STEPS, KEYS: on a tracks' mixer page now Note Mode on the track, where it flipped
+  the bank), `steps_key` (TRACK, STEPS, MIX, TRANSPORT), `device_key`, `sx_walk`, `sx_device_key`, ALGORITHM and K1-K4 in TRACK all take the
+  same rule; FX (`bus_show`) sits on a return's page (340's rule); nothing in the FM-1 sets `C.mixbank` or calls `mix_s1`/`mix_s2`/`sx_s1`/
+  `sx_s2` itself.
+
+Tests: `tools/fm1test.c` Y6, the chosen track's step 3 by a white key in STEPS each time, then checked: the step in the chosen track's clip,
+`C.mixbank` 0, the Move in Note Mode with no mixer and no returns' view, the arms, every track's mute and solo, the chosen track and every
+return's clips unchanged. Note Mode with a track shown (as before); Session Mode on CLIP (as before); Session Mode on each of the five pages
+in each bank (the bank set by the Move's own click there); Session Mode among the returns (`C.sview`) on the tracks' LEVEL; Note Mode with
+the mixer up on LEVEL, in each bank. The look: a track's STEPS with VEL shown (its word read from the picture, against the word drawn when
+LENGTH is turned); the returns shown: the word is LENGTH, return A's step 4 on a bar, step 6 off a foot line (shot
+`build/fm1shots/27-steps-return-length.png`); back on the track: VEL again and the page dot for dot as before the returns were shown. On the
+tree before (the test built against HEAD's `core/`): each mixer page FAILS (the bank flipped, the mutes or arms changed, no step), the
+returns' view and the mixer cases FAIL, the look FAILS. With the look alone reverted: only the two look checks fail, and the track's STEPS
+picture (`26-steps-track-vel.png`) is the same file, md5 for md5. After: all pass; Y1-Y5 pass as before. FM-1 behaviour is proven by
+`tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed (the owner is at the Move).
+
+## 351. A browser row let go inside a large view goes to the device lane's owner; a MIDI effect moved along its lane has no frame (BETA-18-REVIEW-4 X2, E)
+
+X2 (asked by 339): a large view lies over the session (the clips, the mixer, or the arrangement), but a row carried from the browser and
+let go inside it was placed by the height and column under it (`dropStrip`, `dropTrack`): with track 2's SEQ large, DELAY let go over the
+sixth column was added to the hidden track 6 ("ADDED DELAY TO STRING"); with return A's EQ 8 large, DELAY let go over the fourth column
+went to track 4, and SAMPLER there replaced track 4's instrument. The frame while carrying was drawn round the hidden column. E (asked by
+345): a track's MIDI effect moved along its own lane (`carry.mmove`) was framed in the track's colour; a device moved has no frame.
+
+- **The fix:** one answer, `inBig()` (`bigOver()` and the pointer inside its area: `SY` to `TABY`, right of the browser). There a row from
+  the browser goes to the device lane's owner: `dropStrip` answers the return or master shown, `dropTrack` the chosen track (none while a
+  return is shown, whose drop is `dropStrip`'s). It lands as a drop on the lower lane away from any gap: no insert point, the same
+  refusals in the same words ("RETURN A HOLDS EFFECTS AND MODULATORS ONLY: SAMPLER IS NEITHER."). Nothing under a large view takes it: no
+  column, slot or arrangement row; a sound carried out of a sampler and let go there takes no row from the hidden clips (`soundDrop`: the
+  shown clip). The frame while carrying is round the large view (`TOPX` to `W`, `SY` to `TABY`) in the owner's colour (`SCOL` or `PAL`);
+  the tag keeps its rule. Targets the large view draws itself (pads, layers) work as before, now always on the chosen track. Things not
+  from the browser (`carry.move`, `carry.pad`, a return's effect moved) as before.
+- **E:** a MIDI effect moved along its lane is drawn as a device moved: no frame, its tag in the track's colour where it would land
+  (`mfxAt()`), else plain, as `carry.move`.
+- **Same pattern searched** (`web/js/main.js`: a drop or its mark placed by the pointer's height or column alone): `dropStrip`,
+  `dropTrack` (every drag's drop goes through it: `r.drop(dropTrack())`), `soundDrop`'s row (fixed); `browserDrop`'s pads and layers (the
+  large view's own); `insertAt`/`mfxAt` (the lower lane only); the drop marks of the devices (`insertAt`, `mfxAt`, the lower lane); racks
+  and presets carried to the browser (`mouse.x < BWID`). The "audio drop row" of the queue is `soundDrop`'s: `browserDrop` has none.
+
+Tests: `fdSelfTest.x2()` (page, `?fresh&vol=0&selftest`; each row carried from the browser's list by the pointer, as the owner drags it;
+set-ups made directly: the browser open, MST on, track 2 chosen, EQ 8 put on return A). The session shown: DELAY let go on track 4's column
+loads on track 4, framed round that column in its colour (as before); on return B's column, "ADDED DELAY TO RETURN B." (as before); carried
+over track 2's lane, framed round the lane in its colour, let go over the browser, nothing loads (as before). Track 2's SEQ opened by its
+EXPAND: DELAY carried over track 6's column inside it is framed round the large view in track 2's colour, not round track 6's column; let
+go: "ADDED DELAY TO BASS", track 6 untouched. Return A's EQ 8 opened by its EXPAND: DELAY over track 4's column framed in return A's colour,
+let go: "ADDED DELAY TO RETURN A.", track 4 untouched; SAMPLER there: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: SAMPLER IS NEITHER.",
+nothing changed. A MIDI effect on track 2, carried along its lane by its title: no frame round the lane. Every load undone, the page left
+as found. On the tree before (the old lines put back for one run, the file then restored, md5 the same): "ADDED DELAY TO STRING", "ADDED
+DELAY TO SAMPLE", "SAMPLE IS A SAMPLER ALREADY.", the frames round the hidden columns and the MIDI effect framed: FAIL. After: pass; `z4`,
+`w34`, `x1`, `drop309` and `strips` pass with it. Known, not of this item: `strips()` run in one page after `z4`, `w34`, `x1` and
+`drop309` fails its `pass` on the tree before too (a test-order effect); alone, and after `x2`, it passes. Not installed.
+
+## 352. A sound file let go on the page while a return or the master is shown is refused in words (BETA-18-REVIEW-4 X3)
+
+X3: `loadFile` (a sound file let go on the page, and the picker's answer) went by `sel.t` with no look at `showMaster`: with RETURN A shown,
+a WAV let go on the page loaded into the hidden track's sampler ("LOADED X3BEEP"), and so did one chosen in the picker. The page's drop also
+handed it to a hidden ZONES track (`zonesLoadFiles`) before `loadFile` was asked.
+
+- **The fix:** while a return or the master is shown (`showMaster && strip >= 0`) a file let go on the page outside the browser's SAMPLES
+  list changes nothing and is said: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." (`fileOnStrip`, the return's or
+  the master's name and the file's name in capitals). In the page's drop it is asked before ZONES; in `loadFile` before anything is read,
+  so the picker answering while a return is shown gets the same words. Your samples (`filesToLib`, let go on the browser's SAMPLES) and
+  FIZZ's sounds (.fizzsnd, .fizzlib) as they were. A sample row's LOAD and a Move file fetched (`loadFar`) choose their track first, as before.
+- **Same pattern searched** (`web/js/main.js`: a file from this computer loaded by `sel.t`): the page's drop and `picker` (fixed);
+  `zonesLoadFiles` (through the drop, fixed); `filesToLib`, `libPicker`, `projPicker`, `findPicker` (the library, a project, the missing
+  sounds: no track); `devPicker` (devices from outside: no track). Not changed, asked of the design session: `instPicker` (MULTISAMPLE's
+  "Choose the folder an instrument lies in" and LOAD A FOLDER) loads on `sel.t` with a return shown, and its tip names the hidden track.
+
+Tests: `fdSelfTest.x3()` (page, `?fresh&vol=0&selftest`; a WAV made by the test, let go through the page's own drop event, chosen through
+the picker's own change event; set-ups made directly: the browser folded, the sampler track chosen, return A shown). The sampler track
+shown: "LOADED X3BEEP", as before (then undone, the page's kept samples as found). Return A shown: "RETURN A HOLDS EFFECTS AND MODULATORS
+ONLY: X3BEEP.WAV IS NEITHER.", the hidden track's devices and the page's kept samples unchanged; the picker answering: the same words for
+X3PICK.WAV, nothing changed. On the tree before (the old lines put back for one run, the file then restored, md5 the same): "LOADED
+X3BEEP" and "LOADED X3PICK" into the hidden track: FAIL. After: pass; `x2` and `z2` pass with it. Not installed.
+
+## 353. The FM-1's playing keys among the returns: a guard test, no change (BETA-18-REVIEW-4, the design session's answer (1): KEEP)
+
+Asked with 340: a track's layout (CHROMATIC, the drum pads, CHORALROOT), B11's scale keyboard and KEYS still play the chosen track's
+instrument while the returns are shown. The design session's answer: keep it, as 288 keeps the page's keys and MIDI notes (a return holds
+no notes; the note still plays the chosen track's instrument, and is written nowhere); a guard test to hold it; a write found is fixed as
+288.
+
+- **What the test found:** no write. Every playing key of the FM-1 is `pad_on` (`core/fm1.c`): `FC_PAD` on the chosen track, which plays
+  and records only with Record on, into the playing clip (`core/cmd.c` FC_PAD). It never asks the Move's held steps. So among the returns a
+  return's step held on the Move and a layout key, a B11 scale key or a KEYS key sounds on the chosen track and changes no clip; let go,
+  the note ends on that track (Y4's `key_trk`).
+- **A fact for the design session (the queue expected a write):** with a track shown and the Move's step held, a layout key does not
+  write a note into that step either: it plays, as the Move's pads with no step held. That is today's behaviour, kept and now tested.
+  The STEPS black keys of a melodic track are the FM-1's keys that write into held steps (`FC_NOTE_TOGGLE`), refused among the returns
+  since 328.
+- **Known, left (the table's "to know"):** with Record on and the clock running, a played key is recorded into the chosen track's playing
+  clip, among the returns too.
+- **Same pattern searched** (`core/fm1.c`: a key that writes notes): `pad_on`/`pad_off` (sound only), the STEPS black keys (`FC_NOTE_TOGGLE`,
+  guarded, 328), B11 + a white key (a pad's choice, 340), `steps_key` (the Move's step buttons: 349, 350).
+
+Tests: `tools/fm1test.c` "keys": a synth track chosen, STEPS, CHROMATIC on (SEL held, SELECT). (a) A track shown: a layout key plays the
+track (its meter) and ends at its release, no clip changed; with the Move's step 3 held: it sounds and writes into no clip. (b) The returns
+shown, the synth behind, return A's step 3 held on the Move: a layout key, then (layout off, B11 clicked) a B11 scale key, then a KEYS key:
+each sounds on the chosen track, changes no clip (every track's and every return's), and ends there. A guard: no code was changed, so it
+passes on the tree before too. FM-1 behaviour is proven by `tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed. make check:
+the first run failed three host timing checks (the audio thread's jobs, longest 7871 microseconds; the machine's load 3.5 to 4.0), which
+this change cannot reach; the run again: EXIT 0.
+
+## 354. A return's EQ 8 in the FM-1's TRACK draws its curve, from the picture the Move draws on its page (BETA-18-REVIEW-4 Y7)
+
+Y7 (asked by 341): among the returns the FM-1's TRACK view drew a return's or the master's EQ 8 with no curve. Two causes: the well's
+picture asked only a track's device (`dev_pic` behind `sx < 0 &&`); and on a return's EQ 8 first page no knob has a target for the FM-1
+(`c_target` answers none there: the Move's own knobs are the chosen band's, `e8_knob`, 232), so the well, drawn only for a knob with a
+target, stayed empty. The Move's own screen draws that return's curve on its page (`ui.c` `draw_strip`: `dv_basics_at` on the strip's
+place), so this is no Move gap.
+
+- **The fix:** one new function in `core/ui.c`, `c_fm1_sx_pic()`: a return's or the master's effect's picture, as the Move draws it on
+  its page (`dv_basics_at` on `FD_PT_STRIP`, the same call `draw_strip` makes): EQ 8's whole curve with its bands' dots, SCOPE's and
+  SPECTRUM's pictures. `core/fm1.c`: the shrinking into the well is one function (`pic_well`), fed by a track's device (`dev_pic`, as
+  before) or by the return's chosen box (`sx_pic`, `C.sxsel`); among the returns it is drawn with a knob's target or without one (a
+  return's EQ 8 first page). A track's well is drawn as before.
+- **Same pattern searched** (`core/fm1.c`: a picture asked by `C.trk` or only with a knob's target): the VIEW (`dev_pic_cover`,
+  `on_view`: a track's SCOPE or SPECTRUM over the whole screen; `on_view` is false among the returns: not changed, asked); FX (`draw_fx`:
+  the bus's well draws the focused knob's icon, never a picture, for a track's bus as for a return's: by design there, not changed). Not
+  changed, asked of the design session: on a return's EQ 8 first page the FM-1's K1-K4 show no names (no target: the Move's band knobs),
+  though they turn the band's values on the Move.
+
+Tests: `tools/fm1test.c` Y7: a track with a free place gets EQ 8, chosen in TRACK: its curve in the well (shot `28-track-eq8`); EQ 8 put on
+return A, its values as the track's; the returns shown, its black key chooses it: the well's dots are the same as the track's EQ 8's
+(shot `29-track-return-eq8`); the Move's knob 1 on its page to band 3, its knob 5 (that band's GAIN) up: the curve moves (shot
+`30-track-return-eq8-gain`). On the tree before (the test built against HEAD's `core/`): the return's curve and its move FAIL; the
+track's EQ 8 picture `28-track-eq8.png` is the same file, md5 for md5, before and after. FM-1 behaviour is proven by `tools/fm1test.c` only:
+no FM-1 is linked to the unit. Not installed.
+
+## 355. A click on a kit row that starts a hearing does only that: it never also opens the name (after BETA-18-REVIEW-4 Z2)
+
+Found with 349: after a refused take-off kit B's row stays chosen, so the next click on it was a second click on the chosen row: B was
+heard, and 430 ms later its name opened for typing over (the rename rule of every row, `it.rename`). The same after a heard kit was kept by
+a change: its row clicked again was heard and its name opened.
+
+- **The rule (the design session's, kit rows only):** a click on a kit row that starts a hearing (PREVIEW on) does only that. The name
+  still opens on a second click that starts no hearing (PREVIEW off) and from the right-click list, as before. The kit being heard,
+  clicked again, is taken off as before. Every other kind of row keeps the rename rule as it is.
+- **The fix:** the row's click sets the rename wait only when it is not a kit row heard on a click (`it.kit && ui.hear !== false`). The
+  same rows in RACKS (a kit with its effects, heard the same way) follow it; an effects rack (`fxr`, never heard) keeps the rule. 349's
+  test no longer clears the rename wait itself.
+- **Same pattern searched:** the rename wait is set in one place (the browser's row click); a preset's or a sample's row heard on a click
+  (`hear`) keeps its name rule (not kit rows: unchanged, as asked).
+
+Tests: `fdSelfTest.kitname()` (page; two kits of your own made from the kit track and put in the list for the test only, each chosen by a
+click on its row, clicks 800 ms apart so none is a double-click). PREVIEW off: A's chosen row clicked again: its name opens, as before.
+PREVIEW on: A heard, clicked again: taken off, the own pads back, no name. A heard, a pad changed in the engine directly (as the Move's
+controls change it), B clicked: "THE KIT STAYS ON"; B clicked again: heard, and no name box 900 ms later. A heard, a change sent on the kit
+track: "KEPT ON"; A clicked again: heard, no name box. The page left as found. On the tree before (the old line put back for one run, the
+file then restored): the name box opened in the last two cases: FAIL. After: pass; `z2`, `z3`, `v456` and `kit305` pass with it.
+Not installed.
+
+## 356. An instrument's folder from this computer with a return or the master shown is refused in words (as X3)
+
+Found with 352: MULTISAMPLE's LOAD A FOLDER row ("Choose the folder an instrument lies in") and the MULTI device's LOAD A FOLDER... open
+`instPicker`, whose answer loads on `sel.t` with no look at `showMaster`: with RETURN A shown it loaded the instrument onto the hidden
+track ("LOADED X356 ON BASS"), and the row's tip named that track.
+
+- **The fix (the design session's words):** at the click, with a return or the master shown, the picker does not open and the page says
+  "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER." (`instPick`, both places). At the answer, if a return or the
+  master is shown by then, nothing loads and it says the X3 words with the folder's name (or the first file's: `fileOnStrip`). The row's
+  tip names no track then: "... with its recordings. A return holds no instrument: choose a track first."
+- **Same pattern searched** (every `<input type=file>` and folder picker's answer in `web/js/main.js`): `picker` (352), `instPicker`
+  (fixed); `devPicker` (a device from outside: no track), `libPicker` (your library: FIZZ sounds, kits, presets: no track), `projPicker`
+  (a project), `findPicker` (the missing sounds, found by their own places, not `sel.t`): none answers by the chosen track. ZONES' ADD A
+  SAMPLE... and WAVES' table use `picker` (guarded by 352).
+
+Tests: `fdSelfTest.inst356()` (page; the row pressed by the pointer; the picker's opening watched, as its dialog cannot be opened in a test;
+its answer given by its change event, a folder of one SFZ file and its WAV made by the test; set-ups made directly: the browser at
+MULTISAMPLE, a synth track chosen, return A shown). A track shown: the tip names it, the click opens the picker, the answer: "LOADED X356 ON
+BASS: 1 RECORDING.", then undone. Return A shown: the tip ends "A return holds no instrument: choose a track first."; the click opens
+nothing and says "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER.", the hidden track unchanged; the answer arriving
+then: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X356.SFZ IS NEITHER.", nothing loaded. On the tree before (the old lines put back for
+one run, the file then restored): the picker opened and "LOADED X356 ON BASS" with return A shown: FAIL. After: pass, with `kitname`, `z2`,
+`z3`, `x3`, `x2`, `v456`, `kit305` in the same page. Not installed.
+
+## 357. Two page tests leave the page as found; a return's EQ 8 band page names no knobs, as a track's (the design session's (a))
+
+`strips()` run in one page after `z4`, `w34`, `x1` and `drop309` failed its `pass` (on the tree before 351 too). The one check that
+failed: a track's clip pasted onto a return heard "NOTHING IS COPIED YET." in place of "A CLIP OF A TRACK HOLDS NOTES". `strips()` takes
+the track chosen when it starts as its track (`t0 = sel.t`) and copies that track's clip 1. `w34` ended with track 2 chosen and
+`drop309` with return A shown, neither putting back what it found, so `strips()` began on another track, whose clip 1 is empty: the page
+rightly answered "THAT SLOT HOLDS NO CLIP TO COPY.", and the paste after it had nothing.
+
+- **Test set-up, not the page's code:** nothing the page leaves after an ordinary action was involved (no flag, wait or chosen thing of
+  the page's own); the page's answers were right for what was chosen.
+- **The fix (as 348):** `w34` and `drop309` save the selection (the track and clip, the shown return, the lane's scroll and the chosen
+  device for `drop309`) and put it back at their end, also on `drop309`'s early return.
+- **Same pattern searched** (the self-tests that choose a track or a return: `z4`, `x1`, `x2`, `x3`, `z2`, `z3`, `z5`, `z6`, `u23`, `v456`,
+  `kitname`, `inst356`, `t456`, `kit305`): each puts the selection back already; `drop309` and `w34` were the two that did not.
+- **A return's EQ 8 first page (the design session's answer (a), no change):** inside EQ 8's band page the FM-1's K1-K4 turn the bands
+  (the Move's `e8_knob`) and show no names, on a track and on a return alike. A return's EQ 8 chosen by its FM-1 black key is inside its
+  pages (Y2's rule), so it shows that state; a track's chosen by its black key is marked, not inside, and its K1-K4 are FREQ 1-4. Kept:
+  the table's "to know".
+
+Tests: in one page `z4`, `w34`, `x1`, `drop309` and then `strips()`: before, `strips().pass` false (the paste's words "NOTHING IS COPIED
+YET."); after, all five pass and the words are "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK.". Not installed.
+
+## 358. Delete takes what was chosen last, wherever it was chosen (the design session's P1 and P2, after 346)
+
+Reproduced first, by the self-test below on the tree before (the old lines put back for one run): P1, an item chosen on the timeline, the
+CLIP tab's first lane switched to the timeline's LEVEL, a note put in, then the timeline's point pressed in that lane, Delete: the note was
+deleted and the point kept ("LEVEL 50% AT BAR 7, SIXTEENTH 5." said at the press). P2, the track's instrument title pressed, the item
+right-clicked, DUPLICATE, Delete: "BASS'S INSTRUMENT WAS TAKEN OUT." and the item kept.
+
+- **Cause:** 346 made the timeline's point and item rules wait for `focusKind === "track"`, where a press fell. A point pressed in the CLIP
+  tab's lane (below `TABY`) sets `focusKind` "clip", and a list's row (DUPLICATE, PASTE HERE, ITS NOTES) sets no `focusKind` at all, so
+  either the note rule or the device rule took the key.
+- **The fix:** one mark, `lastPick`, of what a press or a list's row chose last: "point" or "item", set at every place that sets `selPt`
+  or `selArr` to a thing (the lane's press and click, the point's press, click and drag, the item's click, double-click and drops, the
+  list's ITS NOTES and DUPLICATE, a paste onto the timeline), and cleared by every press on the page before the pressed thing runs. Delete's
+  point and item rules read `lastPick`, not `focusKind`. A device title pressed after a point is then the last thing chosen: 346's case.
+- **Words:** unchanged ("THE LEVEL POINT AT ... IS TAKEN OUT.", "THE ITEM IS DELETED."), and the tips already say "Delete takes it out".
+- **Same pattern elsewhere (reported, not changed):** `copyChosen` (Cmd+C) and `pasteChosen` (Cmd+V) still decide the timeline's item by
+  `arrange && focusKind === "track"`: an item chosen from its list and then Cmd+C copies what the last press chose. The clip items 2 and 1
+  below build their keys on `lastPick`.
+
+Tests: `fdSelfTest.p12()` (page; presses, a right-click and keys as the owner makes them; set-ups by command: an item laid at bar 7 of
+BASS and a LEVEL point at its fifth sixteenth). Ordinary first: a note put in by a press, Delete: the note goes. P1 and P2 as above. Put
+back by undo to the project as found. Before: `p1PointGone`, `p1NoteKept`, `p2ItemGone`, `p2DeviceKept` false. After: all pass, and 346's
+`z5` passes. Known while testing, not changed: the first note put in under a chosen linked item makes the item's clip its own, and the note
+just chosen stays named on the old clip, so a Delete right after that first note does nothing (the second note on is ordinary).
+
+## 359. A kit heard: its take-off is answered by the project, an undo ends the hearing, no answer ends the wait (P3, P4, P5, after 349)
+
+Reproduced first by the self-test below on the tree before. P3: kit A heard, Cmd+Z (A off), kit B clicked: "THE KIT STAYS ON: SOMETHING
+WAS CHANGED AFTER IT WAS PUT ON." though no kit was on, and B not heard. P4: A heard, every command answered inside `send` (the Move's link
+down, as `remote.js` does): B clicked was put on anyway and "HEARING YOUR KIT P3KITB ON KIT." said. P5: A heard, the take-off refused with
+words the page did not know ("The engine is not answering. Nothing was changed", `plat/net/serve.c`), or not answered at all: the wait never
+ended, and the next snapshot of any cause (here one asked for) counted as "taken off", so B was put on.
+
+- **The fix:** the take-off's answer is the project itself. `kitHear.own` keeps the track's pads (and the sounds they play, ids left out) as
+  the hearing found them; `kitBack` keeps the revision the take-off was sent at. `kitWatch`, at each look at the engine: the project changed
+  since and holding the own pads again: taken off. 3 seconds with no answer: the wait ends, nothing is put on, and "THE ENGINE IS NOT
+  ANSWERING. NOTHING WAS CHANGED." is said (the design session's words and time). A refusal while the take-off waits (an UNDO's, or one
+  that names no command, as the Move's link sends them) ends the wait as not taken off, its words said; one of another command does not. A
+  snapshot is no longer read as the answer.
+- **P3:** a kit heard that the project showed on the track and now shows off, with no take-off waiting (an undo took it off), ends the
+  hearing there and then, the clock and the clip as the hearing found them (as Escape's); B is then an ordinary new hearing. A refusal
+  "The kit stays on" that comes while the kit is in fact off is not said, and counts as taken off.
+- **P4:** `kitTryUndo` returns its own wait, which `kitTryOn` waits on, so an answer given inside `send` is not missed.
+- **Same pattern elsewhere:** `pendingKit` and the bake's wait (`baked`) also watch `model.rev`, each with its own end by time; nothing else
+  read a snapshot as a command's answer.
+
+Tests: `fdSelfTest.p345()` (page; each kit chosen by a click on its row in KITS, two kits of the page made by the test; the link down and
+the silent engine stood in for by replacing the port's `postMessage` for one click, as `z3` does). Ordinary first: A heard, B clicked: B
+heard, Escape: "HAS ITS OWN PADS AGAIN". Then P3, P4, P5 (a refusal of unknown words; no answer and a snapshot meanwhile). Before: `undoEnded`,
+`b3Heard`, `b4NotHearing`, `b5Ended`, `snapNoAnswer`, `b6Ended` false. After: all pass, and `z2`, `z3`, `kitname` pass in the same page.
+
+## 360. A return shown: the sampler's large view, the pads as drop targets, the arrow keys (P6, P7, P8)
+
+Reproduced first by the self-test below on the tree before. P6: ELASTICAT on track 6 with its large view open, return A shown: the large
+view still drawn over the session and pressable (`bigOver()` true), and the track's header under it out of reach. P7: a sample let go on
+pad 7 of the kit goes to pad 7 (right); the CLIP tab shown, the same sample let go where pad 7 had been drawn went to pad 7 again, choosing
+it, though no pad was drawn. P8: return A's slot pressed, Down chose the hidden track's next slot and left the return; TAKE EMPTY ROWS
+AWAY with the hidden clip past row 8 closed return A.
+
+- **P6:** `elOn()` is the sampler's large view only while no return or the master is shown; `bigOver`, the frame's choice of what to draw
+  over the session, and the drop's large-view rule all read it. `elBig` itself is kept, so the view is there again when its track is shown.
+- **P7:** the pads' and layers' drop places (`padRects`, `layRects`) are emptied at the start of every frame with the hits, so only a pad or
+  a layer drawn in that frame takes a drop.
+- **P8:** with the slots last pressed and a return or the master shown, Up and Down move among its own slots (`selectStrip(s, k)`), Left
+  and Right to the neighbouring column as the session draws them (RETURN A leftwards to track 8, track 8 rightwards to RETURN A when the
+  returns are shown, RETURN B, THE MASTER), each said as a track's slot is ("RETURN B, SLOT 2, EMPTY. ENTER STOPS ITS CLIP."); Enter already
+  launched or stopped the shown return's chosen slot (267). TAKE EMPTY ROWS AWAY with a return shown moves the hidden track's chosen clip
+  into the rows without leaving the return.
+- **Left as they are ("to know"):** `onMidi`'s `w_padsel` and TUMBLE's `dropNote` on `sel.t`; FILE > LOAD A SOUND FILE opening its picker
+  before the refusal.
+- **Same pattern elsewhere:** every other large view goes through `bigDev()`, which already looks at `showMaster`; no other drop list
+  outlived its frame (`devRects` is filled where the lane is drawn and read only in it).
+
+Tests: `fdSelfTest.p678()` (page; presses, carries of a browser row by the pointer, keys and a right-click; set-ups by command or value:
+ELASTICAT put on track 6 and undone after, MST on, 12 rows and the hidden clip at row 10, the lane scrolled to the instrument; return A
+shown by `selectStrip` where the large view covers its header, as the Move or the FM-1 shows it). Ordinary first in each: the large view on
+its track; a sample on a pad; the arrows among a track's slots. Before: `p6Hidden`, `p6Back`, `p7NoPad`, `p8Down` to `p8Enter`, `p8Rows`
+false. After: all pass.
+
+## 361. Cmd+C and Cmd+V on a timeline item go by what was chosen last (the design session's (a), after 358)
+
+Reproduced first by the self-test below on the tree before: the instrument's title pressed, the item right-clicked and DUPLICATE chosen
+(the new item chosen), Cmd+C: "COPIED SUB. CHOOSE A TRACK, THEN PASTE." (the instrument, not the item); Cmd+V: "PASTED SUB ON BASS: SUB."
+(the instrument pasted over itself, the item not pasted).
+
+- **Cause:** as 358's: `copyChosen` and `pasteChosen` took the timeline's item only with `focusKind === "track"`, which a list's row never
+  sets, and `copyChosen` asked the chosen steps first.
+- **The fix:** the item is copied, and the copied item pasted at the playhead onto the chosen track, when the item was what was chosen
+  last (`lastPick === "item"`) or, as before, when the timeline was what was last pressed (`focusKind === "track"`); the item's own rule
+  comes before the steps' in `copyChosen`. A press anywhere after the item clears `lastPick`, so a device title or a step pressed after it is
+  what the keys take, as today. The item's list's COPY row now chooses the item it copies, as its other rows do.
+- **Words:** unchanged ("SUB 1 ON BARS 8 IS COPIED.", "SUB 1 IS PASTED AT BAR 1.").
+
+Tests: `fdSelfTest.p13()` (page; presses, a right-click, the list's rows pressed and the keys). Ordinary first, all as today: a clip's slot
+pressed, Cmd+C, an empty slot pressed, Cmd+V: "PASTED INTO CLIP 4 OF BASS"; step 1 chosen by its number, Cmd+C, step 5 chosen, Cmd+V:
+"PASTED ONE STEP AT STEP 5 OF SUB 1"; the instrument's title, Cmd+C, Cmd+V: "PASTED SUB ON BASS"; an item pressed, Cmd+C, Cmd+V: pasted.
+Then the instrument's title, DUPLICATE from the item's list, Cmd+C and Cmd+V: the item copied and pasted, the instrument unchanged; and
+COPY from the item's list, Cmd+V: the item pasted. Before: `newCopied`, `newPasted` false. After: all pass. Found while testing (item 2's
+first reproduction): a clip copied by Cmd+C from a slot pressed and pasted by Cmd+V on another pressed slot works in this page.
+
+## 362. The first note put in under a chosen timeline item is the chosen note (the design session's (b))
+
+Reproduced first by the self-test below on the tree before: an item of BASS chosen on the timeline, its notes shown, one note put in by a
+press (which makes the item's clip its own, "SUB 1 ON THE TIMELINE IS NOW ITS OWN CLIP."), Delete: nothing happened, the note stayed.
+
+- **Cause:** `putAt` chose the new note on the clip the press aimed at (the linked clip), but the same send turned the item's clip into its
+  own, and `arrMakeOwn` chose the own slot, so the chosen note named a clip that was no longer shown: it was neither drawn chosen nor taken
+  by Delete (whose rule asks the chosen note's clip to be the one shown).
+- **The fix:** `putAt` chooses the new note on the clip where the edit landed: the item's own clip when `ownTo` redirected it.
+- **Same pattern elsewhere:** the note's drag and its end (`selNote` after `w_notemove` and `w_noteedit`) choose on the clip of the note
+  pressed, which is already the own clip once one edit has made it so; only the first edit redirects.
+- **Found, not changed (a page fault outside this item):** `ownTo` (the page's memory of "this item's edits go to its own clip") is not let
+  go by an undo of the item's making: an item laid again at the same bar of the same track, from the same clip, then sends its first edit to
+  the own slot the undo emptied. The self-tests `p12` and `p14` let it go at their end.
+
+Tests: `fdSelfTest.p14()` (page; presses and Delete). Ordinary first: in the session, a note put in by a press, Delete: it goes. Then the
+first note under a chosen item: chosen (`selNote` on the shown own clip), Delete: it goes. Put back by undo. Before: `chosenI`, `goneI`
+false. After: all pass, with `p12` (358) in the same page.
+
+## 363. LENGTH is the clip's end: its pages, down as well as up (docs/PAGE-CLIPS-SPEC.md 4, rules 1 to 4)
+
+Reproduced first by the self-test below on the tree before: a new clip, LENGTH "+" three times (64 steps, 4 pages), "-": the loop became 48
+steps, the clip kept 4 pages and the number still read 64; "-" again sent 48 again: stuck, as the spec says. A return's clip the same.
+
+- **Cause:** LENGTH sent `w_cliplen` (CLIP_LEN), which sets the loop's length only; `m_clip_fit` raises a clip's pages and never lowers
+  them, and the number shown is the loop's end only where that lies on the last page (`js/view.js` derive), else all the pages.
+- **The fix (the page only):** LENGTH's "-", "+" and dragged number send `w_clipspan` (CLIP_SPAN: the loop's first page, its length and the
+  pages) through `clipEnd`. A loop that reached the end goes with it; one that did not is kept, cut back only where the new end falls inside
+  it, and moved onto the new last page with its last page's length when it lay wholly past it (the design session's answer 7). "-" and
+  "+" are 16 steps, the last page's length kept (40 gives 24: answer 8). Where the loop does not reach the end the number moves in whole
+  pages (answer 9). 1 step to 16 pages. CLIP_SPAN deletes no steps: those on pages taken away are there again with them (the engine's own
+  rule; nothing in the page or the engine clears steps past `pages`). The same for a return's and the master's clip (the CLIP tab's LENGTH
+  is one code for both).
+- **Words and tips:** at each press and at the drag's let-go "CLIP 4 OF BASS: 3 PAGES." (or "... 40 STEPS." off a page line); "-" at one
+  page or less: "CLIP 4 OF BASS IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."; "+" at 16 pages: "... IS SIXTEEN PAGES LONG: THE
+  MOST A CLIP HAS." Tips: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it"; the number's tip names
+  the end and, where the loop does not reach it, "a page at a time: its loop does not reach its end". (The two limit sentences are mine:
+  the spec has none for them.)
+- **Same pattern elsewhere:** the SEQ's page strip and its end handle already send CLIP_SPAN with pages; an audio clip's number (LASTS, /2,
+  X2) shows `q.len` itself and is never stuck, though its pages are not lowered (nothing shows them); the recording's growth raises only.
+  LOOP LEN's knob sets the loop only, as before: after it lowers the loop below a page line LENGTH reads the whole pages and its "-" works.
+- **Undo:** each press, and each drag, is one step (the page's gesture: CLIP_SPAN is a clip edit). The engine keeps 12 steps of undo.
+
+Tests: `fdSelfTest.len4()` (page; the clip made by a double-click on an empty slot of BASS, LENGTH pressed and dragged by the pointer, a
+return's clip made by a double-click on return A's slot 6; loops set up by command). Ordinary first: "+" from 16: 32, then 64. Then "-":
+48 and 32 (0,48,3 and 0,32,2), one Cmd+Z: 48; a note on step 53 kept through "-" and "+"; page 2 alone kept (1,16,3); page 4 alone moves
+to page 3 (2,16,3); 40 gives 24; the number dragged with page 1 looped: 48, the loop kept; return A's clip 48 then 32. Before: `m48`,
+`m32`, `undo48`, `hidden`, `loopKept`, `lastLoops`, `m24`, `dragPage`, `ret32` false. After: all pass. The test takes its clips out by
+CLIP_OP 0 at its end (its steps outnumber the 12 of undo).
+
+## 364. The clip's loop on the CLIP tab's ruler, dragged by its two marks (docs/PAGE-CLIPS-SPEC.md 4, rules 5 to 12)
+
+- **Drawn:** under the ruler's page numbers a band in the track's colour (faded) from the loop's first step to its last, with a 2-dot mark
+  in the track's colour at each end (white under the pointer); the grid's steps outside the loop under a 42 % dark tint, over the notes.
+  The note grid of a synth, a sampler and a kit under STEP only (the design session's answer 10: a kit under LANES, a return's CLIP tab and
+  an audio clip as they were; "to know").
+- **Dragged:** each mark is 9 dots wide to press, with the left-right cursor. The start lands on page lines, never past the loop's last page
+  (the loop's end stays). The end lands on page lines, with Shift (held at the press or during the drag: `shiftHeld`) on any step, never
+  before the start plus a page (a step with Shift); past the clip's last page it makes the clip longer, to 16 pages, and back again while
+  still held. One step of undo a let-go (the gesture).
+- **Words and tips:** while dragged "THE LOOP'S START: PAGE 2." / "THE LOOP'S END: STEP 28." (the Info box shows what is said); at the let-go
+  "LOOP: PAGES 1 TO 2." / "LOOP: STEPS 17 TO 28." and, when the clip grew, "CLIP 4 OF BASS: 3 PAGES."; tips "The loop's start: page 1.
+  Drag it to another page" / "The loop's end: step 48. Drag it; with Shift, by single steps".
+- **One loop everywhere:** the ruler, the page strip, the step row's end handle and the Move's Loop mode all read the clip's `la`, `len` and
+  `pages`; nothing new is kept in the page.
+- **Asked of the design session, not built (rule 8):** the grid fills the page's width, so the end mark on the clip's last step sits at the
+  right edge and a pointer cannot go a page past it unless there is room (a long clip at the narrowest steps); a clip of 4 or more pages on a
+  narrow page has its end mark out of sight until the roll is panned. Choices sent: (a) room for one more page while the mark is held, (b)
+  a page added while it is held at the edge, (c) as it is. Built as (c) until answered.
+
+Tests: `fdSelfTest.loop4()` (page; the browser shut so a 3-page clip is all in sight; the clip made by a double-click, LENGTH "+" and "-"
+pressed, each mark dragged by pointer events, Shift on the pointer, Cmd+Z by the key). Ordinary first: "+" adds a page. Then on a 3-page clip
+the end mark to step 32: "LOOP: PAGES 1 TO 2.", the clip still 3 pages; one Cmd+Z back; with Shift to step 28 "LOOP:
+STEPS 1 TO 28."; the start to page 2 "LOOP: STEPS 17 TO 28."; on a 2-page clip the end a page past the last (the pointer past the page's
+edge): "LOOP: PAGES 1 TO 3. CLIP 4 OF BASS: 3 PAGES." Before: no marks (`marks` false). After: all pass. Seen on screen: page 2 looped on a
+3-page clip, the band over page 2, page 1's notes under the tint.
+
+## 365. A recording clip's button: the recording ends at the next bar line and the clip plays on (docs/PAGE-CLIPS-SPEC.md 3)
+
+Reproduced first (rule 6) by the self-test below on the tree before, as the owner did it on BASS. Record button on an empty slot, three
+notes on the computer's keys, the slot's button clicked part way into the second bar: at once "RECORDED 1 BAR, 3 NOTES, INTO CLIP 4 OF BASS.
+IT PLAYS ON.", Record off at the click (not at a bar), the clip cut to 16 steps but left with 2 pages; the button had drawn the stop square
+under its tip "Click to end the recording: the clip is cut to the bar it has reached". Nothing played: "NOTHING WAS PLAYED: SLOT 5 OF BASS
+IS STILL EMPTY." and the slot drawn empty though its clip went on playing (no notes, no name: `madeOf`). Record from the transport over
+BASS's playing clip: the slot not shown as recording at all, and no button to end it.
+
+- **Engine (`core/cmd.def`, `core/cmd.c`, `core/seq.c`, `core/view.c`):**
+  - `REC_CLIP` (124, new): a new clip in an empty slot of a track that is not audio and not TUMBLE: named "CLIP n" as a new clip is,
+    a bar long, launched as a clip is (its LAUNCH AT), Record on. One step of undo; the recording pass is its own step after it.
+  - The sequencer grows it a bar ahead of its playhead while it is recorded into (the page's own `w_cliplen` growth is gone).
+  - `RECORD` a 2 (new value): Record ends on the coming bar line, timed by the engine (at once with the clock stopped). On that line the new
+    clip is cut to the whole bars from its start, its pages with it, and its playhead goes on from its first step in the same block: no
+    gap. A clip that was there (an overdub: the transport's Record, the Move's) keeps its length; only Record goes off (answer 5).
+  - Any other end keeps today's timing (rule 4): RECORD 0, the clock stopped or another clip launched on the track cut the new clip at
+    once to the bars begun, and Record goes off with it, as the page's `recordEnd` did. Ended before its first bar began: empty again,
+    with "THE RECORDING NEVER BEGAN." (answer 6). With something played or not, the clip is kept (rule 3).
+  - The view: the number holding a track's mute and arm gains 4 (a slot of it is being recorded into: a new clip, or the playing clip
+    with Record on and the track armed), 8 (its end waits for the bar line) and 16 times the slot and 1 (`q_rec_slot`). So the page shows
+    every recording slot, whoever began it (rule 5).
+  - The Move never sends REC_CLIP or RECORD 2: its recording is unchanged (the guard below).
+- **Page (`web/js/main.js`, `web/js/view.js`, `web/js/cmds.js`):** `recSlot` and `recWaits` read the engine's number (an audio slot the
+  recorder's state, as before); `recordClip` sends `w_recclip`; the slot's button sends `w_rec` 2 (an audio slot's `audioRec`, which already
+  ends at the coming bar). At rest the slot is red with the record button's round dot lit (white); under the pointer its button is a play
+  triangle; while its end waits it blinks as a queued clip does. `js/view.js` had kept only bit 2 of that number when it rebuilt the state
+  from the project: the bits above it are now kept (the cause of the page not seeing the engine's recording slot at first).
+- **Words and tips:** tip "Recording into clip 4 of BASS. Click: the recording ends at the next bar and the clip plays on" (while it waits:
+  "... It ends at the coming bar, and the clip plays on"); at the click "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." (with
+  the clock stopped "THE RECORDING HAS ENDED."; clicked again while waiting "THE RECORDING ALREADY ENDS AT THE COMING BAR."); at the end, for
+  the clip this page began, "RECORDED 2 BARS, 3 NOTES, INTO CLIP 4 OF BASS. IT PLAYS ON." as before, or with nothing played "NOTHING WAS
+  PLAYED: CLIP 5 OF BASS IS KEPT, 1 BAR OF SILENCE. IT PLAYS ON. DELETE IT IF IT IS NOT WANTED." (my words: the old ones said the slot was
+  empty, which is no longer true).
+- **Same pattern elsewhere:** no other reader of the track's mute and arm number in the page or the FM-1 relay masks it; the Move reads the
+  project itself.
+
+Tests: `tools/seqtest.c` `test_rec_move` (the Move's own recording: Record, the chosen clip launched, three pads, Record off: clip 6 used,
+16 steps, 1 page, notes on steps 3, 8 and 15, no name; the same on the engine before this change, built in the scratchpad, and after) and
+`test_rec_clip` (REC_CLIP and three notes over three bars, grown to 64 in the third, RECORD 2: Record on until the line, then 48 steps,
+3 pages, playing at step 0 or 1; undo takes the notes, then the clip; nothing played: kept, 16 steps, "CLIP 7", playing; ended before its
+bar: empty; RECORD 0 in the second bar: 32 steps at once; the clock stopped: 16; the transport's Record over a clip that was there: shown,
+ended on the line, its length kept; refused on an audio track and a slot holding a clip). Page: `fdSelfTest.rec3()` (presses on the slots'
+buttons and the transport's Record, the computer's keys, the bars waited for). Ordinary first: the playing clip's button does what its tip
+says (a new project's clip is TRIGGER: started again). Before: the three cases false as above. After: all pass. Seen on screen: the slot red,
+its white dot and the bar it has reached, "1". Not installed: the Move's behaviour is unchanged by test, not checked on the unit.
+`tools/cmdtest.c`'s session reaches REC_CLIP last: its end (Record off, the clock stopped) cuts the clip by how far its recording got, the
+engine's running state and not the project's (as the notes Record writes are), so a replay of that end from the saved project alone could
+not give the same clip. A project made or opened ends a new clip's recording first (`halt` stops the clock), so nothing of it reaches the
+next project.
+
+## 366. Cut, copy and paste of a clip by the keys; a clip copied is the clip as it was (docs/PAGE-CLIPS-SPEC.md 2)
+
+Reproduced first (rule 6) by the self-test below, as the owner does it: a clip's slot pressed, Cmd+C, an empty slot pressed, Cmd+V: pasted
+("PASTED INTO CLIP 4 OF BASS"), here and in 361's test: that way works. What failed by the keys was the cut: Cmd+X with a slot pressed
+said "CMD+X CUTS THE CHOSEN STEPS. CHOOSE A STEP FIRST: HOLD IT, OR CLICK ITS NUMBER." and copied nothing, so a Cmd+X and then Cmd+V pasted
+nothing ("NOTHING IS COPIED YET"): the owner's case of "cannot use keyboard shortcuts to cut and paste clips" (taken so by the design
+session). Also on the tree before: a
+clip copied, its slot then given a note and deleted, pasted the changed and then the deleted clip (the clipboard named the slot, not the
+clip); the slot's list and EDIT had no CUT.
+
+- **Engine:** `CLIP_HOLD` (125) copies clip c of track t, or of a strip at FD_NT + s, into a place of the engine's own, outside the project
+  and its undo; `CLIP_PUT` (126) pastes it into a slot as CLIP_COPY does (its locks carried onto the same kind of device, a return's clip
+  only onto a return or the master, one step of undo), answering how many locks did not fit. CLIP_COPY's paste is the one code for both
+  (`clip_into`). A project made or opened forgets the clip held (`halt`), and the page its clipboard with it (answer 4).
+- **Page:** COPY (the slot's list, EDIT's COPY THE CLIP, Cmd+C) holds the clip; CUT (new, between COPY and PASTE HERE), EDIT's CUT THE CLIP
+  (new) and Cmd+X with the slots last pressed (as Delete's rule) hold it and empty the slot: a playing clip stopped as DELETE stops it,
+  one step of undo. Cmd+X with steps chosen still cuts steps. Paste (Cmd+V, PASTE HERE) keeps its rules and refusals and sends CLIP_PUT.
+- **Words:** "SUB 1 OF BASS CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK." (the clip's name, as copy's words say it); a paste onto
+  another track or return "PASTED INTO CLIP 4 OF KIT, 1 LOCK DID NOT FIT." (answer 1, said only when some did not fit), counted from the
+  project the engine sends back (the locks it was given against those it kept), so the Move-hosted page counts too; within a track "PASTED
+  INTO CLIP 4 OF BASS."; Cmd+X with nothing chosen "CMD+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT,
+  FIRST."; an empty slot "SLOT 5 OF BASS HOLDS NO CLIP TO CUT.". Tips of COPY, CUT, COPY THE CLIP and CUT THE CLIP name the key and undo.
+- **Same pattern elsewhere:** DUPLICATE THE CLIP (EDIT) copies within its own track at once, as before; the Move's Copy button has its own
+  clipboard (core/ctl.c) and is not changed.
+
+Tests: `tools/seqtest.c` `test_clip_hold` (nothing held: refused; held with 2 notes, its slot then given a third and deleted: pasted three
+times with 2; one undo takes back the last paste; a cut is one step of undo; a track's clip onto return A refused; a new project forgets it).
+Page `fdSelfTest.cut2()` (presses, right-clicks and keys). Ordinary first: step 1 chosen by its number, Cmd+X: "CUT STEP 1", Cmd+Z back.
+Then the owner's Cmd+C, Cmd+V; copied then changed and deleted: pasted as it was, twice; Cmd+X: empty, Cmd+Z back, Cmd+X then Cmd+V; CUT
+from the slot's list; CUT THE CLIP from EDIT; a lock that did not fit counted; return A's clip pasted on return B; a return's clip onto a
+track refused. Before: `asItWas`, `cutEmpty`, `cutUndo`, `cutPasted`, `cutRow`, `editRow` false. After: all pass. `strips()` expected the slot's list
+without CUT ("RENAME|STOP|COPY|PASTE HERE|DELETE"): its expectation now has CUT between COPY and PASTE HERE (rule 4), and it passes, with
+`p13`, `p12`, `rec3`, `len4`, `u23`, `edit304`, `kitname`. `tools/cmdtest.c`'s session holds and pastes a clip; its check that each command
+replayed from the saved project alone gives the same project skips CLIP_PUT, which pastes what is held outside the project by design.
+make check, three runs, each failing one timing check and a different one each time, every functional check and the golden sound passing:
+run 1 lock-test "the Move makes a minute of sound as loud as it can be, and no block waits for it ... the longest block meanwhile 29.6 ms";
+run 2 seq-test "jumps on every step and eightfold ratchets stay under the cap and never stall a block ... longest block 36483 us on this
+machine"; run 3 host-test "... the audio thread's longest turn on the server's jobs: 56328 microseconds" (three lines of one cause). Load
+4.6-5.5 throughout, Draw Things and Downie busy on the Mac. No run of make check gave EXIT 0 for this audit; the design session reruns make
+check on a still tree before anything is built on it.
+
+## 367. An undo or redo that takes away or brings back a timeline item leaves `ownTo` true to the project (362's finding)
+
+Reproduced first by the self-test below on the tree before: an item of BASS laid at bar 7, chosen, a note put in under it (the item made its
+own, the note in its own clip); undone until the item was gone; the same item laid again at the same bar, chosen, a note: the item stayed
+linked and the note went into the own slot the undo had emptied (a clip no item plays).
+
+- **Cause:** `ownTo` (the page's memory of "this item's edits go to its own clip, until the page's copy shows it own") was let go only when the
+  chosen item was not at its track and bar, and only when a clip edit was sent. An item laid again at the same bar looked to it like the item
+  it was made for, still waiting to be shown own.
+- **The fix (the page only):** `ownFollow()`, run at every change of the page's copy of the project, reads the item at `ownTo`'s track and bar
+  in the project: seen playing the own clip, it is marked seen; gone, playing another clip, or linked again after it was seen own (an undo
+  took the making away), `ownTo` is let go. The first edit under an item laid again makes it its own afresh. A redo that brings the own item
+  back needs no redirect: the item plays its own clip, and edits go to the clip shown.
+- **Other page-side maps an undo does not follow (reported to the design session, not changed):** `userSamples` (the sound files this page
+  keeps for pads and samplers, by track and slot) is changed by a pad swap, copy and clear (`send1`, `w_padswap`, `w_padcopy`, `w_padclear`)
+  and by a track's copy, and nothing puts it back when the engine undoes them: after an undo of a pad swap the files are kept under the
+  swapped slots (by reading).
+
+Tests: `fdSelfTest.own367()` (page; the item chosen by a press on the timeline, notes by presses on the grid, undo and redo by the engine's
+command). Ordinary first: an item laid, chosen, a note: own, with the note. Then undone until gone, laid again, a note: own again, the
+session clip unchanged; one undo: linked; one redo: own with its note; a note: into the item's own clip, no other made. The test does not
+reset `ownTo`. Before: `ownAgain`, `linkedAgain`, `ownBack`, `redoNote` false. After: all pass, with `p14` and `p12` in the same page.
+
+## 368. A loop mark held at an edge of the note grid's ruler pans the roll, and the end mark adds pages (364's rule 8, the design session's (b))
+
+Reproduced first by the self-test below on the tree before: a 3-page clip's end mark taken past the grid's right edge and held: nothing
+happened (the pointer cannot reach a step past the grid where the steps fill its width); on a 16-page clip panned to its end, the end mark
+held at the left edge: the roll stayed, the mark stopped at the first step in sight; the start mark held at either edge: the same.
+
+- **The fix (the page only, `drawClip`'s loop marks):** the marks read the grid as it is drawn now (`loopGeo`), not as it was at the press,
+  and each frame, while a mark is held (moved past the drag distance) at an edge of the grid (within 3 dots of it, or past it):
+  - more of the clip off screen that way: the roll pans a page that way every half second, and the mark follows the pointer on page lines
+    (on steps with Shift) as elsewhere; both marks, both edges;
+  - the end mark at the right edge with the clip's last page in sight: a page added every half second, the loop's end with it (CLIP_SPAN),
+    words after each "CLIP 4 OF BASS: 5 PAGES." as LENGTH says the count; at sixteen nothing more, and "CLIP 4 OF BASS IS SIXTEEN PAGES
+    LONG: THE MOST A CLIP HAS." once (LENGTH's words);
+  - the start mark never adds pages;
+  - a pointer held still stays at its edge though the grid is drawn again under it (a page added makes the steps narrower and can move the
+    grid's edge past the pointer): it leaves the edge only when it moves back.
+- **Undo:** one step a let-go however many pages were added or pans made (the press's gesture); the let-go's words as 364's.
+- **Not narrower:** the steps are drawn narrower only when a page was added (the self-test watches each frame's step width against the
+  clip's length).
+- **Mine, please check:** the pan's pace (a page every half second, as adding); the edge's width (3 dots); a press held still on a mark
+  adds nothing: the edge counts only once the pointer has moved past the drag distance.
+
+Tests: `fdSelfTest.edge368()` (page; the browser shut; the clip made by a double-click on an empty slot, LENGTH "+" pressed, the marks pressed
+and held by pointer events, the page's frames drawn by the test each 100 ms while held, Cmd+Z by the key). Ordinary first: the end mark held
+on the page-2 line: "LOOP: PAGES 1 TO 2.", nothing added. Then held past the right edge: 4 pages, the loop's end with it, one Cmd+Z back to
+3; held on: the roll pans right as the last page goes out of sight, 16 pages and the loop to step 256, the sixteen words once; the end mark
+held at the left edge: the roll pans left, the loop's end at the pointer, 16 pages kept, one Cmd+Z; the start mark held at the right edge
+then the left: the roll pans each way, 16 pages; the start mark held past the right edge of a 3-page clip: 3 pages. Before: `added`,
+`oneUndo`, `sixteen`, `saidOnce`, `pannedRight`, `pannedLeft`, `leftUndo`, `startPans` false. After: all pass, with `loop4` and `len4` in
+the same page.
+
+## 369. A clip dragged to another slot moves it there; with Alt, copies it (docs/PAGE-CLIPS-SPEC.md 1)
+
+Reproduced first by the self-test below on the tree before: a press on BASS's clip moved to an empty slot and let go: nothing (a slot's hit had
+no drag), the clip where it was; the same with Alt, onto a full slot, onto the kit, among the returns: nothing.
+
+- **Engine (`core/cmd.def`, `core/cmd.c`, `core/model.c`, `core/core.h`):** `CLIP_MOVE` (127, new): clip c of track t into slot b of track a,
+  which it replaces, as CLIP_COPY does (`clip_into`: its locks carried onto the same kind of device, a return's clip only between the returns
+  and the master; result how many locks did not fit), and the slot it left emptied. One step of undo for all of it: the slot it goes to and
+  the slot it leaves are kept (`u_push` / `sx_keep`) and joined (`u_join_last`, new: undo and redo take joined steps together), and within
+  its track its timeline too when an item or an own clip followed it. Within its track (answers 2 and 3): the player's clip and a wait to
+  start follow it with no restart (its step and start kept), the chosen clip follows, the timeline's items that played it play it in its
+  new slot, and own clips made from it are made from the new slot (the timeline's undo step now keeps each own clip's session clip, `fd_tl`
+  `src`, so the undo puts it back). To another track or return: the track it left stops as DELETE stops a playing clip (at its LAUNCH AT,
+  the emptied slot silent at once), a wait to start is dropped, the other does not start it, and the items on the track it left stay as
+  DELETE leaves them, playing the emptied slot (confirmed by the test). Refused from an empty slot, from or onto a slot being recorded into.
+- **Page (`web/js/main.js`, `web/js/cmds.js`):** a track's and a return's slot that holds a clip carries it when pressed and moved past the
+  drag distance (rule 1); the play button on it is no handle; an empty slot or one being recorded into is not carried (rule 9). While carried:
+  the tag at the pointer is the clip's name ("+ " and the name with Alt held), in the clip's track colour; the slot under the pointer, and only
+  that, is framed in that colour; no column is framed (rule 2). Let go on another slot: `w_clipmove`, or with Alt `w_clipcopy` (rules 3-5);
+  across tracks and returns as PASTE HERE allows it, refused in its words (rule 6); on itself, outside the slots, or after Escape: nothing
+  (rule 7). A moved clip that was the chosen one is chosen where it landed.
+- **Words and tips (rule 11):** "SUB 1 OF BASS MOVED TO SLOT 4." / "... MOVED TO SLOT 4 OF KIT, 1 LOCK DID NOT FIT." / "... COPIED TO SLOT 5.",
+  the locks counted as a paste counts them (`landSay`, 366); a slot's tip gains "Drag it to another slot to move it; with Alt, to copy it".
+- **Mine, please check:** the Info box while carried, "CARRYING SUB 1 OF BASS. LET GO ON ANOTHER SLOT TO MOVE IT THERE, REPLACING WHAT IS
+  THERE; HOLD ALT TO COPY IT. ESCAPE LEAVES IT WHERE IT WAS."; Escape's words "SUB 1 OF BASS STAYS WHERE IT WAS."; a drop onto a recording
+  slot refused ("SLOT 5 OF BASS IS BEING RECORDED INTO: NOTHING IS MOVED ONTO IT."); the moved clip chosen where it lands when it was chosen.
+- **To know:** an undo of a move puts both slots back but leaves the player on the slot the clip was moved to, as an undo of DELETE leaves a
+  stopped clip stopped. The phone layout's slots are not dragged (the spec: the session; the phone has its own row of clips).
+
+Tests: `tools/seqtest.c` `test_clip_move` (ordinary first: CLIP_COPY keeps the source. A playing clip moved within its track plays clip 6 at the
+same step with no restart, chosen, 1 empty; one undo puts both back, one redo moves it again; a wait follows it; the items and an own clip's
+session clip follow, undo puts them back; to another track: the track left stops, the other does not start it, its item stays, a wait is
+dropped; a return's clip within return A, one undo, to return B; refusals: a track's onto a return, an empty slot, a recording slot; onto
+itself nothing). Before (the test built against the engine before, CLIP_MOVE sent as 127): 6 FAIL. After: all pass. `tools/cmdtest.c`'s
+session sends CLIP_MOVE, replayed from the saved project alike. Page `fdSelfTest.drag1()` (presses and moves by pointer events, Alt on the
+events, Escape by the key). Ordinary first: a press that does not move chooses the slot. Then moved (one Cmd+Z puts both back), copied with
+Alt, onto a full slot, onto the kit with "1 LOCK DID NOT FIT", onto a return refused, Escape, on itself, outside the slots, a recording slot
+not carried, a return's clip within return A and to return B. Before: `tagSeen`, `moved`, `underPointer`, `followed`, `copied`, `plusTag`,
+`replaced`, `lockCounted`, `kitHas`, `refusedRet`, `retMoved`, `retAcross` false. After: all pass, with `cut2` and `p13` in the same page
+(`strips()` there: only `bigBtn`, the preview's size, as before).
+
+## 370. An FM-1 value knob's turn never changes the Move's mode, page, bank or mixer (the fifth read F1, a regression from 350)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files (core, plat, tools from `git archive HEAD`, the new test put in): the Move's mixer up on
+LEVEL in Note Mode (Shift + step 12), the FM-1's K2 turned: the mixer closed and K2 turned a device knob, not track 2's level; ALGORITHM and
+SELECT there closed it too; in Session Mode on LEVEL a K2 turn clicked the mode (the set-up itself thrown).
+
+- **Cause:** `note_mode()` was called on every knob turn, on ALGORITHM among the returns and on SELECT's walk among the returns; since 350 it
+  closes a tracks' mixer page (`c_fm1_note_mode`), and in Session Mode its click flipped the bank.
+- **The fix (`core/fm1.c`), the rule as the design session narrowed it:** K1-K8 change a value and never the Move's mode, page, bank or mixer.
+  ALGORITHM and SELECT are the walking controls: on a tracks' mixer page (`tracks_mixer()`: Session Mode, or Note Mode with the mixer up, TRACK ..
+  SEND B, a track shown) ALGORITHM is the Move's wheel and walks the mixer's pages as it does; SELECT walks the page's two halves and then on
+  into the next mixer page by the wheel, as it walks on into the next device elsewhere. No turn shuts the mixer, changes the mode, flips the
+  bank or calls `note_mode()`. The callers of `note_mode()`, sorted: the knob turn, ALGORITHM among the returns, SELECT's walk among the
+  returns: removed (turns); `go()` (a view's button): kept except on a tracks' mixer page; a white key as a step, a black key as a device (a
+  track's and a return's): kept, they may leave a tracks' mixer page (350).
+- **Known difference from the Move's wheel (the design session: left as it is):** twelve clicks each way from LEVEL with the mixer up in Note
+  Mode: the Move's wheel ends on MASTER's page going on and on RETURN A's going back; ALGORITHM ends on RETURN A's page going on, because from
+  a return's mixer page it walks that return's chain (Y2's rule among the returns), and where the wheel does going back. Nothing is out of
+  reach: PRESETS walks on to RETURN B and the MASTER from there (379). Neither shuts the mixer, changes the mode or flips the bank at either end.
+
+Tests: `tools/fm1test.c` block F1. Ordinary first: a track shown, Note Mode, no mixer: K2 turns the device's knob 2, Note Mode kept. Then the
+mixer up on LEVEL in Note Mode: K2 lowers track 2's level, the mixer stays up, the bank and mode kept; ALGORITHM one click: PAN, the mixer up,
+and K2 then turns track 2's pan; SELECT walks LEVEL's halves, then PAN, and back; ALGORITHM to each end and back: never the mixer shut, the
+mode or the bank changed; Session Mode on LEVEL in each bank: K2 turns the value it shows (track 2's level; in the returns' bank return B's),
+the page kept, and ALGORITHM and SELECT keep the mode and the bank. Before: 5 FAIL. After: all pass, with every earlier block (Y1, Y2, Y6).
+
+## 371. A device key let go always clears what its press set, though key + SELECT moved the device (the fifth read F2)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: a track's effect key held, SELECT (the effect moved along the chain), the key let go,
+K4 turned: the effect's power toggled (the key still counted as held); among the returns the same with return A's LOFI.
+
+- **Cause:** a black key's release matched `F.dkey` against the box the key names now; key + SELECT had moved the device and `F.dkey` with it,
+  so the release did not match and `F.dkey` stayed set (K4 its power, ALGORITHM and PRESETS its lists).
+- **The fix (`core/fm1.c`):** the press keeps which key it was (`F.dkb`); the release of that key clears what the press set, in
+  `device_key` and `sx_device_key` alike; the ten-key window shifting is the same case (the key, not the box).
+
+Tests: `tools/fm1test.c` block F2. Ordinary first: a track's effect key held, K4 its power; let go, K4 leaves it. Then the track's effect moved
+by key + SELECT and let go, and return A's LOFI the same: K4 leaves its power alone. Before: 2 FAIL. After: all pass.
+
+## 372. A white key that pressed a Move step always lets that step go, whatever the FM-1 shows at the release (the fifth read F3)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: a white key held in TRACK (the Move's step held), HOME (to KEYS) or SAVE (to BROWSE),
+the key let go: the Move still held the step.
+
+- **Cause:** the release went by the view shown at the release (KEYS plays, BROWSE ignores the keys), so no step release was sent.
+- **The fix (`core/fm1.c`):** `F.wstep` keeps the white keys whose press went to the Move as a step; their release goes there whatever is
+  shown (beside Y4's note release). The Move takes no step release while a list is open (`core/ctl.c`, its own rule, not changed), so going
+  to BROWSE lets the FM-1's held steps go first (`steps_let_go`, mine, please check). The link's drop clears it with the rest.
+- **Not a case:** B11 clicked with a step held resets that step's locks and does not flip the keys, so no B11 flip happens under a held step.
+
+Tests: `tools/fm1test.c` block F3. Ordinary first: held and let go in TRACK: let go. Then held, HOME, let go; held, SAVE, let go: the Move
+holds no step. Before: 1 FAIL (both cases). After: all pass.
+
+## 373. A return's effect key pressed while the Move only marks it goes into its pages (the fifth read F4)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: among the returns, return A's effect marked (C.sxin 1) by its key + SELECT, and by
+ALGORITHM; its key pressed: it stayed marked (C.sxin 1), the press counted as "again" and its release stepped a page instead.
+
+- **The fix (`core/fm1.c`):** `F.dagain` among the returns only when the effect is already inside its pages (C.sxin 2); marked (1), the press
+  goes in as a first press does, its page as it was, said by its name. The same for every way of marking (ALGORITHM, F1's copy, key + SELECT,
+  the list's, entering the returns, a strip's mixer page, a modulator reached by ALGORITHM): one line.
+
+Tests: `tools/fm1test.c` block F4. Ordinary first: an effect not chosen: inside. Then marked by key + SELECT, and by ALGORITHM: its key goes
+inside at the page it had, said by its name. Before: 1 FAIL (both). After: all pass.
+
+## 374. Among the returns ENV shows the return's macros and LFO its modulators; the hidden track's device untouched (the fifth read F5)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: among the returns, ENV set the hidden track's chosen device to its macros and LFO to
+its modulator (`C.dev[C.trk]`), return A's chain not shown.
+
+- **The fix (`core/fm1.c`):** among the returns ENV chooses the return's own MACROS box and LFO its first modulator, or the modulators' + when
+  it has none (`sx_box_show`): inside their page (C.sxin 2), the + marked, its page from the first, said by the Move's names ("Add a
+  modulator" for the +). The hidden track's chosen device is not touched. A track shown: as before.
+
+Tests: `tools/fm1test.c` block F5. Ordinary first: a track shown: ENV its macros, LFO its modulator or +. Then among the returns: ENV return
+A's macros, LFO its first modulator or +, the hidden track's device unchanged. Before: 2 FAIL. After: all pass.
+
+## 375. Leaving the FM-1's FX puts the Move back as it was when FX was entered (the fifth read F6)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: Session Mode among the returns on CLIP, FX, then HOME: the returns' view was let go.
+
+- **Cause:** leaving FX set the Move's mixer off and its page to LEVEL; a tracks' mixer page in Session Mode, so the next press (350's rule)
+  let the returns' view go.
+- **The fix (`core/fm1.c`):** entering FX keeps the Move's mode, page, mixer, its second-page flag, the returns' view and the bank
+  (`F.fxw`); leaving FX puts them back, so a press after keeps whose view it was.
+
+Tests: `tools/fm1test.c` block F6. Ordinary first: Note Mode, a track: FX, HOME: Note Mode, no mixer, the page as it was. Then Session Mode
+among the returns on CLIP: FX, HOME: still among the returns, the same one. Before: 1 FAIL. After: all pass.
+
+## 376. The FM-1's Note Mode forgets that the mixer was opened from Session Mode (the fifth read F7)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: the mixer opened from Session Mode (Shift + step 12), the FM-1's white key (Note Mode,
+the mixer shut: 350), the mixer opened and shut again from Note Mode: the Move dropped into Session Mode.
+
+- **The fix (`core/ctl.c`, `c_fm1_note_mode`):** `C.mix_from` cleared as it shuts the mixer, as the Move's own closings (Back, Shift + step
+  12) clear it.
+- **Found, not changed (the Move's own button):** the Move's quick Note/Session click with the mixer up from Session Mode also shuts it and
+  leaves `C.mix_from` set (`case CC_MODE`); the Move's buttons stay as they are unless an item says otherwise.
+
+Tests: `tools/fm1test.c` block F7. Ordinary first: Note Mode, the mixer opened and shut: Note Mode. Then the case above: Note Mode. Before:
+1 FAIL. After: all pass.
+
+## 377. The FM-1 reaches Note Mode by setting it, never by a simulated click (the fifth read F8)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: Session Mode on CLIP, a track shown, GLO held, a white key: the simulated mode click was
+Shift + Note and flipped the returns' view; among the returns with GLO held, a return's effect key: the returns' view let go and the key went on
+with the return it had read.
+
+- **The fix (`core/fm1.c`, `core/ctl.c`):** `note_mode()`'s click is replaced by `c_fm1_note_mode(1)`: Note Mode as a quick click puts it
+  (the bank, `view_reset`, the mixer shut), whose view it is kept; `c_fm1_note_mode(0)` is 350's (the track's, from a tracks' mixer page).
+  No simulated mode click is left in the FM-1.
+
+Tests: `tools/fm1test.c` block F8. Ordinary first: Session Mode on CLIP, a white key: Note Mode, the tracks. Then with GLO held; with the Move's
+Shift latched (passed before too: a guard); among the returns with GLO held, a black key: Note Mode, still among the returns, that effect
+chosen. Before: 2 FAIL. After: all pass.
+
+## 378. Among the returns, BROWSE's FX tab adds to the return shown, its other tabs are refused (the fifth read's first to prove)
+
+Proven first by `tools/fm1test.c` on HEAD's files: among the returns, BROWSE, the FX tab, OK: the effect went onto the hidden track (its chain
+0 to 1), return A unchanged. A fault.
+
+- **The fix (`core/ctl.c`, `c_fm1_browse`, given whose view it is by `core/fm1.c`):** among the returns the FX tab opens the return's own
+  effects list, as its + at the end of its chain does on the Move (`C.fx_at = -2 - s`); a return with no room: "NO ROOM FOR EFFECTS", as a
+  track's. A track shown: as before.
+
+- **The other tabs among the returns (found with it, the same pattern; the design session's answer):** SYNTHS, KITS, MIDI FX and PRESETS each
+  opened the hidden track's list, so OK changed its instrument, kit, MIDI effects or preset. Each is now refused, no list opened, in the
+  design session's words: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: A SYNTH IS NEITHER." / "... A KIT IS NEITHER." / "... A MIDI EFFECT IS
+  NEITHER." / "... A TRACK'S PRESET IS NEITHER." (RETURN B, MASTER by name). The screen shows the FM-1's refusal form of today
+  (`lo_refuse`'s two lines): "NO SYNTH" / "NO KIT" / "NO MIDI FX" / "NO PRESET" over "ON A RETURN" or "ON THE MASTER" (the short words are
+  mine, please check).
+- **Effect racks:** the Move's own add list on a return (OV_FX) holds the kinds of effect only; a return's saved effects racks are its own
+  list's LOAD RACK (281), so the FX tab offers what the return's + offers, no racks (by reading the OV_FX rows in `core/ctl.c`: every kind of effect, nothing else).
+
+Tests: `tools/fm1test.c` block "BROWSE's FX tab". Ordinary first: a track shown: OK puts one more effect on the track. Then among the returns:
+one more on return A, the hidden track's chain as it was; SYNTHS, KITS, MIDI FX and PRESETS each refused in those words with no list; after OK or
+a refusal on every tab the hidden track's whole state (`P.t[t]`) as before. Before: 3 FAIL. After: all pass.
+
+## 379. Among the returns PRESETS walks RETURN A, RETURN B and the MASTER, never the hidden track's choice (the fifth read's second to prove)
+
+Proven first by `tools/fm1test.c`: among the returns, return A shown, PRESETS one click: the project's chosen track (the hidden one) went from 3
+to 4 and "Track 4" was said, return A still shown. A fault (the design session's answer).
+
+- **The fix (`core/fm1.c` `track_by`, `core/ctl.c` `c_fm1_sx_choose`):** among the returns PRESETS walks RETURN A, RETURN B, the MASTER as the
+  Move's own track buttons choose them there (the chosen return, its first box marked the first time, said as the button says it: "Return B.
+  Delay, ..., Mix"); on a strip's mixer page the next strip's page. At an end nothing, as at the tracks' ends. `C.trk` is never changed by it.
+- Each turn event is one place, as among the tracks.
+
+Tests: `tools/fm1test.c` block "PRESETS". Ordinary first: a track shown: the next track, said. Then among the returns: return B, the master,
+nothing past it, back to return A, each said, the hidden track's choice kept. Before: FAIL (and on HEAD the ordinary case failed too: the
+BROWSE block before it had changed the hidden track there). After: all pass.
+
+## 380. An undo or redo of a clip moved within its track: the player and a wait on it follow the clip (C2, a follow-up to 369)
+
+Said first by the test below on the tree before (369's engine): a playing clip of BASS moved from slot 1 to slot 6, then undone:
+- slot 6 empty before the move: the player stayed on slot 6, now empty again: silence (none of the clip's notes heard); the page drew slot 6
+  as an empty slot (dark, no play mark: an empty slot is never drawn playing), and no slot of BASS as playing;
+- slot 6 holding another clip before the move: the player stayed on slot 6, which the undo gave back to the other clip: the other clip heard
+  (4 of its notes in half a bar) in place of the one moved, and slot 6 drawn playing;
+- a clip waiting to start, moved and undone: the wait stayed on the slot it was moved to; a return's playing clip the same.
+
+- **Cause:** the undo journal puts clips back and knows nothing of the player; 369 moved the player with the clip and nothing moved it back.
+- **The fix (`core/model.c`, `core/cmd.c`):** CLIP_MOVE within a track or a strip marks its steps of undo as a move (`u_mark_move`: the track
+  or strip, from, to; three bytes in each step). An undo or redo of such a step says so (`u_mv_t`, `u_mv_from`, `u_mv_to`), and UNDO then sets
+  the player that is on the slot the clip leaves to the slot it is put back in, and a wait on it likewise: the same step, no restart. A slot
+  emptied by the undo is never left playing (the design session's rule 3 follows from it).
+- **Unchanged:** an undo of a move to another track starts and stops nothing (as DELETE's undo).
+
+Tests: `tools/seqtest.c` `test_clip_move_undo` (the player read from `Q`, the notes heard counted from the engine's notes started). Onto an
+empty slot and onto another clip: after the undo the player on slot 1 at the step it had, the moved clip's notes heard, none of the other's;
+after the redo on slot 6 again. A wait on the moved clip follows it back; return A's playing clip follows it back; an undo of a move to another
+track starts and stops nothing. Before: 3 FAIL (the two cases and the wait). After: all pass.
+
+## 381. A mixer left by the Move's own mode click forgets that it was opened from Session Mode (G, found with 376)
+
+Proven first by `tools/fm1test.c` block G on the tree before (b22af88), the Move's own buttons only: the mixer opened from Session Mode (Shift +
+step 12), the wheel to RETURN A's mixer page, a quick Note/Session click there (the mode's: it leaves the mixer), a click back to Note Mode,
+then a mixer opened and closed from Note Mode: the Move dropped into Session Mode's clips (mode Session, page CLIP) where Note Mode was left.
+The visible outcome: closing the mixer from Note Mode lands on the clips. `C.mix_from` (226) is new since beta 17 (not in beta-17's
+`core/ctl.c`).
+
+- **The fix (`core/ctl.c`), the rule of 376:** the quick mode click that shuts the mixer clears `C.mix_from`, as Back's and Shift + step 12's
+  closings do. The same line on the five other ways the Move shuts the mixer, each of which left it set the same way (the design session: the
+  same rule): HOME (Back held, `home`), Sampling Mode coming on (`sampling_toggle`), the grab coming on (`grab_toggle`): each tested below;
+  a project made or opened (`c_proj_done`) and a Session pad's Shift + double click (`session_pad`, Session Mode only): read only, not tested.
+  Nothing else of the Move's behaviour changes: the mixer opened from Session Mode still closes back to its clips (a check below).
+
+Tests: `tools/fm1test.c` block G, the Move's own controls only. Ordinary first: the mixer opened and closed from Note Mode: Note Mode; from
+Session Mode: its clips. Then the path above: Note Mode. Then out of a mixer opened from Session Mode by HOME, by Sampling Mode on and off, and
+by the grab on and off (Sampling and the grab on the kit track, the only kinds they take), each followed by a mixer opened and closed from Note
+Mode: Note Mode. Last: a mixer opened from Session Mode still closes back to its clips. Before (HEAD b22af88's files): 2 FAIL (the click's
+path "mode 1 page 0"; HOME, Sampling and the grab each "mode 1 page 0"). After: all pass.
+
+## 382. After an undo or redo the page's kept sound files are under the pads the project names (E, found with 367; an old fault, in beta 17)
+
+Proven first by the self-test below on the tree before (f91a28b): two pads of the kit given sounds of the page's own (SMPA382 on pad 1,
+SMPB382 on pad 2, as a file loaded from this computer is: `putSound`), then:
+- the two pads swapped and the swap undone: the project named SMPA382 on pad 1 again, but the page kept SMPB382's file under pad 1 and
+  SMPA382's under pad 2: a reload (the kept list feeds each file back to its pad) or EXPORT WITH ITS SOUNDS (the file under each pad) would
+  give each pad the other's sound;
+- pad 1 cleared and the clear undone: the project named SMPA382 on pad 1, the page kept no file for it: a reload or an export would lose it.
+The same code is in beta 17 (`send1`'s `dropSample` and the swap's move of the files).
+
+- **Cause:** `send1` moves or lets go of the page's files as it sends a pad's swap, copy, clear or new sound; nothing follows the project back
+  when an undo or redo (the page's, or the Move's arriving as a whole project) changes the pads.
+- **The fix (the page only, `web/js/main.js`):** `samplesFollow()`, run at every change of the page's copy of the project (beside `ownFollow`):
+  each place that names a sound of the page's own (`page:` or `proj:`) gets the kept file of that name, from wherever it was kept; a kept file
+  no place names any longer is set aside (`samplesAside`, by name), not forgotten, so an undo that brings its pad back keeps it again;
+  `dropSample` sets aside instead of letting go. A ZONES' sounds (kept by their zone) are left alone. The kept list is written again when
+  anything moved. A project made or opened forgets both, as before. The Move's own undo reaches the page as a changed project and takes the
+  same path (by reading: no Move is linked to this check).
+- **Test set-up changed:** `strips()` planted two kept files no pad names ("ST KEPT") and asked they stay kept through a rack's loads: they
+  are now kept set aside, and its check counts that as kept.
+
+Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, the clear and the undos sent as the page sends them; the kept
+list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
+files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
+false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
+
+## 383. A recording into a new clip is its clip's: its bars counted from its own start, and every other command takes it along or ends it first (BETA-18-REVIEW-6 Q1, Q2, Q9)
+
+Said first by `test_rec_table` below, built on the tree before (`3d12b29`'s engine) in the scratchpad: 32 of its checks FAIL there (rows 1-5,
+6b, 9-26 as listed under Tests). Three bars recorded, then another clip launched, a stop, STOP ALL or a scene: the clip cut to 16 steps. A row
+put in above it: the recording went on in the slot number, so the clip that moved into that number was cut or grown, outside undo. A second
+REC_CLIP on the same track: the first never cut (64 steps, still growing). LAUNCH AT the beat or at once: Record ended on the clock's bar line,
+in the middle of the clip's own bar.
+
+- **Causes:** the recording was a bare slot number (`RN[t].c1`) that no other command kept in step; its bars were counted from the player's
+  `t0`, which every launch sets; RECORD 2 ended on the clock's bar line (`q_quant`), not the clip's.
+- **The fix (`core/seq.c`, `core/cmd.c`, `core/model.c`, `core/core.h`, `core/cmd.def`):**
+  - The recording keeps its own start tick (`rn_t.t0`), set when its own clip begins (`start_head` calls `rn_began`); until then it has not
+    begun, and nothing grows (Q9 a: a REC_CLIP on an empty slot its player already runs on grew a bar every chunk from the player's old run).
+  - Left by its player for another clip or a stop, it is cut to the bars begun when the other takes over (the tick of that launch); Record
+    goes off then, and every other recording is cut at that tick too. Ended at once (RECORD 0, the clock stopped): the bars begun by now.
+  - RECORD 2: each recording ends on its own clip's coming bar line (`rn_t.end`); Record goes off on the last of those lines (with no new
+    clip being recorded, on the clock's coming bar line, as before).
+  - Record going off by any way ends every recording: none is left growing with Record off (`rn_off`; and `rn_before` ends any found with
+    Record off).
+  - Growth and the cut stay within CLIP_SPAN's limit: `la * 16 + len <= 256` (Q12 c). The cut keeps the loop's first page as it is.
+  - The commands that move, replace or take away clips (the engine's list; `rec_end_on`, `row_rec_end`):
+
+| Command | Follows the recording | Ends it first (cut, Record off) | Refused |
+|---|---|---|---|
+| SCENE_OP put in (2) / taken out (3) above its row | yes, to its clip's new row (`q_rec_shift` in `row_head`; the player, the chosen clip and the clip before it follow) | | |
+| SCENE_OP taken out at its own row, pasted over its row (1); an undo of a row step that takes out or replaces its row | | yes (`row_take`, `row_close`, `row_swap_in`) | |
+| UNDO, REDO reaching its clip (its notes, REC_CLIP's own step, the track's kind) | | yes (`u_reaches`, 385) | |
+| CLIP_OP on it (delete, double, quantize, empty) | | yes | |
+| TRACK_COPY over its track, TRACK_TYPE, TRACK_CLEAR, BAKE on its track | | yes | |
+| TRACK_COPY from its track | the recording goes on; the copy holds the clip as it is | | |
+| CLIP_MOVE onto it or from it (369), CLIP_COPY onto it or from it, CLIP_PUT onto it | | | yes (S10's engine half) |
+| REC_CLIP on its track | | the first ends at once, cut; Record stays on; the second begins | |
+| REC_CLIP on another track | both record | | |
+| PROJECT_NEW, PROJECT_LOAD | forgotten with the project (`halt`, 384) | | |
+| PROJECT_LOAD of a file that is not a project | nothing changes: refused before `halt` (Q11 c) | | |
+
+The table of the review's interactions, each row a check of `test_rec_table` (setup: track 2 holds clips in rows 1, 3 and 6, tracks 3 and 4
+in row 1; REC_CLIP into row 5 of track 2 with the clock stopped, so its clip begins at once; two and a half bars played, so three bars begun;
+"others" is every other clip of every track compared to the byte with the clips before):
+
+| Row | After |
+|---|---|
+| 1. another clip launched on its track | at the bar: 48 steps, 3 pages; Record off; the other clip plays and is chosen; others unchanged |
+| 2. its track stopped | 48; Record off; the track stopped |
+| 3. STOP ALL | 48; Record off |
+| 4. a scene launched (row 1) | 48; Record off; the scene's clip plays |
+| 4b. its own row's scene (the clip launched again) | the recording goes on, counted from its own start: RECORD 0 a bar later gives 64 |
+| 5. a second REC_CLIP on its track | the first 48 at once; the second records; Record on; RECORD 0 a bar later: the second 16 |
+| 6. REC_CLIP on another track | both record; RECORD 0: 64 and 16 |
+| 6b. .. and that track launches another clip | that one 16 when it is left; Record off then; the first cut at that tick, 64 |
+| 7. RECORD 0, the clock running | 48 at once; Record off; it plays on |
+| 8. RECORD 1, the clock running | nothing changes; RECORD 0 a bar later: 64 |
+| 9. RECORD 2, the clock running | Record on and the slot waiting until its line; then 48, playing from step 0-2; a REC_CLIP meanwhile refused (384) |
+| 10. the clock stopped; then RECORD 1, RECORD 2 | 48, Record off; RECORD 1 on with nothing recording; RECORD 2 with the clock stopped: Record off at once (384) |
+| 11a. RECORD 1 in a count-in | nothing changes: after the count the clip begins and records (RECORD 0 1.5 bars in: 32) |
+| 11b. RECORD 2 in a count-in | the count called off, Record off, the slot empty again, the player and the chosen clip as before (384) |
+| 11c. RECORD 0 in a count-in | the slot empty again and kept so after the count; Record off; the player and the chosen clip as before (384) |
+| 11d. PROJECT_NEW in a count-in | the new project's clip in that slot untouched (384) |
+| 12a. UNDO while it records (notes in it) | ended first (2 bars begun), Record off, then its notes taken back; REDO: the clip as cut, 32, 2 notes (385) |
+| 12b. UNDO of REC_CLIP's own step (nothing played) | ended first, the slot empty, not played on, the chosen clip the one before; REDO: the clip as cut, 48, not played (385) |
+| 12c. UNDO of another track's edit | the recording goes on |
+| 12d. REC_CLIP called off twice on one slot | two steps of undo: two undos leave the edit before them (385) |
+| 13. a row put in above it | it follows to row 6; RECORD 0 a bar later: row 6 is "CLIP 5", 64; others moved down one, unchanged |
+| 14. a row taken out above it | it follows to row 4; 64 there; others moved up one, unchanged |
+| 15. its own row taken out | ended first (48), Record off; the row gone; one undo: the row back with the clip as cut |
+| 16. a row pasted over its row | ended first; the pasted clip left as pasted a bar later; one undo: the clip as cut, 48 |
+| 17-19. CLIP_MOVE, CLIP_COPY onto it and from it; CLIP_PUT onto it | refused; the recording goes on; others unchanged |
+| 20. CLIP_OP delete on it | ended first; the slot stays empty a bar later (it grew back before); one undo: the clip as cut |
+| 20b. CLIP_OP double on it | ended first (48), then doubled: 96, kept |
+| 21. TRACK_COPY from its track / over it | from: goes on; over: ended first, the copy's clip left as copied |
+| 22. TRACK_TYPE on its track | ended first, 48, kept |
+| 23. BAKE on its track (another clip) | ended first, 48, kept; only the baked clip changed |
+| 24. PROJECT_LOAD refused, then PROJECT_NEW | refused: the recording, Record, the clock and the clip held go on; PROJECT_NEW: the new project's slot unused, 16, Record off |
+| 25. its loop's first page moved to 2 while it records | kept: la 1, 48 steps from there, 4 pages |
+| 25b. its loop from page 15 | it reaches step 256 at most while growing and when cut (it grew to 320 before) |
+| 26a-c. LAUNCH AT the bar, the beat, at once; RECORD 2 | ended on its own bar line: Record still on past the clock's line (beat, once), then 32 (bar) or 48 |
+| Q9a. REC_CLIP on an empty slot its player runs on, RECORD 0 before its bar | nothing grown (16), empty again |
+| Q3. RECORD 2 before its clip began | at the line the slot is empty, its wait withdrawn, clip 1 plays on and is chosen (384) |
+
+- **My choices, please check** (the rules do not give them; my default in brackets, built so):
+  1. Ending one recording by a launch, a stop or a command turns Record off, which ends every other recording too (row 6b) [yes, as 365's
+     "Record goes off with it"]. Only a second REC_CLIP on the same track and RECORD 2's own lines leave Record on.
+  2. The recording clip launched again (its own row's scene, its slot's launch, a restart): the recording goes on, its bars still counted from
+     its own start (row 4b) [goes on].
+  3. A row put in or taken out above it: the recording follows its clip [follows]; the commands that replace or take away its clip end it.
+  4. CLIP_COPY from a slot being recorded into is refused, as CLIP_MOVE from it is [refused]. CLIP_HOLD from it is left as it is: it holds the
+     clip as it is at that moment [unchanged].
+  5. BAKE, TRACK_TYPE, TRACK_CLEAR and TRACK_COPY end a recording on their track whatever clip they touch [the whole track].
+  6. Its loop's first page moved while it records: kept; its length is the bars begun from its start, as far as CLIP_SPAN lets it reach
+     [kept]. Before, the cut put the loop back to page 1.
+  7. RECORD 2 with several recordings: Record goes off on the last of their own bar lines, so an overdub on another track runs to it [the last
+     line].
+- **The design session's answer:** all seven stand as built, and 384's RECORD 0 in a count-in and 385's undo of REC_CLIP's step with them.
+  To know: one recording ended by a launch, a stop or a command turns Record off and so ends every other recording (Record is one state for
+  the whole project); RECORD 0 in a count-in leaves the count running, as the Move's own Record does today.
+- **Unchanged:** the Move's own Record (RECORD 0 and 1, no REC_CLIP): `test_rec_move` gives the clip it gave at `3d12b29` (used, 16 steps, 1
+  page, notes on steps 3, 8 and 15, no name), on the tree before and after; no new code runs where no REC_CLIP was sent (`RN` empty).
+
+Tests: `tools/seqtest.c` `test_rec_table` (every row above; `fd-seqtest rec_table` runs it alone; `main` now takes test names), `test_rec_move`,
+`test_rec_clip`, `test_clip_move`, `test_clip_move_undo`. Before (`3d12b29`'s engine with this test file): 32 FAIL, `test_rec_move` passes.
+After: all pass. `tools/cmdtest.c`: all pass.
+
+## 384. A recording's end before its clip began, with the clock stopped and in a count-in; REC_CLIP's refusals (BETA-18-REVIEW-6 Q3, Q4, Q5, Q12 a, b)
+
+Said first by `test_rec_table` rows 9, 10, 11b-d, Q3 and Q12 on the tree before: RECORD 2 before the clip began emptied the slot but left
+its launch waiting, so at the bar the playing clip stopped and the head sat on the empty slot (Q3); in a count-in RECORD 0 left the player and
+the chosen clip on the emptied slot; RECORD 2 with the clock stopped or in a count-in left Record on (Q5); a project made in a count-in kept
+the recording alive, and the new project's clip in that slot was wiped when Play came (Q4); REC_CLIP took slot 21 (an own clip's) and wiped a
+used clip of 32 steps with no notes (Q12 a, b).
+
+- **The fix (`core/seq.c`, `core/cmd.c`):**
+  - Ended before its clip began (`rn_end_at`, `rn_t.t0` -1): the slot is empty again, its wait withdrawn, the player as it was before
+    REC_CLIP (`rn_t.was`: with the clock stopped REC_CLIP puts its clip on the player at once), the chosen clip the one before
+    (`rn_t.sel0`), where that one is a clip.
+  - RECORD 2 before its clip began ends where it would begin: at the launch's tick the slot is emptied and the launch does not happen.
+  - RECORD 2 with the clock stopped: Record off at once, as RECORD 0; in a count-in the count is called off first. Play stopped in a count-in
+    ends a recording waiting to begin (empty again, Record off with it).
+  - `halt` forgets every recording whatever the clock is doing (`q_rec_forget`).
+  - REC_CLIP is refused while a RECORD 2 end waits ("A recording is ending at the bar": the page's words "A RECORDING IS ENDING AT THE BAR."
+    are builder 15's), on a slot past the session's sixteen, and on a slot holding anything a person made (`clip_blank`: a slot as a new
+    project's empty one is, its used mark aside: the chosen clip's empty slot still takes a recording).
+- **Unchanged:** the Move's own Record (`test_rec_move` passes before and after); RECORD 0 in a count-in leaves the count running, as before
+  (my default: the rules name RECORD 2 only).
+
+Tests: `test_rec_table` rows 9 (REC_CLIP refused while the end waits), 10, 11a-d, Q3, Q12. Before: FAIL (9, 10, 11b, 11c, 11d, Q3, Q12).
+After: all pass.
+
+## 385. An undo or redo that reaches a recording ends it first; REC_CLIP always leaves its own step (BETA-18-REVIEW-6 Q6)
+
+Said first by `test_rec_table` rows 12a, 12b and 12d on the tree before: UNDO while the recording ran took back its notes, or REC_CLIP's own
+step, and the recording went on (the slot unused and unnamed while it recorded and sounded; Record on). REC_CLIP called off and sent again
+on the same slot left no step (the slot was as its last kept mark), so the second undo took back the edit before it.
+
+- **The fix (`core/model.c`, `core/cmd.c`):** `u_reaches(redo, t, c)` says whether the steps the next undo (or redo) takes, those joined with
+  it among them, change clip c of track t or the track whole (its kind, -5; a clip kept with a pad's sound, -6, or with its chain). UNDO and
+  REDO end each recording they reach first (cut, Record off), then act. A slot the step leaves unused is not played on (the player stops at
+  once, a wait on it withdrawn) and the track's chosen clip is the one before the recording. A row's step is seen to by the row's own code
+  (383). REC_CLIP keeps the slot for undo itself (`u_push`, its mark set), never through `mark`'s comparison.
+- **Unchanged:** an undo that reaches no recording (row 12c: another track's edit) leaves it recording. The Move's own Record
+  (`test_rec_move`).
+
+Tests: `test_rec_table` rows 12a-d. Before: 12a, 12b, 12d FAIL. After: all pass.
+
+## 386. An undo or redo of a move within a track or a return takes the chosen clip with the clip (BETA-18-REVIEW-6 Q7)
+
+Said first by `test_move_more` on the tree before: track 2's clip 1, chosen, moved to slot 6 (the chosen clip went to 6 with it), then undone:
+the clip back in slot 1 and the chosen clip left on the emptied slot 6; redone, it stayed on 6 by chance.
+
+- **Cause:** 380 made the player and a wait follow the clip on an undo or redo of a move; the chosen clip, which the move itself had taken
+  along, was left out.
+- **The fix (`core/cmd.c`, UNDO):** with the player and the wait, the track's chosen clip (a return's or the master's: `P.ssel`) on the slot
+  the clip leaves goes to the slot it is put back in.
+- **Also checked:** the redo of a move takes the timeline's items and an own clip's session clip again (the review's "redo of items and
+  `src`"): it already did; the check is added.
+
+Tests: `tools/seqtest.c` `test_move_more` (the chosen clip after the undo and the redo, a return's after its undo; the redo of items and
+`src`). Before: the first FAIL (chosen 6 after the undo). After: all pass, with `test_clip_move` and `test_clip_move_undo`.
+
+## 387. A playing clip moved to another track keeps another clip's wait on the track it left (BETA-18-REVIEW-6 Q8)
+
+Said first by `test_move_more` on the tree before: track 2 plays clip 1, clip 3 waits for the bar; clip 1 moved to track 3: the track then
+waited for a stop (`queued` -1 after the move, nothing at the bar), clip 3's launch lost.
+
+- **The fix (`core/cmd.c`, CLIP_MOVE to another track):** the track it left stops as a deleted clip's does only if nothing else waits on it;
+  another clip's wait, or a stop already waiting, is kept. Until that wait comes the player is on the emptied slot, which plays nothing.
+
+Tests: `test_move_more` (the wait after the move, clip 3 playing after the bar). Before: FAIL. After: passes; `test_clip_move`'s case 4 (no
+other wait: the track stops) unchanged.
+
+## 388. The undo history's limit lets a move's joined steps go together (BETA-18-REVIEW-6 Q10)
+
+Said first by `test_move_more` on the tree before: a clip moved (two steps, joined), then eleven edits: the history (12 steps) let the
+move's first step go alone; undoing everything put the clip back in slot 1 while slot 6 kept it: the clip in both slots.
+
+- **The fix (`core/model.c`, `u_room`):** at the limit the oldest step leaves with the steps joined to it (a move's two or three, a Record
+  pass's clips), each let go as before (`u_gone`).
+
+Tests: `test_move_more` (after fourteen undos the clip is in one slot). Before: FAIL (3 notes in both). After: passes.
+
+## 389. A held clip's locks go by its devices as they were when it was held (BETA-18-REVIEW-6 Q11 a); the locks a paste or a move leaves are its answer (S9's engine half)
+
+Said first by `test_held_more` on the tree before: a clip of track 2 with a lock on its DRIVE, held (CLIP_HOLD), then the DRIVE swapped for
+an EQ. Pasted onto track 3, which has a DRIVE: the lock lost (answer 1), because the paste looked the lock's device up on track 2 as it was at
+paste time. Pasted back onto track 2: the lock kept, naming the DRIVE that is gone (answer 0).
+
+- **The fix (`core/registry.c`, `core/cmd.c`, `core/core.h`):** CLIP_HOLD takes each lock's and each lane mode's device as it is then
+  (`r_lock_kind`: the project's own device, the MIX by its value, or a kind and its place among that kind along the chain; none if gone
+  already). CLIP_PUT places each on the destination as it is now (`r_lock_place`): the lock's own device still there, as it is; else the
+  same kind's device, the MIX's same value; else it is not pasted and is counted. On its own track too: a lock naming a device the track no
+  longer holds is not pasted. CLIP_COPY and CLIP_MOVE, whose clip is live, carry as before (`r_lock_carry`).
+- **S9, the answer:** CLIP_PUT, CLIP_MOVE and CLIP_COPY give, as the reply's `result`, how many of the clip's locks did not fit (0 or more);
+  a refusal is the reply's refusal (result -1 and its words), as every command's. They gave this already at `3d12b29` (CLIP_MOVE checked
+  below: two locks onto a track with no DRIVE answer 2, one onto a DRIVE answers 0); it is unchanged in form. A lane mode not carried is not
+  counted (as before: its locks are). A move within its track answers 0.
+
+Tests: `tools/seqtest.c` `test_held_more` (the two pastes; CLIP_MOVE's answer). Before: the pastes FAIL (answers 1 and 0); the answer of
+CLIP_MOVE passes. After: all pass, with `test_clip_hold` and `test_clip_move`.
+
+## 390. A held audio clip's sound is in use: a recording does not go over it (BETA-18-REVIEW-6 Q11 b, proved first)
+
+Proved by `test_held_more` on the tree before: an audio track's clip playing its first sound place, held and cut (CLIP_HOLD, CLIP_OP), then
+AUDIO_REC begun on the track: the recording took place 1, the held clip's own sound, so a paste of it would have played the new recording.
+
+- **The fix (`core/cmd.c`, AUDIO_REC):** the place the clip held by the keys plays, when it was held from that track, counts as in use, as a
+  clip's does.
+- **Not changed:** a clip held from another track and pasted here names a place of its own track (a page question, S10's third part, not the
+  engine's here).
+
+Tests: `test_held_more` (the place a new recording takes). Before: FAIL (place 1). After: place 2.
+
+## 391. The lower ones: apply's clip-sized locals, a move's cost, the engine's own changes saved (BETA-18-REVIEW-6 Q12 d, e, f)
+
+- **d (`core/cmd.c`):** CLIP_COPY and CLIP_MOVE held the clip they copy as a local of `apply` (13628 bytes each), and `apply` re-enters itself
+  (`rl_end`). They are the file's own temporaries now (`static`), as its others are. `apply`'s frame, host clang `-O2 -fstack-usage`:
+  14832 bytes at `3d12b29`, 5040 after. Neither copy re-enters itself: `apply` re-enters only through PARAM_SET.
+- **e, measured and reported (`tools/bench.c`, `fd-bench --moves`):** a clip of 64 notes with a timeline item moved within its track 2000
+  times, the history full, so each move keeps three steps and lets the oldest go: on this Mac mean 37.1 us, p99 47-51 us, longest 79-93 us
+  (two runs); at `--scale 15` (as `make bench-devices` reckons the Move) mean 556 us, 19 % of a 2902 us block, the longest 41 %. Not changed:
+  a command is applied between blocks; this is the cost of one drag, not of every block. My note: on the Move a drag is felt as a block
+  taking up to about half of its time once; the design session decides whether that wants more.
+- **f (`core/cmd.c`):** a recording's growth and its cut on the bar line are made while the engine plays, outside any command, so nothing
+  moved the clients' count or marked the project for saving (only a command did, and a note Record wrote). `fd_touch_clip` outside a command
+  now moves the count on and calls `st_mark` as a command would (that clip marked for the clients, not the whole project).
+
+Tests: `test_held_more`'s last check (the clients' count after the growth and after the cut at the line). Before: FAIL (27, 27, 27, 27).
+After: passes. d and e have no check: a frame size and a time, written here.
+
+## 392. The reader's findings on 383-385: the Move's plain Record, a launch or restart of the clip being recorded, an undo's length, a bake, the clip before, a triplet feel, a count-in's end (A to I)
+
+The design session's rules, built. Said first by `test_rec_reader` and two checks added to `test_rec_move` and `test_rec_table`, on the tree
+before (`b8d9f62`): 16 FAIL. On `3d12b29` the two checks of the Move's own behaviour pass, as they do after.
+
+- **A, a fault of 383 (`core/cmd.c`):** CLIP_COPY's and CLIP_PUT's new refusals asked `q_rec_slot`, which answers the playing clip of an
+  armed track under the Move's plain Record: with Record on and the clock running the Move's Copy + pad from or onto the playing clip was
+  refused, where `3d12b29` copied. They ask `q_rec_clip` now: only a REC_CLIP recording's slot. CLIP_MOVE keeps exactly `3d12b29`'s
+  refusal (`q_rec_slot`: a slot recorded into, plain Record's playing clip too). Check (`test_rec_move`, no REC_CLIP sent, RECORD 1,
+  playing): copy from it 0, copy onto it 0, paste onto it 0, move from it refused: as `3d12b29`. Before: the three refused.
+- **B1 (`core/seq.c` `q_launch_at`, `core/cmd.c` LAUNCH, SCENE):** a launch of the clip being recorded into (its own slot at once or at its
+  LAUNCH AT, its row's scene) changes nothing while it records: no restart, no wait. Its row's scene never stops it, with or without a note
+  in it yet (a slot being recorded into is a clip of its row; the scene leaves that track alone). A choose-only LAUNCH (a 4) still chooses.
+  The default 2 of 383 is replaced by this rule. Check: both cases, the step goes on (18 -> on), nothing waits, 4 bars at RECORD 0. Before:
+  a wait queued and the playhead restarted (the clip with nothing in it was stopped at the bar).
+- **B2 (`core/seq.c` `rn_began`, `core/cmd.c` `track_keep`, SEQ_TYPE):** anything else that starts its playhead again ends the recording
+  first, cut, Record off: PLAY a 2 and any `q_restart` (the playhead's own start says so, `rn_began`); and every command that keeps the whole
+  track for undo (`track_keep`: KIT_LOAD, a chain or a rack loaded, TRACK_TYPE, TRACK_CLEAR, TRACK_COPY over it) ends it before the track is
+  kept, so its undo gives back the clip as cut. SEQ_TYPE ends it before its step. Checks: PLAY a 2, SEQ_TYPE, KIT_LOAD, a synth's chain onto a
+  kit track (converted), an effects rack: each ended at 48, Record off, and after the undo still 48. The kit browser's try (KIT_LOAD, UNDO
+  b 1) under the Move's plain Record: tried and taken off, Record on, the playing clip as it was: as `3d12b29`. Before: the recording went
+  on and grew (64), and the undo of a load gave the clip back uncut.
+- **C (`core/cmd.c` UNDO):** an undo or redo that reaches a recording leaves the clip at the length the recording's end gave it (the bars
+  begun), not at what it had grown to when its step was kept; the redo brings the notes back at that length. Check: a note in bar 1, UNDO in
+  bar 1: 16 steps and no note; REDO: 16 and the note. Before: 32 after the undo.
+- **D (`core/cmd.c` BAKE, `core/seq.c` `rn_began`):** BAKE ends or calls off a recording on its track before anything else, a refusal too;
+  the bake's own run of the clip (`q_bake`) is never taken as the recording's start. Checks: BAKE on the slot waiting to be recorded: called
+  off, the slot empty two bars later; on the slot being recorded: 48, Record off. Before: the waiting one was given a start of tick 0 and
+  grew; the begun one went on recording.
+- **E (`core/seq.c` `q_rec_shift`, `rn_end_at`):** the clip the player held and the chosen clip before REC_CLIP follow their clips when rows
+  move, whatever row the recording is on; the player's own row taken out: it stops, as the row's delete stops a player; the chosen clip's
+  row taken out: it stays where a row's delete leaves a chosen clip (on the clip that moved up, marked a clip). The chosen clip is put back
+  even where that slot holds nothing, marked used, as `row_chosen` does. Checks: in a count-in, a row put in above (player and chosen on
+  row 7); its own row taken out (player stopped, chosen 6); running, a row put in (plays on in row 7, chosen 7). Before: left on the old
+  rows (the chosen clip on the emptied recording slot).
+- **F (`core/seq.c` `rn_barlen`):** a bar of the recording is one page of its clip as it plays: its live steps (12 with a triplet feel) by
+  its step's length. Check: triplet feel, two and a half bars: 48 steps (3 begun). Before: 32. **Measured and reported, not changed:** the
+  feel set part way through gives the right count (48), since a triplet page lasts a bar too; the speed changed part way (5 to 4 at 1.5 bars,
+  RECORD 0 at 2.5) counts all the time since the start at the new speed: 32 where 3 pages were begun. Not the same line (it would want the
+  pages summed speed by speed); the design session decides. (It decided: a fault, built in 394.)
+- **G (`core/seq.c` `q_count_on`, `core/cmd.c` RECORD 2):** RECORD 2 with the clock stopped calls a count-in off whenever one is under way,
+  also in the stretch where its end is reached and the clock not yet started (`q_counting` is 0 there). Check: the stretch found by tempo
+  (the fifth tried), RECORD 2 there: the clock does not start, Record off, the slot empty. Before: the clock started.
+- **H:** row 1 now checks the chosen clip (the other clip; rows 2-4 likewise), row 21 that the track kept for undo holds the clip cut (its undo
+  gives 48), row 25 that it has exactly 4 pages.
+- **I, to know:** a PROJECT_LOAD refused no longer stops the clock or anything (383, the review's Q11 c: "a refused load changes nothing").
+  `plat/net/serve.c` sends PROJECT_LOAD as well: a client's bad file is refused there the same way, with nothing stopped. Intended.
+
+Tests: `tools/seqtest.c` `test_rec_reader`, `test_rec_move`, `test_rec_table`. Before (`b8d9f62`): 16 FAIL. After: all pass. The Move's own
+Record: `test_rec_move`'s recorded clip and its plain-Record copy, and the kit's try, are as at `3d12b29`.
+
+The design session's three questions on 389-391, each answered "yes, as it should be"; no code changed for them:
+1. `fd_touch_clip` outside a command is reached from `q_process` (a recording's growth and its cut), which on the Move runs on the audio
+   thread inside `g_mu` (`core/app.c` 405-408, the same lock commands are applied under). With `g_busy` set around it, `st_mark` sets the
+   store's flag and nothing more: no allocation, no file, no lock (`core/store.c` 94-101; `m_ids_fix` and `fd_touch_all` are skipped). The
+   marking is done by the control thread's idle turn (`st_dirty`, `core/app.c` 1118), which saves from a copy taken under the lock. `g_rev++`
+   is a counter. (The notes Record writes already called `st_mark` there, unguarded, so with `m_ids_fix` and `fd_touch_all`: older, not
+   this change.)
+2. The two `static fd_clip src` of CLIP_COPY and CLIP_MOVE: between `src = *SXCL(t, c)` and its last use (`clip_into`) only `mark`, `u_push`,
+   `sx_keep`, `u_join_last`, `u_push_arr`, `u_mark_move`, `touch_clip` and `r_lock_carry` run; none applies a command. `apply` re-enters
+   itself only through `rl_end`, which neither command reaches (they refuse a slot being recorded into and end no recording).
+3. `g_held_kl`, `g_held_km` hold `const fd_devtype *` into the registry's tables, which are static and filled once at start (`core/load.c`
+   before the project is read; `r_register` appends to static arrays; a library is never unloaded after it registered). They are only
+   compared, never followed. They are filled with `g_held` at CLIP_HOLD and read only while `g_held_t >= 0`; `halt` (PROJECT_NEW, DEMO, a
+   PROJECT_LOAD taken) forgets both together; a refused PROJECT_LOAD forgets neither and changes no device.
+
+To know (391's e, the design session's decision): a move with the history full costs, at the Move's reckoned x15, a mean of 19 % of a block
+and at most 41 %: under the 70 % line, and a rare command. No change in this beta.
+
+`make check`: the first run failed only `voice-test`'s "stopping ends the speech program" (a process stopped and looked for at once; load
+5.5, three builders on this Mac); `make voice-test` alone passed; the whole check again: EXIT 0, 2190 ok rows.
+
+## 393. An audio track's clips stay on their own track (S10's third part, the engine's half: J)
+
+Proved first by `test_audio_across` on `3d12b29` (and on `9d9aca7`), commands alone: track 4 an audio track whose clip 1 plays its first
+sound place; track 2 a synth.
+- CLIP_COPY, CLIP_HOLD + CLIP_PUT and CLIP_MOVE of the audio clip onto track 2 were each taken (answer 0). Track 2's clip then names sound
+  place 1 of track 2's own (`au` 1): it plays nothing there (a bar of it launched: 0 notes, no sound of its own to play), and it is saved so
+  (`"au":[1,...]` in the project). The move emptied the audio track's clip, so its sound place was played by no clip of its track any more
+  (a recording could take it: 390's rule).
+- CLIP_COPY of the synth's clip (a note) onto the audio track was taken too: an audio track's clip holding a note and no sound.
+- Within the audio track (CLIP_COPY 1 -> 5): taken, the copy plays place 1, as `3d12b29` does after.
+
+- **The rule (the design session's):** a clip of an audio track is moved, copied and pasted within its own track only, and no other track's
+  clip is put onto an audio track. **The fix (`core/cmd.c` `audio_cross`, `core/cmd.def`):** CLIP_COPY, CLIP_PUT and CLIP_MOVE refuse it
+  before anything changes, in the words "An audio track's clips are sound, and stay on their own track". CLIP_HOLD from an audio track is
+  still taken: the refusal is the paste's. The returns' and the master's clips are no audio track's, and their own refusal (a return's
+  clip only onto a return or the master) comes first, as before.
+- **The Move:** its Copy + pad across tracks sends CLIP_COPY; a refusal there shows NOT DONE and says the engine's words as they are
+  (`core/ctl.c` `refused`), so no line of `core/ctl.c` changes. **Mine, please check:** the words have no colon, so they can be spoken
+  (401's rule); the toast is the Move's usual "NOT DONE". Copy + pad within one audio track is CLIP_COPY on one track: taken, as at
+  `3d12b29` (the check's "within").
+
+Tests: `tools/seqtest.c` `test_audio_across`. Before (`3d12b29`): FAIL (copy, paste, move and the copy onto the audio track all 0).
+After: all four refused, within the track taken, place 1; nothing left on the slots they were refused onto.
+
+## 394. A speed change of the clip being recorded ends the recording first, cut at the speed it had (392's F, the design session's (d))
+
+392 reported it: a recording's speed changed part way (5 to 4 at 1.5 bars) counted all its time at the new speed, so RECORD 0 at 2.5 left 32
+steps where 3 pages were begun, and what was played in the third page was cut off. The design session's rule: a change of the recording
+clip's speed ends the recording first, cut to its bars at the speed it had, as B2's commands do; then the speed changes.
+
+- **Routes to a clip's speed, each named:** PARAM_SET `DV_SEQ` `CL_SPEED` on its track (the page's and the Move's SPEED; `dev_set` writes
+  the chosen clip's); BAKE (it ends the recording first, 392 D); an audio recording's land and a project read (no REC_CLIP clip). A strip's clip, a lane's
+  own speed: none of a recording's. A macro or a modulator never reaches it: a mapping onto the sequencer's values is refused
+  (`m_map_why`, `core/model.c` 1514, 1524). Feel: a triplet page lasts a bar as a straight one does, so a feel set part way counts right (392's
+  check, left).
+- **The fix (`core/cmd.c` PARAM_SET, `core/seq.c`):** PARAM_SET of the speed of a clip being recorded into, to another speed, ends the
+  recording first (`rec_end_on`), before the clip's step of undo is kept and the speed is written. Any other way, should one come (none
+  is known; the check writes the speed directly): the recording keeps the speed it began at (`rn_t.speed`), counts its bars by it (`rn_barlen`), and the engine's next stretch finds the speed
+  changed and ends it at once, cut at the speed it had, Record off.
+
+Tests: `tools/seqtest.c` `test_rec_reader`'s F2 (SPEED set at 1.5 bars: ended at once, 32 steps, 2 pages, speed 4; the same with the speed
+written with no command; with the Move's plain Record and no REC_CLIP a speed change leaves Record on and the clip as it was but its speed).
+Before (`b8d9f62`'s engine): the two F2 checks FAIL (it recorded on to 64); the plain-Record check passes there, on `3d12b29` and after.
+
+## 395. A clip put back by undo or redo is a snapshot whole; a recording's notes are kept as the clip cut to its bars then; one bounds guard (the second reader, replacing 392's C)
+
+Said first by `test_rec_reader2` and row 12a on the tree before (`da3b7dc`): 5 FAIL.
+(1) REC_CLIP, its loop moved to page 16 and back, 5 bars begun, UNDO while it records: `la` 15 (the snapshot's) with `len` 80 (the cut's), so
+the clip reached step 320 of 256 and `pages` 20: the player read past the clip's steps, and the project would have saved it so.
+(2) REC_CLIP into a used blank slot (a new track's first), nothing played, UNDO: the slot came back 48 steps long and played on, the chosen
+clip not given back (392's C copied the cut's length and chose its branch by the restored clip's `used`); REC_CLIP there was refused after.
+(3) The recording ended normally, a note in bar 1, then UNDO: 32 steps (the clip as it had grown ahead when the note was kept) where it was cut
+to 16; a note in bar 2 of a 2-bar take: 48.
+
+- **The rule (the design session's):** a clip restored by undo or redo is one moment's whole, never fields of two.
+- **The fix (`core/cmd.c`, `core/seq.c`, `core/model.c`, `core/store.c`, `core/core.h`):**
+  - 392's C (`len`, `pages` copied onto the restored clip) is taken out.
+  - A Record pass's note into a new clip being recorded keeps the clip as cut to its bars begun at that moment (`rec_take` ->
+    `u_push_rec_as`), not grown ahead; an undo, live or after the end, leaves that length; the cut clip goes to the redo side as it is.
+  - REC_CLIP's own step is marked (`u_mark_rec`, with the chosen clip before it). Its undo puts the slot back exactly as it was, `used` and
+    length with it, and then, by what the step holds and not by the restored clip: a wait on the slot withdrawn, its player stopped, the chosen
+    clip the one before (marked a clip if it is not, as `row_chosen`).
+  - One guard, `m_clip_bound`: the loop's first page within 16, `la * 16 + len <= 256`, `pages` reaching the loop's end and no more than 16.
+    Called on every clip undo or redo puts back (a track's, a strip's, with a pad's sound, with a chain), by CLIP_SPAN and by the project
+    reader. The reader did already keep a clip within (`la` past 15 read as 0, a `len` past the loop's room read as 16, `pages` out of range
+    read as 1, then `m_clip_fit`); it now ends with the same guard, which changes nothing there.
+- Row 12a now expects, after its UNDO, the clip as kept at its first note: 16 steps, no note; its REDO 32 and both notes.
+
+Tests: `tools/seqtest.c` `test_rec_reader2` (1), (2) with a used blank slot, (3) with the note in bar 1 and in bar 2, undo then redo then undo;
+`test_rec_table` row 12a. Before: the four and 12a FAIL. After: all pass.
+
+## 396. A launch of the clip being recorded into chooses it and withdraws a wait on its track; it never restarts it (B1 completed)
+
+Said first by `test_rec_reader2` on `da3b7dc`: 3 FAIL. With another clip, or the track's stop, waiting on the recording track, a launch of the
+recording clip or its row's scene changed nothing, so the wait still came at the bar and the recording was cut; a plain launch of it no longer
+chose it (only a choose-only launch did).
+
+- **The rule:** a launch of the clip being recorded into does everything a launch does but restart its playhead: it chooses the clip, and it
+  withdraws a wait queued on its track (another clip's, or a stop), so the recording goes on.
+- **The fix (`core/seq.c` `q_launch_at`, `core/cmd.c` LAUNCH, SCENE):** `q_launch_at` of the recording clip withdraws any other wait on the
+  track and returns (its own first launch's wait, before it begins, stays). LAUNCH of it, whatever the clip's MODE (a press or a release is a
+  plain launch, so TOGGLE never stops it), chooses it and launches it so. SCENE launches its row's slot being recorded into as a clip of its
+  row (`launch_at`, so it is chosen too); the scene's other tracks launch as before.
+
+Tests: `test_rec_reader2` 396 (a) another clip waiting, its launch; a stop waiting, its row's scene, with track 4's row clip launched and track
+3 stopped by the scene as before; (b) a plain launch chooses, a choose-only one too. Before: FAIL. After: pass.
+
+## 397. The held clip: its kind as held, its sound kept by CLEAN UNUSED, its locks on its own track (the second reader)
+
+Said first by `test_rec_reader2` on `da3b7dc`: 4 FAIL.
+- **(a)** `audio_cross` judged the held clip by its source track's kind at paste time: held from an audio track then made a synth, the audio
+  clip pasted onto a synth; held from a synth then made audio, the note clip pasted onto that audio track, and onto another synth refused with
+  the audio words. **Fix (`core/cmd.c`):** CLIP_HOLD keeps whether it held an audio track's clip (`g_held_au`); CLIP_PUT refuses an audio
+  clip but onto its own track while that is still an audio track, and a note clip onto any audio track.
+- **(b)** SOUNDS_CLEAN let the place the held audio clip plays go (the starter sound put there). **Fix:** it is in use, as AUDIO_REC counts
+  it (390).
+- **(c)** Two DRIVEs, a held clip with a lock on each, the first taken out, pasted onto the same track: the first lock moved onto the second
+  DRIVE (`r_lock_place` by kind), beside the lock already there: two of one step, device and value. **The design session takes back its
+  yes to 389's same-track rule. Fix (`core/registry.c`, `core/cmd.c`):** onto the track it was held from, a lock whose own device is gone is
+  not pasted and is counted, never moved; onto another track the nth of its kind, as `r_lock_carry`; and `clip_into` never writes two locks of
+  one step, device and value (the second is not pasted, and is counted; a lane mode twice is kept once). Check of the second part: a clip
+  holding a lock on its DRIVE and one naming track 3's DRIVE (as a file may), pasted onto track 3: answer 1, one lock.
+
+Tests: `test_rec_reader2` 397 (a), (b), (c) twice. Before: FAIL. After: pass, with `test_held_more`.
+
+## 398. A BAKE's refusals before its run change nothing; an undo of a move gives back the chosen clip as before the move (the second reader)
+
+- **(a) (`core/cmd.c` BAKE):** the recording on its track is now ended after the refusals that need no run (an audio track, bars out of
+  range, no MIDI effect on) and before the run. Check: BAKE of 0 bars and BAKE after the MIDI effects with none on, both refused, leave the
+  recording as it was. Before (`da3b7dc`): FAIL (ended). **To know:** "nothing to bake" is known only after the run, so a BAKE refused for
+  that has ended the recording on its track (cut, Record off), as any BAKE does.
+- **(b) (`core/model.c` `u_mark_move`, `core/cmd.c` UNDO):** a move's step keeps the chosen clip before it; its undo gives that back, its
+  redo takes it as the move did. Clip 1 moved onto slot 3 while slot 3's own clip is chosen, undone: chosen 3 again (before: 1, since 386
+  moved the chosen clip back with the clip). A move to another track changes no chosen clip, so its undo has none to give back.
+
+Tests: `test_rec_reader2` 398 (a); `test_move_more` 398 (b). Before: both FAIL (on `3d12b29` (b) passes: 386 brought it).
+
+## 399. Checks that passed without the code they name, made to depend on it (the second reader)
+
+- `test_move_more`, Q7 on a return: the CLIP_MOVE was refused (return A's clip 1 unused); it is now a real move (result 0, chosen 4, the clip
+  moved) and its undo gives the chosen clip back.
+- B2 SEQ_TYPE: with the recording begun, a sequencer put on restarts its playhead, so `rn_began` ends it with or without SEQ_TYPE's own line:
+  that cannot be told apart. While the recording waits to begin no playhead of its starts again: there only SEQ_TYPE's own line calls it off.
+  New check there; with that line taken out (a scratch copy) it FAILs, with it it passes.
+- `test_audio_across`: also an audio clip onto another audio track, and the synth's clip pasted and moved onto the audio track; `heard` 0 and
+  nothing saved with a sound place on the synth are asserted.
+- Q12f: the check asserts the clip marked changed for the clients (`fd_dirty_take`) as well as the count. The save mark itself (`st_mark`)
+  is the web build's empty stub (`plat/web/web.c` 55) in every test, so it cannot be seen there; on the Move it sets the store's flag
+  (391's answer 1).
+- B1's choose-only launch is checked to choose (396 (b)).
+
+To know (the reader's): a history of one joined group of twelve steps with a thirteenth of the same Record pass: the twelve leave together and
+the thirteenth stays alone.
+
+Tests: `test_move_more`, `test_rec_reader`, `test_audio_across`, `test_held_more`, `test_rec_reader2`. Before (`da3b7dc`): with 395-398's
+checks, 14 FAIL; the 399 checks pass there (the code they name was there). After: all pass. The Move's own paths, no REC_CLIP sent: its Copy +
+pad sends CLIP_COPY, which 397 (a) does not touch (CLIP_PUT's); 397 (c)'s guard against a second identical lock is in `clip_into`, which
+CLIP_COPY uses too, and changes nothing where the carry never makes two; its undo reaches 398 (b) after a page's move as the page's does.
+
+`make check` for 395-399: the first run failed only `voice-test`'s "stopping ends the speech program" again (load 4.8); `make voice-test`
+alone passed; the whole check again: EXIT 0, 2208 ok rows. One commit holds the five audits: their code shares the same lines of
+`core/cmd.c`, `core/model.c` and `core/core.h` and could not be split without a hand-made patch.
+
+## 453. Undo and redo never change the shape of a clip through a step kept while REC_CLIP recorded into it (the third reader; the invariant replaces 395's "snapshot whole")
+
+Said first by `test_rec_reader2` and rows 12a and 25 on the tree before (`1a4d335`): 7 FAIL. 395's cut snapshot shortened the clip under a
+running playhead: row 12a's own take (a note in bar 1, UNDO at 1.6 bars) was cut to 32 and given back 16 steps, so the playhead, at step 25,
+wrapped to 0 mid-bar and played eight sixteenths off the bar; a redo did not mend it. Every other step kept during a recording still held the
+grown-ahead clip: a step toggled at 0.5 bar, RECORD 0 at 0.8, UNDO: 32 steps and 2 pages where it was cut to 16; a knob's lock the same.
+
+- **The invariant (the design session's):** undo and redo never change `la`, `len` or `pages` of a clip through a step kept while that clip
+  was being recorded into by REC_CLIP. Such a clip's shape changes only by the recording's own growth and end, and by shape commands, which
+  are steps of their own.
+- **The fix (`core/model.c`, `core/seq.c`, `core/cmd.c`):**
+  - (a) A step kept on a clip while `q_rec_clip(t)` is that clip is marked so in the journal (`rshape`, set in `u_room` for every clip step:
+    `mark`'s edits, a Record pass's notes, a knob's recorded lock). When undo or redo puts it back, the clip's content is the step's and its
+    `la`, `len` and `pages` are the live clip's at that moment, the three together (after the recording's end and cut, if the undo ended it);
+    the other side of the journal keeps the live clip whole. 395's cut copy (`u_push_rec_as`) is taken out: a pass keeps the clip as it is.
+  - (b) The shape commands on the clip being recorded into end the recording first, then are ordinary steps of their own: CLIP_SPAN (`la`,
+    `len`, `pages`), CLIP_LEN, the clip's LENGTH value (PARAM_SET `DV_SEQ` `CL_LEN`, to another length), and CLIP_OP's double (it ended it
+    already, 383). Named and not shape commands of a recording: a strip clip's own (SCLIP, SSTEP: a strip is never recorded into), BAKE
+    (ends first), an audio recording's landing (no REC_CLIP clip). A note put past the clip's pages raises `pages` by `m_clip_fit`, as ever;
+    its step keeps the shape rule above.
+  - (c) REC_CLIP's own step as 395 built it (`rcsel`): it is kept before the recording begins, so it is not marked, and its undo puts the
+    slot back whole. (d) `m_clip_bound` stays on every restore.
+- Row 12a now expects after the UNDO: its notes gone, the take's 2 bars, the playhead in phase (`rt_phase`: on the step the time since its
+  clip began gives, within a step), after the redo the same with the notes. Row 25 expects CLIP_SPAN to end the recording first (2 bars
+  begun at 1.5), then its loop moved.
+
+Tests: `test_rec_reader2` 453 (a note in bar 1 and in bar 2 of a 2-bar take, a step toggled, a knob's lock: each ended, undone, redone,
+undone, the length the take's and the playhead in phase throughout; CLIP_LEN and LENGTH while it records end it first), `test_rec_table` 12a
+and 25. Before: FAIL but the note in bar 2 (395's snapshot cut at bar 2 happened to be the take). After: all pass.
+
+## 454. A move's undo reverses only what the move did to the chosen clip (replacing 398 (b))
+
+Said first by `test_rec_reader2` on `1a4d335`: 2 FAIL. 398 (b) gave back the chosen clip from before the move whatever had been chosen since:
+clip 6 chosen, clip 1 moved to slot 3, then the moved clip (3) chosen, UNDO: 6, where 386 had it follow its clip back to 1; or clip 8 chosen,
+UNDO: 6. The Move's Undo after a page's move reaches it (the clip its pads and steps edit).
+
+- **The rule:** the undo reverses what the move did to the choice and only that. **The fix (`core/model.c`, `core/cmd.c`):** the move's step
+  keeps the chosen clip before the move and as the move left it (`u_mark_move(..., sel, sela)`, marked after the move has made its change).
+  On undo: the chosen clip still as the move left it becomes what it was before; the moved clip chosen at its new slot follows it back; any
+  other stays. Redo the mirror. A return's `P.ssel` the same. A move to another track changes no chosen clip and marks none.
+- 398 (b)'s check (clip 1 moved onto the chosen slot 3, undone: 3 again) passes under this rule too.
+
+Tests: `test_rec_reader2` 454 (the moved clip chosen after the move: undo 1, redo 3, undo 1; clip 8 chosen: 8 throughout), `test_move_more`.
+
+## 455. CLIP_LEN and an audio recording's landing keep a clip within its 256 steps
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. `la` can be other than 0 on an audio clip and on any slot: CLIP_SPAN takes any track's
+clip, an empty slot too (`core/cmd.c` CLIP_SPAN has no kind's refusal), from the page; the Move's own CLIP_SPAN writers are builder 14's to
+say (`slice_to_kit` in `core/ctl.c` was not read for this: not my area). So: CLIP_SPAN's loop from page 9 on a track's slot, CLIP_LEN 256:
+the clip reached step 384 with 24 pages; an audio track's empty slot given a loop from page 9, then 20 bars recorded into it and landed
+(`rec_land`): `la` 8, `len` 256, step 384, 24 pages, and saved so.
+
+- **The fix (`core/cmd.c`):** CLIP_LEN and `rec_land` end with `m_clip_bound` (a no-op at `la` 0): the length is cut to the loop's room
+  (128 steps from page 9), the pages to 16. CLIP_LEN on the clip being recorded into ends the recording first (453 b).
+
+Tests: `test_rec_reader2` 455 (both writers, by commands). Before: FAIL (384, 24 pages; the landing the same). After: 256, 16.
+
+## 456. A recording called off before it began puts its slot back as it was, its used mark too
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. REC_CLIP into the chosen used blank slot (a new track's first), RECORD 0 before its bar:
+the slot was left unused (`m_clip_init`), the chosen clip on a slot that is no clip; the chosen-clip repair ran only where the chosen clip
+before was another.
+
+- **The fix (`core/seq.c`, `core/cmd.c`):** REC_CLIP passes the slot's used mark before it (`used0`); a call-off puts it back with the blank
+  clip. With that a redo of REC_CLIP's step brings back a used slot too.
+- **To know (the reader's):** a redo of REC_CLIP's own step alone brings back an empty used clip, not launched and not recording, on which
+  REC_CLIP is refused; the next redo brings its notes.
+
+Tests: `test_rec_reader2` 456. Before: FAIL (used 0). After: as it was, chosen.
+
+## 457. Checks of the guard itself, and of REC_CLIP's undo where the chosen clip was another
+
+- `m_clip_bound` on four bad clips (`la` 16; `len` 0; `la` 15 with `len` 80; `pages` 24): each within after it. (395 (1) passes with the
+  guard deleted, since the fault it showed came from 392's C: this one cannot.)
+- 395 (2) with a used blank slot that is not the chosen one, so that REC_CLIP's undo gives the chosen clip back (`core/cmd.c` UNDO's `rcsel`
+  branch): the slot as it was, not played, the chosen clip the one before.
+- 398 (b) as 454 rules it: `test_rec_reader2` 454 and `test_move_more`.
+
+Tests: `test_rec_reader2` 457. They pass on `1a4d335` (the code they check was there) and fail without it.
+
+Before (`1a4d335`), this round's checks: 11 FAIL. After: all pass. One commit holds 453-457: they share lines of `core/model.c` (`u_room`,
+`u_mark_move`), `core/core.h` and `core/cmd.c`.
+`make check` for 453-457: EXIT 0, 2218 ok rows.
+
+## 461. While REC_CLIP records into a clip, only the recording changes it: every other edit of that clip is refused (the fourth reader; replaces 394's and 453 (b)'s "end it first")
+
+Said first by `test_rec_reader2` and rows 25, F and F2 on the tree before (`6ce19a1`): 7 FAIL. "A shape command ends the recording first, then
+goes on" is where the faults were: PARAM_SET of LENGTH (or SPEED) on a clip still waiting for its bar called it off, which put `clip_sel` back,
+and the lines after wrote the LENGTH and the undo step onto the older clip; a shape command sent with `FD_CF_CONT` (the Move's `grow()` after a
+NOTE_PUT, `page_copy`) ended the recording and kept no step, so its change rode in an `rshape` step and could not be undone; CAPTURE rewrote
+`la`, `len` and `pages` under the running playhead; a step toggled during the wait, undone, left a used empty clip.
+
+- **The rule (the design session's):** while a clip is being recorded into by REC_CLIP (waiting to begin, or begun) it changes only by what
+  the recording writes: the notes played and the knob turns recorded as locks. Every other command addressed to that clip that would change
+  its content or shape is refused before anything changes, the recording going on untouched. One that would change nothing is taken.
+- **The fix (`core/cmd.c` `rec_busy`, `rec_seq_changes`, PARAM_SET):** refused, in the words "That clip is being recorded into, and is edited
+  when the recording has ended" (no colon: the Move speaks them; mine, please check): NOTE_TOGGLE, NOTE_PUT, NOTE_DEL, NOTE_SET, NOTE_EDIT,
+  NOTE_MOVE, STEP_CLEAR, TRIG_SET, STEP_UNSET, STEP_TOOL (euclid, rotate, shift, reverse, invert, density), FN, LANE_SET, LANE_MODE,
+  PARAM_UNLOCK, TUMBLE (no REC_CLIP is ever on a TUMBLE track), CAPTURE (but its a 1, which only forgets what was played), CLIP_SPAN and
+  CLIP_LEN where they would change the shape; PARAM_SET of the clip's own sequencer values `DV_SEQ` SPEED, FEEL, LENGTH and DIRECTION where
+  they would change them (the only per-clip values of `DV_SEQ`; the rest, TG_*, are the track's defaults); PARAM_SET of a lock put on a step
+  of it by hand (a LOCK_CARRY becomes one). A knob turned with Record on is the recording's own lock: taken. Not refused, as the rule says:
+  CLIP_NAME and CLIP_LAUNCH (name and launch settings, not content or shape), AUDITION, UNDO_MARK (change nothing), CLIP_OP (left as 383 has
+  it), the whole-track commands that end it first (B2), COPY/PUT/MOVE's own refusals, launches, RECORD, STOP, undo and redo.
+  - 394's and 453 (b)'s `rec_end_on` calls in PARAM_SET (SPEED, LENGTH), CLIP_SPAN and CLIP_LEN are taken out. 394's guard for a speed
+    changed by no command stays (`rn_t.speed`): no such route is known, and with this rule none can be made by a command.
+- **What it changes in the checks:** row 25 (the loop moved while it records): refused, it records on, 48 steps from page 1. F (triplet
+  feel): FEEL can no longer be set on a clip being recorded, and REC_CLIP takes only a blank clip, so a recording with a triplet feel cannot be
+  made by commands any more; the check sets the feel on the clip's data to keep `rn_barlen`'s count checked, and checks FEEL's refusal. F2:
+  SPEED refused, it records on at its speed. 453's toggled step and 453 (b): refusals.
+- **The Move's plain Record:** with no REC_CLIP `q_rec_clip` is -1 and nothing here runs: a step toggled, LENGTH, SPEED and CAPTURE on the
+  playing clip with Record on give what `3d12b29` gives (checked on both).
+
+Tests: `test_rec_reader2` 461 (waiting to begin, and at 1.5 bars: each of 22 commands refused and the clip, the older clip 1, the chosen
+clip, Record, the recording and the journal's count as they were; CLIP_SPAN to its own shape taken; RECORD 0 then 16 steps, and 48), the
+plain-Record check, 461's LENGTH and CLIP_LEN; rows 25, F, F2. Before (`6ce19a1`): 7 FAIL (20 of the 22 taken). After: all pass.
+
+## 462. The guard never cuts an audio clip's length: its loop's first page comes down (replaces 455 for sound)
+
+Said first by `test_rec_reader2` on `6ce19a1`: 2 FAIL. 455's guard cut an audio landing's `len` (with `la` 8, 256 to 128), while `rec_land`
+had set `as`/`ae` for the whole take: in REPITCH and WARP the take played at double speed, in FREE its second half was never reached
+(`core/dsp.c` 1376-1389). An audio clip's `len` is its stretch, and `audio_advance` never reads `t[]`.
+
+- **The fix (`core/model.c` `m_clip_bound`):** a clip with a sound (`au`) keeps its `len` (at most 256); where `la * 16 + len` is past 256
+  its `la` comes down until it fits (the sound does not use it); then `pages` as for any clip. A step clip is cut as built (there it is a
+  real repair: at `3d12b29` `do_step` read `t[a + pos]` up to step 383).
+- **To know:** CLIP_SPAN's own clamp (a loop moved to page 9 cuts `len` to the loop's room) applies to an audio clip too, as at `3d12b29`:
+  a loop moved on an audio clip by hand changes its stretch. Not the guard; not changed.
+
+Tests: `test_rec_reader2` 455 again (an audio take of 20 bars landed in a slot looped from page 9: `len` 256, `la` 0, its sound's span
+untouched) and 462 (the guard on an audio clip as an undo would put one back: `la` 8 -> 0, `len` 256 kept, `as`/`ae` kept). Before: FAIL
+(`len` 128). After: pass.
+
+## 463. Checks the fourth reader found blind, made to see
+
+- A live undo where the step's clip had grown further than the cut: a first note in bar 2, UNDO at 1.6 bars while it records: 32 steps (the
+  step held 48), no note, in phase; redone with the note, in phase. With `u_swap`'s `rshape` line taken out (a scratch copy) it FAILs; row
+  12a's bar-1 case passes there, as the reader said.
+- 456's check now asserts REC_CLIP was taken (and recording) before it compares the slot.
+- The comment at UNDO in `core/cmd.c` (395's wording, "a clip whole, as kept") now says what 453 does.
+
+## 464. For the page's builder: which of 461's refused commands the page sends today
+
+From `web/js/main.js` and `web/js/view.js` (read only; `send("w_...")` sites): `w_toggle` (NOTE_TOGGLE, 21 sites: the step row, the note
+grid), `w_noteput` (11), `w_notedel` (10), `w_noteedit` (14), `w_notemove` (1), `w_stepclear` (7), `w_stepunset` (2), `w_trig` (8),
+`w_tool` (10: the step tools), `w_fn` (7), `w_lane` (8), `w_lanemode` (3), `w_lockput` / `w_lockdel` / `w_unlock` / `w_lockcarry` (locks
+on steps), `w_clipspan` (14: the loop marks, LENGTH and pages), `w_cliplen` (11: an audio clip's fit among them), and `w_set` of SEQ's
+SPEED, FEEL, LENGTH and DIRECTION (the clip's rate and direction, `main.js` 3516). Any of them can reach a clip being recorded into when the
+page shows that clip; each is refused there in 461's words, which the page's words on the merged tree should be checked against. Not read
+here: which of them the page already greys out while a slot records.
+
+`make check` for 461-464: EXIT 0, 2222 ok rows. One commit holds the four: 461 and 462 share `core/cmd.c`'s and `core/model.c`'s lines with 463.
+
+## 466. Only a lock really written into the recording clip is refused; a value that cannot be locked is set as ever (the fifth reader)
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. 461's hand-lock line tested only that the command was no recorded turn, named a step and
+named the recording clip, before the value's `PF_LOCK` and the device's kind were looked at. The page puts the chosen clip and step on every
+`w_set` of a lockable device while a step is chosen (`web/js/cmds.js` 82-87), so a value that cannot be locked (DRIVE's AUTO), which at
+`6ce19a1` set the device's own value and touched no clip, was refused.
+
+- **The fix (`core/cmd.c` PARAM_SET):** the refusal is moved to the two places where a lock is written (a device that keeps its own values,
+  and the instrument, effects, MIDI effects and mixer), after `PF_LOCK` and the kinds are tested; the pad, chosen clip and layer the command
+  chose are put back as at its end. Everything else on that path is as at `6ce19a1`.
+
+Tests: `test_rec_reader2` 466 (the recording slot, step 4: DRIVE's AUTO taken, its value set, the clip's bytes unchanged; DRIVE's DRIVE
+refused). Before: FAIL. After: pass.
+
+## 467. A command to the recording clip that would change nothing does nothing; the judgement is the command's own arithmetic
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. A same-shape CLIP_SPAN or CLIP_LEN, or a same-value SPEED, FEEL, LENGTH or DIRECTION, went
+on to `edit` and `mark` and kept an "EDIT" step (`g_markh` differed, REC_CLIP having set it before the slot was named) and emptied the redo:
+an undo press that changed nothing, or took back only the notes played after it. And `rec_busy`'s arithmetic for CLIP_SPAN clamped in `int`
+where the command casts to `uint16_t` first.
+
+- **The fix (`core/cmd.c`):** CLIP_SPAN's and CLIP_LEN's change of the shape is one function each (`span_do`, `len_do`), run by the command and,
+  on a copy, by the judgement (`shape_same`): the same casts, the same guard. `rec_busy` answers refused, nothing to do (an OK reply, no step,
+  the redo kept, nothing run) or go on. PARAM_SET of the four values to the recording clip: a change refused, the same value nothing done.
+
+Tests: `test_rec_reader2` 467 (a redo waiting; CLIP_SPAN to its own shape, CLIP_LEN to its length and the four values to their own: all taken,
+the clip's bytes, the undo depth and the redo count unchanged; CLIP_SPAN `b` 65552 and 65536: refused). Before: FAIL (steps kept, the redo
+gone). After: pass.
+
+## 468. An audio clip read from a project file keeps its stretch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. `read_clip` reset an over-long `len` to 16 and called the guard before it had read `au`, so
+a take saved with its loop from page 9 and a stretch of 256 (possible at `3d12b29`: `rec_land` had no guard) loaded with a 16-step stretch.
+
+- **The fix (`core/store.c` `read_clip`):** `au` is read before the length is checked; an audio clip's `len` is kept up to 256 and the guard
+  brings its loop's page down (462); a step clip as before. No valid project loads otherwise: a clip within its bound (`la * 16 + len <= 256`)
+  passes both the old test and the new one unchanged, and the guard is a no-op on it (457); only a clip past the bound reads differently.
+- **To know (the reader's):** `m_track_type` never clears `au`, so a step clip on a track that was audio takes the guard's sound branch;
+  within bounds either way.
+
+Tests: `test_rec_reader2` 468 (a project written with such a take, read: `la` 0, `len` 256, its sound's span kept). Before: `la` 8, `len` 16.
+
+## 469. 461's checks made to see: real notes and locks addressed, the Move's form, CAPTURE with something to capture, LANE_SET's pad pitch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL (LANE_SET `b` 4 refused). In one recording: a note played and a knob's lock recorded;
+then NOTE_MOVE, NOTE_DEL, NOTE_SET, STEP_CLEAR, STEP_UNSET, NOTE_EDIT, TRIG_SET, PARAM_UNLOCK (that lock), TUMBLE, NOTE_TOGGLE and NOTE_PUT
+addressed to that note's step, each plain and with `FD_CF_CONT` (the Move's form): all refused and the clip's bytes unchanged (22). CAPTURE
+of a note held from a stopped clock, onto the recording clip: refused (the fault 461 names: it would have rewritten its shape). LANE_SET `b`
+4 (its pad's pitch, the track's, not the clip's): taken; **the fix (`core/cmd.c` `rec_busy`):** it is no longer refused. The note and the
+lock landed; RECORD 0 gave 32 steps.
+
+Tests: `test_rec_reader2` 469. After: all pass.
+
+`make check` for 466-469: EXIT 0, 2226 ok rows. One commit holds the four (they share `rec_busy` and PARAM_SET's lines); 465, the Move's words, is its own.
+
+## 465. The Move never speaks or shows success for a command the engine refused (the fifth reader; `core/ctl.c`, given to builder 13 for this item)
+
+Said first by `tools/locktest.c`'s new check on the tree before (`0b0cdfc`, `core/ctl.c` as at `3d12b29`): FAIL. With a page's REC_CLIP
+recording into track 2's clip 5, the Move's chosen clip: Loop held and its SPEED, DIRECTION and FEEL pads said "Speed: ...", "Direction:
+...", "Feel: ..." and no refusal (`param()` is quiet); a quick click said the refusal and "Step 3 on"; a step held and knob 1 turned three
+detents said NO ROOM FOR LOCKS three times; Copy + step pasted with five refusals said, then "Step 6 pasted", and Copy's arming used up.
+
+- **Builder 14's hunks:** read first (`git diff 3d12b29 claude/b18-fm1-f1faf7 -- core/ctl.c`: 5911 `mix_step_up`, 9165-9172 `on_note`'s
+  list-open return, 9672 `c_fm1_browse`). None of the lines below lies in them; the nearest (the knob touch at 9193) is twenty lines from
+  `on_note`'s.
+- **The rule (the design session's):** a gesture whose command is refused says the refusal once (NOT DONE and the engine's sentence, as
+  `clip()` does), says and shows nothing of success, and leaves the gesture's own state as it was before the press.
+- **The fix (`core/ctl.c`):**
+  - One event of the Move's surface (`c_midi`) is one gesture: once `refused()` has spoken in it, every later word (`say`, made a macro in
+    this file), toast, `shown` and `pop_text` of that event is held back. Outside such an event (the FM-1's own calls, timers) nothing
+    changes. A knob says its refusal once for its touch: a refusal of the same knob in the same touch is not said again (the touch's start
+    or end clears it).
+  - Loop Mode: SPEED, DIRECTION and FEEL check `param()`'s answer and call `refused()`; the loop length's pop shows only when CLIP_SPAN was
+    taken; a lane's three stop at the first refusal (`lane_put_k`).
+  - A held step and a knob: only the engine's own no-room refusal ("That clip has no room ...") says NO ROOM FOR LOCKS, as before, for each
+    step; any other refusal is said as the engine gave it, once, and the turn stops there.
+  - Copy + step: the paste stops at its first refusal (`cb_paste`, `cb_put`), says nothing of pasting, and Copy stays armed with its marks
+    (the armed step's caller no longer clears them after a refused paste). Page copy: stops at the first refusal, no "Page A pasted to page
+    B". New pages: CLIP_SPAN refused, the ghost page left as it was, no "New pages ...". The lane knob: its words held back after the
+    refusal.
+- **Every caller that sends one of 461's commands and then speaks or shows** (by function; "fixed" where a line changed, "checked" where the
+  event's hold covers its words and pictures and it changes no state of its own after a refusal): `loop_pad` fixed (SPEED, DIRECTION,
+  FEEL, the loop length); `enc_turned` fixed (the held step's two lock paths, the lane knob by the hold); `cb_paste`, `cb_put` fixed;
+  `page_copy` fixed; `loop_step_up` fixed (new pages); `lane_put_k` fixed; the armed step (`note_step_down`'s paste) fixed; `note_step_up`
+  (quick click: `step_fill`, `step_unfill`, its `grow()`) checked; `trig_set`, `cb_trig`, `edit_steps`, `step_semis`, `shift_step`,
+  `step_delete`, `tool_apply`, `wheel_turn`, `track_btn`, `pad_down`, `pad_off`, `lanes_follow`, `loop_step_down`, `on_cc`'s two
+  (CAPTURE and its clearing), `slice_to_kit` (a new kit's clip, never a recording's) checked. Left as the reader found them right: Capture
+  (8838-8849), the SEQ CLIP-page knob (7120-7122), `g_keep`. Not driven by the check but covered by the hold: page copy, new pages, the
+  lane knob (their gestures were not built into the check; their lines are above).
+- **With no REC_CLIP** the same gestures say what they did, as at `3d12b29` (SPEED, DIRECTION, FEEL said, a quick click "Step 3 on", a
+  paste "Step 6 pasted" and Copy then let go), checked on `0b0cdfc` and after.
+
+Tests: `tools/locktest.c` (`make lock-test`, the simulator's whole app with the Move's control thread and a page's commands; mine, please
+check: no other tool drives `core/ctl.c` with an engine outside the FM-1's own, `tools/fm1test.c`, builder 14's): REC_CLIP sent as a page
+sends it, then on the Move the paste, Loop's SPEED, DIRECTION and FEEL, a quick click and a held step with knob 1 turned three detents: each
+exactly one refusal, no word of success, the clip's speed, direction, feel and locks as they were, Copy still armed; then the same with no
+REC_CLIP. Before: the first FAIL (as above), the second passes. After: both pass.
+
+`make check` for 465: EXIT 0, 2228 ok rows.
+
+## 470. 465 narrowed: everything it added applies only to the engine's REC_BUSY refusal; every other refusal on the Move as at `0b0cdfc` (the sixth reader)
+
+Said first by `tools/locktest.c` on `6c9f8d3`: FAIL. 465's hold was made for every refusal, and REC_BUSY can never happen with the Move alone (only a
+page sends REC_CLIP), so with the Move alone it only changed what the Move said: (1) the knob's said-once bit was keyed on the knob only, so a
+second, different refusal under the same touch was silent and not shown (ROUTES, `map_turn`, the route knobs); (2) the bit was cleared only by
+touch notes, so a knob the FM-1 forwards through `c_midi`, or a test's CC, stayed silent for the rest of the session after its first refusal
+(465 said "the FM-1's own calls ... nothing changes": wrong for the FM-1's forwarded events, which are `c_midi` events); (3) a paste of several
+steps with one target full stopped there, left the rest unpasted and Copy armed, where before that step was skipped, the rest pasted, "Step N
+pasted" said and Copy let go (`page_copy` with Delete held stopped early and still cleared its source); (4) a knob whose value a kit macro
+holds said it once, then did nothing with no reason shown for the rest of the touch. Checked on `6c9f8d3`: a macro's knob three detents: said
+once; macro 1's and macro 2's refusals under one touch: neither said; the paste onto a full step: nothing pasted said, the other step not
+pasted, Copy armed; with REC_CLIP, a knob with no touch note: not said again a second later.
+
+- **The rule (the design session's, narrowing its own):** the hold of later words and pictures, the stop at the first refusal (`cb_paste`,
+  `cb_put`, `page_copy`, `lane_put_k`), Copy kept armed with its marks, the ghost page left, and the held step's knob saying the engine's
+  sentence apply only when the engine's refusal is REC_BUSY. Every other refusal: as `0b0cdfc` (`core/ctl.c` there is byte for byte
+  `3d12b29`'s).
+- **The fix (`core/cmd.c`, `core/cmd.h`, `core/ctl.c`):** the engine says whether a reply is its REC_BUSY refusal (`fd_cmd_rec_busy(reply)`,
+  the words kept in `core/cmd.c` alone). In `core/ctl.c`, `refused()` holds the rest of the event only after a REC_BUSY refusal (`g_hush` is
+  set nowhere else), so every other line 465 changed, which tests `g_hush`, is as at `0b0cdfc` for any other refusal. The knob's touch
+  bookkeeping is taken out: a REC_BUSY refusal on a knob is said at most once a second for that knob (by `C.now`), the turn doing nothing
+  meanwhile, so it needs no touch note and cannot stay silent. The held step's knob: REC_BUSY: said by that rule, and the turn stops; "A
+  macro": `refused()` as before; anything else: NO ROOM FOR LOCKS as before (`use_held()` and the knob's card still run before it). The new
+  pages and the loop length's pop are left as before unless the refusal is REC_BUSY.
+- Loop Mode's SPEED, DIRECTION and FEEL keep `refused()` and no value words on any refusal (a value said that was not set is false whatever
+  the reason). With the Move alone they cannot be refused: PARAM_SET of a track's clip values has no refusal but REC_BUSY (no macro or
+  modulator maps the sequencer's values, `m_map_why`), and a return's clip values only for an unknown value, which those pads never send.
+- **The older false-success lines, back as they were (for the design session's list after the freeze):** "Step N on" after a refused note on
+  a full step (`note_step_up`); the track-type card over a refusal (`core/ctl.c` about 4658-4669 at `6c9f8d3`); the hint after a refused
+  return effect (about 5476-5479).
+- **To know:** the hold is per `c_midi` event, which the FM-1's forwarded knobs and keys are too: a REC_BUSY refusal there is held and said as
+  on the Move's own.
+
+Tests: `tools/locktest.c`: with no REC_CLIP, a macro's knob three detents (said three times), two different refusals under one touch (macro 1's
+on track 2, then track 3 chosen, macro 2's: both said), a paste of two kit steps, one onto a step holding all the notes it can (the other
+pasted, "pasted" said, Copy let go); with REC_CLIP, 465's checks and now the clip's note count, and a knob turned with no touch note (said
+once, said again after a second; an FM-1 knob comes the same way). Before (`6c9f8d3`): both FAIL. After: pass.
+
+## 471. Checks made to tell the old code from the new (the sixth reader)
+
+- The no-REC_CLIP knob case in `tools/locktest.c` now asserts that "Lock, ..." was said and a lock written (it asserted only no refusal).
+- `tools/seqtest.c` 467's cast check could not tell the int clamp from the cast on a clip of 32 steps. Now: a clip grown to 256 while it
+  records, CLIP_SPAN `b` 65552: refused, the length kept. On `d53ed28`: taken, and the take cut to 16 steps.
+- 466 at its other place, a device that keeps its own values named by its id (a kit pad's routing, RL_STRIP): a lockable value with the
+  recording slot and a step: refused, the clip's bytes, the chosen pad and layer as they were; a value of it that cannot be locked: set.
+  On `d53ed28`: the value that cannot be locked was refused too.
+
+## 472. To know: 467's nothing-done reply and the Move's undo step
+
+467 answers a command that would change nothing with an OK reply and nothing run. The Move's `clipx` takes an OK reply as a change made: in a
+held-step edit (`keep_once`) it sets `C.edit_open`, clears `g_keep` and uses up the step's undo name though no step was kept. What the user
+would notice: while the page records a new clip, a Move gesture whose first command is such a no-change one (the Move's `grow()` after a
+refused NOTE_PUT sends a CLIP_SPAN to the shape the clip has) leaves the held-step edit open, so the next edits of that same hold join no step
+of their own: they cannot be undone apart from it until the steps are let go (`C.edit_open` is cleared there). Reachable only while the page
+records a new clip and the Move edits a step of it, which 461 refuses anyway, so in practice the held step's later edits are refused too.
+No change.
+
+## 473. Every refusal sentence this branch added reaches the page and the Move whole
+
+A reply holds 63 characters of words and its end (`fd_reply.err[64]`, `core/cmd.h` 39; its size is the reply's layout on the wire, not changed).
+461's REC_BUSY (76 characters) reached the page and the Move cut to "That clip is being recorded into, and is edited when the record" (seen in
+`tools/locktest.c`'s output), and CLIP_COPY's refusal of a recording slot (383's, 71) the same.
+
+- **The words (the design session's):** REC_BUSY is "That clip is being recorded. Edit it when the recording ends" (60, no colon); 461's and
+  465's words above are these now. **Mine, please check:** CLIP_COPY's is "Nothing is copied from or onto a slot being recorded into" (57),
+  for the page's builder to match where it quotes it. The others this branch added were within: "A new clip is recorded into a slot of the
+  session" (49), "A recording is ending at the bar" (32), "Nothing is pasted onto a slot being recorded into" (49), "An audio track's clips
+  are sound, and stay on their own track" (61).
+- **To know, none changed: refusals older than this branch that are cut the same way** (literal sentences of `core/cmd.c` at `3d12b29`, over
+  63 characters): "A clip of a return or the master is moved onto a return or the master, a track's onto a track" (93) and its "pasted" twin (94);
+  "A slot being recorded into is not moved, and nothing is moved onto it" (69, CLIP_MOVE's, 369); "An audio track is not armed as well yet: it
+  records sound while it is the chosen track" (86); "Every one of the track's sixteen sounds is in use: empty a clip first" (69); "Only a sampler's, a kit
+  pad's or an ELASTICAT's sound can be changed so" (71); "Stop the transport first: Bake + FX writes down everything that sounds" (70); "That
+  slot holds a clip: a new one is recorded into an empty slot" (64, REC_CLIP's, 365: its last letter lost); "That track takes its input
+  from this one: the sound would go round" (66); "That track's lanes on the timeline have no room for another point" (65); "The timeline has lanes for
+  the level, the pan, the two sends and the mute" (73). Refusals whose words are made at run time (a preset's or a kit's `why`, a device's
+  own) were not measured.
+
+Tests: `tools/seqtest.c` 473 (each of the six refusals this branch added made to happen, its reply's words equal to the whole sentence and
+under 64): before (`d53ed28`'s engine) 4 of 6 whole; after 6 of 6. `tools/locktest.c` listens for the new words.
+
+`make check` for 470-473: EXIT 0, 2232 ok rows (470-472's run before the words changed: EXIT 0, 2231). One commit holds the four: they share `core/cmd.c`'s REC_BUSY and `tools/locktest.c`.
+## 400. LFO pressed in the FM-1's FX view leaves FX first, then asks whose view it is (the sixth review R1)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: a track shown, FX, LFO: the Move was thrown among the returns and the track's
+modulator was not shown; ENV after it failed with it; among the returns, FX, LFO did not show return A's modulator.
+
+- **Cause:** inside FX the Move's mixer is on a return's page (`bus_show`), so `fm1_sx() >= 0` always. LFO asked `fm1_sx()` before `go(TRACK)`;
+  `go()` put the Move back on the track, and `sx_box_show(-1, ..)` then wrote `C.sxsel[-1]` (that is `C.sxin[2]`) and `C.sxin[-1]` (that is
+  `C.sview`), outside the table.
+- **The fix (`core/fm1.c`, LFO's case):** in FX, `go(TRACK)` first; whose view it is is asked after it, as ENV already did. A track shown: as
+  before (the device set, then the view said with it).
+- **The other uses of `fm1_sx()` and `fm1_lo()` reachable in FX** were listed for the design session (B11 + B1-B8, B11, the white keys as steps
+  and B11 + a white key, the lights and the step views drawn: each the bus's clip); none changed here but PRESETS (402).
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R1. Ordinary first: a track shown, TRACK: LFO its modulator. Then a track shown, FX, LFO: TRACK, the track's
+modulator, the Move on the tracks, the master's marks (`C.sxin[2]`, `C.sxsel[2]`) untouched; FX, ENV: the track's macros; among the returns, FX,
+LFO: return A's modulator; FX, ENV: return A's macros; the hidden track's device untouched. Before: 3 FAIL. After: all pass.
+
+## 401. A refusal of the FM-1's BROWSE among the returns is spoken by the Move's voice (the sixth review R2)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files, asking what the Move's voice keeps of one poll's words (`voice_keeps`, a stand-in of
+`plat/move/voice.c`'s `voice_say` and `speak_pending`, not the say queue): among the returns PRESETS turned onto SYNTHS in BROWSE, the voice kept
+"Synths" only; BROWSE entered on SYNTHS (SAVE), it kept "FM-1, browse: nothing open" only.
+
+- **Cause:** 378's words held a colon ("RETURN A HOLDS EFFECTS AND MODULATORS ONLY: A SYNTH IS NEITHER."). The voice takes a text with a colon
+  for a value: the next event drops it ("Synths"), the next value replaces it ("FM-1, browse: nothing open"), in the same poll.
+- **The fix (`core/ctl.c` `c_fm1_browse`, `core/fm1.c` PRESETS in BROWSE), by what is said and in which order; the voice not touched:** the
+  refusal said with a full stop for the colon and no closing stop: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY. A SYNTH IS NEITHER" (RETURN B,
+  MASTER, A KIT, A MIDI EFFECT, A TRACK'S PRESET as before; mine, please check). PRESETS in BROWSE says the tab's name first, then its list opens
+  or is refused, so the voice says "Synths. RETURN A HOLDS ... A SYNTH IS NEITHER". Entered by SAVE: "RETURN A HOLDS ... NEITHER. FM-1, browse:
+  nothing open". The screen's two lines (`toast`) unchanged. The page's own refusals (`web/js/main.js`) keep their colon: the page's voice is not
+  the Move's (not this area).
+- **A Move with no FM-1:** the line changed is inside `c_fm1_browse`, which only the FM-1 calls: nothing.
+
+Tests: `tools/fm1test.c` block R2. Ordinary first: a track shown, BROWSE turned to SYNTHS: the voice keeps "Synths". Then among the returns:
+PRESETS onto SYNTHS: the voice keeps the tab's name and the refusal; BROWSE entered on SYNTHS: the voice keeps the refusal. Before: 2 FAIL.
+After: all pass, with 378's block (its words checked in two parts, each kept).
+
+## 402. PRESETS walks the returns only in the FM-1's views that show a return as a track; FX, MIX and SESSION walk the tracks (the sixth review R3, R8's SELECT)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: a track shown, FX, PRESETS: a return's name said and nothing chosen (FX's bus is a
+return's mixer page, so 379's walk ran and FX's next turn put its bus back); among the returns FX, MIX (PRESETS and SELECT) and SESSION: the
+same, never the next track.
+
+- **The fix (`core/fm1.c` `track_by`), the design session's rule:** 379's walk of RETURN A, RETURN B, the MASTER only in TRACK, STEPS, KEYS and
+  TRANSPORT (BROWSE's PRESETS is its tab, as before). In FX, MIX and SESSION, PRESETS and MIX's SELECT choose the next track as before 379, said
+  "Track n"; FX stays on its bus. Among the returns in MIX and SESSION that changes the hidden track's choice: R8's known gap, left as it is.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R3. Ordinary first: a track shown, FX: PRESETS the next track, said, FX's bus still shown. Then among the
+returns: FX, the same; MIX: PRESETS and SELECT the tracks; SESSION: PRESETS the next track. 379 kept: among the returns in KEYS, STEPS and
+TRANSPORT PRESETS return B and back; on a strip's mixer page the next strip's page; in Session Mode among the returns return B; the hidden
+track's choice kept in each. Before: 4 FAIL (the 379 checks passed). After: all pass.
+
+## 403. The FM-1's link dropped while FX is shown leaves FX as its button would, then forgets the snapshot (the sixth review R4)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: Session Mode among the returns on CLIP, FX, the link dropped: the Move was left on
+FX's bus (the mixer up on a return's page: the drop set the mixer off and LEVEL, and FX's next drawing put its bus back); the Move then put in
+Note Mode on the tracks, the link back, HOME: the stale snapshot was written over the Move (the returns' view again).
+
+- **The fix (`core/fm1.c`):** leaving FX is one function (`fx_leave`): the Move as it was when FX was entered, the snapshot forgotten. A view's
+  button and the link's drop both call it. On the drop the FM-1 is also put on TRACK, set with no press of its own (no `note_mode()`), because a
+  drawing of FX puts FX's bus back on the Move. "FM-1 connected" then says TRACK (mine, please check). `C.mix_from` comes back with the rest of
+  the Move's state as it was; nothing is cleared that the snapshot does not hold.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R4. Ordinary first: Note Mode, a track, FX, HOME: as it was. Then the two cases above: the Move as it was when
+FX was entered; after relinking, HOME leaves the Move as it was put. Before: 2 FAIL. After: all pass.
+
+## 404. SELECT on a tracks' mixer page stops at TRACK's first half; ALGORITHM there leaves the device's place alone (the sixth review R9)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: Note Mode with the mixer up on LEVEL, and Session Mode on LEVEL: SELECT back ten
+times walked past TRACK onto the clips' page (SP_CLIP), where SELECT is no longer the mixer's and cannot walk back; ALGORITHM there set the
+chosen track's `C.indev` to 0.
+
+- **The fix (`core/fm1.c` `page_walk`, ALGORITHM in TRACK):** SELECT going back stops at the first half of the first tracks' mixer page (TRACK);
+  ALGORITHM on a tracks' mixer page (`tracks_mixer()`) turns the Move's wheel as before and does not touch `C.indev`.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+- **The test's own cleanup:** in Session Mode on LEVEL a quick click flips the mixer's bank, not the mode, so the block walks to CLIP before its
+  click.
+
+Tests: `tools/fm1test.c` block R9. Ordinary first: a track's device, no mixer: ALGORITHM at the chain (`C.indev` 0). Then Note Mode with the
+mixer up, and Session Mode, each on LEVEL: SELECT back ten stops on TRACK, the mode and mixer kept; SELECT on walks back to LEVEL; ALGORITHM
+keeps `C.indev`. Before: 1 FAIL (both). After: all pass.
+
+## 406. A list opened from the FM-1 by a device's key lets the held steps go first, as BROWSE does (the sixth review R7, proven first)
+
+Proven first by `tools/fm1test.c` on f36d670's files (R7 was PLAUSIBLE): a white key holding the Move's step 3, a device's black key held,
+ALGORITHM: the list of what can replace it opened; the white key let go while it was open, then the list shut: the Move still held step 3. The
+Move takes no step's release while a list is open (its own rule, `core/ctl.c`, not changed), so the FM-1's release went nowhere.
+
+- **The fix (`core/fm1.c`, the device key's ALGORITHM and PRESETS):** `steps_let_go()` before the list is opened, as 372 does for BROWSE. The
+  lists the FM-1 opens are BROWSE's tabs (372) and these two (a track's device and a return's box: one line); F1's copy and F2's delete are a
+  click at the chain, no list.
+- **PRESETS:** the same line opens its list; the test's track has no device with presets, so the test turns ALGORITHM only.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R7. Ordinary first: a step held and let go with no list: let go. Then the case above: the Move holds no step.
+Before: 1 FAIL. After: all pass.
+
+## 407. A view change lets go of what the FM-1's keys hold; a key's later release does nothing (the sixth review R5)
+
+Reproduced first by `tools/fm1test.c` on f36d670's files: a track's device key held in TRACK, EDIT (MIX), held past a hold, let go in MIX:
+track 1 was muted (MIX's release of a long hold); a device key held in TRACK, let go in MIX, back in TRACK: K4 toggled the device's power (the
+key still counted as held); a track key held in SESSION, EDIT, let go: MIX acted on its release.
+
+- **Cause:** a key's press and its release went by the view shown at each; the device key's state (`F.dkey`) was cleared only by its release
+  in TRACK, STEPS or TRANSPORT.
+- **The fix (`core/fm1.c` `held_let_go`, called by every view change in `go()`), the design session's rule:** a view change lets go of a
+  device's key (`F.dkey` and what hangs on it: the list it opened is not loaded at the release, no next page) and of a track key held in
+  SESSION; every key held whose press played no note and pressed no Move step is marked let go (`F.kdead`), and its release does nothing. A
+  note (Y4, 340) and a Move step (F3, 372) still end at their own release, whatever is shown. Marking every such key, not only the device's,
+  is the rule read as "what the FM-1 holds" (mine, please check). The link's drop clears the mark with the rest.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R5. Ordinary first: a device key held and let go in TRACK: K4 then leaves its power. Then the three cases
+above: track 1 neither muted, soloed nor chosen; K4 leaves the power; nothing chosen, muted or soloed. Before: 3 FAIL. After: all pass.
+
+## 408. A white key's release never calls note_mode() (the sixth review R10)
+
+Reproduced first by `tools/fm1test.c` on f36d670's files: a kit's track in Session Mode on CLIP, TRACK, B11 held, a white key (a pad picked, no
+step), B11 let go first, then the white key: its release reached `steps_key`, whose `note_mode()` put the Move in Note Mode.
+
+- **The fix (`core/fm1.c` `steps_key`):** a release that reaches it does nothing. A white key whose press went to the Move as a step is let go
+  there before (`F.wstep`, 372), so a release here is of a press that pressed no step; besides `note_mode()`, no step release is sent for a
+  step this key never pressed, which could let go one the Move's own step button holds (mine, please check). With 407, a key held across a view
+  change no longer reaches it either.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R10. Ordinary first: B11 held at both ends: the pad picked, Session Mode. Then B11 let go first: Session Mode
+still, no step held. Before: 1 FAIL. After: all pass.
+
+## 409. The sixth review's tests to add for the FM-1: where each is, and the two not written with an item (F6's mode and page, F1's end)
+
+- **Written with their items:** LFO and ENV from FX (400, block R1); what the voice keeps after a refusal (401, R2); 379 on a strip's mixer
+  page, in Session Mode, and in FX, MIX, KEYS (402, R3; STEPS and TRANSPORT too); the link dropped in FX (403, R4); a black key across a view
+  change (407, R5); a held step with a list opened (406, R7).
+- **F6's "back as it was" for the mode and page (block F6):** Session Mode among the returns on CLIP, FX, then ARP (TRANSPORT, which puts no
+  Note Mode): Session Mode on CLIP, no mixer, the same return. Passed at once: 375's restore holds. With HOME instead, TRACK then puts Note Mode,
+  still among the returns, as it does from any view (Y1, 340): the view's own rule, not FX's.
+- **F1's block ends where it began (block F1):** the Move's mode, mixer, page, bank, the returns' view, the track and the FM-1's view compared at
+  its end with its start. Before: FAIL. The block left Session Mode on SEND A in the returns' bank, because its quick clicks on LEVEL flipped the
+  mixer's bank instead of leaving Session Mode (the Move's own rule), so its second pass did not start from Note Mode. The fault was the test's
+  own: it now walks to CLIP before each click, and puts the mixer's page back by opening and shutting it. After: all pass, every later block
+  too. No line of `core/` changed.
+
+Tests: `tools/fm1test.c` blocks F1 and F6 (one check each added). Before: 1 FAIL (F1's end). After: all pass.
+
+## 405. GLO + a white key is the Move's own Shift + that step, from the Move's state as it is (the sixth review R6)
+
+Reproduced first by `tools/fm1test.c` (`glo_is_shift`: from the same state each, the Move's own Shift + step against GLO + that white key,
+compared by the Move's mode, mixer, page, bank, the returns' view, where the mixer was opened from, its list and its track settings page). On
+b303d9a's files, Shift + step 12: Note Mode with no mixer the same; Note Mode with the mixer up, the FM-1 shut the mixer and opened it again
+where the Move shuts it; Session Mode on CLIP and on LEVEL, the FM-1 opened the mixer from Note Mode where the Move opens it from Session Mode
+(`C.mix_from`), so closing it no longer went back to the clips.
+
+- **Cause:** `steps_key` called `note_mode()` before the step, so the Move's Shift + step saw Note Mode (and on a tracks' mixer page 350's
+  closing of the mixer), not the Move's state as it was.
+- **The fix (`core/fm1.c` `steps_key`), the design session's rule:** with GLO held, no `note_mode()` before the step: the press is the Move's
+  Shift + step in the Move's present state. Without GLO a white key still puts Note Mode first (350, 353).
+- **377's GLO check replaced (the design session's answer):** F8 checked "Session Mode on CLIP, GLO held, white key 3: Note Mode, the tracks".
+  It guarded against `note_mode()`'s old simulated click becoming Shift + Note, which toggled the returns' view. With no `note_mode()` on this
+  path no such click is made, and the guard has nothing left to guard. It now checks that GLO + white key 3 gives what the Move's own Shift +
+  step 3 gives from the same state (the track settings page, `C.tset`), the returns' view included, in the four states above. F8's black-key and
+  latched-Shift checks are unchanged.
+- **`fx_leave()`'s second branch (the design session's note on 403):** it cannot be reached. FX is entered only through `go()`, which takes
+  the snapshot (`F.fxw.on`), and every way out (`go()`, the link's drop) clears it as it leaves. The branch is kept as a guard, and the mixer
+  it shuts now also forgets where it was opened from (`C.mix_from = 0`, 381's rule). No test reaches it.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R6 (Shift + step 12, four states) and block F8 (Shift + step 3, four states). Before: 2 FAIL (R6: the three
+states other than Note Mode with no mixer; F8: three of four). After: all pass. The test's helper shuts the Move's track settings page with
+the Move's own Shift + step 3 before walking the wheel, because the wheel works that page while it is up.
+
+## 410. In FX the white keys and B11 act on the bus shown, never on the chosen track (a guard, the design session's answer to 400's list)
+
+No fault: in FX the Move is on the bus's mixer page, where its steps are that bus's clip's (236). So a white key, B11's pages and B11 with a
+step held acting on the bus shown is that rule, and stays (beta 18 frozen). B11 + a white key's "NO PADS" is right for a bus. The playing keys
+and a layout sound the chosen track in FX (353): kept.
+
+Guarded by `tools/fm1test.c`, block "FX guard". FX is entered from TRACK, a track shown, Note Mode; the bus shown was the master here. A white
+key puts step 5 on the bus's clip. B11 held + B2 turns the bus's step page to 2, and B1 turns it back. A step held and K1 turned puts a lock on
+the bus's clip (0 to 1), and B11 with the step held takes it off, said ("reset"). After each, the chosen track's clip (its steps and locks,
+compared whole) and its step page are exactly as before. The white key's press (`steps_key`'s `note_mode()`) changes nothing: the mixer stays
+up on the bus's page, the mode and the bank as they were. Leaving FX (HOME) puts the Move back as it was (mode, page, mixer, bank, the returns'
+view), which also shows FX's snapshot (`F.fxw`, not seen from the test) was untouched. Passed at once: no line of `core/` changed.
+
+## 411. A CHORALROOT type key held across a view change is let go by its own release (the reader of 407)
+
+Reproduced first by `tools/fm1test.c` on 973a9f7's files. A track with CHORALROOT, its layout on in TRACK, DIM (F#3) held, then MIX (EDIT)
+or KEYS (HOME), then DIM let go. With LOCK on (its first): the Move's chord key stayed held (`C.cr_down`), and the next press of DIM in TRACK
+was swallowed. With LOCK off: DIM stayed down in the device. A held `C.cr_down` also eats, in MIX, a later white key's step release of that
+number (`core/ctl.c`, a chord key's release), so that step would stay down on the Move.
+
+- **Cause:** the press set `F.cr_phys` (no note, no Move step), so 407's `held_let_go` marked the key let go and its release returned before
+  `layout_key` cleared the bit. The older leak into KEYS and MIX, where there is no layout and the release never reached `layout_key`, is the
+  same line: the release went by the view shown.
+- **The fix (`core/fm1.c`), the design session's rule (what a key pressed, its own release ends, whatever is shown):** the keys whose press put
+  a type or extension key down are kept (`F.crk`). Such a key is never marked let go by a view change, and its release lets its bit go
+  (`cr_type_up`) in every view, before anything else of the release. Found with it, the same rule: a type key held in TRACK, another track
+  chosen in MIX by a tap (no `release_all` there), then let go. `cr_sync` looked for CHORALROOT on the newly chosen track and left the first one
+  down. The type keys now remember the track they went down on (`F.cr_trk`), and `cr_sync` and `release_all` let them go there.
+- **Other press-sets, release-clears pairs the let-go mark can skip:** none. Each release of `key_event` was read. A note (`key_pitch`) and a
+  Move step (`F.wstep`) are not marked. The device key and SESSION's track key are cleared by `held_let_go` itself. B11's release only flips the
+  keys (nothing set at its press). MIX's tap, hold and double tap act at the release and set nothing at the press. B11 + B1-B8 and B11 + a white
+  key act at the press. SEL's wait sets nothing. The chord type keys were the only pair, as the reader found.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block 411. Ordinary first: LOCK on, DIM tapped twice in TRACK, down then up; LOCK off, held and let go in TRACK.
+Then held in TRACK and let go in MIX and in KEYS, LOCK on (the chord key let go, the next press not swallowed) and LOCK off (up in the
+device). Then, LOCK off, another track chosen in MIX meanwhile: up on the track it went down on. Before: 2 FAIL, then 1 (the other-track
+case, written after). After: all pass.
+
+## 412. A step let go while a list is open is not held after it; the FM-1 lets its held steps go only when a list really opens (the reader of 406)
+
+Proven first by `tools/fm1test.c` on 973a9f7's files, with the Move's own buttons first. Step 3 held, Shift + step 2 (Setup's list), step 3
+let go while the list was open, the list shut: the Move still held step 3. The same from the FM-1: white key 3 held, GLO + white key 2, white
+key 3 let go, the list shut: held. (a) White key 3 held, a device key held, PRESETS on a device with no presets: no list opened, yet the Move's
+step was let go while the white key was still down (`steps_let_go` ran before the list was asked for). With a list opened by ALGORITHM, that
+early release was a click and toggled step 3 on.
+
+- **(b) The fix (`core/ctl.c`, `on_note`, the Move's own path), the design session's rule:** a step's release that arrives while a list is
+  open marks that step not held (`down`, `held`, `used` 0), with no click, no toggle and no lock. A press there does nothing, as before. The
+  two lines it replaces (`if (C.ov && C.ov != OV_TEMPO) return; if (C.ov) return;`, both a plain return) date from the baseline and the Shift
+  map (audit 89). No comment or audit gives them a reason for dropping a release, and no list reads a step that has been let go (`C.ov_step` is
+  the shortcut that opened the list, not a held step).
+- **What a Move with no FM-1 sees differently:** a step held, a list opened (a Shift + step shortcut), the step let go while the list is
+  open: after the list shuts that step is no longer held. Before, it stayed held: the knobs and the pads went on editing it, and the top bar
+  showed a step held, until it was pressed and let go again. Nothing else: a step's press with a list open, and every release with no list
+  open, are as before.
+- **(a) The fix (`core/fm1.c`):** the device key's ALGORITHM and PRESETS let the held steps go only once their list is open, and BROWSE's two
+  callers (entering it, PRESETS on its tabs) likewise: the Move then marks them let go with no click (b). A refused tab or a device with no
+  such list opens nothing and lets nothing go. This replaces 406's and 372's "before the list".
+- **The test of PRESETS with no list:** the test's track has no device with presets, which is the case (a) needs. ALGORITHM's list opens.
+
+Tests: `tools/fm1test.c` block 412. The Move's own case, the FM-1's, (a) with no list (the Move holds the step while the white key is down),
+(a) with ALGORITHM's list (the step let go, not toggled). Before: 4 FAIL. After: all pass, with 372's (F3) and 406's (R7) blocks.
+
+## 413. With the Move's Shift latched a white key is the Move's own Shift + that step (R6 for a latched Shift; the design session's changed answer)
+
+Reproduced first by `tools/fm1test.c` (`glo_is_shift`, now with the Move's Shift latched by its own double click in place of GLO held). In
+Note Mode with the mixer up, and in Session Mode on CLIP and on LEVEL, white key 12 with Shift latched first put Note Mode (`note_mode()`). It
+then opened or shut the mixer where the Move's own latched Shift + step 12 does the other, and with `mix_from` 0. White key 3 likewise, where
+the Move's own opens its track settings page.
+
+- **Cause:** 405 left out `note_mode()` only for GLO held (`F.btn[FM1_B_GLO]`), and a latched Shift leaves GLO up.
+- **The fix (`core/fm1.c` `steps_key`), the design session's rule:** with the Move's Shift on by any means (`c_shift()`: held, latched, or the
+  Move's mode button held, as the Move itself counts Shift), a white key is the Move's Shift + that step in the Move's state as it is: no
+  `note_mode()` before it.
+- **377's latched-Shift check replaced (the design session's answer):** F8's "Shift latched, a white key: Note Mode, the tracks" is now 413's
+  check: white keys 3 and 12 with the Move's Shift latched give what the Move's own latched Shift + step gives, in the four states. That covers
+  mode, mixer, page, bank, the returns' view, where the mixer was opened from, the list, the track settings page and the latch itself. The test
+  latches by the Move's own double click, not by setting `C.shift_latch`.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` blocks F8 (413's check) and R6 (`glo_is_shift`, which now also requires no step and no Shift held after each run,
+414). Before: 1 FAIL (six of eight runs differed). After: all pass.
+
+## 414. SELECT stops at the last tracks' mixer page; LFO from FX is said once; FX keeps where the mixer was opened from; the checks made exact (the reader of 400-410)
+
+- **(a) R9's other end.** Reproduced first by `tools/fm1test.c` block 414 (a): Note Mode with the mixer up, and Session Mode, on LEVEL, SELECT
+  on sixteen times walked onto RETURN A's page (6), from where SELECT is `sx_walk` and never walked back. Fix (`core/fm1.c` `page_walk`):
+  SELECT going on stops at the last half of the last tracks' mixer page (SEND B), as it stops at TRACK going back. ALGORITHM walks as the
+  Move's wheel does, onto the clips' page too (by design). While the Move's mixer is up it leaves `C.indev` alone on any page, the clips'
+  page included: on CLIP it was reset there. Each part fails alone without its line.
+- **(b) LFO from FX on a track said the view twice**, the first time with the device chosen before FX. Fix (`core/fm1.c`): `go_to(v, speak)`.
+  LFO leaves FX with the view unsaid, then says it once, with the modulator. Every other caller is `go()`, which says it as before.
+- **(c) Proven first, then fixed.** FX entered with the mixer opened from Session Mode; GLO + white key 12 in FX (the Move's Shift + step 12)
+  shut it and cleared `C.mix_from`; HOME put the mixer back up with `mix_from` 0, so shutting it later stayed in Note Mode instead of going back
+  to the clips. Fix (`core/fm1.c`): `F.fxw` keeps `C.mix_from` with the mixer, and leaving FX puts it back.
+- **(d) The checks made exact:**
+  - The FX guard's locks must go 0, 1, 0, where only the last was asserted.
+  - R4 asserts the FM-1 is on TRACK after the drop.
+  - R5 no longer runs a cleanup command before a check: the second let-go in MIX must choose nothing. R5 also checks a list left open by a
+    device key (MIX, the key let go there: nothing loaded, the list still open; the device the key named is the chosen one, as its list
+    chose it). It checks that a track key held across a view change is forgotten (`F.held_trk`): back in SESSION a white key is scene 16,
+    not that track's clip.
+  - `glo_is_shift` also requires no step and no Shift held after each run.
+  - The pokes of `C.mix_from` and `C.mixbank` in `sm_home` and R9 are removed. The Move's quick click from CLIP puts both, and every block
+    passes without them.
+- **R1's returns case (973a9f7's line 1840):** it cannot fail on 3d12b29. There LFO among the returns asked `fm1_sx()` again after `go()`, which
+  is right, so R1's fault was only the track case. Built against 3d12b29's `core/fm1.c` in scratch, the current test fails R1's two track cases
+  by themselves and passes the returns case. The returns case is kept and made stronger as a guard that FX's bus never decides which return
+  LFO and ENV act on: it now has its own clean set-up, return A's macros chosen first, and FX switched to the master's bus before LFO and ENV
+  (sent to the design session as a question with this default).
+- **To know, no work:** among the returns, each PRESETS detent in BROWSE adds the tab's name and the refusal to what the Move's voice will
+  say (401), so quick turns give one long utterance.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` blocks 414 (a), 414 (b), 414 (c); the FX guard, R1, R4, R5, `glo_is_shift`, `sm_home` and R9 as above. Before: (a) 1 FAIL,
+(b) 1 FAIL, (c) 1 FAIL. After: all pass.
+
+**414, the design session's addendum to 412: the step buttons' other held states with a list open.** 412's line clears `C.step[i]` when a
+step's release arrives with a list open. For each other state the step buttons hold: can its press be down when a list opens (a Shift + step
+shortcut, which comes before the list's check), and was its release with the list open lost?
+
+- **CHORALROOT's chord keys (`C.cr_down`): no.** Their release is taken above the list's check, wherever the Move is.
+- **An ARP's front (`C.arp_down`): no.** The same, above the list's check.
+- **The mixer's steps (`g_ms`, `c_mix_steps()`): no.** `mix_step_up` is the first thing a step's release meets, list or none. Found with it,
+  older, not changed (named for the design session): a mixer step held, a Shift + step list opened, the step let go within a hold's time:
+  its release still acts as the mixer's click (its column's S1 or S2) with the list open.
+- **Loop mode (a page held, `loop_step_down`, `C.step`): yes, lost.** Fixed by 412's line. Shown by a check of the Move's own buttons, built
+  against 973a9f7's `core/ctl.c` in scratch: Loop held, page 3 held, Shift + step 2's list, page 3 let go, the list shut, Loop still held:
+  page 3 was still held. Now it is not, and the page shown is as it was (no tap). Letting Loop go clears it in either code, so the check is
+  made while Loop is held.
+- **A strip's clip (`note_step_down` among the returns or on a strip's mixer page, `C.step`): yes, lost.** Fixed by 412's line. Checked the
+  same way: return A's step 3 held, the list, let go, shut: held on 973a9f7's `ctl.c`; now not held, its step as it was (no toggle).
+- **PULSE GATE:** a press with a clip's step under it is `note_step_down` (`C.step`), as a track's step: 412's check covers it. Its own
+  pattern press (an audio track or a dead step: `g_pg_dn`): yes, lost, but nothing reads it except that step's next release, and the next
+  press sets it anew, so there is nothing to see. It is cleared by the same line all the same (`g_pg_dn[i] = 0`), with no check: no press
+  sequence can show it.
+- **Session Mode's steps (`C.step[i].down = 0` on any): no held state.**
+
+Tests: `tools/fm1test.c` block 414+ (loop mode, a strip's step). On 973a9f7's `core/ctl.c`: 2 FAIL. Now: all pass. The one line of the Move's
+own path changed here is 412's, with `g_pg_dn[i] = 0` added to it. A Move with no FM-1 sees nothing new beyond 412's: no state is held
+after the list shuts.
+
+## 440. A mixer step let go while a list is open lets go with no click (found with 414's addendum; numbered 440 by the design session)
+
+Reproduced first by `tools/fm1test.c` block 440, by the Move's own buttons, on c3cf5aa's files: Session Mode on CLIP, step 1 (track 1's S1)
+held, Shift + step 2 (Setup's list), step 1 let go quickly with the list open: track 1 was muted.
+
+- **Cause:** a mixer step's release is taken first in `on_note` (`mix_step_up`), before the list's check, and acted as its column's click
+  (S1 or S2) whenever it was quick and unused, list or none.
+- **The fix (`core/ctl.c` `mix_step_up`, the Move's own path), the design session's rule:** with a list open the release lets the step go,
+  with no click, no toggle and no change, as 412's line does for a clip's step. A release with no list open is as at 3d12b29.
+- **What a Move with no FM-1 sees differently:** a mixer step held, a Shift + step list opened, the step let go quickly while the list is
+  open: no mute, solo, arm or stop of that column any more. Nothing else.
+
+Tests: `tools/fm1test.c` block 440. Ordinary first: step 1 clicked with no list mutes track 1, clicked again unmutes it. Then the case above:
+track 1's mute and solo as they were. After it: a click with no list still mutes and unmutes. Before: 1 FAIL. After: all pass.
+
+## 441. ALGORITHM leaves the device's place alone on every mixer page of either mode (R9's fault, still reachable in Session Mode; the second reader)
+
+Reproduced first by `tools/fm1test.c` block 414 (a)/441 on 79a6238's `core/fm1.c` (built in scratch with the current test). Into the chosen
+device's pages by a press (SELECT), then Session Mode on LEVEL, ALGORITHM back onto CLIP, one more detent each way there: `C.indev` went to 0
+(the track dropped from its device's pages to the chain). In Session Mode on CLIP `C.mixer` is 0 and `tracks_mixer()` false, so 404's and
+414's conditions let ALGORITHM's reset run there.
+
+- **The fix (`core/fm1.c`, ALGORITHM in TRACK), the design session's rule:** ALGORITHM resets `C.indev` only where the Move's wheel walks the
+  device chain, in Note Mode with no mixer up; on any mixer page of either mode, the clips' page included, it leaves it alone.
+- **The check:** it now runs in both modes, and sets `C.indev` by entering the device's pages with SELECT, not by setting it.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: block 441 (in 414 (a)'s loop). Before: FAIL (Session Mode). After: all pass.
+
+## 442. CHORALROOT's type keys go to the track chosen at their press; a device taken away holds nothing down (the second reader of 411)
+
+Reproduced first by `tools/fm1test.c` block 442 on 79a6238's `core/fm1.c`. Tracks 1 and 2 each have CHORALROOT and its layout on.
+- **(a)** DIM held on track 1 (LOCK on), track 2 chosen by the Move's own track button (no `release_all`), MIN pressed there: MIN went into
+  track 1's device (its latched type changed: a step of undo on a hidden track) and not track 2's. `F.cr_trk` was taken only when no type key
+  was down or sent.
+- **(b)** LOCK off, DIM held, CHORALROOT taken off track 1, DIM let go, CHORALROOT put back, DIM pressed: nothing went down. `cr_sync` returned
+  before clearing `F.cr_sent` when the device was gone, so the stale bit stood. Until a `release_all`, every type key on every track did nothing.
+- **The fix (`core/fm1.c`), the design session's rules:** a type key goes to the track chosen at its press. Keys still down from another
+  track are let go there first (`F.cr_phys`, `F.crk` cleared, `cr_sync` on that track), then the track is taken. With the device gone nothing
+  is down in it: `cr_sync` clears `F.cr_sent` there.
+- **Checks added with it:**
+  - The other-track case with LOCK on (DIM held on track 1, track 2 chosen, DIM let go: the Move's chord key let go, track 1's type as the
+    press left it). It passes on 973a9f7 too: with LOCK on, a release changes nothing a check can see. It stays as a guard.
+  - `release_all` letting go on the track the key went down on (LOCK off, DIM held on track 1, track 2 chosen, PRESETS): fails on 973a9f7's
+    `core/fm1.c` (it let go on the chosen track), passes since 411.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: block 442. Before (79a6238): 2 FAIL ((a), (b)). After: all pass.
+
+## 443. A GLO press used for an FM-1 combo never counts toward the double click that latches the Move's Shift (the second reader)
+
+Reproduced first by `tools/fm1test.c` block 443 on 79a6238's `core/fm1.c`: undo, undo by quick GLO + F1 twice latched the Move's Shift
+("Shift latched"). From then on every white key was a Shift + step shortcut (413), so new clip, loop doubled, metronome and device power
+came from plain white keys.
+
+- **Cause:** the FM-1's own GLO combos (GLO + F1/F2, GLO + SELECT, ALGORITHM, PRESETS, GLO + SAVE, GLO + a key in SESSION, ...) go through
+  `c_fm1_cmd` and never told the Move its Shift press was used.
+- **The fix (`core/fm1.c`), the design session's rule:** any FM-1 press or turn while GLO is held marks that GLO press used
+  (`F.bused[FM1_B_GLO]`, in `fm1_event`). Its release marks the Move's Shift press used (`C.shift.used`) before the Move's own Shift release,
+  so it never counts toward the latch's double click.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`; `C.shift.used` is set only from the FM-1's GLO release).
+- **To know, no work:** a latch survives a lost link. It is the Move's own state, and its Shift button (or GLO) clears it.
+
+Tests: block 443. Undo, undo (GLO + F1 twice, quick), then redo, redo: no latch; a double click of GLO alone latches, and a press lets it go.
+Before: 1 FAIL. After: all pass.
+
+**With 441-443, the reader's gaps in the checks:**
+- 412's two BROWSE callers each have their own check (block "412's two BROWSE callers", among the returns): entering BROWSE on a refused tab,
+  and PRESETS onto another refused one, open no list and let no step go. PRESETS on onto FX opens its list and lets the step go, not toggled.
+  Entering BROWSE on FX lets it go at once, not toggled. All three fail on 973a9f7's `core/fm1.c`.
+- F3's BROWSE case now asserts that the list opened and the step was not toggled (it fails on 973a9f7's).
+- 413 runs once more among the returns (Note Mode, return A shown, latched, white keys 3 and 12, by `glo_is_shift`'s fifth state). It passes
+  on 973a9f7 too, since there the Move is already in Note Mode and `note_mode()` does nothing. It stays as a guard.
+- PULSE GATE's `g_pg_dn`, with no check: as 414's addendum says.
+## 415. Escape while a clip is carried: nothing is carried again in that press (BETA-18-REVIEW-6 S1)
+
+Proven first by the changed self-test below on the tree before (3d12b29): a clip pressed, carried over another slot, Escape, then the
+pointer moved on and let go: the move after Escape carried the clip again (`clipCarry` runs on each move and `carry` was empty) and the
+let-go moved it.
+
+- **Cause:** Escape emptied `carry` and left the press alive; the slot's `drag` handler takes up an empty `carry` on the next move.
+- **The fix (`web/js/main.js`):** Escape on a carried clip also marks the press dead (`drag.dead`, as a finger's hold that opened a list
+  does): no move after it reaches the slot, and the let-go finds nothing carried. Its words unchanged.
+
+Tests: `fdSelfTest.drag1()` changed: Escape while carried is now followed by two pointer moves before the let-go, and `escCarried` asks that
+nothing is carried after them. Before: `escNothing` false (and what followed it on the moved clip: `selfNothing`, `outNothing`,
+`recNotCarried`, `leftAsFound`). After: all pass.
+
+## 416. One press to let-go is one step of undo, whatever keys or pointers go down meanwhile (BETA-18-REVIEW-6 S3)
+
+Proven first by the changed self-tests below on the tree before: the loop's end mark dragged and Shift pressed part-way (the mark's own fine
+step): one Cmd+Z took back only what came after Shift, not the whole let-go; the end mark held at the grid's right edge adding pages, a key
+(Alt) pressed part-way: one Cmd+Z left the pages added before the key.
+
+- **Cause:** the keydown handler and `pointerdown` began a new gesture (`gest.begin()`) first thing, and a `w_mark` did too; the next change
+  of the same clip then went without the "continue" flag, and the engine pushed a second step.
+- **The fix (`web/js/main.js`):** a key, another pointer's press, or a `w_mark` while a press is held (`drag`) goes on with that press's
+  gesture; a new one begins only with no press held. Cmd+Z and Cmd+Shift+Z always begin a new one (an undo in the middle of a drag must not
+  let the rest of the drag join the step before it).
+- **Mine, please check:** the undo key beginning a new gesture even mid-press (so a drag after an undo is a step of its own).
+
+Tests: `fdSelfTest.loop4()` (the Shift drag now presses Shift by its key part-way: `shiftOneUndo`, one Cmd+Z puts the loop back, and
+`shiftRedo`) and `fdSelfTest.edge368()` (Alt pressed by its key while the end mark adds pages at the edge, the pointer moved after it; the
+existing `oneUndo`). Before: `shiftOneUndo` false (and `undo2` after it); `oneUndo` false (and the rest of edge368 from that clip on). After:
+all pass.
+
+## 417. CLEAN OUT UNUSED SOUNDS lets go of the sound files set aside too (BETA-18-REVIEW-6 S7)
+
+Proven first by the self-test below on the tree before: a pad given a sound of the page's own, then cleared: its file set aside (382);
+CLEAN OUT UNUSED SOUNDS: still set aside. Only a new or opened project let go of them.
+
+- **The fix (`web/js/main.js`):** `cleanSounds` empties `samplesAside` with what it lets go. Files set aside never reached a saved project or
+  an export (they are under no place) and still do not. The words count what the project held, as before: a file only set aside is not
+  counted (mine, please check).
+- **To know:** as before 382, an undo of the clear after a clean finds no file for the pad: the clean let it go.
+
+Tests: `fdSelfTest.clean417()` (page; the sound put on by `putSound`, the clear sent as the page sends it, `cleanSounds` as the menu row
+calls it). Ordinary first: the file kept, then set aside after the clear. Before: `released` false. After: all pass. `fdSelfTest.smp382()`
+now undoes by the page's own Cmd+Z (the review's tests list): passes.
+
+## 418. With a return shown, a change of the hidden track's chosen clip never changes what is shown (BETA-18-REVIEW-6 S5)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) dragged to an empty slot of
+BASS: the clip moved, and return A was closed, BASS shown in its place.
+
+- **Cause:** the engine's chosen clip follows a clip moved within its track (369); `selSync` took the new choice up by `select`, which shows
+  the track.
+- **The fix (`web/js/main.js`):** with a return or the master shown, `selSync` takes a new choice of the hidden track's clip up out of sight
+  (`selHidden`: `sel.c` and the engine told, nothing of what is shown touched). With a track shown, as before.
+
+Tests: `fdSelfTest.drag418()` (page; the clip dragged by pointer events). Ordinary first: with BASS shown, its chosen clip dragged is chosen
+where it lands, one Cmd+Z puts it back. Then with return A shown. Before: `returnStays`, `returnStaysUndo` false. After: all pass.
+
+## 419. Delete takes only the timeline's item or point drawn as chosen; the mark is dropped when its thing is gone (BETA-18-REVIEW-6 S4)
+
+Proven first by the self-test below on the tree before: an item moved from one place to sixteen steps on and chosen there, Cmd+Z put it back
+(over the chosen place, not drawn as chosen): Delete took it out (the engine's ARR_EDIT finds the item over a place). A lane's point moved
+and chosen, Cmd+Z: Delete said "THE LEVEL POINT ... IS TAKEN OUT." of a point that was not there, and made a step of undo.
+
+- **The fix (`web/js/main.js`):** `pickFollow()`, at each change of the page's copy of the project beside `ownFollow`: an item or point
+  chosen whose thing is no longer at that very place is dropped (a mark just made, before the engine has answered with its thing, is
+  dropped only if not seen in 0.4 s). Delete with the timeline last pressed and its chosen thing gone takes nothing, here or elsewhere:
+  "NOTHING IS CHOSEN ON THE TIMELINE." (mine, please check). `lastPick` stays: without that, the first try of this fix let Delete fall
+  through to the chosen device and take BASS's instrument out (seen in the test).
+
+Tests: `fdSelfTest.del419()` (page; the items laid and moved by the commands the timeline's drags send; Delete and Cmd+Z by their keys).
+Ordinary first: an item chosen, Delete takes it. Before: `itemMarkDropped`, `itemKept`, `ptMarkDropped`, `ptNoFalseWords` false. After: all
+pass, the track's devices untouched (`devsKept`), with `z5` and `p13` in the same page.
+
+## 420. Cmd+V of a copied timeline item with a return shown lays nothing on the hidden track (BETA-18-REVIEW-6 S11)
+
+Proven first by the self-test below on the tree before: an item copied by its list's COPY, return A shown, Cmd+V: the item was pasted on
+BASS (hidden behind return A), "SUB 1 IS PASTED AT BAR 129."
+
+- **The fix (`web/js/main.js`):** `pasteChosen`'s item paste is refused while a return or the master is shown: "RETURN A HAS NO ITEMS ON THE
+  TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM." (the words mine, please check). An item's list's PASTE HERE names its own track, as before.
+
+Tests: `fdSelfTest.paste420()` (page). Ordinary first: Cmd+V with BASS shown lays the item at the playhead. Before: `hiddenUnchanged`,
+`refused` false. After: all pass.
+
+## 421. What the page says of a recording comes from the engine's own state of each slot (BETA-18-REVIEW-6 S6)
+
+Proven first by the changed self-test below on the tree before: BASS's empty slot recorded by its button, then KEYS's empty slot recorded
+while BASS's still recorded: the page said at once "NOTHING WAS PLAYED: CLIP 6 OF BASS IS KEPT, 1 BAR OF SILENCE. IT PLAYS ON." though
+BASS went on recording (the engine still showed its slot recording); when both did end, only KEYS's end was said.
+
+- **Cause:** `recNew` remembered one recording, and a second `recordClip` ended the first in words (`recordEnd`) without asking the engine.
+- **The fix (`web/js/main.js`):** `recNews`, the recordings this page began; `newWatch` looks at each against the engine's own state of its
+  slot (`recSlot`, the view's bits 4, 8 and 16 x slot of each track: core/view.c `rec_bits`) and says each end when the engine shows it
+  ended; ends seen in the same look are said together. A second recording on the same track is said ended when the engine shows the first
+  slot no longer recording ("ANOTHER CLIP PLAYS NOW." when its track plays another clip), whatever the engine's own rule for it (Q1, the
+  engine's, built by builder 13 at the same time); a REC_CLIP the engine refuses is said in its own words and, never shown recording, ends
+  after 1.5 s as "THE RECORDING IN SLOT n OF X NEVER BEGAN." (the slot named: mine, please check).
+- **What the engine does not give the page:** why a slot stopped recording (the bar line, a second REC_CLIP's cut, the clock stopped): the
+  page tells these apart by what it sees (the clock, the clip playing), not by the engine's word. And RECORD 2's "end waits" bit is the
+  engine's one end for every track at once.
+
+Tests: `fdSelfTest.rec3()` gains a fourth case (the review's tests list: "rec3 records on two tracks"): BASS's slot by its button, KEYS's by
+the route its button takes, every word said meanwhile read from the page's log (not only the last). Before: `noFalseEnd`, `bothSaid` false.
+After: all pass.
+
+## 422. EDIT > CUT THE CLIP is not offered with a timeline item's own clip chosen (BETA-18-REVIEW-6 S8)
+
+Proven first by the self-test below on the tree before: an item laid and made its own, its own clip chosen: EDIT listed CUT THE CLIP, and
+picking it emptied the own clip under its item (the item then plays nothing).
+
+- **The fix (`web/js/main.js`):** `editMenu` lists CUT THE CLIP for a session clip (or a return's or the master's) only. COPY THE CLIP and
+  PASTE INTO THIS SLOT unchanged (the rule names CUT alone).
+
+Tests: `fdSelfTest.cut422()` (page). Ordinary first: a session clip chosen, the row is listed. Before: `ownRow` true (and `ownEmptied`).
+After: not listed; all pass.
+
+## 423. The clip keys agree with their sibling routes (BETA-18-REVIEW-6 S10, the page's half)
+
+Proven first by the self-test below on the tree before: a named empty clip (NEW CLIP) and Cmd+C: "THAT SLOT HOLDS NO CLIP TO COPY." (Cmd+X
+cuts it); a clip pasted by Cmd+V onto a slot being recorded into: "PASTED INTO CLIP 5 OF BASS." (a drop there is refused); BELL made an
+audio track with a sound in its first clip, the clip copied and pasted onto LEAD: pasted, and dragged onto LEAD: moved, LEAD's clip then
+naming a sound place of LEAD's own that holds nothing (proven also by the commands alone: CLIP_PUT, CLIP_COPY and CLIP_MOVE each take an
+audio track's clip onto a synth track: the engine's half, builder 13's).
+
+- **The fix (`web/js/main.js`):** Cmd+C copies what `copyClip` takes (a named empty clip too, as CUT does); `pasteClip` refuses a slot
+  being recorded into ("SLOT n OF X IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.", the drop's words with its verb); `auWhy`, one
+  refusal for the drop and the paste of a clip from or onto an audio track across tracks: "AUDIO'S CLIPS ARE SOUND: THEY ARE MOVED AND
+  PASTED WITHIN AUDIO ONLY." (words mine, please check). The engine's own refusals, when builder 13 adds them, reach the page as any.
+
+Tests: `fdSelfTest.keys423()` (page; Cmd+C, Cmd+V by their keys, the drag by pointer events). Ordinary first: a clip with notes copied by
+Cmd+C. Before: `emptyCopied`, `recRefused`, `auPasteRefused`, `auDragRefused` false (the audio half proven with the fix's check switched
+off). After: all pass, the audio track undone back to BELL.
+
+## 424. A loop mark held at the edge on a linked timeline item's clip follows the item to its own clip (BETA-18-REVIEW-6 S12)
+
+Proven first by the self-test below on the tree before: a one-page clip laid as an item, the item chosen with its notes open, the loop's end
+mark held at the grid's right edge for 1.7 s: the first page added made the item its own (362), and no page was added after (2 pages; a
+session clip held as long reaches 4).
+
+- **Cause:** the mark's hold (368) is drawn for `loopDrag`'s clip; the first change made the item's own clip the one drawn, and `loopDrag`
+  still named the session clip.
+- **The fix (`web/js/main.js`):** where `send1` makes an item its own for a change, a loop mark held on that item's session clip follows
+  it to the own clip, as the chosen note does (362).
+
+Tests: `fdSelfTest.loop424()` (page; the mark held by pointer events, the frames drawn by the test). Ordinary first: a session clip's end
+held: 4 pages. Before: `followed` false (`ownPages` 2). After: all pass, the session clip untouched.
+
+## 425. Hearing a kit: the take-off's wait runs on its own clock, and every end of a hearing has words (BETA-18-REVIEW-6 S13)
+
+Proven first by the self-test below on the tree before: a kit heard, Cmd+Z took it off: the hearing ended with no words ("UNDO" the last
+said); a kit heard, nothing coming from the engine, Escape: the 3-second wait never ended (it was looked at only when the engine said
+something).
+
+- **The fix (`web/js/main.js`):** the take-off sets its own timer, which looks again at 3 s ("THE ENGINE IS NOT ANSWERING. NOTHING WAS
+  CHANGED.", as before); a hearing ended by an undo says "KIT HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF." (words mine).
+- **Not proven, not changed:** `kitHear.own` taken before the kit is read. A kit of the page's own library is read at once, and a slow read
+  (a kit of the Move's, fetched) could not be made in the self-test: the row's reader is made anew each frame. Left as it was.
+
+Tests: `fdSelfTest.kit425()` (page; the kit chosen by its row, Escape and Cmd+Z by their keys, the engine made silent by setting the page's
+port aside). Ordinary first: heard, Escape, "HAS ITS OWN PADS AGAIN". Before: `undoSaid`, `silentEnded`, `silentSaid` false. After: all
+pass, with `p345`.
+
+## 426. A kept sound file goes to a place only when it is that file (BETA-18-REVIEW-6 S2)
+
+Proven first, by reading and by the self-test below on the tree before. What a kept file carries: `{ t, slot, name, data, ch }`, its name the
+bare name it was loaded under; the page's own engine names a page sound `"page:" + name` (core/dsp.c `d_sample_set2`, `d_sample_lend`), so
+two different KICK.wav give two places the same reference: the project itself cannot tell them apart. Only a stored sound (a host's,
+`proj:NAME-hhhhhhhh.wav`) carries a mark of what it holds. On the tree before (382's `samplesFollow`, by bare name, from wherever kept):
+pad 1 naming KICK426 with no file kept here, a different KICK426 put on pad 5: pad 1 was given pad 5's file (a reload or EXPORT WITH ITS
+SOUNDS would carry pad 5's sound as pad 1's); two different KICK426 on pads 3 and 4, both cleared, pad 4's clear undone as an undo from the
+Move arrives: pad 4 was given one of the two by guess.
+
+- **The rule (the design session's, the beta frozen: no new reference format, nothing new written into projects):** a place whose kept
+  file has the name its reference asks for keeps it. A place with none is given one only from the FREE files: set aside, or kept under a
+  place that no longer names them; a file a place still names is never handed to another (a pad copy or swap made by the page still moves
+  the map in `send1`, as before). Among the free files of its name: one sound (one file, or several holding the same frames) is given;
+  different sounds, none, and the page says once, naming the place and the name: "TWO DIFFERENT SOUNDS ARE NAMED KICK426: PAD 4 OF KIT HAS
+  NO FILE KEPT HERE. LOAD IT AGAIN." (words mine, please check). A reference that carries a mark is given only a free file of that mark.
+  A file that becomes unnamed is set aside (382); CLEAN releases those (417).
+- **The mark:** `fileFor` (web/js/bundle.js) and the host's `fd_host_keep2` (core/sounds.c) are the same function by reading: FNV-1a 32 over
+  the frames' float bytes, the left's then the right's (the page holds a sound of two channels as its left frames then its right), shown as
+  8 hex digits; so a page file and a stored reference are compared by that mark (`sampMark`). The set-aside list is now by name and mark,
+  so two different files of one name are both kept aside.
+- **With the page's own Cmd+Z in the page's own engine,** `padsResync` fetches each page sound back from the engine after the undo: the
+  right file comes back whatever this function did (seen in the test).
+- **For the owner, after beta 18:** a mark in a page sound's own reference (`page:NAME-hhhhhhhh`) would make every case exact; not built.
+- **To know, not built:** two different sounds of one name on two pads, swapped and the swap undone from the Move (not the page's Cmd+Z):
+  each pad names the same reference, so which file is whose cannot be told without a mark in the reference.
+
+Tests: `fdSelfTest.smp426()` (page; sounds by `putSound`, clears as the page sends them, undos by Cmd+Z and, for the Move's route, by
+`w_undo` alone). Ordinary first: the file kept under its pad. Before (the test on 382's code): `reviewCase`, `moveNone`, `moveTold` false.
+After: all pass; the same sound twice free is handed out; `smp382` (a swap and a clear undone, different names, by Cmd+Z), `clean417`, `x3`,
+`z2`, `kitname`, `u23` pass in the same page, and `strips()` (only `bigBtn`, the preview's size, as before).
+
+## 427. Two pastes or moves onto other tracks in a second: both said, in order (BETA-18-REVIEW-6 S9)
+
+Proven first by the self-test below on the tree before: BASS's clip with a lock on its instrument pasted onto the kit by Cmd+V twice, one
+straight after the other: only the second's words were said ("PASTED INTO CLIP 6 OF KIT, 1 LOCK DID NOT FIT."), the first's lost (one
+`landWait`). Not shown: a count taken at the wrong moment while the project changes elsewhere (a step of KEYS toggled every 15 ms during the
+paste): the count was right.
+
+- **The fix (`web/js/main.js`, the page only: no new answer from the engine in the frozen beta):** each paste or move across tracks waits
+  on its own destination slot (`landWaits`), lands when that slot has changed, takes the count of locks that did not fit from the slot as it
+  is then, and is said in order (two that land in one look said together); one that never lands is dropped after 3 s without words of its
+  own (a refusal has its own). Before, one that had not landed in a second was said without its count.
+
+Tests: `fdSelfTest.land427()` (page; Cmd+C and Cmd+V by their keys, slots pressed). Ordinary first: one paste, "1 LOCK DID NOT FIT". Before:
+`bothSaid` false. After: all pass.
+
+Also in this commit: `fdSelfTest.drag1()` asks that a press made dead by Escape (415) does nothing at its let-go (`escNoClick`: nothing
+chosen, launched or opened). It passes: a press carried before Escape has moved, and a moved press is let go as a drop, never a click.
+
+After the three branches are merged (builder 13's engine, 8977293): `rec3`'s two-track case ends both by RECORD 2, each at its own bar line;
+the page reads each slot's state, so it should pass unchanged, but it has run only against this worktree's engine (3d12b29). The engine's
+own refusals (REC_CLIP's, CLIP_COPY's, CLIP_PUT's) reach the page as any refusal and are said in its capitals; with the page refusing the
+same cases first (423), `keys423` passes before and after the merge alike.
+
+## 428. `make check` fails on a new use of `sel.t` / `sel.c` in one of the page's actions (BETA-18-REVIEW-6 step 6)
+
+While a return or the master is shown, `sel.t` and `sel.c` still name the hidden track; an action means what is shown (`shownT()`,
+`shownC()`, `loT()`, `loC()`). Faults of that kind came back review after review (S11 in this one). A test tool, no product code.
+
+- **The check (`web/selcheck.mjs`, `make sel-test`, run by `make check`):** in `web/js/main.js`, the page's self-tests left out, it counts
+  `sel.t` and `sel.c` on each line that begins an action (a `click:`, `pick:`, `drop:`, `dbl:`, `drag:`, `start:`, `hold:`, `menu:`,
+  `sweep:` or `end:` arrow) under the function it stands in, and in the keydown handler's body, against `web/selcheck-baseline.json`
+  (today: 139 uses in 25 places, 55 of them in the keydown body; none marked, the baseline holds them). More than its baseline in a place
+  fails, naming the place, its lines and what to do: use `shownT()` / `shownC()` (or `loT()` / `loC()`), or end the line with a comment
+  `hidden-track: meant` and the reason, which is not counted. `node web/selcheck.mjs --write` writes the baseline anew (when a use is taken
+  out, or with the design session's yes for a new one).
+- **Its limit (in its header too):** it reads text. A helper called from an action is not followed; an action's arrow that runs on over
+  further lines is counted on its first line only; a use guarded by an earlier return still counts. It catches a new direct use, not
+  every way the hidden track can be reached.
+
+Proof: a scratch copy of `main.js` with EDIT's COPY THE CLIP row made to copy `sel.t, sel.c`: "FAIL sel.t / sel.c in an action of editMenu:
+2 uses, 0 allowed; its lines ...: 3249 ...", exit 1; the same line with `// hidden-track: meant (...)`: ok, exit 0; the tree as committed:
+ok, 139 uses, 139 in the baseline.
+
+To know for 427 (S9) after the merge: builder 13's b8d9f62 places a pasted held clip's locks by their devices as they were when held, and
+on its own track drops and counts a lock whose device is gone. The page counts "did not fit" from the destination slot (the locks given
+less the locks there), so across tracks its count agrees with the engine's; a paste onto its own track is said with no count, as before
+(366), so a lock dropped there is not said. Only after the merge can `land427` be run against that engine; it has run against 3d12b29's.
+
+## 429. A kept sound file under the right name but the wrong sound: its own file is the name and, where the reference has one, the mark (the reader on 426)
+
+Found by the reader on 426, proven first by the self-test below on the tree before (c643b2e/2f33b5c): a place whose reference carries a mark
+(`proj:KICK429-hhhhhhhh.wav`, as a host engine names a stored sound) and whose kept file has the right name but another sound (B loaded
+over A and undone; A and B on two pads swapped and undone) kept B: 426 asked the mark only of a place with no file. With a host engine
+`padsResync` does nothing, so EXPORT WITH ITS SOUNDS and a copied device or kit carried B as A. And `putSound` over a kept file overwrote it,
+so the undo had nothing to find.
+
+- **The fix (`web/js/main.js`):** a place's own file is the name its reference asks for and, where the reference carries a mark, that mark;
+  a file under a place whose mark it has not got is free (set aside) and the place is filled by 426's rule. A reference without a mark: the
+  name, as before. `putSound` sets the file it replaces aside. A place left with two different free sounds of its name now also gives its
+  wrong one up (set aside), as the rule says.
+- **The mark made when a sound is put (the reader's "to know", done as it was three lines):** `putSound` marks the sound as it keeps it, and
+  `keepSamples` keeps the mark with it, so the first change after a page load no longer hashes every kept sound on the main thread. Files
+  kept by other routes (a file loaded onto an audio track, a sound recorded) are still marked at their first look.
+- **To know, not built:** a stereo file on an audio track with a host engine is marked by the page from its two channels and by the host
+  from the mono fold it stores, so it is never handed back after a delete and an undo; EXPORT WITH ITS SOUNDS asks the host for it there.
+
+Tests: `fdSelfTest.smp429()` (page; the page's own engine names page sounds without a mark, so the project as a host has it, the pad's
+reference `proj:KICK429-<A's mark>.wav`, is put in the page's copy for one synchronous run of the follow, then put back). Ordinary first:
+A under it, kept. Before: `markRight`, `overAside` false. After: all pass; a reference without a mark keeps by name (`nameOnly`).
+
+## 434. "… HAS NO FILE KEPT HERE" waits for the resync that would bring the file; a new case is said again (the reader on 426)
+
+Proven first by the changed `smp426` on the tree before: on the page's own engine, pad 2's clear undone by Cmd+Z: the words were said about
+300 ms before `padsResync` brought pad 2's own sound back. And `sampTold` never forgot, so `smp426` run twice in one page did not say its
+second case.
+
+- **The fix (`web/js/main.js`):** where a resync is due (the page's own engine, `resyncAt` set), the words wait for it and are said only if
+  the place still has no file then; `sampTold` forgets a place that gets its file or whose reference names another sound.
+
+Tests: `fdSelfTest.smp426()` case (2) now asks no words when the resync brought the file back (`twoTold`); before: false. After: passes,
+and `smp426` passes twice in one page.
+
+## 438. The self-tests leave the project, the undo and the page as they found them (the reader on 415-427)
+
+- `clean417` called the real `cleanSounds()`: SOUNDS_CLEAN empties the engine's whole undo journal (core/cmd.c), so its two undos undid
+  nothing, the first kit's pad 1 stayed emptied, the history before the test was gone, and with a host engine stored files would be deleted;
+  its `leftAsFound` compared a reference that is "" before and after for a built-in sound. Now no self-test sends CLEAN: `clean417` runs
+  `cleanSounds` with its SOUNDS_CLEAN withheld (`withheld`), puts the page's kept and set-aside files back, and compares the whole pad from
+  the project.
+- `paste420` puts the playhead (`w_arrseek`), `lastPick` and `focusKind` back. `keys423` clears the words before its drag, so a drag that
+  never began fails. `kit425` lets go of a clip a hearing launched (`clipAsFound`).
+- `land427`, `cut422`, `keys423`: the engine's held clip (CLIP_HOLD) cannot be held again as it was (holding the same slot now holds what is
+  there now), so it is left the test's: each says so in its result (`leaves`), and the page's clipboard, when it held a clip, is left empty
+  rather than claiming a clip the engine no longer holds (mine, please check).
+
+## 431. A paste's or a move's words across tracks: each in its own second (the reader on 427; the design session's rule changed)
+
+Proven first by the self-test below on the tree before: (a) a clip pasted onto a slot already holding the same clip (nothing differs) was
+never said (427 dropped it silently after 3 s; before 427 it was said after 1 s); (b) a paste the engine refused (its refusal stood in for)
+held the next paste's words up to 3 s; (c) a project opened, made new or replaced did not forget the waits, though 427's comment said so.
+
+- **The rule (the design session's):** each wait is said when its destination has changed or one second after it was sent, whichever comes
+  first, with the count from the destination as it is then; in the order sent, none held longer than its own second (a timer of its own
+  looks again at the second); a refusal heard for its command (`{ refused, cmd }`: CLIP_PUT for a paste, CLIP_COPY or CLIP_MOVE for a drop)
+  takes the oldest wait of that command away without words (the refusal has its own); a project opened, made new or replaced clears the
+  list (`projectGone`, called by the `loaded` handler). An unlanded wait is said with its count when its slot changes for any other reason:
+  the rule takes that as its landing.
+
+Tests: `fdSelfTest.land431()` (page; Cmd+C and Cmd+V by their keys; the refusal stood in for by withholding the first CLIP_PUT and answering
+it as the engine does; (c) by `projectGone` as the handler calls it, since a self-test does not open a project). Ordinary first: one paste
+said. Before: `sameSaid`, `refusedThenSaid`, `goneQuiet` false. After: all pass, with `land427`.
+
+## 432. A project opened or made new forgets the recordings of the one before (the reader on 421)
+
+`recNews` was not cleared with the project: a recording of the project before could be said ended in the new one. Now `projectGone` clears it
+too. Test: `land431` (c), a recording of the project before planted, nothing said of it after `projectGone`; before: `goneQuiet` false.
+
+## 435. Cmd+V pastes what was copied last (the reader on 420)
+
+Proven first by the self-test below on the tree before: a timeline item copied, then return A's clip copied by Cmd+C, return B shown in the
+arrangement: Cmd+V gave S11's refusal ("RETURN B HAS NO ITEMS ON THE TIMELINE ...") and nothing was pasted (`arrCopy` is never cleared).
+
+- **The fix (`web/js/main.js`):** an item copied remembers what the clipboard held then; Cmd+V pastes the item (or gives S11's refusal) only
+  when nothing was copied after it, else what was copied last.
+
+Tests: `fdSelfTest.keys435()` (page). Ordinary first: an item copied, Cmd+V lays it. Before: `clipPasted` false. After: passes.
+
+## 436. A clip's kind is the one it had when copied; Cmd+X and CUT refuse a slot being recorded into (the reader on 423)
+
+Proven first by the self-test below on the tree before: (a) `auWhy` asked the kind of the clipboard's track at paste time: a note clip copied
+from BELL, BELL then made an audio track: refused onto LEAD ("A CLIP OF ... " words of another refusal on the way); an audio clip copied from
+BELL, BELL made a synth again: pasted onto LEAD. (b) A slot being recorded into is not carried by a drag, but Cmd+X cut it ("CLIP 4 OF BASS
+CUT.").
+
+- **The fix (`web/js/main.js`):** COPY and CUT remember whether the clip is sound (`clipboard.au`), and a paste asks that; a drag asks the
+  clip as it is. Cmd+X and the list's CUT on a slot being recorded into: "SLOT n OF X IS BEING RECORDED INTO: IT IS NOT CUT." (the drag has
+  no words of its own here: these are the drop's form, mine, please check). Delete stays (the engine ends the recording first).
+
+Tests: `fdSelfTest.keys435()` (page; BELL made an audio track and back, all undone). Before: `notesPasted`, `audioRefused`, `cutRefused`
+false. After: all pass, with `keys423`, `cut2` and `drag1` in the same page.
+
+## 430. With a return shown, an undo or redo never closes it (the reader on 418)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) an item's own clip, an undo of
+an unrelated change: return A closed, BASS shown. Every undo or redo sends the project whole; `selSync` then makes its record anew
+(`first: true`), and that branch took the project's choice up by `select`, which 418 had not reached.
+
+- **The fix (`web/js/main.js`):** that branch too takes the hidden track's choice up out of sight (`selHidden`) while a return is shown.
+- **Not this case, left as it is:** a project opened or made new closes the return: the `loaded` handler chooses track 1, clip 1
+  (`select(0, 0)`), before anything of the new project is taken up.
+
+Tests: `fdSelfTest.sel430()` (page; the undo by Cmd+Z). Ordinary first: an undo with BASS shown. Before: `returnStays` false. After: passes.
+
+## 433. Escape during a clip carry ends it whatever keys are held (the reader on 415)
+
+Proven first by the self-test below on the tree before: an Alt copy-drag (whose own words offer Escape), Escape pressed with Alt held: the
+keydown handler returned on the held modifier before the carry's Escape, and the let-go copied the clip.
+
+- **The fix (`web/js/main.js`):** the carry's Escape is the keydown handler's first check after the gesture's, before any modifier's
+  return (Cmd or Ctrl held too); the line it replaces is taken out.
+
+Tests: `fdSelfTest.sel430()`. Ordinary first: an Alt-drag let go copies. Before: `escAlt` false. After: passes.
+
+## 437. A timeline mark made before its item is in the project waits for the project's next revision, not a fixed time (the reader on 419)
+
+Proven first by the self-test below on the tree before: an item chosen 800 ms before the engine laid it (as a loaded link to the Move can
+be), the project's states coming meanwhile unchanged: the mark was dropped 400 ms after its first look, so the item, once laid, was not drawn
+chosen (and a first note edit would have gone into its session clip instead of making it its own).
+
+- **The fix (`web/js/main.js`):** the 0.4 s grace runs from the first project state of a new revision after the mark's first look; with no
+  such state at all it ends after 3 s (a timer of its own looks again).
+
+Tests: `fdSelfTest.sel430()`. Before: `stillChosen`, `chosenLanded` false. After: pass, with `del419` in the same page.
+
+## 447. The kept files follow every whole project that arrives, not only changes by delta (the second reader; older, under 382, 429, 434)
+
+Proven first by the self-test below on the tree before (d325795): a whole project (a snapshot, as an undo from the Move arrives) carries no
+`rev`, so `model.rev` is `undefined` after it and equals `sampRev` at the next: of two undos in a row arriving whole, the second, which
+brought pad 1's sound back, was skipped and its file not kept under it again.
+
+- **The fix (`web/js/main.js`):** `samplesFollow` runs when the project's copy is another object or its `rev` changed (`sampOf`); the `rev`
+  short cut holds for deltas only. 437's grace took a new revision the same way and now does too.
+
+Tests: `fdSelfTest.two447()` (page; the page's own engine answers an undo by a delta, so its deltas are turned into asks for the whole
+project while the case runs, in `try/finally`). Ordinary first: one undo. Before: `twoUndos` false (`revAfter` "undefined"). After: passes.
+
+## 450. On its own track, a pasted clip's kind as copied against the track's kind now (the second reader on 436)
+
+Proven first by `two447` on the tree before: `auWhy` returned "" for a clip pasted on its own track before its kind was looked at: a note
+clip copied from BELL, BELL made an audio track, pasted onto BELL: "PASTED INTO CLIP 3 OF AUDIO."; an audio clip copied from BELL, BELL made
+a synth again: pasted.
+
+- **The fix (`web/js/main.js`):** on its own track the clip's kind as copied must be the track's kind now: "THE CLIP COPIED IS SOUND, AND
+  BELL NOW HOLDS NOTES: IT IS NOT PASTED." / "THE CLIP COPIED HOLDS NOTES, AND BELL IS NOW AN AUDIO TRACK: IT IS NOT PASTED." (words mine,
+  please check). Builder 13 builds the engine's side of the same rule (its audit 397).
+
+Tests: `fdSelfTest.two447()`. Ordinary first: a note clip pasted on its own synth track. Before: `notesRefused`, `audioRefused` false.
+After: pass, BELL put back.
+
+## 451. The self-tests restore what they change, even on a throw, and never write the kept sounds' store while the owner's are out of it
+
+- (a) `land427`, `cut422`, `keys423`: the restore after `out.leaves = "…";` stood inside the comment `// (438)` (my edit put the code on
+  the comment's line): the view, the arrangement, the chosen track and clip, the shown return, `selArr` and the clock were not put back.
+  Proven first by each test's `leftAsFound`, which now also compares the lower tab, the arrangement, the chosen track and clip and the shown
+  return: false in all three. The code is on its own line again; all three pass.
+- (b) `land431`: its CLIP_PUT filter is put back in `try/finally`; its part (c) works on lists of its own and puts the real `landWaits` and
+  `recNews` back. `kit425`'s silenced port is put back in `try/finally` too.
+- (c) `smp429` cleared `userSamples` and `samplesAside` and wrote the store through `putSound` for about 1.7 s: a throw or a closed tab then
+  lost the owner's kept sounds. Now `keepHeld` withholds the store's writing while a test has the owner's files out of the maps; the maps
+  are put back and the store written in `finally`. Its `finally` also no longer puts back a copy of the project taken at its start (`run()`
+  puts the copy back synchronously; a project arrived since is newer).
+- Checked for the same three things in every self-test added in 429-438 and here: `smp429` (fixed above), `land431` (fixed), `keys435` (no
+  filter; nothing emptied; restores on its own lines), `sel430` (no filter; nothing emptied; restores on its own lines), `two447` (its delta
+  filter in `try/finally`; its maps put back before the store is written), `clean417` (its SOUNDS_CLEAN filter in `try/finally` since 438;
+  the maps put back before the store is written), `smp426` (the maps put back before the store is written; nothing filtered).
+
+## 445. Every clip paste or move has its entry; a refusal takes one away even when the engine names no command (the second reader on 431)
+
+Proven first by the self-test below on the tree before (3eb0968): BASS's clip with a lock on its instrument pasted onto the kit. (a) Refused
+by an engine that names no command (the Move's `{ refused }`, from `web/js/remote.js`, stood in for): announced as pasted a second later.
+(b) Held back past its second (a slow link): said with ", 1 LOCK DID NOT FIT" from a slot that had not changed. (c) A paste on its own track
+had no entry, so its refusal could take an earlier cross-track paste's.
+
+- **The rule (the design session's, changed again):** every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, in the order
+  sent; one on its own track too (its words said at once, as before, nothing later: `quiet`). A refusal takes away the oldest entry not yet
+  said of its command, or of all when the message names none, and nothing more is said for it. An entry whose slot has changed is said with
+  its count from the slot as it is; one whose slot has not changed after its second is said without a count (as before 427). `remote.js`
+  and `worklet.js` untouched.
+- **To know (asked of the design session):** an accepted command sends the page nothing. If a later command's refusal reaches the page
+  before an earlier accepted one's landing (the worklet posts a refusal at once and the project's change at its next block; the Move's link
+  in either order), the refusal takes the earlier entry: its words are lost. Only an answer for every clip command would tell them apart.
+  The test's case (c) is built in the order the engine and the worklet give (the first landed before the refusal).
+
+Tests: `fdSelfTest.land445()` (page; the refusals stood in for by withholding the command and answering as the engine does; the slow link
+by holding the command back past its second). Ordinary first: said with its count. Before: `refusedQuiet`, `slowNoCount`, `ownEntry` false.
+After: all pass, with `land431` and `land427`.
+
+## 446. A kept file's mark decides only where the page makes the same mark as the host (the second reader on 429; the rule narrowed)
+
+Proven first by the self-test below on the tree before: a two-channel file on an audio track, its reference as a host gives it: the host
+folds two channels to one before it marks the file (`core/cmd.c`, `fd_cmd_prepare`, PAD_SAMPLE on a TY_AUDIO track), the page marks the
+left then the right, so `named()` was false, the file was set aside and taken out of `userSamples` at the first project change: EXPORT AS A
+WAV FILE, which has no host fallback, rendered without it.
+
+- **The fix (`web/js/main.js`):** where the page cannot make the host's mark the name alone decides, as before 429: a file of two channels
+  on an audio track. The other folds looked for in the host's keeping of a sound (`fd_cmd_prepare`): none else applies to a file this page
+  keeps under a host engine. PAD_SAMPLE keeps the frames as sent otherwise (the page cuts a sound to 60 s before it sends it, as the host
+  would refuse it longer); recordings, sample edits, slices, bakes and GRAB are kept by the page only when it runs the engine itself, which
+  names them `page:`, with no mark.
+
+Tests: `fdSelfTest.smp446()` (page; the project as a host has it put in the page's copy for synchronous runs of the follow, twice: a change
+and an undo). Ordinary first: a one-channel file with its own mark kept. Before: `stereoKept` false. After: passes.
+
+## 448. One function keeps a file under a place; at most twelve set aside (the second reader on 429)
+
+Proven first by `smp446` on the tree before: a file loaded by the page's own load (`loadFile`) and another loaded over it: the first was not
+set aside (only `putSound`, which every real caller calls with `back` set, did it); fourteen put over one pad: all set aside, without end.
+
+- **The fix (`web/js/main.js`):** `keepFile` puts a kept file under a place, for every load (`putSound`, `loadFile`'s three routes, a sound
+  let go on a pad `soundDrop`, a recording fetched); the file it replaces is set aside (unless it is the same sound) and the new one's mark
+  made as it is kept. `asideSet` keeps at most twelve set aside (the undo history's length), the oldest leaving first. CLEAN releases all,
+  as 417.
+
+Tests: `fdSelfTest.smp446()` (its commands withheld, so nothing reaches the project; the maps worked on with the store withheld and put
+back in `finally`). Before: `loadAside`, `capped` false. After: pass, with `smp429`, `smp426`, `smp382`, `clean417`.
+
+## 449. A project made new or the demo forgets what waited on the one before (the second reader on 432)
+
+FILE > NEW PROJECT and THE DEMO send their command and `{ fresh }`; the worklet posts `loaded` only for a project opened, so `projectGone`
+never ran for them: a recording this page began was reported against the new project's slot. Now both rows call `projectReplaced`, which
+sends, forgets (`projectGone`), lets the kept files go, and chooses the first track, as they did.
+
+- **At the Move, to know, not built:** a project opened or made new at the Move reaches this page as a whole project only, as an undo
+  does: the host's frame 135 (`plat/net/serve.c`) answers a load this page asked for, to this page alone. So the page cannot tell it from an
+  undo, and nothing is changed for it.
+
+Tests: `fdSelfTest.land445()`, `projectReplaced` called as the row calls it, its commands withheld, the kept files put back in `finally`.
+Before: `newQuiet` false (no such function). After: passes.
+
+## 452. Prove and report only: an undo with an item's own clip chosen (the second reader)
+
+Proven by a scratch self-test, not committed: in the arrangement, an item laid and made its own (`sel.c` 16), its notes open. An undo of an
+unrelated change (a step of KEYS, Cmd+Z): `sel.c` became 0, the session clip, while `selArr` still marked the item (`arrChosen()`: clip 16,
+its own). The clip editor below then shows SUB 1, the session clip, under the timeline's mark of the item. A note drawn there (the page's
+`w_toggle` on `sel.c`) went into SUB 1 (+1 note), not the item's own clip (+0): `send1` makes an item its own only for a linked item, and this
+one is its own already, so the edit is sent to the session clip as it stands. With return A shown the same, out of sight (`selHidden`); once
+BASS is shown again the editor shows SUB 1 and an edit goes into it. What a user sees: the item chosen on the timeline, the session clip's
+notes under it, and an edit that changes the session clip (and every linked item and the session that play it), not the item. Nothing
+changed; the design session decides.
+
+Also in this commit, found by running every self-test in one page with the project's clips looked at after each: `two447` undid one step
+more than it made (its first clear was undone already), which brought back a clip `land445` had taken out before it; and `smp429`'s two
+loads, with no key or press between, joined one step of undo, so its second undo reached before the test (KEYS's slot 4). Both now leave the
+project's clips as found and say so in `leftAsFound`. The older `edit304` (BETA-18-REVIEW-2, not this branch's) leaves BASS's clip 1 empty:
+reported, not changed.
+
+## 459. An undo or redo never moves the choice off a timeline item's own clip still in the project (452, made a fault by the design session)
+
+Proven first by the changed `sel430` on the tree before (4239fbf), by the real Cmd+Z: an item made its own, its own clip chosen and its notes
+open, a note drawn; an unrelated step of KEYS undone: the choice went to the session clip (SUB 1) while the timeline's mark stayed on the item,
+and the next note went into SUB 1 (`stayOwn`, `noteOwn` false); undone past the making and redone: the choice stayed on SUB 1 (`mirror`
+false). The same with return A shown. The cause: every undo or redo arrives as the whole project, `selSync` makes its record anew, and its
+first look took the project's chosen session clip.
+
+- **The rule (the design session's):** an undo or redo never moves the choice off an item's own clip that is still in the project: the
+  choice, the editor and where a note goes stay on it, with or without a return shown (out of sight there, as 430). If the undo took back
+  what made the item its own, the choice goes to the clip the item now plays, the mark staying on the item; a redo, the mirror, back to its
+  own clip. If the item is gone too, the mark is dropped (`pickFollow`) and the choice is the project's. A project opened, made new or the
+  demo: as before (`select(0, 0)`).
+- **The fix (`web/js/main.js`):** `keepChoice`, asked by `selSync`'s first look at a project come whole: the clip the chosen item plays when
+  the choice was that item's clip at the last look (`selArrClip`, kept at each look), else an own clip still there, else the project's.
+
+Tests: `fdSelfTest.sel430()` gains `own459` (BASS shown) and `ownRet459` (return A shown): a note drawn, KEYS's step undone by Cmd+Z, the
+next note, Cmd+Z back past the making (`linked`: the choice the linked clip, the mark on the item), Cmd+Shift+Z (`mirror`), Cmd+Z and a
+note that makes the item its own anew (`madeAgain`, `send1`); all undone after. Before: `stayOwn`, `noteOwn`, `mirror` false in both.
+After: all pass.
+
+## 460. `edit304` leaves BASS's clip 1 as it found it (test only)
+
+The older `edit304` (BETA-18-REVIEW-2) wrote two notes into BASS's clip 1 and ended by emptying the whole slot (`w_clipop`): seen by looking
+at every track's clips after each self-test (BASS "1.2" after it). Now it takes out the two notes it put and puts back any note it wrote
+over, and its `leftAsFound` compares the clip with the one it found. Before: the slot empty; after: `leftAsFound` true.
+
+## 477. The FM-1 never speaks success for a command refused as REC_BUSY: the Move's rule (465, 470) for the FM-1's own commands (builder 14)
+
+Said first by `tools/fm1test.c`'s new check on `0ece8c5` (`core/fm1.c` and `core/ctl.c` there, with a stand-in for the two new calls): FAIL.
+With a page's REC_CLIP recording into a melodic track's clip (a chord of two on step 5, a note on step 7, put as the recording would), in
+STEPS: a step held and NOTES K1 said the refusal twice (one a note of the chord); K2's "Note 2 out" and "Note 2: ..." and B11's "Step 5
+reset" were said after their refusal; steps 7 and 5 held and a black key said it twice; the STEP bank's K2, three clicks in one turn, said
+it three times, each with the unchanged value; a kit's lane length (LANE K1), three clicks, three times. The FM-1's commands never passed
+465's hold: `fm1_event` is called from `core/app.c` (`fd_fm1`), not inside `c_midi`, so `refused()` saw `g_ev` 0.
+
+- **The rule (the design session's):** a gesture whose command is refused as REC_BUSY says that refusal once and nothing of success; a knob
+  says it at most once a second and nothing else meanwhile; a gesture of several commands stops at the first such refusal. Every other
+  refusal: what the FM-1 says at `10d28f3`.
+- **Built at one place:** one FM-1 event is one gesture, as one `c_midi` event is. `fm1_event` begins it with `c_fm1_ev(1, knob)` and ends
+  it with `c_fm1_ev(0, -1)`. `refused()` (unchanged) then holds the rest of the event after a REC_BUSY refusal, and says a knob's at most
+  once a second by its own rule (the FM-1's seven knobs at 16 to 22). `core/fm1.c`'s `say` is made a macro held by `c_fm1_hush()`, as
+  `core/ctl.c`'s is by `g_hush`. So no caller's words needed a change of their own; two loops stop at the first refusal.
+- **`core/ctl.c`, every line changed (the design session's yes, for this item):**
+  - 33-34 `g_enc_busy_at[16]` → `[32]`, `g_enc_busy_had` `unsigned` → `uint32_t`; 883 `refused()`'s `g_enc_now < 16` → `< 32`. The Move
+    alone: its knobs are 0-15 as before; nothing it does differs.
+  - 9363, 9366, 9368 `c_midi`: it keeps an outer FM-1 event's `g_ev` and `g_hush` across what the FM-1 forwards (`move_note`, `move_cc`,
+    `move_turn`), where its end set both to 0 in the middle of the FM-1's event. The Move alone: `g_ev` is 0 on entry, so it begins with
+    `g_hush` 0 and ends with both 0, as before.
+  - 9652-9656 (new, after `c_fm1_cmd`): `c_fm1_ev`, `c_fm1_hush`. `core/ctl.h`: their two declarations.
+- **`core/fm1.c`:** the `say` macro; `fm1_event`'s two calls; the chord's moves (`chord_turn`, 949) and the black key over the held steps
+  (`key_event`, 1528) stop at the first REC_BUSY refusal (`!c_fm1_hush()` in the loop).
+- **Every caller of `c_fm1_cmd` / `c_fm1_param` (lines after the change).** Fixed, by the hold and, for knobs, once a second:
+  - `lane_turn` 848, 851 (LANE_SET)
+  - `step_fill` 900 (NOTE_PUT): its callers stop on it, because `chord_of` finds no note, and `step_turn`'s `ln_raw` has none, so its words are held
+  - `chord_turn` 949 (the loop stops), 958, 968, 970
+  - `step_turn` 1098, 1100 (NOTE_EDIT, TRIG_SET)
+  - `b11_key` 1417 (PARAM_UNLOCK)
+  - `key_event` 1528 (NOTE_TOGGLE; the loop stops)
+  - `encoder_event` 1944, 1949 (SWING's FN). The add refused leaves no function, so the knob already said nothing more. The set refused: its "Swing: N%" is held.
+
+  Checked (no command the engine refuses as REC_BUSY, `core/cmd.c` `rec_busy`):
+  - `mix_turn` 791 (a track's mixer value)
+  - `lane_turn` 845 (SEQ_TYPE, the track's)
+  - `step_fill` 894 (a return's clip: REC_CLIP records only into a track's)
+  - `step_turn` 1092 (the track's own TRIG values for new steps, not a clip's)
+  - `release_all` 1121, `pad_on` 1170, `pad_off` 1175 (PAD)
+  - `mix_key` 1397, 1400, 1406
+  - `key_event` 1495, 1497, 1538, 1555, 1564, 1566
+  - `button_event` 1623 (UNDO)
+  - `track_by` 1738
+  - `encoder_event` 1777, 1782, 1926, 1935, 1938, 1953
+  - `fm1_event` 1982 (MASTER)
+
+  The FM-1's calls into `core/ctl.c` (`c_fm1_cr_key`, `_dev_paste`, `_sx_paste`, `_dev_power`, `_sx_power`, `_sx_choose`, `_macros`, `_panic`, `_note_mode`, `_browse`, `_dev_list`, `_sx_list`) send no clip command. Their words are `core/ctl.c`'s, held by its own macro now that the FM-1's event is one. Forwarded keys and knobs are the Move's own path and the Move's rule; they are now part of the FM-1's event.
+- **Mine, please check:**
+  - B11 with a held step refused still marks B11 used (`F.kused[25]`), so its release does not flip the keys and say "Keys play".
+  - `g_enc_now` is set by `c_fm1_ev` for the whole event. A forwarded Move knob (`move_turn` → `enc_turn`) sets its own index and leaves -1 after it, so a refusal of the FM-1's own later in that same event is not rate-limited. No FM-1 knob forwards and then sends its own clip command.
+- **With no REC_CLIP** nothing differs: `g_hush` is set only after a REC_BUSY refusal, so the same gestures say what they said at `10d28f3`.
+
+Tests (`tools/fm1test.c`, `make fm1-test`): REC_CLIP sent as a page sends it (`fd_test_cmd`). Two rounds, a plain clip first, then the clip
+being recorded into. In STEPS:
+- NOTES K1, K2 down past the lowest, K2 up
+- B11 with step 5 held
+- steps 7 and 5 held, then a black key
+- the STEP bank's K2 three clicks in one turn, then one more a second later
+- a quick click on step 10 (forwarded)
+- TRANSPORT's swing knob
+- a kit's LANE K1, three clicks
+
+With REC_CLIP each gesture says exactly one refusal and no word of success, with the held steps and the clip's notes, the lane's length and the clip's functions as they were. A knob says nothing else meanwhile, and says it again a second later. With no REC_CLIP the success words are said and no refusal.
+
+The design session's three conditions:
+- `g_hush` 0 after every FM-1 event, a forwarded one too.
+- `g_ev` 0 after them: two refused commands from outside any event are both said.
+- The Move alone: a quick click on its own step says the refusal once, and then two refusals from outside any event are both said (`c_midi` ends with `g_ev` and `g_hush` 0). Its knob 1 with a step held says it once in three clicks and again a second later (470's rule).
+
+Before (`0ece8c5`): the first FAIL (as above); the guards (the three conditions, the no-REC_CLIP round, the quick click and swing, already right on their own) pass. After: all pass.
+
+## 478. TRANSPORT's swing knob: "Swing: N%" cannot be false for any refusal but REC_BUSY (builder 14; no change)
+
+The knob sends FC_FN `a` 3 (set) with `to` clamped to SWING's own min and max and says `to` without reading it back. Read for every
+other refusal (`core/cmd.c` at `0ece8c5`):
+- `fd_cmd_apply2`'s "No such command / track / clip": the FM-1 sends a known op, `fm1_lo()` and `c_lo_sel()` of it, always in range.
+- FC_FN's own refusal is for TRANSPOSE, STRUM and VELOCITY on a return's clip, never SWING.
+- `m_fn_set` clamps by the same `FD_LF[LF_SWING]` min and max the knob clamps by, so a taken set stores `to` exactly.
+
+An add (`a` 0) refused or full leaves no SWING function: the knob breaks and says nothing. REC_BUSY is 477's: held. So no read-back is
+needed; none added.
+## 474. The page sends no edit to a clip being recorded into, and says no success for it (the design session's rule, after 461)
+
+Proven first by the new `fdSelfTest.rec474()` with the guard switched off, on the merged tree (0ece8c5): BASS's empty slot 4 recorded by
+REC_CLIP, a note played into it, then by real presses one of each kind: the loop's end mark in the CLIP tab dragged a page and let go, a
+lane of the sound drawn in the steps' large view, ROTATE in the step tools dragged up, LENGTH dragged up, the note dragged in the roll, the
+step clicked. Five of the six sent their edits (one to three records each) and the engine refused each; the success words were said first
+(the loop's end, step 6 off) and the engine's refusal after, once a record; after the note's drag `selNote` named a note that was not there.
+
+- **The rule (the design session's):** while a clip is being recorded into (`recSlot(t, k)`: REC_CLIP's, or an audio track's sound), the
+  page sends no edit to it and says nothing of success; nothing of its own changes; the gesture ends there; one sentence a gesture.
+  Choosing the clip, launching, the transport, the mixer, devices' own values and ending the recording are as before; so with the Move as
+  engine (its state gives `recSlot`).
+- **The fix: one guard where every command passes.** `web/js/cmds.js` `busyClip(name, k)`: the clip a record would change, by the
+  engine's own list (`core/cmd.c` `rec_busy`: notes, steps, trigs, lanes but a pad's pitch, lane modes, locks by hand, the step tools, FN,
+  TUMBLE, CAPTURE but its forgetting, CLIP_SPAN, CLIP_LEN, the clip's own SPEED, FEEL, LENGTH, DIRECTION). `send1` asks it of every
+  command before it is sent, and for a recording slot sends nothing, gives `false` back (as `send` does), and calls `recBusy`:
+  - the sentence, once a gesture (`gest.id()`, new in `gesture()`): "CLIP 4 OF BASS IS BEING RECORDED: IT IS EDITED WHEN THE RECORDING
+    ENDS." A held key's repeats are gestures of their own, and say it at most once a second (`keyRep`);
+  - every later word of that task is held back (`say` is quiet while `busyNow`, until the task ends), so the caller's success sentence,
+    said after its send in every place the reader listed, is never said;
+  - a drag in hand is dead (`drag.dead`, `drag.busy`): no move of it goes on, so no refusal once a move; let go, it is no click and no drop,
+    and its end's words (the loop's, a lane's, a step tool's, LENGTH's) are held back. The edge hold of a loop mark stops with it.
+  - `seen` in `gesture()` is never touched for a record not sent (cmds.js 229-234).
+- **Local state, where a caller changed it before or after its send** (the reader's list): the lane's lock drawn stops before
+  `seqLiveSet`; the note dragged sets `selNote` only when its move or edit was sent; CLEAR ITS LOCKS, TAKE THE LANE AWAY, a lock's
+  double-click and UNLOCK ALL change `laneAdd` only after their locks were sent (`locksOff`). A drag's own numbers (`k.np`, `T.amt`) die
+  with the drag.
+
+Mine, please check: the words; the list follows the engine's, so a clip's name, an audio clip's sound and a device blob are still sent
+(the engine takes them); a same-value CLIP_SPAN or LENGTH, which the engine takes and does nothing with (467), is not sent and is said as
+the others; an audio track's clip being recorded (`recSlot` says so) is guarded too, though the engine refuses only REC_CLIP's.
+
+Tests: `fdSelfTest.rec474()`, the six presses during the recording and again after it ends. During: no edit record posted (the port's
+messages counted), exactly one sentence, the guard's, nothing local changed (the clip's notes and locks, `laneAdd`, `selNote` naming a note
+that is there, `seqLive`), the recording still on. Ended by its button: whole bars (`len % 16 == 0`) and its note. After: each press sends
+its edits and says no refusal. Before (guard off): `nothingSent`, `oneSentence`, `nothingLocal` false. After: all pass.
+
+## 475. The Move's REC_BUSY refusal, which names no command, takes no paste's waiting entry and answers no kit's take-off
+
+With the Move as engine a refusal comes as `{ refused }` with no command (web/js/remote.js): `main.js` gave each to `landRefused("")`,
+which took the oldest waiting paste or move entry, and to a kit's take-off still waiting (`kitBack`). REC_BUSY is a new refusal of that
+kind, which the Move's own user can cause while this page waits on a paste. Its words tell it apart cheaply: the engine keeps them in one
+place (`core/cmd.c` REC_BUSY, "That clip is being recorded. Edit it when the recording ends") and a reply carries them whole.
+
+- **The fix (`web/js/main.js`, the port's handler):** a refusal whose words begin "That clip is being recorded" (`busyNo`) goes to neither
+  `landRefused` nor the kit's take-off; it is said as every refusal is.
+
+No self-test: the page has no Move. Checked by reading: the worklet's refusals name their command and are unchanged; a paste's or a move's
+or a kit's refusal never begins with those words.
+
+## 476. `lock306` and `t456` leave the page as they found it; `z5` presses a point it can see (tests only)
+
+- **`lock306`** (BETA-18-REVIEW-2) ended with return A shown (`selectStrip(0)`, then `select` of the track with `showMaster` still on),
+  and emptied BASS's clip 1 whole (`w_clipop`) and set BASS's level, pan and send A to fixed values. On the merged tree, run before `p13`:
+  `p13`'s slot copy found BASS's clip 1 empty ("NOTHING IS COPIED YET") or, in the design session's order, copied return A's clip, and
+  `p14.leftAsFound` failed after it. The page's code of both tests is the same at f94d375 (no page file changed in the merge), so the same
+  happened there with the old engine. Now, in `finally`: no step chosen, no return shown, its own note taken out and any note it wrote
+  over put back, the locks it added taken off, BASS's level, pan and send A as found, the choice and any shown return as found;
+  `leftAsFound` checks the clip, the shown return, the step and the level. Before: `p13` false after `lock306`; after: `z5`, `lock306`,
+  `p13`, `p14` in that order all pass, `leftAsFound` true in each.
+- **`t456`** (BETA-18-REVIEW-2) did the same, found in the same order once `lock306` was mended (each test then `p13`): its T5 emptied
+  BASS's clip 1 whole (`w_clipop`), and T6 left the kit track chosen and the browser open on KITS. Now it takes out its three notes and
+  puts back any it wrote over, and puts back the browser, the choice and any shown return; `leftAsFound` compares BASS's clip 1. Before:
+  `p13` false after `t456` ("NOTHING IS COPIED YET"); after: true.
+- **`z5.pointShown`** was false on a fresh page: BASS's LEVEL lane on the timeline is hidden there (`aview`), so its point is not drawn
+  and the test chose it by setting `selPt` (its `ok` did not ask `pointShown`). The page is right (a hidden lane draws nothing to press).
+  Now the test shows the lane first, as the lanes' list does (`w_arrview`, no step of undo), hides it again after, and `ok` asks
+  `pointShown`. Before: `pointShown` false; after: true.
+
+## 479. One list of the engine's files: `core/engine.list` (refactor phase 0.1, Builder E)
+
+docs/REFACTOR-SPEC.md 0.1. The engine's 31 files were listed twice: `ENGINE_SRC` in the `Makefile` (the desk's test programs) and `src` in
+`web/build.mjs` (`fd.wasm`). A file added to one and not the other built one engine on the desk and another in the page.
+
+- **`core/engine.list`** (new): the 31 paths of `ENGINE_SRC`, one a line, in its order.
+- **`Makefile`:** `ENGINE_SRC := $(shell cat core/engine.list)`. Every target that named `$(ENGINE_SRC)` builds from the same files as before.
+- **`web/build.mjs`:** `src` is read from `core/engine.list` (each line trimmed, empty lines left out) instead of its own list.
+- **The one difference:** the two lists had `core/elasti_eng.c` and `core/elasti_fx.c` in opposite orders. The file takes the `Makefile`'s
+  order (the spec's "today's order"), so `fd.wasm` now links `elasti_eng.c` before `elasti_fx.c`. Only the order of two files in the link
+  changes; no source changes.
+
+Checked: `make web` builds; `make web-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded";
+the page's self-tests with `?fresh&vol=0&selftest` (below). No behaviour changed, so there is no test that fails before and passes after.
+Self-tests (one page, `?fresh&vol=0&selftest`, after a first click had started the engine): every numbered test (`edit304` to `x1`, 51 of
+them) and `strips()` passed. `eq8`, a device check to be run by hand after `ins(["EQ 8"])` with the rack showing it, found no EQ 8 on
+screen in this run and is not counted.
+
+## 480. The clip operations written down and pinned: docs/CLIP-OPS-INVENTORY.md and `make clip-test` (refactor phase 0.4, Builder E)
+
+docs/REFACTOR-SPEC.md 0.4. No engine code changed.
+
+- **`docs/CLIP-OPS-INVENTORY.md`** (new): for `CLIP_MOVE`, `CLIP_COPY`, `CLIP_HOLD` with `CLIP_PUT`, a clip's delete (`CLIP_OP` 0) and
+  `SCENE_OP`: what each writes (the clip's fields, the slots, the timeline's items, the players and waiting launches in `Q`, `RN[]`,
+  `clip_sel`, the journal `U[]`, the dirty marks), each refusal with its words and its condition in the order they are tested, what undo
+  and redo give back; the journal's limit; and every other place in `core/` that writes a clip's shape, its locks, a whole clip, a chosen
+  clip or the new-clip recording, from the greps the spec names.
+- **`tools/cliptest.c`, `make clip-test`** (new, in `make check` after `cmd-test`): 71 checks on the unchanged engine. Move, copy and paste
+  each within a track, across tracks, onto a full slot, onto (and from) a slot `REC_CLIP` records into, an audio clip across tracks and a
+  note clip onto an audio track (refused), a synth's clip with two sound locks onto a kit (2 dropped) and onto another synth (none). Each
+  taken case is followed by undo and then redo, the project's text compared with its text before and after: all exact. Each refusal leaves
+  the text and the journal's depth as they were. The move's chosen clip, player and timeline item, within a track and across, through undo
+  and redo; delete; insert, delete, copy and paste of a scene; the journal's limit of 12 with a joined move at its edge (two cases, and a
+  move with an item: three joined steps leaving together).
+- **Questions for the design session** (the inventory's "Questions", each pinned by a check named with its number; none changed):
+  1. a move refuses the clip the transport's Record writes into (`q_rec_slot`); a copy and a paste do not (`q_rec_clip`);
+  2. the move's, copy's and paste's refusals on a recorded slot are not REC_BUSY: phase 1's code 2 would not reach them;
+  3. a move to another track and a delete leave the track's chosen clip on the emptied, unused slot;
+  4. a delete of the clip that plays leaves its player on the emptied slot (a move to another track stops it);
+  5. a scene put in or taken out does not move an own clip's `src` (LINK IT TO ITS CLIP AGAIN's target);
+  6. a move to another track leaves the timeline's items and own clips of the clip on the emptied slot;
+  7. three refusals are longer than a reply's 63 characters and arrive cut mid-word;
+  8. a copied scene outlives its project (`g_rowcb` is not cleared by a new or opened project; a held clip is).
+
+Checked: `make clip-test` all passed; `make check` exited 0 (its first run stopped on `seq-test`'s timing line, a block of 3,147 µs
+on a busy machine, not a check of this change; run again, no FAIL line); `make golden` "the sound is as recorded". Self-tests: not run again, as nothing
+the page loads changed (479's run stands).
+
+## 481. No release is packaged that fails its checks (refactor phase 0.2, Builder M)
+
+`.github/workflows/release.yml`, job `build`: a new step "The checks (make check)" after "The page (make web)" and before "The Move's
+programs and the module (make package)". It takes the same Emscripten (`emsdk_env.sh`), since `web-test` and `host-test` need the page's
+engine, and runs `make check`. A failure is said as a warning and `make check` runs once more; a second failure fails the step, and so
+the job: no module is built or published (the `release` job `needs: build`).
+
+Checked by reading, as the spec allows: no tag was pushed and `act` is not on this computer. The steps run in the order they are written,
+each in a fresh shell, so the step runs after the page is built (its `fd.wasm` is what `web-test` loads) and before `make package`. The
+shell is `bash -e` (GitHub's default): `a || { b; c; }` does not stop at `a`'s failure, and the block's status is `c`'s, the second run.
+
+Not known yet: whether every one of `make check`'s tests passes on `ubuntu-latest`. They have run on this computer (macOS) until now.
+The first run of the workflow (a push that changes `release.yml` builds without publishing) will show it.
+
+## 482. The lock meter: how long the control thread holds the lock the sound is made under (refactor phase 0.3, Builder M)
+
+Built to REFACTOR-SPEC 0.3 as the design session settled it on 16 December 2026: four kinds, `other` included; a file of
+its own, `/dev/shm/fd-lock`; `"lockmax"` in SAVE REPORT as numbers; late blocks counted as they come.
+
+- **`core/app.c`.** Each hold of `g_mu` by the control thread is timed with `CLOCK_MONOTONIC`, from just after it is taken to just
+  before it is given back. The kinds:
+  - `step`: `fd_ui_step`'s main hold;
+  - `draw`: `fd_frame`'s two holds, before and after the pictures are worked out;
+  - `fm1`: `fd_fm1`'s hold;
+  - `other`: every other taking by the control thread. These are `app_lock`'s and `cmd_lock`'s: toasts, a recording's or a grab's
+    apply, the save copy, a project switch, SAVE REPORT's copy, the library's, `load_slot`'s, `dsp.c`'s and `multi.c`'s own.
+  
+  Those takings now go through `app_lock` and `app_unlock`. They time a hold only on the thread `fd_init` ran on, and only when
+  no hold is being timed already: a taking again inside a timed hold (the mutex is recursive) is part of that hold. A hold given
+  back in the middle is two holds: `fd_ctl_cmd`'s heavy path, `cmd_lock`'s wait for a page's pictures, and `fd_frame`'s pictures.
+  The audio thread's takings (`fd_audio`, `fd_midi_out_take`) and `fd_midi_page_take` stay plain `pthread_mutex_lock`: nothing is
+  timed or written there.
+- **What is kept, all by the control thread:**
+  - the longest hold of each kind in the current second;
+  - the last whole second's, taken at the first `fd_ui_step` of a new second by the `now_ms` it is given;
+  - the longest since launch;
+  - the late blocks in the last whole second: the difference of the host's total, which it hands over before each step
+    (`fd_lock_late`).
+- **`plat/move/plat_move.c`.** The audio thread adds each late block to `g_late` as it comes (single writer), not every 10 s. The
+  10 s log line is as it was, and fd-state's `late=` is now current. With the test hook on, `/dev/shm/fd-lock` is written whenever
+  fd-state is (four times a second), through a `.tmp` and a rename:
+  `lock step=<µs> draw=<µs> fm1=<µs> other=<µs> late=<n>` for the last whole second, then
+  `lockmax step=<µs> draw=<µs> fm1=<µs> other=<µs>` since launch. fd-state is unchanged.
+- **The log.** The same two lines once a minute, from the control thread outside the lock, only when either changed since they
+  were last written.
+- **SAVE REPORT.** `"lockmax": {"step": <µs>, "draw": <µs>, "fm1": <µs>, "other": <µs>}`, right after `"host"`.
+- **`scripts/deploy.sh --leave`** also removes `/dev/shm/fd-lock`.
+- **For the checks:** `fd_test_draw_wait(us)` makes the next `fd_frame` hold the lock that much longer (0 otherwise; nothing calls
+  it but `tools/locktest.c`).
+
+fd-host (`tools/host.c`) has its own `app_lock` and does not link `core/app.c`, so it has no meter and nothing changes there.
+fd-sim and the page build as before.
+
+Tests: `tools/locktest.c` (`make lock-test`), last:
+- a screen drawn with the lock held 8 ms longer shows as `draw=` that second and in `lockmax`;
+- the next second, drawn as usual, shows a small `draw=`;
+- `step=` and `other=` are there and `late=0`;
+- the log has nothing before a minute, the two lines at a minute, and two more a minute later only if a value changed.
+
+Measured on this Mac (M-series, the sim's build):
+- `lock-test`, after its other checks: `lockmax step=62 draw=8026 fm1=0 other=2790` (in `make check`: `step=433 draw=8054 fm1=0 other=2096`). That is the 8 ms draw made for the test,
+  and `other` from the project copies of its earlier cases.
+- `fd-sim` playing `tests/report8.txt` (`make report-test`), from its SAVE REPORT: `{"step": 48, "draw": 133, "fm1": 0,
+  "other": 732}`.
+
+The Move's are several times longer; they are what the run below is for.
+
+**The run on the Move: to do after the merge**, once the owner has merged this branch and installed it:
+1. Check what runs on the Move, back up, and use PROJECT_2. Then `scripts/deploy.sh --test 0`.
+2. Play `tests/smoke.txt` through `scripts/unit.sh`, then 60 seconds idle, then 60 seconds of knob turns on a device page,
+   then the same with the FM-1 linked. The owner turns the FM-1 on: ask, and wait.
+3. Read `/dev/shm/fd-lock` in each phase and write the numbers here.
+4. `scripts/deploy.sh --leave`, and check the log shows no "test hook: on".
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 % (a first run during another builder's
+`make check` had 16 in `v1`; run again, none. The bench does not link `core/app.c`).
+
+## 483. A page's list of the Move's projects is read from the disk with the lock not held (refactor phase 0.5, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, fix it"); REFACTOR-SPEC 0.5. A behaviour fix: the audio thread no longer waits for
+a disk read.
+
+- **Before.** `fd_proj_page(0, ...)` (`core/app.c`) is the server thread's answer to a page asking for the Move's projects
+  (`plat/net/serve.c` message 139). It held `g_mu` while `st_project_list` read the projects folder: `opendir`, then a `readdir`
+  and a `stat` for each project. All that time the audio thread could not take the lock for its next block.
+- **After.** Under the lock, only what the control thread changes is copied:
+  - the open project's name (`st_project_name()`, `store.c`'s `g_open`);
+  - `g_pj`'s `seq`, `ok`, `what` and `msg`;
+  - `C.proj_ask`.
+
+  The first half of the JSON is written from them there, as before. The lock is then given back, and the folder is read by
+  the new `st_project_list_of(names, max, open_name)`, given the name copied. `st_project_list` is now that with `g_open`, for
+  its other caller (`core/ctl.c`, on the control thread), unchanged. The only other thing the list reads is the data folder
+  (`g_dir`), which is set once at the start. The open name in `"open"` and the one the list adds when its folder has no file are
+  the same copy, so the two cannot disagree.
+- **`names`** is now `fd_proj_page`'s own (10 KB on the server thread's stack), not static: it is filled with the lock not held.
+- **The JSON.** It is built by the same code in the same order. For the same folder and state it is the same byte for byte:
+  `lock-test`'s case printed it (`FD_LOCKTEST_PROJ=1`) before and after the change, and the two are identical,
+  `{"open":"default","seq":0,"ok":0,"what":0,"busy":0,"msg":"","list":["alpha","Beta_2","default","Gamma-1"]}`.
+
+Test: `tools/locktest.c`, "a page's list of the Move's projects is read from the disk with the lock not held (483)". The test
+defines its own `opendir`. While the check runs, each folder opened asks another thread to take `g_mu` (`fd_describe`) and
+waits up to 300 ms for it; the folder is then opened with `fdopendir`. The case puts three projects beside the open one, a folder
+with no `project.json` and one with a name no project may have. It asks `fd_proj_page(0)` and wants:
+- the folder read with the lock free and never with it held;
+- the list `alpha, Beta_2, default, Gamma-1`.
+
+Before: FAIL, "the folder read 0 time(s) with the lock free, 1 with it held". After: ok, "1 with the lock free, 0 with it held".
+
+Not changed, for the design session to weigh: the Move's own Projects screen lists the folder on the control thread with the
+lock held. `core/ctl.c` calls `st_project_list(C.browse, ...)` from inside `fd_ui_step`'s hold. Spec 0.5 names only the page's
+list; this one is the same disk read under the same lock.
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %.
+
+## 484. The Move's own Projects list is read from the disk with the lock not held, with each project's colour (refactor phase 0.6, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, approve all"); REFACTOR-SPEC 0.6, with the colour-file read added by the design
+session the same day. The same fix as 483, for the Move's own screen. A behaviour fix: the audio thread no longer waits on
+the disk when the list is opened or its wheel turned.
+
+- **Before.**
+  - Menu, LOAD (`core/ctl.c` `ov_press`, then `ov_open(OV_PROJ)`) called `st_project_list` inside `fd_ui_step`'s hold, so the
+    folder was read with `g_mu` held: `opendir`, then a `readdir` and a `stat` for each project.
+  - Each turn of the wheel in the list (`ov_say`) called `st_project_colour`, which opens and reads the project's
+    `project.json`, also under the hold.
+- **After.**
+  - `ov_open(OV_PROJ)` asks `app_proj_list(C.browse, C.proj_col, NBROWSE - 2)` (`core/app.c`). It copies the open project's
+    name, then gives the lock back as `fd_ctl_cmd`'s heavy path does: the lock meter's hold ends; `fd_cross_hold(1)`, so no
+    page's command is applied meanwhile; the mutex is given back. It then reads the folder (`st_project_list_of`, from 483)
+    and each row's colour from its file (`st_project_colour_file`, new: the file only, no state of the control thread).
+  - It takes the lock again and hands both over. The rest of `ov_open`, `ov_press` and of the same step (the events after it
+    in the ring, `c_tick`) runs after that, in the same order as before.
+  - The colours are kept with their rows in `C.proj_col[]`. The wheel (`ov_say`) asks `st_project_colour_kept(name, kept)`:
+    0 where `st_project_colour` gave 0, the project's own `P.col` for the open one as before, and otherwise the kept colour
+    in place of the file. `st_project_colour` is now `st_project_colour_kept(name, st_project_colour_file(name))`, so it
+    gives the same as before.
+  - The screen's rows (`c_ov_item`), the cursors, the words said and the pads' colour (`leds.c`, from `C.ov_col`) read the
+    same values as before.
+- **One difference, by design.** A project other than the open one whose file's colour changes while the list is open shows
+  the colour its file had when the list was opened. Before, it showed the new one at the next turn of the wheel. Nothing on
+  the Move writes another project's file while this list is open; a page can, only by opening that project, which changes
+  the open one.
+- **Cost.** All the rows' files are read once when the list opens (at most 398), not one per turn of the wheel. Those reads
+  happen with the lock not held.
+
+Test: `tools/locktest.c`, "the Move's Projects list is read from the disk with the lock not held, its rows and colours as
+before (484)". It uses 483's projects, now with colours in their files: alpha 3, Gamma-1 5, Beta_2 none. The open project's own
+colour is set to 7. The test opens the project menu on LOAD and presses, then turns the wheel: Gamma-1, back to the open one,
+then alpha. The test's `opendir` and its `fopen` of a project's `project.json` each ask another thread to take `g_mu`. It wants:
+- the list open, `alpha,Beta_2,default,Gamma-1`, on row 2 (the open one);
+- colours 5, 7 and 3;
+- every read with the lock free.
+
+Before: FAIL, "0 time(s) with the lock free, 4 with it held (3 colour files)", the rows and the colours already as wanted.
+After: ok, "5 time(s) with the lock free, 0 with it held (4 colour files)". Run three times: ok each time. (On the code
+before the fix, one run also failed one other case: the lock was then held over a second by this case's own waits.)
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %. A first `make check` on a busy machine
+(load average near 6) failed one older timing case of `lock-test`, "pictures, a page's commands and the Move's own changes of
+the same device, all at once": one block of 191 ms. Run alternately eight times each, the build before phase 0 (`43157ba`) and
+this one both passed every time, with the same longest blocks (0.4 to 3.1 ms and 0.4 to 1.9 ms). Run again: EXIT 0.
+
+## 485. `multi-test` passes on Linux: an absolute folder, and the sound found in the capitals the disk has (refactor phase 0.2's first run)
+
+The first release build with `make check` (481), run by GitHub on Ubuntu from `f79c1b0`, failed `multi-test` twice:
+"and plays as it did", 0 Hz. The test's SFZ names `A440.WAV`; the file it writes is `a440.wav`. MULTI finds it in any
+capitals (`find_ci`), but OPEN AS ZONES takes the file found only when its path is absolute (`mu_region`), as it always is
+on the Move. The Makefile ran the test in a relative folder, so the zone kept the name as written: a Mac, which does not
+tell capitals apart, opened it; Linux did not. The check before it also expected the unfound name (`Samples/A440.WAV`).
+
+- `Makefile`: `multi-test` runs in `$(CURDIR)/build/multitest-N`, an absolute folder, as the Move's data folder is.
+- `tools/multitest.c`: "a MULTI is opened as ZONES" looks for the sound's name in any capitals (`strcasestr`).
+
+The engine is not changed: on the Move the zone already plays the file found.
+
+Tests: in the Move's build image (Debian, gcc 12), on the container's own disk, which tells capitals apart. Before:
+relative folder FAIL ("and plays as it did", 0 Hz, as on GitHub); absolute folder alone, the ZONES check FAIL (its path
+`.../Samples/a440.wav`). After: both ok, `all passed`; on the Mac too. Every other C check after `multi-test` in
+`make check` was run there as well: all pass but those that need node, python3, pgrep or the git history (the image has
+none of them; GitHub's has), and `basicstest` and `newfxtest`, which do not compile there because gcc 12 itself crashes
+(an internal compiler error in its vectoriser, `basicstest.c:82`); GitHub's Ubuntu has a later gcc.
+
+## 486. `voice-test` passes on Linux: the speech program looked for by its name, not by any command line that holds it (refactor phase 0.2's second run)
+
+GitHub's second release build (run by hand on `e81733e`) passed `multi-test` (485) and failed `voice-test` twice:
+"stopping ends the speech program ... after stopping: the program is STILL THERE". The program was gone: `voice_stop`
+(`plat/move/voice.c`) sends SIGTERM, waits and reaps it, and SIGKILLs it if it stays. The check asked
+`system("pgrep -f fd-faketts")`, and `-f` matches whole command lines: on Linux the `sh -c` that `system()` starts to
+run pgrep holds "fd-faketts" in its own, and so does the test's (`fd-voicetest build/tools/fd-faketts`). A Mac's sh runs
+pgrep in its place, so nothing matched there.
+
+- `tools/voicetest.c`: both places ask `pgrep -x fd-faketts`, the program's own name exactly. A speech program left
+  running is still found; a shell or the test is not.
+
+Tests: in the Move's build image with procps added, on the container's own disk. Before: FAIL, as on GitHub, and
+`sh -c "pgrep -fa fd-faketts"` with no such program running lists itself. After: ok ("the program has gone"),
+`all passed`; on the Mac too. Every check after `voice-test` in `make check` was run there as well: all pass, but
+`web` (no Emscripten in the image), `fm1-test` (no zlib; with zlib1g-dev added it passes) and `fm1-relay-test` (the
+image's Node 18 does not load the page's `.js` modules; GitHub's Node runs `web-test`, which does).
+
+## 487. `sounds-test` passes on Node 24: every reply from the host read whole as it comes (refactor phase 0.2's third run)
+
+GitHub's third release build (on `8a564a7`) passed `voice-test` (486) and stopped twice in `sounds-test`, right after "a
+project that points at a file elsewhere": not a check failing but Node itself, `AssertionError: assert(!this.paused)` in
+its own fetch (`undici`, `Parser.finish` from `onHttpSocketEnd`), Node v24.22.3. The host ends every reply by closing its
+connection (`plat/net/net.c`: `Content-Length` and `Connection: close`, as it should). The test asks for some replies
+only for their status or a header and never reads them (`/sound/0/2`, `/sound/0/0`, the four refused ones, the
+`Origin` checks, the `/engine` wait); Node 24's fetch asserts when the connection closes under such a reply. The Mac's
+Node 26 does not.
+
+- `web/sounds-test.mjs` and `web/host-test.mjs`: `fetch` is wrapped once at the top: each reply is read whole as it
+  arrives and given back as the same status, headers and body. Every check is as it was.
+
+Tests: on the Mac, `sounds-test` all passed; `host-test` all passed twice running (a first run at a load average near 7
+failed three of its timing checks, 85 ms on the server's jobs before one block, and passed when run again, as the
+hand-over notes of those checks say). Not reproduced on Node 24 here: GitHub's next run is the check.
+
+## 488. Every refusal carries a code beside its words; the project carries an epoch (refactor phase 1, Builder E, the engine's part)
+
+A program told one refusal from another by comparing its words: `fd_cmd_rec_busy` (`core/cmd.c`) matched REC_BUSY's
+sentence, and the page matches REC_BUSY's and the kit's. A project opened at the Move reached the page as an undo does
+(449). Phase 1 of the refactor (docs/REFACTOR-SPEC.md, "Every command gets an answer") gives each a number.
+
+- `core/cmd.h`: the codes, beside the words: `FD_OK` 0, `FD_E_REFUSED` 1, `FD_E_REC_BUSY` 2, `FD_E_KIT_STAYS` 3,
+  `FD_E_NO_ENGINE` 4 (made by the page), `FD_E_NOT_ANSWERING` 5 (made by the server). `fd_reply` becomes
+  `seq u32, rev u32, result i32, code i32, err[64]`: 88 bytes, little-endian.
+- `core/cmd.c`: `refuse(r, words)` sets code 1; a new `refuse_code(r, code, words)` sets the others. Code 2 on REC_BUSY's
+  four sites (`apply`'s `rec_busy` and the three of PARAM_SET) and on the recorded-slot refusals of `CLIP_COPY`,
+  `CLIP_PUT` and `CLIP_MOVE`, each keeping its own words. Code 3 on UNDO's "The kit stays on". No refusal's words
+  change. `fd_cmd_rec_busy` reads the code, not the words: it now also answers yes for the three recorded-slot
+  refusals (inventory question 2).
+- `core/ctl.c`: `refused()` tells REC_BUSY by `R.code`. The three recorded-slot refusals are therefore said once in an
+  event and held back after, as REC_BUSY's are (465, 470).
+- The epoch: `fd_epoch()`, 1 at launch, one more each time PROJECT_NEW, PROJECT_DEMO or PROJECT_LOAD replaces the
+  project (a project file sent by a page, message 5, is a PROJECT_LOAD). Undo does not change it.
+- `plat/web/web.c`: `w_reply()`'s layout said in a comment: `seq` at +0, `rev` at +4, `result` at +8, `code` at +12,
+  the words at +16 (NUL-ended). New `w_epoch()`.
+- `tools/cliptest.c`: Q2's pinned check follows its answer: move's refusal on a recorded slot answers code 2, keeps
+  words of its own, and `fd_cmd_rec_busy` now says yes to it.
+
+The page's worklet (Builder P's part) still reads the words at +12: until it reads +16, `web-test`'s refusal checks see
+the code's byte, not the words.
+
+Tests: `make web` builds `fd.wasm` with `w_epoch`. `make check`: every C check passes, `clip-test` with Q2's new check;
+`web-test` fails only where it reads a refusal's words through the worklet (15 checks, each `"\u0001"`), as said above.
+
+## 489. The server answers every command, by its seq: message 142; the epoch in the hello and in 130; protocol 4 (refactor phase 1, Builder E)
+
+A page connected to the Move or `fd-host` heard only of refusals (133, words alone), and could not tell which of its
+commands each was about. Now every command it sends (message 1) has exactly one answer.
+
+- `plat/net/serve.c`: `PROTO` is 4. New message **142 ANSWER**, to the client that sent the command, done or refused:
+  `seq u32` (the command's own, bytes 4 to 7 of its record), `code u16` (core/cmd.h `FD_OK`, `FD_E_*`),
+  `result i32`, `rev u32` (the revision after it), then the words to the end of the message (UTF-8, empty when done).
+  Little-endian; the words start at byte 14 of the body. `reap()` sends it for every command that comes back.
+- The two refusals the server makes itself (`refuse_cl`: no room to queue the command, or the audio thread would not
+  take it) are 142 answers with code 5 (`FD_E_NOT_ANSWERING`), the command's seq and the same words.
+- Message 133 is sent by nothing; its number is not used again. The server's third local refusal, message 4's (the
+  project asked for as a file) when the copy cannot be read, "The engine is not answering. The project could not be
+  read", is a 142 with seq 0 and code 5: seq 0 answers no command, since a page gives none the id 0 (the design
+  session's answer, 17 December 2026; first committed as a 133, put right before step 4). Message 5 (a project file
+  from a page) keeps its 135 and sends no 142.
+- The epoch (488) crosses with the copy (`core/cross.h` `fd_job.epoch`, filled by `sync_begin`). The hello carries
+  `"epoch":N`; message 130 is the revision (u32), the epoch (u32), then the file's text from byte 8 of the body.
+- `core/cmd.c`: a command not done always answers a code other than 0: one that left `apply` without a refusal's code
+  is given code 1 (none is known to; this keeps "not done" from ever reading as done).
+
+The page's `remote.js` (Builder P's part) still reads 130's text from byte 4 and listens for 133: until it reads byte 8
+and 142, `host-test` and `sounds-test` stop at their first snapshot.
+
+Tests: `make -k check`: every C check passes; `web-test` as in 488; `host-test` and `sounds-test` stop at the first
+snapshot, as said above. With `remote.js` patched by hand to read 130 at byte 8 and 142 in place of 133, both all
+passed (the patch not kept: the page's own change is Builder P's). `make golden` matches.
+
+## 490. The three refusals that arrived cut have the owner's words, which fit a reply whole (refactor phase 1, Builder E; inventory question 7)
+
+A reply's words hold 63 characters (`fd_reply.err`). Three of the clip operations' refusals were longer and arrived cut
+mid-word, on the page and in the Move's speech (docs/CLIP-OPS-INVENTORY.md, question 7). The owner approved new words
+on 17 December 2026 (docs/REFACTOR-SPEC.md, "Words"):
+
+- `CLIP_MOVE`, a recorded slot (code 2, 488): "That slot is being recorded into. Nothing moves to or from it" (61).
+- `CLIP_MOVE`, between a track and a return or the master: "Clips move between tracks, or between returns and master" (56).
+- `CLIP_COPY` and `CLIP_PUT`, the same: "Clips paste between tracks, or between returns and master" (57).
+
+No other refusal's words change. Nothing in `core/`, `plat/` or `web/` matched the old words; the Move speaks these as it
+speaks any refusal.
+
+- `tools/cliptest.c`: the refusal checks that named the old words name the new; Q7's pinned checks now say each of the
+  three fits a reply whole and that the move's words arrive whole. Nothing else in it changes.
+- `docs/CLIP-OPS-INVENTORY.md`: the three rows of its tables carry the new words.
+
+Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tests wait for Builder P's reader);
+`make golden` matches.
+
+## 491. Tests: each code-2 and code-3 site answers its code; a page sees the epoch rise when another opens a project (refactor phase 1, Builder E)
+
+- `tools/cmdtest.c`: on a kit track whose slot 13 a REC_CLIP waits to record into, eight commands, each refused at its
+  own site: NOTE_TOGGLE (`apply`'s REC_BUSY), a lock on a pad's routing by its id, a lock on a pad's sound, the clip's
+  SPEED (PARAM_SET's three), CLIP_COPY, CLIP_PUT and CLIP_MOVE onto it, and UNDO of a kit tried with something else
+  newest. The first seven answer code 2, the last code 3, each with its own words, and `fd_cmd_rec_busy` says yes to the
+  seven only. A further check: any other refusal answers code 1 ("No such track"), and a command done code 0. Each of
+  REC_BUSY's four sites was given code 1 in turn by hand: the check failed each time.
+- `web/host-test.mjs` (taken by Builder E for this, the design session told): two pages on raw WebSockets. The hello says
+  `proto` 4 and an epoch; the first 130 carries the same. One page sends PROJECT_NEW (seq 4242); the other is sent the
+  whole project with a higher epoch, its text from byte 8; the one that asked is answered by 142, seq 4242, code 0, no
+  words; the other is sent no answer. `client()` also counts an `{answer}` refused as a refusal, beside `{refused}`,
+  so its refusal check holds before and after the page's reader changes.
+
+Tests: `cmd-test` all passed. `host-test` all passed (the epoch case: epoch 4 then 5) with `remote.js` patched by hand
+as in 489, the patch not kept. `make check` otherwise as in 489; `make golden` matches.
+
+## 492. The audio thread and the WebSocket answer every command the page posts, by its id (refactor phase 1, Builder P)
+
+docs/REFACTOR-SPEC.md, phase 1, "The answer" and "Builder P (page)". The page could not pair a refusal with the command that caused
+it: the audio thread posted `{refused, cmd}` (a name), the WebSocket's 133 only words. Now both give back one answer per command.
+
+- **`web/js/worklet.js`:** the message's `id` goes into the record's `seq` (bytes 4 to 7) in place of the thread's own counter. After
+  every `w_cmd` it posts `{answer: {id, ok, code, result, rev, words}}`, read from `w_reply` (plat/web/web.c, 488: seq +0, rev +4, result
+  +8, code +12, the words +16). `{refused}` is no longer posted. A blob with no room is answered refused, code 1, no words (it said
+  nothing before either). The one command the thread runs itself, `PROJECT_LOAD` for `{load}`, posts no answer: `{loaded}` answers it, as
+  message 5's 135 does (the design session). Each `{snapshot}` carries `epoch: w_epoch()` and `rev: w_rev()` (494).
+- **`web/js/remote.js`:** the page's `id` goes out as the record's `seq` (`this.seq` is gone); a message with no id goes out with seq 0.
+  Message 142 (489: seq u32, code u16, result i32, rev u32, then the words from byte 14) becomes the same `{answer}`; the handler for 133
+  is gone. An answer with id 0 is passed on as id 0 (the host's own refusal, which answers no command). A command while the link is down
+  is answered at once, code 4, "The engine is not connected. Nothing was changed" (the words of before). Commands sent and not yet
+  answered when the socket closes are each answered so (code 4): with no clock on the page, nothing waits for ever (the design session's
+  gap 3).
+- **`web/js/cmds.js` `sender()`** (the checks' sender, `web/test.mjs`): the reply read as 88 bytes, the words at +16; it also gives `code`
+  and `seq`.
+- **The clients of `remote.js` that read `{refused}`:** `web/sounds-test.mjs`, `web/move-check.mjs`, `web/move-lofi.mjs`,
+  `web/move-soak.mjs` take a refused `{answer}`'s words instead; every check reads as it did. `web/host-test.mjs` is Builder E's (491):
+  its `client()` counts a refused `{answer}` already, and it is kept as they wrote it.
+
+Combined with 493: the audio thread's `{answer}` and the page's handler of it cannot land apart (the page would hear no refusal at all
+in between). One commit carries 492 to 495; the tests are 495's.
+
+## 493. The page waits for each command's answer, by its id; no clock decides whether a command landed (refactor phase 1, Builder P)
+
+- **`send1` and `sendBack`** give each command an id, a counter from 1 that wraps at 2^32 and is never 0, and keep
+  `pending.set(id, {name, k, f})` until its answer comes.
+- **`answered()`**, the answer handler: an answer whose id is 0, or matches no pending command, is no command's answer (the host's
+  "The engine is not answering. The project could not be read"): refused, its words are said as any refusal's, and nothing waiting is
+  touched. Otherwise the entry is taken from `pending`; refused, the words are said as before (upper case, a full stop), and REC_BUSY is
+  known by code 2 and "the kit stays on" by code 3 (the two regular expressions on the engine's words are gone).
+- **`landSay(id, ...)` / `landWatch`:** a paste's or a move's entry is keyed by its command's id. It is said when its answer is done
+  and `model.rev` has reached the answer's `rev`, its lock count worked out from the model as before. A refused answer takes away its
+  own entry and no other (445). The 1,050 ms timer, the clip-comparing `landClip` and the "not landed in its second" branch are gone.
+- **The kit's take-off** (`kitBack`) keeps its command's id; only that command's answer decides it: done, it ends once the copy reaches
+  the answer's revision (taken off when `kitGone`, as before); refused with code 3, the kit stays on, as before; refused otherwise (4,
+  5, ...), its words are said and the wait ends. kitWatch's 3-second "THE ENGINE IS NOT ANSWERING" and its `setTimeout(3050)` are gone
+  (the design session's gap 9).
+- **The bake** (`baked`, `bakeWatch`) likewise: its 3-second wait is gone; done and the copy at its revision, it is checked as before;
+  refused, its words are said and the wait dropped (the design session, on the other timers). `layFor`, `pendingKit` and `pendingFit`
+  keep their clocks: they wait for what the engine reports after a command, not for whether it landed (phase 2).
+- **The words:** no new words. A command while the link is down is answered with today's words, said as today.
+
+What changes for a player: a paste's or a move's words come as soon as the engine has answered and the page shows the result, not after
+about a second; a refused paste no longer silences another paste's words.
+
+## 494. A project replaced at the Move clears what the page waited on; a page older than its engine says so and sends nothing (refactor phase 1, Builder P)
+
+- **Epoch.** `remote.js` reads the epoch from the hello (`"epoch":N`) and from 130 (the revision at +0, the epoch at +4, the file's
+  text from +8; 489), and passes on both the epoch and the revision with each `{snapshot}`; the audio thread puts `w_epoch()` and
+  `w_rev()` on its own. `main.js` sets `model.rev` from a snapshot's revision (a snapshot's text has none, so `landWatch` could not see
+  a copy reach an answer's revision before the next delta: the design session's gap 8). A snapshot whose epoch differs from the last
+  one seen runs `projectGone`; one with the same epoch is handled as before (449).
+- **`projectGone`** (the design session's gap 7) forgets the pending commands, the waiting words (`landWaits`), the recording notices
+  (`recNews`), the kit's take-off and the kit heard (silently: the take-off's waiter is told "not off"), and a drag in progress (`drag`,
+  `loopDrag`, dropped, its end not sent), and calls `gest.begin()`, so the next edit is a step of undo of its own. Notes held on keys
+  are left alone.
+- **PROTO 4.** `remote.js` speaks protocol 4 (`PROTO`). A hello of another protocol: nothing more is sent to that host (no command,
+  focus, pictures or listening), the page is told `{link: "old"}` (never "up"), and `main.js` says, in place of CONNECTED, the words the
+  owner approved on 16 December 2026: "THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE." Every command, also one asked
+  before the hello, is answered with code 4 and the same words in sentence case; those answers are not said again.
+
+What changes for a player: a project opened or made new at the Move clears what the page was waiting on, as one opened in the page
+already did; a page left open across an update asks to be reloaded.
+
+## 495. The tests of phase 1's page: every command answered by its id, 445 and 449 (refactor phase 1, Builder P)
+
+- **`web/test.mjs`** (`make web-test`), new: the audio thread's own code (`js/worklet.js`, its `AudioWorkletProcessor` stood in for)
+  answers five commands once each, the answer's id the page's, equal to the `seq` the engine gives back in `w_reply`, up to 2^32 - 1;
+  done with code 0, a refusal with code 1 and its words, REC_BUSY (a note onto the clip `REC_CLIP` records into) with code 2; a snapshot
+  carries the epoch and its revision. `js/remote.js` over a socket stood in for: the page's ids go out as seq; 142 is read at its
+  offsets, 130 as revision, epoch, text, the hello's epoch passed on; a command sent and not answered is answered with code 4 when the
+  link closes, one already answered is not; a command while the link is down is answered at once; a host of another protocol is sent
+  nothing at all, the page is told `link: "old"`, and every command (one asked before the hello too) is answered with code 4 and the
+  approved words. All fail on `eae3c0b` (no answers, no epoch, no protocol check); all pass.
+- **`web/host-test.mjs`** is Builder E's (491, the epoch's case on raw WebSockets); with this reader it passes as written.
+- **Self-tests** (`?fresh&vol=0&selftest`): the tests that stood in for `{refused}` stand in for `{answer}` instead, by the command's id
+  (`fakeNo`): `land431` (b), `land445` (a) and (c), `z3`, `p345` P4 and P5 a. `land445` (b), the held paste, now checks that nothing is
+  said while it has no answer (1.3 s) and that it is said, with its count, once its answer comes. `land445` also checks 449 at the Move:
+  a snapshot of another epoch forgets the waiting words and the recording notices, one of the same epoch does not. `kit425` (b) and
+  `p345` P5 b check that no clock ends the kit's take-off (nothing after 3.5 s) and that its answer, "not answering" (code 5), does.
+  New **`answer1`**: a paste across tracks, said with its count, its id gone from `pending`; then two pastes onto the kit sent together,
+  the first refused by a faked answer that comes after the second was sent: the second's words are said with its count, the first's
+  refusal is said, neither id is left waiting.
+
+Checked (492 to 495, on Builder E's 488 to 491 merged: `1da1461`, `78ff4d6`, `2c664f2`, `c2d456d`, `3a46823`): `make web`; `make check` exited 0
+(no FAIL line); `make golden` "the sound is as recorded"; `make web-test` all passed (287); `make host-test` all passed.
+Self-tests in one page (`?fresh&vol=0&selftest`, the browser pane's 1024 by 768): the 51 numbered tests (`edit304` to `x1`, `answer1`
+among them): 47 passed, among them `answer1`, `land445`, `land431`, `land427`, `z3`, `kit425` and `p345`. `loop4`, `edge368` and
+`keys423` failed in the same way on `eae3c0b` (the same page, the same size, tried for comparison): a three-page loop is not all in
+sight at 1024 wide (`marks`); `loop4` passes at 1600 wide. `keys423` (here its `recRefused`) failed on `eae3c0b` too. `kitname` failed in both full runs (its
+take-off, `offTaken`) and passed when run alone and three times running after `p345` to `x3`, the take-off cleared each time; it is
+left as a timing check to watch. `strips()` passed run by itself.
+
+## 496. The Move tells "held by a macro", "no room" and "nothing to capture" by code, not by words: codes 6, 7 and 8 (refactor phase 1, Builder E)
+
+The first reading of the combined branch found six places where the Move's `core/ctl.c` still told refusals apart by
+their words (`strncmp` on `R.err` or on the words `c_lib_done` is given), which "Done when" rules out. The spec's
+codes table gains three rows (17 December 2026); every word stays as it was.
+
+- `core/cmd.h`: `FD_E_HELD_BY_MACRO` 6, `FD_E_NO_ROOM` 7, `FD_E_NOTHING_CAPTURED` 8.
+- `core/cmd.c`: code 6 on PARAM_SET's two "A macro holds that value: turn the macro" (a track's macro, a strip's);
+  code 7 on every refusal with `NO_ROOM` ("More than the Move can play at once: take a device out first"), 14 sites:
+  TRACK_COPY (2), PRESET_LOAD (3), STRIP_FX (2), RETURN_SET, ENGINE, INSERT_SET, INSERT_ADD, DEVICE_POWER,
+  PAD_SOURCE and TRACK_TYPE; code 8 on CAPTURE's "Nothing was played to capture".
+- `core/ctl.c`: `refused_say`'s three tests (the macro that holds the value named, "TOO MUCH", "HELD BY / A MACRO"),
+  the two knob turns that say a macro's hold, and CAPTURE's "NOTHING / PLAYED YET" read `R.code`. `c_lib_done` is
+  given the code as a fourth argument and shows "TOO MUCH" by code 7.
+- `core/app.c`: `lib_step` passes the refused PRESET_LOAD's or KIT_LOAD's code, or 0 where nothing refused it (a file
+  not read or written, no room for another name). What the Move shows and says is as it was: each test matched
+  exactly the refusals that now carry its code (no other refusal's words begin "More than" or "Nothing was played").
+  One more refusal began "A macro": `m_map_why`'s "A macro reaches the instrument, ..." (a MAP refused), which the Move
+  showed as "HELD BY / A MACRO". It answers code 6 too (the design session's answer, 17 December 2026), so the Move
+  shows it as it did: `core/model.c` keeps its words in `M_MAP_MAC_REACH`, and `cmd.c` gives code 6 when `m_map_why`
+  returns that pointer, without reading the words. **Open question for the owner:** should a MAP refused for a
+  macro's reach show "HELD BY / A MACRO", or "NOT DONE" and its words? Unchanged in phase 1.
+- `tools/cmdtest.c`: seventeen commands, each refused at its own site with its code and its words: the two macro holds,
+  thirteen of the fourteen NO_ROOM sites, CAPTURE with nothing played, and PAD_SOURCE refused with code 1 (its NO_ROOM
+  site needs an instrument from outside on a pad, which the test has none of). Each coded site was set back to code 1
+  by hand in turn: the check failed for every one it reaches, 16 of the 17.
+  A further check: a macro mapped onto the sequencer answers code 6 with its words; given code 1 by hand, it fails.
+
+Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
+matches.
+
+## 497. The recording rules in one place: a class for every command, and `rec_rule` (refactor phase 2.1, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.1. No behaviour change but the owner's answer 1 (17 December 2026).
+
+- `core/cmd.def`: every `FD_CMD` has a recording class after its `needs`. `cmd.h`'s and `cmd.c`'s macros take five
+  fields, so a command with none is no build. `RC_CLIP`: the sixteen of the old `rec_busy` list (`LANE_SET` but b 4,
+  `CAPTURE` but a 1). `RC_SHAPE`: `CLIP_SPAN`, `CLIP_LEN`. `RC_PARAM`: `PARAM_SET`. `RC_MOVE`, `RC_COPY`, `RC_PUT`:
+  `CLIP_MOVE`, `CLIP_COPY`, `CLIP_PUT`. `RC_ENDS`: every command that ended a `REC_CLIP` recording first:
+  `CLIP_OP` (any a, as it did), `SCENE_OP` (b 1 and 3; b 2 moves the recording with its row, as it did), `REC_CLIP`
+  (a second on its track; Record stays on), `UNDO` (one that reaches the clip), the five that called
+  `rec_end_on(t, -1)` and the two more that reached it through `track_keep`: `TRACK_CLEAR`, `TRACK_COPY`, `SEQ_TYPE`, `TRACK_TYPE`,
+  `BAKE`, `KIT_LOAD`, `PRESET_LOAD`, each still under its own condition (another sequencer, another kind of track).
+  `CLIP_HOLD` is `RC_NONE`: a copy from is taken. Every other command `RC_NONE`. The list beyond the spec's (the
+  track-wide commands, `CLIP_OP`'s other a, `SCENE_OP` 2) was put to the design session.
+- New `core/rec_rule.c` (in `core/engine.list`): `rec_rule(k)` answers `RR_ALLOW`, `RR_REFUSE`, `RR_NOTHING` or
+  `RR_END` from the class and `q_rec_clip` / `q_rec_slot`, and changes nothing; `rec_rule_end(k)` ends what `RR_END`
+  says (cut, Record off; `REC_CLIP`'s with Record left on). `fd_cmd_rec_class(op)` gives a command's class. "Being
+  recorded into" is `q_rec_slot` (either kind) for a move's both slots and a copy's and a paste's slot it goes onto;
+  `q_rec_clip` for every other class. `shape_same` and the old `rec_seq_changes` moved here; `span_do` and `len_do`
+  stay in `cmd.c`, no longer static.
+- `core/cmd.c` asks it at every place that tested for itself: `rec_busy` (for `RC_CLIP` and `RC_SHAPE`), `rec_end_on`
+  (now given the command: `track_keep` and `fx_rack_load` pass it on), `row_rec_end` (as `SCENE_OP` b 3 of its row,
+  which is also what the undo of a row put in does), `UNDO`, `REC_CLIP`, `CLIP_COPY`, `CLIP_PUT`, `CLIP_MOVE`, and
+  `PARAM_SET`'s three sites, each still under its own condition (a lock really written, not a knob recorded live; the
+  sequencer's own values), the third asking with the device and the value as it found them.
+- The owner's answer 1: a copy **from** a clip being recorded into (either kind) is taken, the clip as it is; a copy or
+  a paste **onto** the clip the transport's Record writes into is refused with code 2, as onto a `REC_CLIP` slot. The
+  copy's words are the approved `Nothing is copied onto a slot being recorded into` (49).
+- `plat/web/web.c`: `w_rec_rule()` for the command at `w_cmdbuf()`: 0 allow, 1 refuse, 2 nothing to do, 3 end first.
+- `tools/cliptest.c`: Q1's pin follows the answer (below); Q2's passes unchanged. `tools/cmdtest.c`: every command has
+  a class and every class is used; 27 cases, at least one per class and each condition (b 4, a 1, the same length,
+  the same SPEED, another clip, `SCENE_OP` 2, another track), each the rule's answer; then the engine does what it
+  says (refused with code 2 and the project unchanged, a length as it is taken with the recording on, a delete ends it).
+- `tools/seqtest.c` pinned the old behaviour in three places, which follow answer 1 (pins of an answered question follow
+  the answer wherever they are: the design session, 17 December 2026): 473's words list (the copy's new
+  words), "the Move's plain Record" (a copy and a paste onto the playing clip refused, a copy from it taken) and "table
+  17-19" (a copy from the clip being recorded taken).
+
+`cliptest` pins changed (old to new):
+- "Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are
+  taken" became "... a move from it, a paste onto it and a copy onto it are refused (code 2); a copy from it is taken".
+- "copy onto the slot being recorded into is refused": the words "Nothing is copied from or onto a slot being recorded
+  into" became "Nothing is copied onto a slot being recorded into".
+- "copy from the slot being recorded into is refused, nothing changed" became "Q1: copy from the slot being recorded
+  into is taken: one step, the recording goes on".
+
+Tests: `clip-test`, `cmd-test` and `seq-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is
+as recorded".
+
+## 498. `CLIP_MOVE` as one operation in `core/cmd_clip.c`, with undo groups; the owner's answers 3 and 6 for a move to another track (refactor phase 2.2, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.2, with the design session's answers B, D and E (17 December 2026).
+
+- `core/model.c`: `u_group_begin(name)` and `u_group_end()`: every step pushed between them is one group under its name,
+  the first unjoined and the rest joined (`u_room` sets `j`), so undo, redo and the journal's limit take it whole, as
+  they took joined steps. `U_GROUP_MAX` 4 (`core.h`). `u_join_last` is gone: its one caller was the move.
+  `u_mark_sel(t, sel, sela)` marks a group that changed a track's chosen clip; undo gives back `sel` and redo `sela`,
+  where the chosen clip is still as the step left it (answer B, as `u_mark_move` does within a track; `cmd.c`'s UNDO).
+- New `core/cmd_int.h`: the command layer's helpers for its own files (`cx_refuse`, `cx_mark`, `cx_touch_*`,
+  `cx_clip_into`, `cx_launch_at` and the rest: thin wrappers of `cmd.c`'s statics). `SXT` moved there.
+- New `core/cmd_clip.c` (in `core/engine.list`): `clip_move(k, r)`, which `apply()` calls. Every refusal first, in the
+  order they were: the place, track against strip, an empty slot, audio, the recording (`rec_rule`), onto itself;
+  then, to another track, the timeline's hold on the clip and the free own slot it needs. Only then the steps of undo,
+  one group: the slot it goes to, the slot it leaves, the timeline when items or own clips name it, the own slot when
+  items play it (at most four). Then the writes; then the answer.
+- Within a track (and between strips) the move does what it did. `cliptest`'s new check runs five such moves (onto an
+  empty slot; with items and an own clip made from it; chosen and playing, onto a full slot; with a launch waiting;
+  a strip's, playing) and hashes the project's text, every player, the strips' chosen clips and the journal's depth
+  after the move, its undo, its redo and a second of play: the twenty hashes are those the engine gave at `5f2decf`
+  (2.1, before the move left `apply()`), taken by the same code built against that tree. A player left on the slot
+  it left makes the check fail.
+- To another track (tracks only: answer D; strips as they were):
+  - answer 3: the track's chosen clip, if it was the clip moved, becomes the nearest clip above the emptied slot, else
+    the nearest below; with none, the slot stays chosen and is marked a clip again (`used` 1, empty: answer E).
+  - answer 6: the items that played it play one new own clip, `m_own_copy` of the clip before it leaves, its `src`
+    255; every own clip whose `src` named it keeps its notes, `src` 255. With items and no free own slot: refused
+    before anything changes, "No room on the timeline for its copy: take an own clip out" (58).
+  - the player as before: a wait on it dropped, the track stopped at its launch time if nothing else waits.
+
+`cliptest` pins changed (old to new):
+- "Q3: move across tracks leaves the track it left with its chosen clip on the slot it emptied, not used" became "Q3:
+  move across tracks of a track's only clip, chosen: its chosen slot stays, marked as a clip (empty, used)".
+- "Q6: move across tracks leaves the timeline's items of the clip on the emptied slot of the track it left" became
+  "Q6: move across tracks: the items of the clip play one new own clip with its notes, an own clip made from it keeps
+  its own, both from no session clip (255); one undo".
+- New: "Q3: move of the chosen clip to another track: the nearest clip above is chosen, else the nearest below, else
+  its slot, marked as a clip"; "Q3: undo of a move of the chosen clip to another track gives back the chosen clip,
+  redo the nearest one again" (fails with `u_mark_sel` taken out); "Q6: one undo of it takes four steps, one group,
+  ..."; "Q6: move across tracks of a clip items play, with no own slot free: refused, nothing changed"; "Q6: .. while a
+  move within its track is taken"; "a move within its track does what it did before cmd_clip.c".
+- Every journal-limit pin passes unchanged.
+
+`seqtest` pin changed (it pinned answer 6's old behaviour): "a clip moved to another track: the track it left stops, the
+other does not start it, its items stay, a wait is dropped" became "... its items play an own clip of its notes (498),
+a wait is dropped".
+
+Tests: `clip-test`, `seq-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load and passed when run again); `make golden` "the sound is as recorded".
+
+## 499. `CLIP_COPY`, `CLIP_HOLD`/`CLIP_PUT` and `CLIP_OP` in `core/cmd_clip.c`; a delete gets the owner's answers 3, 4 and 6 (refactor phase 2.3, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.3, with the design session's answers B and D and the owner's choice (b) for an own
+clip (17 December 2026).
+
+- `core/cmd_clip.c`: `clip_copy`, `clip_hold`, `clip_put` and `clip_op` (every `a`), which `apply()` calls; each checks
+  every refusal first (in the order it did), then pushes its steps as one group, then writes, then answers. The held
+  clip (`g_held` and the rest) moved here with them; `cmd.c` asks `clip_held_forget()` (a project replaced),
+  `clip_held_plays()` (SOUNDS_CLEAN) and `clip_held_au()` (AUDIO_REC's free place). `AUDIO_STAYS` moved here.
+- Copy, hold and paste do what they did (2.1's rule included): one step if the slot changed since it was kept.
+- `CLIP_OP` a 1, 2 and 3 do what they did. A recording into the clip ends first, for every `a`, as it did (`RC_ENDS`).
+- A delete (`a` 0) of a track's session clip (tracks only: answer D; a return's or the master's as it was):
+  - answer 6: items that play it play one new own clip of its notes (`src` 255; made after the recording, if any, was
+    cut); own clips made from it keep their notes, `src` 255; with items and no free own slot it is refused before
+    anything changes, "No room on the timeline for its copy: take an own clip out". This refusal is tested before the
+    recording is ended, so a refused delete leaves the recording as it was.
+  - answer 4: a launch waiting on it is dropped; if it plays and nothing else waits, its track stops at its launch time.
+  - answer 3: if it was the chosen clip, the nearest clip above, else below, is chosen; with none, its slot stays
+    chosen, an empty clip (`used` 1). Undo gives back the chosen clip, redo the one the delete chose (`u_mark_sel`).
+  - its steps: the clip, and the timeline and the own clip when items or own clips name it (at most three). Where
+    the delete does more than empty the clip (answer 3 or 6), the clip is pushed as a step of its own, whatever its
+    mark, so the steps joined to it have it to join; otherwise `mark` as it was.
+- A delete of an own clip (16 and up) that timeline items play: its notes emptied and kept a clip (`used` 1, as `a` 3
+  does), the items playing an empty clip; one step (the owner's choice b). An own clip no item plays: as it was.
+
+`cliptest` pins changed (old to new):
+- "Q3: delete leaves the track's chosen clip on the slot it emptied, not used" became "Q3: delete of the chosen clip:
+  the nearest clip above is chosen (the starter clip on slot 1); undo gives it back", and new: "Q3: delete of the
+  chosen clip with none above: the nearest below is chosen; with no other clip its slot stays chosen, an empty clip".
+- "Q4: delete of the clip that plays leaves its player on the emptied slot" became "Q4: delete of the clip that plays:
+  its track stops at its launch time", and new: "Q4: delete of a clip waiting to start: the wait is dropped, the clip
+  that plays plays on".
+- "delete leaves a timeline item of the slot in place, on the emptied slot" (answer 6's case for a delete, not named
+  Q6 in 480) became "Q6: delete of a clip items play: they play one new own clip with its notes, from no session clip
+  (255); three steps, one undo", and new: "Q6: delete of a clip items play, with no own slot free: refused, nothing
+  changed"; "Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step";
+  "delete of an own clip no item plays: emptied and no longer a clip, as it was".
+
+## 500. The rows move an own clip's session clip; a copied scene forgotten with its project; LINK guarded; `src` 255 saved; a paste keeps a slot items play (refactor phase 2.4, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.4, with clip-fuzz's F1 (Builder T, 17 December 2026).
+
+- The owner's answer 5 (`core/cmd.c`): `row_index` moves every own clip's `src` from the row on with its row, as it
+  moves the items, the players and the chosen clip; one pushed off the session becomes 255. `row_close` gives 255 to
+  every own clip made from the row it takes out. So a scene put in (`SCENE_OP` 2) or taken out (3) moves them, and so
+  do their undo and redo. A row snapshot (`rowsnap`) keeps every track's own clips' `src` before and after the
+  command (`sb`, `sa`), and `u_row_swap` puts the one it reaches back, so undo and redo give the 255s back exactly.
+- The owner's answer 8: `halt` forgets the copied scene (`rows_forget`, `g_rowcb.has` 0), as it forgets a held clip:
+  a project made or opened has no scene to paste.
+- LINK IT TO ITS CLIP AGAIN (`ARR_EDIT` b 7) on an own clip whose `src` is 255 is refused before anything changes,
+  code 1, "Its session clip is gone: there is nothing to link it to" (56). It linked to slot 16 (`src % FD_NC`).
+- `core/store.c`: an own clip's `src` is written as it is (255 among them) and read back as 255; any other value as
+  before (`% FD_NC`).
+- F1: a scene pasted over a row (`SCENE_OP` 1) whose slot the timeline's items play, where the copied row's slot is
+  empty, keeps that slot a clip, empty (`used` 1): the items play an empty clip, as the owner's choice (b) for an own
+  clip. A slot the paste fills with another clip is as before: the items play that clip. Undo and redo exact (the row
+  snapshot keeps the slot as the paste left it).
+- `tools/cmdtest.c`: "no command leans on anything outside the project" replays each command on the project reloaded
+  from its text. A scene's paste is now left out of that replay, as CLIP_PUT was: the row it pastes is kept outside the
+  project, and reloading the project forgets it (answer 8).
+
+`cliptest` pins changed (old to new):
+- "Q8: a scene copied is pasted into the next project (a held clip is forgotten with its project)" became "Q8: a scene
+  copied is forgotten when a project is made: a paste is refused, nothing changed".
+- "Q5: a scene put in above leaves an own clip's session clip (src) where it was, while the session clip moved down"
+  became "Q5: a scene put in above moves an own clip's session clip (src) with its row, as the session clip moved
+  down", and new: "Q5: undo of the scene put in gives the own clip's session clip back"; "Q5: a scene taken out above
+  moves it up; its own row taken out leaves it none (255); undo and redo exact".
+- New: "LINK IT TO ITS CLIP AGAIN on an own clip with no session clip (255) is refused, code 1, nothing changed"; "an
+  own clip's session clip of none (255) is saved and read back as none" (fails with the old reader alone); "F1: a scene
+  pasted over a slot items play, empty in the copied row: it stays a clip, empty, they play; undo and redo exact".
+  Each new pin fails on `c8d83bd` (2.3) but "Q5: undo ... gives back", which passes on both.
+
+Tests (499 and 500): on 2.3 alone, `make check` passed every target but host-test, which hung twice in its relaunch case:
+port 7742, which that case starts its second host on, was held by another session's page server (`web/server.mjs`).
+With the port free again, `make check` on 2.3 and 2.4 together exited 0 (no FAIL line); `make golden` "the sound is as
+recorded".
+
+## 501. Undo then redo made exact: a clip REC_CLIP recorded (F3), a row put in and chosen since (F4) (refactor phase 2.5, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.5, from clip-fuzz's findings (Builder T, 17 December 2026). Each has a `cliptest`
+pin that failed on `a492d42` (2.4) and passes now; a third check keeps the fix from overriding a choice made between the
+undo and the redo.
+
+- F3: the undo of `REC_CLIP`'s own step gives back the chosen clip before the recording (395); its redo gave the clip
+  back but left that chosen clip. Now the undo tells the step undone what the chosen clip was (`u_sel_redo`, new in
+  `core/model.c`), and its redo gives it back where the chosen clip is still as the undo left it, by the same path as
+  answer 3's undo (`u_sc_*`, 498).
+- F4: a row put in (`SCENE_OP` 2) and its slot chosen since (a clip now, `row_chosen`): its undo moved the chosen clip
+  onto the clip that came up into the row and marked that one a clip; its redo moved both down with their row. Now the
+  undo keeps, in the row snapshot, each track's and strip's chosen clip and the row's used mark as it found them, the
+  chosen clip as it left it, and whether its `row_chosen` made the clip it left chosen a clip (`row_undo_keep`). The
+  redo, where the chosen clip is still as the undo left it, gives the chosen clip back and takes that mark back
+  (`row_redo_give`); the row's used mark always. A clip chosen between the undo and the redo stays chosen and moves
+  with its row.
+
+New `cliptest` checks: "F3: undo then redo of a clip REC_CLIP recorded gives the project back exactly, its chosen clip
+as the recording left it"; "F4: undo then redo of a row put in, its slot chosen since, gives the project back exactly";
+"F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row".
+
+Tests: `clip-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load before it, alone, and passed twice when run again); `make golden` "the sound is as recorded".
+
+501, continued: clip-fuzz's round 4 (Builder T, on 2.4 merged), H1 to H3.
+
+- H1 (`core/seq.c`, `core/cmd.c`): a `REC_CLIP` ended before it began gave its player back the clip it held (`RN.was`)
+  and dropped the wait on its slot, so a stop that a move to another track or a delete had set was lost and the track
+  played an emptied slot with nothing waiting. Now `REC_CLIP` keeps what waited before it (`RN.wq`, passed to
+  `q_rec_new`), the rows move it as they move `was`, and the recording ended before it began leaves the player as it
+  was just before the `REC_CLIP`, its wait included.
+- H2 (`core/cmd.c`, UNDO): an undo or redo that empties a slot a launch waits on drops that wait, as a move or a delete
+  does. Tracks only: a strip's player holds its chosen clip, used or not.
+- H3: F4's family (a row put in, its empty slot chosen, then another clip chosen). `b23822e` already gives it back
+  exactly: its pin fails on `a492d42` and passes on `b23822e`.
+
+New `cliptest` checks, each failing on `a492d42`: "H3: undo then redo of a row put in, its empty slot chosen and then
+another, gives the project back exactly"; "H1: a REC_CLIP ended before it began leaves the player as before it: the stop
+a move or a delete set still waits, and the track stops" (both cases; fails on `b23822e` too); "H2: an undo that
+empties a slot a launch waits on drops the wait; what plays plays on" (fails on `b23822e` too).
+
+Tests (H1 to H3): `clip-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
+501, continued: H2 widened (the design session, 17 December 2026; clip-fuzz seed 179).
+
+- An undo or redo that empties a track's chosen slot: if that slot was the chosen clip before the command undone (for a
+  redo: as the undo found it), it stays chosen, kept as an empty clip (`used` 1: answer B, the choice as the command
+  found it; the Move's recording undone in `tests/sampling.txt` is this case, unchanged). Otherwise the choice moves
+  as a delete's does (the owner's answer 3): the nearest clip above, else below, else the slot kept as an empty clip;
+  the other way gives it back, where the chosen clip is still as this one left it. Every step keeps each track's
+  chosen clip as it found it (`U[].psel`), and the undo of a group keeps them as it found them (`asel`); `u_sel_before`
+  answers from these. The design session's rule (17 December 2026), after a first form that moved the choice in both
+  cases failed `tests/sampling.txt`.
+- To carry that for more than one track at once, a step's chosen-clip marks are now one a track (`U[].scb[t]`,
+  `sca[t]`; `u_sc_sel[t]`, `u_sc_sela[t]`, -1 none), where they were one per step. `u_mark_sel` marks the group
+  just done or redone, `u_sel_redo` the group just undone; answer 3's undo (498) and F3 use them as before.
+  `cmd_clip.c`'s `clip_chosen_after` and `clip_chosen_set` (answer 3's rule) are shared through `cmd_int.h`.
+- New `cliptest` checks: "H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo
+  gives the choice back" (seed 179's case; fails on `f89179c`); "H2: an undo that empties a slot that was chosen before
+  the command keeps it chosen, an empty clip" (fails with the choice made to move always).
+
+Tests (H2 widened): `clip-test` all passed; `tests/sampling.txt` unchanged and passing; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
+## 502. The clip commands in random order: `clip-fuzz` (refactor phase 2, Builder T, 2.6)
+
+`tools/clipfuzz.c`, `make clip-fuzz`, in `make check` after `clip-test`, built as `clip-test` is. 200 fixed seeds, 60
+steps each, about 8 s in all: `REC_CLIP` (start, RECORD 2, RECORD 0), RECORD 1 and 0, `LAUNCH` (at once or at its time),
+a track's stop, `STOP_ALL`, `CLIP_MOVE`, `CLIP_COPY` (an own clip as the source now and then), `CLIP_HOLD`, `CLIP_PUT`,
+`CLIP_OP` 0 (an own clip now and then), `SCENE_OP` 0 to 3, `UNDO`, `REDO`, and time (1 to 400 blocks of 128). Each run:
+a fresh engine, the demo, notes in clips of tracks 6 and 7, five items laid on those two tracks and one own clip on
+each, row 16 copied (today a copied scene outlives the project, Q8, and would reach the next run), Play on.
+
+After every step: every track's player's clip and queued launch is none or a used slot, or its clip is an emptied slot
+while something waits on its launch time; every chosen clip is used; every item names a used clip; every used own
+clip's `src` is a session slot or 255; the recording's slot is a session slot; a refused command changed nothing (the
+project's text, both depths of the journal, the recording through `q_rec_*`, the players byte for byte); an UNDO then a
+REDO gives the project's text back (while no `REC_CLIP` recording runs; where a LAUNCH came after the step undone, the
+chosen clips are left out, audit 454 and answer B). On a failure: the seed, and the shortest sequence that still fails
+(steps taken out one at a time, then each stretch of time shortened). Strips' players are not checked: a strip's player
+holds its chosen clip, used or not.
+
+**What it found on today's engine** (the design session's answers, 17 December 2026, now in the spec):
+
+- F1: a scene pasted over a row empties a slot that the timeline's items play (`SCENE_OP a 1 b 1`, after row 16 is
+  copied). Builder E's 2.4.
+- F2 and G1: a player stays on an emptied slot until what waits on its launch time (a stop, or another clip) happens.
+  By design: the rule allows it.
+- F3: UNDO then REDO of a clip `REC_CLIP` recorded leaves the chosen clip the one before the recording (`REC_CLIP t 5 c
+  3`, a block, `RECORD 0`). Builder E's 2.5.
+- F4: UNDO then REDO of a row put in, the chosen clip on it, loses the chosen clip and the empty clip `row_chosen` made
+  (`SCENE_OP a 1 b 2`, `LAUNCH t 2 c 2 a 0`). Builder E's 2.5.
+- G2: a slot F1 left empty, recorded into and emptied again by a recording ended before it began. Let pass with its
+  cause, on the same track and slot, until the merge.
+- G3: UNDO then REDO of a move within a track gives back the chosen clip as the move left it, over a LAUNCH made since.
+  By design (454): the chosen clips are left out of that comparison when a LAUNCH came after the step undone.
+
+**Expected failures, by name, until Builder E's 2.2 to 2.5 are merged (2.8 removes them):** Q3 (a delete; a move to
+another track), Q4 (a delete of the playing clip), Q6 (a delete of a session clip; a move to another track), an own
+clip that `CLIP_OP` 0 emptied while items play it (the owner's decision: it stays a clip), F1, F3 and F4. Each is let
+pass only on the track of the step that broke it (F1: every track the paste broke), only when that step is the command
+named, and only while it stays broken; or broken again later on the same track and slot (G2). F3 and F4 are let pass
+only when putting back what each changes (the chosen clip; F4 also the used mark of the empty clip, lost or one row
+on; F3 also, where Q3 had left the chosen clip on an empty slot, that slot's used mark) gives the project's text back
+exactly. Nothing else is skipped. Taken out by hand, the Q4 entry makes the check fail at once (seed 22).
+
+Tests: `make check` exit 0; `make golden` matches.
+
+## 503. The page's copy of the recording rule held to the engine's; LINK not offered without a session clip (refactor phase 2, Builder T, 2.7)
+
+On Builder E's 2.1 merged (`5f2decf`, audit 497). `w_rec_rule()` answers for the command at `w_cmdbuf()`: 0 allow, 1
+refuse, 2 nothing to do, 3 end first.
+
+- **`web/test.mjs`, new check:** with a `REC_CLIP` recording running (track 2, clip 6), every command the engine lists
+  (`w_cmds`) whose class in `core/cmd.def` is not `RC_MOVE`, `RC_COPY` or `RC_PUT`, with the fields that matter, is
+  packed into `w_cmdbuf` as the page packs it and asked of `w_rec_rule()`; `busyClip` is asked with the clip as the
+  page's copy has it, as `send1` gives it. The page refuses exactly where the engine answers 1. Fields: the clip being
+  recorded, another clip, another track; `LANE_SET` b 0 to 5; `CAPTURE` a 0 to 2; `PARAM_SET` locks on steps 0, 7
+  and 255 (the sound, the mixer, another clip), values with no step (b -1, -2), the sequencer's other values, and the
+  clip's own SPEED, FEEL, LENGTH and DIRECTION changed, as they are, out of range, with no session clip named (the
+  chosen clip), on an own clip's number and on another clip; `CLIP_LEN` and `CLIP_SPAN` changed, as they are, and out
+  of range. 90 cases are answered other than 0: 55 refused, 15 nothing to do, 20 end first; none disagrees.
+- **Where they disagreed** (the design session's answers D1 to D4, 17 December 2026, in the spec):
+  - D1: a move, a copy and a paste of or onto a slot being recorded into are refused by the engine (code 2, its words)
+    and were never `busyClip`'s; they stay the engine's (the page's own guards in `pasteClip`, `cutClip` and the
+    drops as they were). A second new check: each onto the slot being recorded into is refused with code 2 and its
+    words, the project unchanged.
+  - D2: a shape or one of the clip's own values set to what the clip has already: the engine does nothing (2); the
+    page refused it as being recorded. `busyClip(name, k, q)` now takes the page's copy of the clip and works out, by
+    the engine's arithmetic (`span_do`, `len_do`, `m_clip_bound`, `m_clip_fit`, `seq_changes`), whether anything
+    would change; if not, the page sends it.
+  - D3: `PARAM_SET` is a lock when b is a step, 0 to 255, as the engine reads it, no longer by the page's own `lock`
+    mark. Every record the page builds has b a step exactly when `lock` is set: nothing a player sees changes.
+  - D4: the clip's own values with no session clip named mean the track's chosen clip, as in the engine; `busyClip`
+    names it from the page's copy. `send1` (`web/js/main.js`) gives `busyClip` that copy: the clip named, else the
+    track's chosen one. `CLIP_SPAN` and `CLIP_LEN` left `BUSY` for the shape test.
+  With `cmds.js` as it was before, the check fails (D2 and D4 cases).
+- **The LINK row** (`main.js`, the timeline item's menu): LINK IT TO ITS CLIP AGAIN is not offered for an own clip whose
+  `src` is 255 (its session clip gone: Builder E's 2.4 makes such clips and refuses LINK on them). Its words are said
+  from its answer, through `landSay`, once the page's copy has reached the answer's revision; a refusal says the
+  engine's own words instead.
+
+Tests: `make web`; `make check` exit 0 (`web-test` all passed, the two new checks among them; `clip-fuzz` 0 failing; a first
+run's `seq-test` timing check, "never stall a block", failed at a load of about 5 with a 3.5 ms block and passed alone at
+383 us, then the whole run again exited 0); `make golden` "the sound is as recorded". Self-tests in one page
+(`?fresh&vol=0&selftest`, 1600 by 1000), the 51 numbered tests `edit304` to `x1` in order: 48 passed, `rec474` (the
+page's guard on a clip being recorded into) among them; `sel430`, `keys423` and `kitname` failed, the three that fail on
+the baseline in the full run.
+
+## 504. `clip-fuzz` on the engine with the owner's answers; the page's tests follow them; a check of the LINK row (refactor phase 2, Builder T, 2.8)
+
+On Builder E's 2.2 to 2.5 merged (`a492d42`, `b23822e`; audits 498 to 501).
+
+- **`clip-fuzz`'s expected failures:** Q3 (both), Q4, Q6 (both), the own-clip delete and F1 never fire on 2.2 to 2.4 and
+  left the list; F3 and F4 never fire on 2.5 and left it, and with them the code that let an undo's failure pass for
+  them. H3 (an empty clip a LAUNCH made on a row put in, lost by undo and redo) was part of F4 and is fixed with it.
+- **What the old list had hidden** (the design session's answers, 17 December 2026, in the spec under 2.5):
+  - H1: a recording ended before it began puts its track back on an emptied slot, its stop lost (`LAUNCH t 6 c 1 a 1`, a
+    block, `CLIP_MOVE t 6 c 1 a 7 b 2`, `REC_CLIP t 6 c 4`, `RECORD 0`; or a delete in place of the move).
+  - H2: an undo that empties a slot leaves a launch waiting on it, and the track's choice on it (`CLIP_MOVE t 5 c 0 a 2 b
+    0`, `CLIP_COPY t 5 c 1 a 5 b 0`, `LAUNCH t 5 c 0 a 1`, `UNDO`).
+  Both are Builder E's next step and stay on the list by name until it is merged, each let pass only on its own cause: H1
+  when the step ended the track's `REC_CLIP` recording and its player is left on an emptied slot with nothing waiting;
+  H2 when an UNDO leaves a launch waiting on a slot that holds no clip, or an UNDO or REDO empties the track's chosen
+  slot with the choice left on it. G2's rule (broken again later on the same track and slot) also reaches the undo
+  rule, for the used mark of such an empty chosen slot alone: seed 179, where a row put in, undone and redone marks it.
+  200 seeds, 0 failing, about 8 s: H1 let pass twice, H2 twice, G2 twice.
+- **The page's self-tests:** none pinned today's Q3, Q4 or Q6. On 2.2 to 2.4 merged, the 51 in order (`edit304` to `x1`,
+  1600 by 1000): 48 passed; `sel430`, `keys423` and `kitname` failed in the fields they failed in before the merge.
+- **New self-test `link504`** (the LINK row of 503): an item on BASS made its own offers LINK IT TO ITS CLIP AGAIN; its
+  words are not said when it is picked and are said once its answer has come; the item is linked again; made its own
+  again and its session clip deleted, its own clip's `src` is 255 (answer 6) and the menu has no LINK row; BASS is left
+  as it was found. 2.7's code before it said the words at once and offered the row at `src` 255.
+
+Tests: `make web`; `make check` exit 0 (`clip-fuzz` 0 failing, 7.5 s; `web-test` all passed); `make golden` "the sound is as
+recorded". Self-tests in one page (`?fresh&vol=0&selftest`, 1600 by 1000) on 2.5 merged, the 52 in order (`edit304` to
+`x1`, `link504` after `answer1`): 51 passed, `link504`, `sel430` and `keys423` among them; `kitname` failed (its take-off,
+`offTaken`), as on the baseline. H1 and H2 come off the list with Builder E's next commit.
+
+504, continued: the list emptied, on Builder E's H1 and H2 (`2ca7659`, which holds `f89179c`; more of 501). H1, H2 (both
+names) and G2 left `clip-fuzz`, and with them every line of code that let a failure pass: the list, the causes, the
+per-track and per-slot memory, and the undo rule's allowance for an empty chosen slot's mark. What stays is the undo
+rule's own exception by design (G3: the chosen clips left out of the comparison where a LAUNCH came after the step
+undone). 200 seeds, 0 failing, about 8 s, nothing let pass: seed 179 (H2's launch and chosen clip, and the row put in
+after it) passes on `chosen` and on `undo`; seeds 152, 188 and 196 pass.
+
+Tests: `make web`; `make check` exit 0; `make golden` "the sound is as recorded". `web/js/main.js` is unchanged since the
+self-tests above.
+
+## 505. `audio-test` reads no frame before its recording: a crash on Linux since WARP's check was written (refactor phase 2's release build)
+
+GitHub's release build of `98c67b6` (phase 2 merged) passed only on `make check`'s retry: the first run stopped with
+`audio-test`, "Segmentation fault", before it printed a line. In the Move's build image (Linux, on the container's own
+disk) it crashed 25 times in 25, and on the code before phase 2 (`f0fb6f0`) 10 in 10: not phase 2's. AddressSanitizer:
+a read before the start of the recording (`OUT`), `tools/audiotest.c:349`, WARP's check of how a hit dies away: for each
+onset it sums the frames from 200 before it, and the first onset is at frame 0. A Mac's allocator leaves memory there,
+so the read went unnoticed; Linux's puts a large block on pages of its own, and the page before is often not mapped. The
+earlier green builds were luck in where the block landed.
+
+- `tools/audiotest.c`: the window starts at the first frame at most. Test only; the engine is not changed.
+
+Tests: in the image, 10 runs of 10 pass (37 checks, all passed) and the AddressSanitizer and UndefinedBehaviorSanitizer
+build is clean; on the Mac, `audio-test` all passed.
+
+## 506. `core/ctl.c` in eleven parts: the same code in more files (refactor phase 3, Builder C)
+
+`core/ctl.c` (9,785 lines) is cut along its 28 section banners into eleven files and a header, so builders working on
+different parts of the Move's surface edit different files. Nothing changes for a player: no line of logic changed.
+
+| file | lines | sections |
+|---|---|---|
+| `core/ctl_core.c` | 1,332 | what comes before the first banner, what is chosen, toasts, every change is a command, the focus |
+| `core/ctl_steps.c` | 931 | steps, the pads' notes, the clipboard, mappings and macros on the knobs, the host's own settings |
+| `core/ctl_lists.c` | 1,064 | overlays: lists the wheel walks; the sound browser |
+| `core/ctl_tools.c` | 648 | the sequencers and the tools; a name being written |
+| `core/ctl_pages.c` | 1,453 | the page list on a held Capture; the loop and its pages; steps in Note Mode |
+| `core/ctl_session.c` | 724 | the Shift map; tracks; the mixer on the pads; Session Mode |
+| `core/ctl_sampling.c` | 1,302 | encoders, Volume, the wheel (an empty banner); Sampling Mode; Grab |
+| `core/ctl_strips.c` | 999 | the strips; the strips' clips on the Move |
+| `core/ctl_pads.c` | 374 | the pads |
+| `core/ctl_buttons.c` | 841 | buttons |
+| `core/ctl_fm1.c` | 145 | the FM-1 control surface |
+| `core/ctl_int.h` | 303 | what the parts share |
+
+How it was cut, all of it mechanical (a script over clang's syntax tree of `ctl.c`, which names every declaration and
+every use of it by line):
+- Each part is a run of whole sections, in their order, and begins with the licence and one line naming its sections.
+  The three forward declarations just above the strips' banner (`basic_kind`, `spm_say`, `basics_press`) go with the
+  strips, whose functions they are.
+- A name used in one part only stays `static` in it: 171 functions and 31 variables. A name used in more than one, or
+  declared in one part and defined in another (`br_say`, `press`), loses `static` on each of its declarations and has
+  its prototype or `extern` in `ctl_int.h`: 211 functions, 23 variables, and `c_mac_said` (not static, in no header).
+  No declaration line held a shared name beside one used in one part only.
+- Moved into `ctl_int.h` as they were, each under the name of the part it came from: the `#include` lines, the macros
+  more than one part uses (`say`, `LO_STRIP`, `KP`, `NM_MACRO`, `NM_TRACK`), twelve `enum` lines and the `fader`
+  type. Comments above them stay where they were.
+- The two names another file of the engine also has (both `static` in `core/fm1.c`): `pad_off` is `ctl_pad_off` and
+  `step_fill` is `ctl_step_fill`. No other name changed. None of the names made shared is a global of any other file
+  of the Move's program, of the simulator, or of the tools that build all of `core/` (`fm1test`, `fm1linktest`,
+  `libtest`).
+- A check of the text: with `static ` at a line's start and the two renames set aside, the parts in order are
+  `ctl.c`'s lines but for the 33 moved into the header (each found there) and the one `#include "ctl_int.h"`.
+
+Comments in other files that name `ctl.c` (in `core/app.c`, `core/devices.c` and others) are left as they are.
+`core/engine.list` and `web/build.mjs` do not change: the page's engine does not build the controls.
+
+Tests: the Mac's build of the simulator has no warning. `make check` exit 0; `make golden` "the sound is as recorded".
+`make test`'s pictures against those it wrote before the split (on `e7db46c`): in `make check`'s run, 463 of 464 byte
+for byte, `34-trig-page.pgm` (`tests/session.txt`) not; the split's build gave the old picture in 5 runs of 5 of
+`session.txt` alone and in a whole `make test` again, 464 of 464 byte for byte. The simulator runs a thread of its own
+(`core/app.c`); a picture taken under load differing once is the likely cause, not shown.
+Why 464: a fresh `make test` (the folder `build/shots` moved aside first) writes 464 files; a `build/shots` left from
+earlier runs also holds pictures of other targets and of older scripts, which a listing of it counts.
+
+`make move` builds the Move's program; its warnings against those before the split (`e7db46c`), by message and source
+line: 4 new and 8 gone, all `-Wformat-truncation`, the kind 25 of `ctl.c`'s 26 were (26 before, 22 after). No code changed: gcc's ranges for a
+`snprintf` argument depend on what it inlines, and a function shared between parts is no longer inlined where its
+argument's range was known (or the other way round). New: `ctl_sampling.c` `pg_step_up` ("STEP %d", `i + 1`),
+`ctl_session.c` `pad_mute` ("PAD %d", `slot + 1`), `ctl_session.c` "TRACK %d" into `lab` (size 10), `ctl_strips.c`
+"%+d" (`to`). Gone: `toast`'s two `snprintf` (7, in its callers) and one "TRACK %d" (`lab`, output truncated before
+the last character). Accepted by the design session (17 December 2026); no buffer changed and no flag added.
+
+## 508. The page's program in parts: `web/js/main/`, joined by `make web` into `main.js`, byte for byte (refactor phase 3, step 1 for the page, Builder J)
+
+`web/js/main.js` (18,721 lines) was one file that every builder of the page edited. It is now 18 parts in
+`web/js/main/`, cut at its section banners, which `make web` (and so `make serve`) joins in name order into `main.js`:
+each part's own copy of the project's notice taken off, but the first's, and nothing else. `main.js` stays in the repository and is still the one file the page loads and the
+Move gets.
+
+- `web/js/main/`: `01-drawing.js` (602 lines), `02-devices.js` (1,110), `03-boot.js` (658), `04-library.js` (1,202),
+  `05-session.js` (1,202), `06-browser.js` (775), `07-device-bar.js` (1,105), `08-quartet.js` (262),
+  `09-selftest.js` (3,601), `10-quartet-back-waves.js` (1,236), `11-fm-tone-elasticat.js` (969),
+  `12-multi-zones-inserts.js` (723), `13-basics-midi-fx.js` (1,199), `14-group5.js` (578), `15-step.js` (587),
+  `16-tabs.js` (1,164), `17-routes-lower.js` (1,062), `18-phone-frame-fingers.js` (737). Each begins with the
+  project's three-line notice, as every source file does, then its banner, but 01 (the notice and the imports), 09
+  and 10: the self-tests are one object, `window.fdSelfTest`, 3,565 lines inside QUARTET's section with no banner in
+  it, so they are a part of their own, cut out of QUARTET at its own top-level comments (QUARTET's front in 08, its
+  back with WAVES in 10). 09 is the one part over about 2,000 lines (the design session's word). Each part is valid
+  JavaScript on its own, cut only between top-level statements (each parsed alone as a module).
+- `web/build.mjs`: joins the parts first, taking exactly the notice off every part but the first; `node web/build.mjs
+  --main` joins them alone, without the engine's build.
+- `tools/mainline.mjs N`: the part and line of the joined file's line `N`, for a console error.
+- `docs/WEB.md`, `README.md`: the page's program is `web/js/main/`; edit a part, never `main.js`.
+
+Tests: the joined `main.js` is byte for byte `e7db46c`'s (`git show e7db46c:web/js/main.js | cmp - web/js/main.js`);
+`make check` exit 0 (a first run lost `seq-test`'s timing check, "never stall a block", at a load of about 4 with a 5.1 ms
+block; the whole run again exited 0). Self-tests (`?fresh&vol=0&selftest`, 1600 by 1000, the 52 in order and
+`strips()`): in the browser
+pane 50 of 52, `sel430` (`stillChosen`, `chosenLanded`) and `keys423` (`recRefused`) failing and `strips()` false as on
+the baseline, `kitname` passing this time (it is known to depend on timing); see 509 for why.
+
+## 509. The self-tests leave nothing behind: each puts back the project and the page as it found them (refactor phase 3, step 2 for the page, Builder J)
+
+**Why `sel430`, `keys423`, `kitname` and `strips()` failed in one ordered run and passed alone: the browser, not a test
+and not the page.** The runs were made in the Claude app's browser pane while it was hidden. After about five minutes
+Chrome clamps a hidden page's timers to one second: from then on each test's time was a whole number of seconds (23002,
+43003, 45000 ms), and inside `sel430` every `wait(100)` took 1000 ms. So `sel430`'s "800 ms: the project's states come"
+lasted 8 s, past the page's own 3 s for a mark whose item never comes (`pickGone`), and the mark was let go
+(`stillChosen`); the same stretching of waits fails the others that time what the engine answers. Run where timers are
+not clamped (headless Chrome, `--disable-background-timer-throttling`, a real click on the boot screen, 1600 by 1000),
+the 52 in order and `strips()` pass, 53 of 53, on `e7db46c`'s code. No test needed to change for that.
+
+**What a second run found.** On the same page, a second ordered run then failed 17 of 53: run 1 does leave things
+behind, which the next run trips on (no free slot left on track 2, so a press lands at no place; a kit no longer the
+test kit; return clips in use). The last test to change each thing left at the end of run 1: `kit305`'s and `w34`'s
+names and levels (track 1's kit name, strip 0's level); `u23`, `w34`, `v456`, `strips` return A's and B's clips (`sclips`,
+`ssel`); `v456` track 1's kit device (a drum kit of another type); `drag1`, `two447` track 8's clips; `sel430`,
+`keys435` track 7's clips and chosen clip; `drag418`, `strips` track 2's clips; `p678` track 1's chosen pad and track
+8's chosen clip; `z2` track 2's chosen device; `strips` the chosen track and track 1's clips; and in the page,
+`rec474` (`ui.seqCard`), `smod313` (`ui.modSel`), `x1` (`ui.gen`), `strips` (`ui.ctab`, `ui.seqKind`, `ui.bcat`).
+Each test's own "left as found" looked only at what it set out to change.
+
+- `web/js/main/09-selftest.js` (self-test code only): every test of the ordered run (the 52 and `strips`) is wrapped
+  once. Before it: the project's text as the engine has it (asked for as the page's own keeping asks, `save: "auto"`,
+  which a page opened with `?fresh` keeps nothing of; a snapshot asked for would replace the page's own copy of the
+  project, and broke ten tests of a run), and what the page has chosen, shows, holds and keeps (the chosen track, clip and
+  device, the strip shown, the arrangement, the large view, `ui` whole, the browser's place, the clipboard, the
+  presets and kits of this browser, the sounds it holds, play and record). After it, in `finally`: menus shut, held
+  keys and gestures let go, kits no longer heard; the project loaded back by the page's own restore (`why:
+  "restore"`, the path that brings back a kept project; it empties the undo journal, as it is on a page just
+  opened); then the rest set back. Its result carries `restored`: `ok`, `project` (the text read again is the
+  text kept, byte for byte), `look` (what was not set back), `loaded`. A test that throws answers `{ ok: false,
+  threw, restored }`.
+- `docs/WEB.md`, "The page's self-tests": the ordered run, the gate (two runs on one page), and how to run them where
+  timers are not slowed: headless Chrome with background throttling off, its flags, and the real click on the boot
+  screen.
+
+Tests: `make check` exit 0. Self-tests, headless Chrome as above, two ordered runs of the 52 and `strips()` on one
+freshly loaded page: 53 of 53 and 53 of 53, `restored.ok` true for every test of both.
+
+## 510. Tab switches what was last worked in: the devices and the clip, or the session and the arranger (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 1)
+
+Tab always swapped the lower part between DEVICES and CLIP. The page now keeps which half was last worked in, and Tab
+acts there.
+
+- `web/js/main/05-session.js`: `lastHalf` ("lower" on a page just opened) and `lastFlat` (SESSION or MIX, whichever
+  was shown when ARRANGE came up: `setArrange` sets it). `tabViews()`: from SESSION or MIX to ARRANGE, from ARRANGE
+  back to `lastFlat`, each by the same call as the view's own button, so the words said are its own (MIX's "THE
+  MIXER IS SHOWN IN PLACE OF THE CLIPS."; SESSION and ARRANGE say nothing, as their buttons do).
+- `web/js/main/18-phone-frame-fingers.js`: `halfAt(p)`, called by every press (any button) and every wheel turn on the
+  canvas: below the tabs' edge (`TABY`) and right of the browser, the lower half; between the top bar and that edge
+  and right of the browser's edge (`TOPX`), the upper half, unless a large view lies over the session, which is a
+  device's (the lower half, as `focusKind` already counts it). The browser, the Info box, the top bar and a list
+  open change nothing. Tab: in the upper half `tabViews()`, else DEVICES and CLIP swap as before. The phone's layout
+  keeps today's Tab.
+- `web/js/main/04-library.js`: the top bar's SESSION, ARRANGE and MIX make it the upper half.
+- A key acts on what the last press chose (`focusKind`, `gridFocus`), so a key that acts in a half acts in the one a
+  press already made the last: no key changes `lastHalf` by itself.
+- Self-test `tab510`: in the lower half Tab swaps CLIP and DEVICES; a wheel over the browser changes nothing; a wheel
+  over the session makes it the upper half, where Tab goes to ARRANGE and back; a wheel and a press in the lower part
+  and a press on its tab row make it the lower half, a press in the session the upper; the top bar's SESSION makes it
+  the upper half; from MIX Tab goes to ARRANGE and back to MIX, in MIX's words. `stLook` keeps `lastHalf` and
+  `lastFlat`, so the put-back sets them back.
+- `docs/WEB.md`: Tab; the ordered run is 54 (`tab510` after `x1`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, headless Chrome as docs/WEB.md says, two ordered
+runs on one freshly loaded page: 54 of 54 and 54 of 54, `restored.ok` true for every test of both.
+
+## 511. The top bar's keys line is gone (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 2)
+
+The line "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", drawn between the top bar's two halves where it fitted, is
+taken out; the space it left stays empty. The keys do what they did.
+
+- `web/js/main/04-library.js` (`drawTop`): its two lines out. Nothing else in the top bar moves.
+- Self-test `keys511`: nothing the top bar writes says it; `drawTop` no longer holds the words, so no width draws
+  them (at 1600 by 1000 the line did not fit and was not drawn before the change either: the words in `drawTop` are
+  what fails before it); Space still plays and stops.
+- `docs/WEB.md`: the ordered run is 55 (`keys511` after `tab510`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 55 of
+55 and 55 of 55, `restored.ok` true for every test of both.
+
+## 514. The arranger reads the loop again (a fault found building 512)
+
+The page wrote the project's loop over the engine's numbers from `model.loopa` and `model.loopn`, which the project's
+text no longer has: since the loop was kept in sixteenths, `core/store.c` writes `"loop":[first, sixteenths]` (and
+reads `loopa`/`loopn` only from an older file, in bars). So the page's `S.state[10]` and `[11]` were NaN, and the
+arranger always drew no loop, though `w_arrloop16` set it in the engine: the ruler's drag "did not set a loop" when the
+design session tried it.
+
+- `web/js/view.js` (`state()`): the loop from `model.loop`, in sixteenths; a copy without it from `loopa`/`loopn`,
+  times 16, as `core/store.c` reads an older file.
+- Self-test `loop514`: after `w_arrloop16` the page's `S.state[10]` and `[11]` are the loop the engine's project text
+  holds, on and then off. It fails before the fix (NaN) and passes after.
+- `docs/WEB.md`: the ordered run is 56 (`loop514` after `keys511`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 56 of
+56 and 56 of 56, `restored.ok` true for every test of both.
+
+## 512. The arranger's loop strip (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 3, answers 2-4, 9, 10)
+
+The loop was set by a drag along the ruler, which the zoom (513) now takes; a strip over the ruler holds it, as Live's.
+
+- `web/js/main/05-session.js` (`drawArrange`): the strip, `LSH` (6) dots over the ruler across the timeline's width,
+  ground `WELL`; the tracks, the ruler, the LOOP switch, MASTER, GRID and `-`/`+` 6 dots lower (`RY`), the 6 dots over
+  the tracks' column left empty. The loop a block the strip's height from its first to its last sixteenth, whole dots
+  (`x16`), `HEADC` while on, `GREY` while off at `lastLoop`. On the GRID: a drag on the strip draws a loop, on; a drag on
+  the block's middle moves it, on an end (3 dots inside its edge, on a block 8 dots wide or more) moves that end; a
+  click turns it on or off (`loopTurn`, the corner's old behaviour, `lastLoop` kept). While off, a drag on the block
+  moves `lastLoop` only: no command, nothing said (answer 2). While on, a drag sends `w_arrloop16` as it goes and says
+  at the let-go `THE LOOP IS ON, FROM {START} TO THE END OF {END}.` (`loopSaid`, answer 3); turned on or off it says
+  that or `THE LOOP IS OFF.`. `{start}` and `{end}` as `posWords` writes them, a bar's sixteenth 16 as the bar alone
+  (`loopEndWords`, answer 9). The corner's NO LOOP text is the LOOP switch: a block of `HEADC` with LOOP while on, dark
+  while off, its tip `The loop is {on/off}. Click to turn it {off/on}`. The ruler: its drag no longer sets the loop
+  and its double-click no longer takes it off; a click moves the playhead (its tip loses "drag along to set the loop;
+  double-click to take the loop off"). The loop dithered under the ruler is gone: the strip shows it.
+- The loop's change is no step of undo, as it is not today: `ARR_LOOP` keeps no undo record (`core/cmd.c`). The spec
+  said otherwise and is corrected (answer 10); an undo step for it is a later engine change.
+- Self-test `loop512`: the tracks 6 dots lower; the strip's tip; the off block grey, the ground `WELL`; a drag where
+  there is none draws one, on, in `HEADC`, said; the block's tip; its right end, its left end (said) and its middle
+  moved; a click turns it off (grey, said) and, after a drag of the off block that moves `lastLoop` alone, unsaid, on
+  where it now is; the LOOP switch's tip and colour, off and on; a drag and a double-click on the ruler leave the loop.
+- `docs/WEB.md`: the arranger's loop; the ordered run is 57 (`loop512` after `loop514`).
+
+Tests: `make check` exit 0 (a first run lost `lock-test`'s timing check, "a minute of sound from a page is taken in
+while the blocks keep their time", a 22 ms block at a load of about 6; the whole run again exited 0); `make golden` as
+recorded. Self-tests, two ordered runs on one freshly loaded page: 57 of 57 and 57 of 57, `restored.ok` true for every
+test of both.
+
+## 513. Zoom in the arranger and the clip editor (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 4, answers 1, 5-8)
+
+- `web/js/main/05-session.js`: `BWD`, a bar's width, any whole number of dots from 12 to 96, the page's (`ui.abwd`);
+  with none, the project's step (`AZOOM[zoomI()]`). `arrZoomAt(width, time, x)`: the width rounded and held to its
+  limits, `arrX` set so the time (in bars) stays at the pointer's x. `arrZoomEnd`: if the width changed, kept, the
+  nearest of the four steps sent to the project (`w_arrgrid`, only when it is another step: answer 1), and `A BAR IS N
+  DOTS WIDE.` said. The ruler: a drag (left button, or the middle one through its own `pan` hit laid over the
+  timeline's) zooms by `exp(-dy x 0.02)` as ELASTICAT's wave does, the time pressed staying under the pointer, so a
+  drag sideways moves along; said at the let-go if the width changed (answer 8); a click still moves the playhead;
+  its tip `{Bar N}. Click to move the playhead here. Drag up or down to zoom, sideways to move along`. The wheel over
+  the ruler zooms (`exp(-dy x 0.004)`, a fraction kept between turns so a trackpad's small turns add up), said when
+  it has been still 300 ms; a turn more sideways than up or down moves along, as the timeline's wheel does. Cmd or
+  Ctrl with the wheel over the timeline zooms there; without, it scrolls as before. `-` and `+`: the next of 12, 24,
+  48 and 96 below or above the width, kept, the project's step set, the middle of the view kept as before.
+- `web/js/main/04-library.js` (`projectGone`) and `01-drawing.js` (the layout read at the page's start): `ui.abwd` let
+  go, so a project opened or a page loaded starts from the project's step (answer 1).
+- `web/js/main/17-routes-lower.js` (`drawClip`, the note editor only: answer 6): a step `ui.cw` dots wide, 2 to 48, one
+  width for every clip (answer 5); with none (null), as before, the clip's steps fitted into the room, 8 to 28. The
+  ruler: a hit under the loop's two marks (which still take a press where they stand), its tip `Drag up or down to
+  zoom, sideways to move along; double-click to fit the clip` (answer 7); a drag (left or middle) zooms, the step
+  pressed staying under the pointer; a double-click sets `ui.cw` to null; the wheel over it zooms; Cmd or Ctrl with the
+  wheel over the notes zooms; `A STEP IS N DOTS WIDE.` at the end, as the arranger's. The roll's own limits still
+  hold: where all the clip's steps fit, nothing moves along.
+- Self-test `zoom513`: the arranger at 24; the ruler's tip; a drag up zooms in, said, the time under the pointer kept,
+  the project's step the nearest; down out; the limit 12, said; the middle button in, and in where the timeline is
+  wider than the room with the time kept; the limit 96, the project's step 3; sideways moves along by the drag, unsaid,
+  the width kept; the wheel over the ruler out, the time kept, said 300 ms later; the wheel over a track scrolls, Cmd
+  or Ctrl with it zooms with the time kept; `+` from 30 to 48 (its tip), `-` from 30 to 24, said, the project's step
+  with them; a click on the ruler moves the playhead. The note editor (a four-page clip): the ruler's tip; up zooms in,
+  said, the step kept; the limit 48; the middle button out, the step kept; the limit 2, said; the wheel over the
+  ruler, said; Cmd or Ctrl with it over the notes; the wheel over the notes without it does not zoom; a double-click
+  fits the clip again; the loop's end mark is still there.
+- `docs/WEB.md`: the zoom; the ordered run is 58 (`zoom513` after `loop512`).
+
+Tests: `make check` exit 0 (a first run lost three of `host-test`'s timing checks, the audio thread's longest turn on
+the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run again exited 0); `make golden` as recorded.
+Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
+both.
+
+## 515. The returns and the master on the timeline (docs/ARRANGER-STRIPS-SPEC.md 2, answers 1 and 3 to 7)
+
+- `core/core.h`: a timeline is one piece, `fd_tline` (`FD_TL_FIELDS`: items, lanes' points, their view). A track has
+  it as its own fields and as `tl`, the same memory; each strip has one, `P.stl[s]`. A strip's clips are 80
+  (`P.sclip[3][FD_NCA]`): 0 to 15 its session's, 16 to 79 its timeline's own. `m_tl(p, t)`, `m_tclips(p, t)`: a
+  track's (0 to 7) or a strip's (`FD_NT + s`). `m_arr_*`, `m_apt_*` and `m_own_*` take a timeline (and its clips).
+  The project is 12,806,120 bytes (10,174,904 before).
+- Commands (`core/cmd.c`): `ARR_PUT`, `ARR_DEL`, `ARR_MOVE`, `ARR_LANE`, `ARR_LAY`, `ARR_EDIT` and `ARR_VIEW` take a
+  strip at `t = FD_NT + s`. A strip's lanes are by the track's numbers: a return's level (0), pan (1) and mute (4),
+  the master's level (0); others refused, "A return's lanes on the timeline are its level, its pan and its mute" or
+  "The master's lane on the timeline is its level". `ARR_LAY` (`arr_lay`): never between a track and a strip ("Clips
+  paste between tracks, or between returns and master"); between strips a clip of its own with its locks carried as
+  `CLIP_PUT` carries them (answer 1); an empty session slot refused, "No such clip, or no length", and `ARR_PUT` too
+  (answer 5); a copy from another row has `src` 255, so LINK is refused for it (answer 6). New: `ARR_EDIT` b 8, the
+  item moved to track or strip `pad` from sixteenth `d`, laid by `ARR_LAY`'s rules and refusals and taken off its
+  row, one group of undo; result its place on the row it went to; `pad` its own row is b 0 (answer 3). A refused
+  `ARR_EDIT` 3 or 4 no longer makes its own clip first.
+- Playing (`core/seq.c`, `core/fx.c`): with `ARR_MODE` 1 each strip's player plays its timeline as a track's does
+  (`arr_now`, Play's start), an item entered part way started that far into its clip (`sx_start_at`); where no item
+  is, no clip. `ARR_MODE` 0 changes nothing at once: a strip plays on what it last had until a launch, as a track
+  (answer 4). A strip's lanes play under its step's lock and its lanes that play by themselves (`x_smix_arr`,
+  `x_smix_now`; a return's mute lane in `x_mix`).
+- `ARR_REC` writes the strips as the tracks: what each plays laid bar by bar (`arr_rec`), and its mixer's moves as
+  lane points: `PARAM_SET` of `DV_SMIX0 + s` (b -1, no clip), `STRIP_FX` 4 (a return's mute) and `MASTER`.
+- The clip operations (`core/cmd_clip.c`): a strip's clip moved to another strip or deleted while items play it
+  follows the owner's answer 6 as a track's (one own clip holding its notes and locks, `src` 255); moved within its
+  strip, its items and own clips follow it. Answers 3 and 4 stay a track's. The scene rows move a strip's items and
+  own clips' `src` with its clips (`row_tl`), take them out with a row, and give them back.
+- Undo (`core/model.c`): `u_push_arr` (`c -10`) keeps a strip's timeline at `t` `FD_NT + s`; a strip's clip step
+  (`c -12`) any of its 80 clips; a return copied over the other (`TRACK_COPY`) takes its timeline and own clips with it,
+  and its undo gives them back.
+- The project file (`core/store.c`): format 5. The strips' timelines in the head as `"stl"` (`{"items", "aview",
+  "alane", "s"}` each, written where any strip has something), their own clips in `"sclips"` at places 16 to 79.
+  Format 4 is read as before (`"feverdream"` 1 to 5 read; 4 and 5 as 3 plus what they add). Deltas: a strip's items
+  and points in `"arrs"` with `t` 8, 9, 10; its view with the project's head.
+- The copy of the project across the threads (`core/cross.c`): the head without the strips' own clips and timelines,
+  which come by their own marks (`fd_dirty.sown`, a bit a strip's own clip; `fd_dirty.arr` bits 8 to 10), so a change
+  of the project's values copies about as much as before; pieces next to each other are one piece; `FD_NRNG` 256.
+- Tests: `tools/cliptest.c` (`test_strips`, 34 checks: every `ARR_*` command on each strip with undo and redo exact,
+  `ARR_EDIT` 0 to 8, the lanes' refusals, track and strip apart, strip to strip with its locks, answer 6 by a move
+  and a delete, a move within a strip, the rows, playing, a lane heard, `ARR_REC`, format 5 read back exactly and a
+  format 4 file; `wt_state` hashes the text as format 4 wrote it, so its pins stand); `tools/clipfuzz.c` (a strip a
+  third of the time in every clip command, `ARR_LAY`, `ARR_EDIT` 0 to 8 and `ARR_MODE` in the sequences; the item and
+  src rules over the strips; a new rule, `splayer`; G3 also leaves out the used mark of an empty chosen slot, answer
+  7); `tools/cmdtest.c` (the strips' `ARR_*` commands and `ARR_EDIT` 8 in the replayed sequence; a clip in the slot it
+  lays, answer 5); `tools/seqtest.c` (the model's calls take a track's `tl`).
+- The page's copy (`web/js/model.js`, answer 8): a delta's `"arrs"` entry with `t` 8 to 10 goes to `model.stl[t - 8]`, the
+  head's `"stl"`, which is among the keys written only while set; `web/test.mjs`: a copy kept by deltas alone follows
+  the strips' timelines (six changes, the last leaving none). The format written is 5: `web/test.mjs` (four checks)
+  and `web/host-test.mjs` (one) say so. The page's `w_arredit` sends no `pad` yet: `ARR_EDIT` 8 is Builder P's to call.
+- Found by clip-fuzz past the 200 seeds `make check` runs (1,000 seeds, 7 failing), not fixed here, for the design
+  session: a timeline item left naming a REC_CLIP slot that ended empty (seed 253); LINK to a session slot a row's
+  paste emptied (427, 701); with `ARR_MODE` 1, a player left on an own clip an undo let go until the next sixteenth
+  (308, 345, 887); an undo then redo after REC_CLIP and a move within its track (929).
+
+## 516. Lanes of any value: 16 a track or strip, 2,048 points (docs/ARRANGER-STRIPS-SPEC.md 5, answer 9)
+
+- `core/core.h`: a timeline's lanes are a list, `fd_alane al[FD_NAL]` (16) and `nal`: each a value (`inst`, `param`), shown,
+  its height (18 to 432, `FD_ALH_MIN`, `FD_ALH_MAX`) and `jump` (its value moves in steps: held from point to point). The
+  mixer's values are `inst` 0 with the track's numbers (a strip's as in 515), so a mixer's lane never follows an id.
+  A point names its lane by number (`fd_apt.lane`); `FD_NAPT` 2,048 a timeline (512 before). `alshow` and `alh` are gone:
+  each lane shows and has its height; `alfold` stays.
+- `core/model.c`: `m_al_find`, `m_al_add`, `m_al_del` (a lane out with its points, the later lanes' points following
+  them down), `m_apt_set`/`m_apt_clear` by lane, `m_apt_value` (in a line, or held), `m_apt_all` (the mixer's lanes, as
+  before). `m_lane_param`: the value a lane can be of, by answer 9: a value `PARAM_SET` would lock (`PF_LOCK`, the type's
+  `lock`) of the track's instrument, a kit pad's device or routing, an effect; a strip's effects. Not MIDI effects,
+  modulators or the sequencer. `m_lane_fix`: each lane's `jump` from its value (a project read). Undo keeps the lanes
+  with the timeline (`fd_tl`), and gives back how each shows as it is now (the view is no step).
+- Commands (`core/cmd.c`, `core/cmd.def`): new `ARR_ALANE` (128): a 0 the lane of device `d`'s value `b` (`d` 0, or the
+  mixer's own id: the mixer's), shown, made if it has none, a step of undo; result its number; refused `That value has
+  no lane: it cannot be automated` and `A track has 16 lanes: delete one first` (answer 9: for the owner's yes with the
+  round's report). a 1: lane `pad` out with its points, a step of undo. `ARR_LANE` with `pad` 0 or more: that lane by
+  number; `pad` -1 as before, the mixer's lane made and shown with its first point (refused when 16). Every refusal of
+  `ARR_LANE` now comes before its step of undo (before, a point refused for room left a step). `ARR_VIEW` 1 and 2 with
+  `pad` a lane by number; heights 18 to 432. `TRACK_COPY` and a return copied move a device's lanes to the copy's ids.
+- Playing (`core/seq.c`, `core/dsp.c`, `core/fx.c`), while the arrangement plays: the mixer's lanes as before; a lane of
+  an instrument's or kit pad's value goes in with the clip's lanes that play by themselves (`d_lanes_tl`, `d_lanes`),
+  under the clip's own lane of the same value, and is let go (the knob's value again) when it no longer holds; a lane of
+  an effect's value is a layer of its own (`x_tlanes`, `TLM`, `TLV`), under a step's lock and a clip's own lane; a
+  strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them. A step's lock wins on its step,
+  then a clip's own lane, then the timeline's lane, then the knob; mappings and macros on top (answer 9). A lane whose
+  device is gone matches nothing and plays nothing; it plays again when the id comes back (undo).
+- Found, not changed (for the design session): on a track's effects a clip's own lanes that play by themselves
+  (`LNM`, `x_lanes`) reach the knobs' pictures (`x_lock_held`) but not the sound: `x_insert_one` applies a step's locks
+  only. They also write the step locks' values (`LKV`). The timeline's lanes do not use that path.
+- The file (`core/store.c`, format 5): a timeline's `"alanes":[device id, value id, shown, height, ...]`, `"alfold"`
+  and `"apts":[sixteenth, lane, value, ...]`, in place of format 4's `"aview"` and `"alane"`, which are still read (a
+  lane for each of the mixer's values shown or with points, in the mixer's order, its height). Deltas' `"arrs"` carry
+  `items`, `alanes`, `alfold` and `apts`. `web/js/model.js` takes those four for a track or a strip.
+- Tests: `tools/cliptest.c` (`test_lanes`, 15 checks: a lane added, one step, exact; found again, nothing kept; the
+  refusals, nothing changed; 16 lanes; a lane taken out, its points and the later ones'; 2,048 points; an effect's lane
+  heard in a line; a step's lock over it; a lane asleep and awake again; `TRACK_COPY`; a return's effect's lane; format 5
+  read back; a format 4 file's lanes; `wt_state` writes a track with no lanes as format 4 did, so its pins stand;
+  `strip_round` takes a full journal); `tools/cmdtest.c` (`ARR_ALANE`, a point by lane number, a height of 300);
+  `tools/seqtest.c` (a point's lane); `web/test.mjs` (the timeline's points as `apts`; the strips' delta test reordered,
+  since a lane stays when its points are cleared).
+
+## 517. What plays: each track its arrangement or its session, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, answer 10)
+
+- `core/core.h`: `P.afol`, a bit a track (`FD_NT + s` a strip): it follows its arrangement; the rest play their session.
+  A new project, and a format 4 file: every one (`FD_AFOL_ALL`), the owner's choice "pure Live" (answer 10): Play plays
+  only what the timelines hold until clips are launched, on the page and on the Move. `q_arr_follow(h, on)`; `Q.arr`
+  (one flag) is no longer read.
+- `core/seq.c`: the arrangement's clock runs whenever the clock does (`q_arr_pos`, `q_arr_frac`; before, only while
+  the arrangement drove or the session was written). `arr_now`, Play's start and the loop's jump set only those that
+  follow; FOLLOW is not run on them; their lanes (mixer, devices, a strip's) play only while they follow. Back on its
+  arrangement while playing, a track takes the item under the playhead at once, from where the playhead is in it.
+  `ARR_REC` writes those on their session, bar by bar as before, and leaves the timelines of those that follow; the
+  clock is not moved when it is switched on.
+- `core/cmd.c`: `LAUNCH` (a clip or a stop, a press or a release; not one that only chooses, `a` 4), `REC_CLIP` (the
+  launch of its slot: without it the timeline would stop the recording at its next sixteenth), `SCENE`, `STOP_ALL` and
+  `SCLIP` 0 and 1 take their tracks and strips to their session (`session`). New `ARR_BACK` (129, no fields): every
+  one follows again; result the bits. `ARR_MODE` kept for old pages and tests: 1 as `ARR_BACK`, 0 every one to its
+  session, playing on what it has (answer 4). A change of the bits is the project's (saved), no step of undo. The
+  mixer's moves while the session is written (`arr_write`, `PARAM_SET`'s mixer) go onto the timeline of a track on its
+  session.
+- `core/store.c` (format 5): `"afol"` in the head, restored as saved; a format 4 file, every one follows.
+  `core/view.c`: the state's `s[8]` bit 1 is "any track or strip follows its arrangement".
+- The Move (`core/ctl_buttons.c`, the owner's choice, answer 13): it has no arranger, so its Play (and Retrigger from a stop) and
+  its Record (on, while playing) count as a launch where needed: each track and strip that follows its arrangement with
+  nothing on its timeline at the playhead launches its chosen clip (`move_launch_empty`), which takes it to its session;
+  one with something there plays it on. The page and the FM-1 stay pure Live. The simulator's state line has `afol`.
+- A timeline changed under a track (or strip) that follows it while playing (any command, undo and redo too): its
+  player is set at once to what the timeline holds under the playhead, as `ARR_BACK` does (`q_arr_resync`, answer 14).
+  An undo or redo that drops a track's (or strip's) wait, or empties the clip it played with nothing waiting, stops it
+  at its launch time, as a delete does (answer 15; before, a dropped wait left it playing: H2's pin changed). A clip
+  moved within its track while it records a new clip: what the recording keeps (the chosen clip before it, what its
+  player held, its wait) follows the clip (`q_rec_moved`, answer 15: clip-fuzz's seed 171, also on `b79af18`).
+- Tests that press Play from the page's side put their tracks on their session first (answer 13): `tools/rectest.c` and
+  `tools/routetest.c` (`w_new` with `ARR_MODE` 0), `web/test.mjs` (the harness's `w_new`, and the Play pick-up check).
+  `tests/changes.txt`: a Session pad's press and the Move's Play now change the project too (its `afol`). New script
+  `tests/follow517.txt`: a new project follows; a Session launch takes track 1 alone; Play takes the rest; Stop.
+  `tools/clipfuzz.c`: G3 counts `REC_CLIP` as a command that chooses (answer 14). At 1,000 seeds 4 still fail, listed
+  for the design session in its report.
+- Tests: `tools/cliptest.c` (`test_follow`, 9 checks: a new project follows, Play plays the items and nothing where none
+  is; a launch takes its track alone, a choice does not; a track on its session is not taken back by its items;
+  `ARR_BACK` from the playhead; a scene, `STOP_ALL`, a strip's `SCLIP` and `LAUNCH`; `ARR_MODE`; lanes only while
+  following; `ARR_REC` writes only those on their session; saved, and a format 4 file); the within-track trace and the
+  strips' `ARR_REC` check put every track on its session first (`ARR_MODE` 0), so their pins stand, and `wt_state`
+  leaves `"afol"` out; `tools/seqtest.c` (a return on its chosen clip, on its session first); `tools/cmdtest.c`
+  (`ARR_BACK`).
+
+## 518. Recording knob moves into the lanes, by Touch (docs/ARRANGER-STRIPS-SPEC.md 7; and the span 8 needs)
+
+- `core/core.h`: `P.rlanes`, the project's "into lanes" (1) or "into clips" (0, as before, the start). Saved in the head
+  as `"rlanes"`; a file without it, into clips.
+- New commands (`core/cmd.def`, `core/cmd.c`): `REC_LANES` (130) a 1 or 0, no step of undo; `LANE_TOUCH` (131): a value
+  held (a 1) or let go (a 0), `d` its device's id (0: by `dv`, the chosen pad's for a kit; a strip's by its `dv`, its
+  MIX by ARR_LANE's numbers), `b` the value; `ARR_SPAN` (132): lane `pad`'s points from sixteenth `a` up to `d` taken
+  out, a step of undo (joined to the one before with `FD_CF_CONT`: the pencil's stroke, the chosen points of 8).
+- Into the lanes (`lane_take`), with Record on and the clock running, for a track (or strip) that follows its
+  arrangement: a value turned (`PARAM_SET` b -1, no clip) or held (`LANE_TOUCH`) is written to its lane (made and
+  shown if it has none) where the playhead is, and the sequencer writes it again at each sixteenth while it is held
+  (`q_touch`, `touch_write`), taking out the points it passes: Touch. Let go (`LOCK_REC_END`, `LANE_TOUCH` 0, Record
+  off), the lane plays what it had from there on. No clip and no lock is written. While held, the hand's value is
+  heard, not the lane's (`tl_locks`, `mix_touched`). A take is one step of undo, kept as it begins; the device's own
+  value comes back at the let-go, as a lock's recording does (`rl_hold`; a strip's, `g_sxr`). A track on its session
+  records locks into its clip as before; into the clips, as before.
+- The Move (`core/ctl_buttons.c`): a knob touched with Record on and the project's knob moves into the lanes sends
+  `LANE_TOUCH` for the value under it; its let-go sends `LOCK_REC_END`, as before. The knob's turn is the `PARAM_SET` it
+  was. So the Move's knobs follow the project's setting.
+- Tests: `tools/cliptest.c` (`test_touch`, 7 checks: the setting saved, no step; held and turned: a point each sixteenth
+  from where the hand began to where it let go, the points passed replaced, those before and after kept, no lock; one
+  step of undo giving the project back as before the take; a mixer's value with no lane; a track on its session records
+  locks; `ARR_SPAN` exact, and refused for a lane the track has not); `tools/cmdtest.c` (the three commands); `wt_state`
+  leaves `"rlanes"` out with `"afol"`.
+
+## 519. Lanes on effects heard; a strip's timeline-only clip chosen; clip-fuzz's 1,000 seeds (answers 12, 14, 15, 17)
+
+- `core/fx.c`: a clip's own lanes on a track's effects (its locks that play by themselves, `LNM`) now reach the sound:
+  `x_lanes` keeps their values apart (`LNV`, before they wrote the step locks' `LKV`), and `x_insert_one` takes a step's
+  lock, then a clip's own lane, then the timeline's lane, then the knob (answer 9). `x_lock_held` and the effect's
+  values as they play give the same. The timeline's lanes on effects were in the sound since 516; the strips' effects
+  already took both (`sl_vals`). Test `test_heard` measures the output: the knob open 0.0254; a timeline lane shutting
+  the filter 0.0003; a clip's own lane 0.0003 (0.0254 before: fails on be719fb's `fx.c`); the clip's lane over the
+  timeline's 0.0003.
+- Answer 17 (`core/cmd.c`, `core/seq.c`, `core/store.c`, `core/devices.c`, `core/ctl_core.c`): `SCLIP` 2 chooses a
+  strip's timeline-only clip (16 to 79, one that is there; else "No such clip"), saved in `"ssel"` as it is; `SCLIP` 3 to
+  11, `SLOCK` and a strip's `PARAM_SET` work on the chosen clip, own or not. It is for editing: the strip's player keeps
+  its session clip (a project opened with one chosen plays its first). The Move's `c_lo_sel` reads it whole; its Play
+  launches the strip's last session clip.
+- Answers 14 and 15 pinned (`test_pins519`): seed 47 (an undo of a following track's timeline: its player at once);
+  seed 196 (undo and redo leave no track on an emptied clip with nothing waiting); seed 171 (the chosen clip a recording
+  gives back follows a clip moved within its track: `q_rec_moved`, built in 517).
+- clip-fuzz at 1,000 seeds, the four left after 517: three this round caused or that involve a strip, fixed and pinned:
+  427 and 701 (LINK to a session slot a row's paste emptied, a strip's: now refused "Its session clip is gone: there is
+  nothing to link it to", for tracks too), 911 (a recording withdrawn gave back a wait on a clip a move took to another
+  track, and left its track on an emptied clip: `q_rec_gone` drops the wait, and the withdrawal stops a track left on
+  an emptied clip at its launch time). Left, older and tracks-only (fails the same on `b79af18`), for the owner's fix
+  round: seed 253, REC_CLIP t 0 c 6, ARR_LAY t 0 from sixteenth 112 for 16 of clip 6 (the slot being recorded counts as
+  a clip), RECORD 0 (the recording withdrawn empties the slot): the item names an unused clip.
+- Answer 12: a scene takes every track and strip to its session, those with nothing in its row too; `tools/cmdtest.c`
+  pins it (scene 16, an empty row).
+
+## 520. A recording withdrawn keeps a slot the timeline plays (clip-fuzz's seed 253)
+
+- `core/seq.c` (`rn_end_at`, a recording that ends before it began): its slot is put back as it was, and if timeline
+  items play that slot it stays a clip, empty (used 1), the same rule as F1 (500) and the owner's choice (b). Before, the
+  slot went back to unused and an item laid on it meanwhile named an unused clip (REC_CLIP t 0 c 6; ARR_LAY of clip 6;
+  RECORD 0). Older than this round, tracks only; fixed at the design session's word.
+- Test: `tools/cliptest.c`, seed 253's case (fails on 21a893f's `seq.c`: the item names an unused clip, slot 7 used 0).
+  clip-fuzz at 1,000 seeds: 0 failing.
+
+## 523. The arranger's loop bar: 10 dots tall, white handles (docs/ARRANGER-STRIPS-SPEC.md 1)
+
+- `web/js/main/05-session.js` (`drawArrange`): `LSH` 10 (was 6); the tracks, the ruler and the corner 4 dots lower.
+  Each end of the loop is a handle 3 dots wide and the strip's full height, `INK` while the loop is on and `DIM` while
+  it is off, the loop's colour (`HEADC` on, `GREY` off) between them. Each handle's grab zone is 4 dots, from its outer
+  edge inward (was 3), the sideways arrow over it. A loop under 10 dots wide (was 8) has no handles and is all middle.
+  The gestures, words and tips are those of 512.
+- Self-test `loop523`: the strip 10 dots and the tracks under it; on, both handles white over the strip's height, the
+  loop's colour inside them; the grab zones 4 dots wide at each end; off, the handles dim and the middle grey; a loop 9
+  dots wide has no handles, a middle hit, and is the loop's colour to its edges. It fails before the change (`LSH` 6).
+- `docs/WEB.md`: the loop's handles; the ordered run is 59 (`loop523` after `zoom513`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page (headless,
+1600 by 1000): 59 of 59 and 59 of 59, `restored.ok` true for every test of both.
+
+## 524. The arranger's items: RENAME, and Alt and a drag copies (docs/ARRANGER-STRIPS-SPEC.md 4, answer 2)
+
+- `web/js/main/05-session.js` (`itemMenu`): RENAME first in an item's list. It opens the session's rename box
+  (`nameClip`) on the clip the item plays: a linked item's session clip (its slot and every item that plays it take
+  the name: `CLIP_NAME` on the session slot), an own item's timeline-only clip alone (`CLIP_NAME` on its slot, 16 to
+  79; the box starts from its name). Its tip: `Give {clip} a name of up to eleven letters`, and for a linked item `Give
+  {clip} a name of up to eleven letters. It is the session's clip: its slot takes the name too`. What is said when it
+  is named is the session box's own sentence.
+- `drawArrange` (an item's hit): `start` keeps whether Alt was held as the drag began (`arrAlt`). With it, the ghost
+  follows the pointer from row to row (`arrRowAt`; over a lane it stays on the last row) and its label is `+ CLIP N`,
+  the session's Alt and a drag mark. At the let-go `arrDragCopy` lays the copy as PASTE HERE would (`ARR_LAY`; onto
+  another track with that track named in `pad`, a clip of that track's own; on its own track a timeline-only clip's
+  copy is a new clip of its own, `m_own_copy`, as the design session's answer 2 has it), with PASTE HERE's refusals in
+  their words: the timeline being written, an audio track on either end (`AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN
+  TRACK: {TRACK}.`), no own slot left (`NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.`). Said: `{ITEM} IS COPIED
+  TO {POSITION}.` or `{ITEM} IS COPIED TO {TRACK}, {POSITION}.`. Let go where it was, nothing is laid. Without Alt a
+  drag moves the item along its own row, as before; a drag onto another track's row waits on the engine's move (answer
+  3) and is the next step.
+- Self-test `items524`: RENAME first, its tip for a linked item, the box open on the session clip, the name taken by
+  the clip; for an own item its tip and its clip named alone, the session clip's name kept; Alt and a drag along the
+  row (the ghost a copy's) lays a copy, the original kept, said; onto another track's row (the ghost there) an own copy
+  there, said, and one undo takes it off; a drag without Alt over another row stays on its own row; Alt and a drag
+  onto an audio track's row is refused in today's words and nothing moves. It fails before the change (no RENAME).
+- `docs/WEB.md`: the items' RENAME and Alt and a drag; the ordered run is 60 (`items524` after `loop523`).
+- `items524` puts the arranger's scroll (`arrX`) back as it found it: left far along, it hid bar 1 from `z5` in the
+  next ordered run (a first pair of runs lost `z5` in its second run for that).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 60 of
+60 and 60 of 60, `restored.ok` true for every test of both.
+
+## 525. An item dragged onto another track's row moves there; the lanes read as format 5 keeps them (docs/ARRANGER-STRIPS-SPEC.md 4, answer 3; 5's read-back)
+
+After the merge of Builder E's 515 and 516 (`715140c`).
+
+- `web/js/main/05-session.js` (an item's hit): the ghost follows the pointer from row to row with or without Alt.
+  Let go on another track's row without Alt, `arrDragMove` sends `ARR_EDIT` 8 (`w_arredit(t, at, 8, d, to)`): laid there
+  as PASTE HERE lays it and taken off its own row, one step of undo (the engine's, 515). PASTE HERE's refusals first, in
+  their words (the timeline written, an audio track on either end, no own slot). Said: `{ITEM} IS MOVED TO {TRACK},
+  {POSITION}.`; a move along its own row says what it said.
+- `web/js/cmds.js`: `w_arredit` takes `to` (pad); `w_arrlane` and `w_arrview` take `lane` (pad), -1 the mixer's value as
+  before.
+- The lanes (516's read-back, `alanes`/`alfold`/`apts` in place of `aview`/`alane`): `rowTl`, `rowLanes`, `rowFold`,
+  `laneOf`, `alaneAt`, `laneName`, `laneFlip`; `lanePts(t, n)` and `selPt.id` are a lane's number. A point put, moved,
+  taken out, a lane cleared, its height and its showing go to the lane by number. The lanes list (the lanes button's
+  right-click) still lists the mixer's five values, a lane shown or hidden, made by the engine when it has none.
+  `web/js/main/17-routes-lower.js`: the clip editor's view of a timeline lane under an item finds the mixer value's lane
+  by number, or draws none yet (a point put there makes it). What is drawn, said and offered is as before.
+- Self-tests: `items524` loses its check that a drag without Alt stays on its own row (it moves now); `z5`, `p12` and
+  `del419` find the LEVEL lane by number. New `move525`: the ghost on the other row, not a copy's; the item moved, its
+  own clip there, said; one undo puts both back; an audio track's row refuses it in today's words; the PAN lane shown
+  through `ARR_VIEW`, a click in it puts a point by number, said; its height dragged to 38; the lanes list shows it on and
+  hides it, its point kept, said.
+- `docs/WEB.md`: the move between tracks; the lanes' read-back; the ordered run is 61 (`move525` after `items524`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 61 of
+61 and 61 of 61, `restored.ok` true for every test of both.
+
+## 526. The returns and the master on the arranger (docs/ARRANGER-STRIPS-SPEC.md 3, answer 11)
+
+- `web/js/main/05-session.js`: the arranger has 11 rows (`ANR`): the eight tracks, then RETURN A, RETURN B and MASTER at
+  rows 8, 9 and 10, the engine's `FD_NT + s`, which every `ARR_*` command is sent with. To the rest of the page a strip's
+  row is the lane owner `-1 - s` (`rowPT`); `rowCol` (`SCOL`), `rowName` (`trackName`'s strip names), `rowClip`
+  (`sclipName`), `rowSelect` (`selectStrip`), `rowMix` (a return's level, pan and mute, the master's level).
+  `arrParse` adds the strips' items from `model.stl[s].items` (an own item is one whose clip is 16 or more); `ownSlot`
+  reads `model.sclips[s]`; `brush` for a strip is its chosen clip while it is shown, else its first; `arrClip` has 11.
+- A strip's row header, as the session's column header has it (answer 11): its name (`stripName`) where a track's name is,
+  no number box; its tip `{RETURN A}: {name}. Click for its devices and its clips below. What the tracks send to A comes
+  here` (the master's: `: every track and both returns come here`); a click shows it below and says what the header's
+  click says; its right-click is the header's (`trackMenu`); no double-click. C chooses which of its clips a drag lays; M
+  on a return (`w_stripfx` 4), none on the master; no S and no arm. A track's row is drawn chosen only while no strip is
+  shown below, so one row is lit at a time.
+- Every item and lane gesture works on a strip's row as on a track's, with the strip's name and colour. Laying,
+  moving, trimming, splitting, DUPLICATE, MAKE IT ITS OWN, LINK, DELETE, RENAME (the strip's clip), COPY and PASTE HERE,
+  Alt and a drag, a drag to another row. Between a track's row and a strip's, a drag or a paste is refused before
+  anything is sent, in the words the engine has for a clip: `CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.`
+  (a move) and `CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.` (a copy or a paste). The lanes list offers a
+  strip's own values only.
+- Left for later (answer 17; done in 528): the clip editor opening a strip's timeline-only clip. The engine chooses a strip's clip
+  with `SCLIP` 2, 0 to 15 only (a double-click on such an item is refused, `NO SUCH CLIP.`). Builder E lets it choose 16
+  to 79; the page then opens them, with a check.
+- `web/js/main/09-selftest.js`: the put-back of `arrClip` takes its whole length. New `strips526`: 11 rows under one
+  another; return A's and the master's header tips, no double-click; return A's M, none on the master, no solo or arm on
+  any; return A's clip laid by a drag along its row, linked, its tip in its name; clicked, return A shown with that clip
+  chosen and its frame in return A's colour; RENAME first, the linked tip; Alt and a drag onto return B's row an own copy
+  there, said; a drag and an Alt drag onto a track's row refused in the words above, nothing moved; a drag onto the
+  master's row moves it, said, one undo puts it back; the lanes lists (LEVEL, PAN, MUTE; LEVEL); a point in return A's
+  PAN lane.
+- `docs/WEB.md`: the strips on the arranger; the ordered run is 62 (`strips526` after `move525`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 62 of
+62 and 62 of 62, `restored.ok` true for every test of both.
+
+## 527. What plays, Live's way: BACK TO ARRANGEMENT, grey names, no ARR_MODE on a view switch (docs/ARRANGER-STRIPS-SPEC.md 6, answers 12, 13)
+
+After the merge of Builder E's 517 and 518 (`eb573d3`).
+
+- `web/js/main/05-session.js`: `setArrange` no longer sends `ARR_MODE`: SESSION, ARRANGE and MIX change nothing heard.
+  `afol()` reads the project's `"afol"` (a bit a row, the engine's t, 2047 when absent); `follows(t)`, `onSession()`.
+- BACK TO ARRANGEMENT, in the arranger's corner beside LOOP and MASTER (x 108, 22 by 11): an arrow back into a bar
+  (`backSign`), lit in the loop's colour while any track or strip plays its session, dark otherwise. Its tip: `{N} TRACKS
+  PLAY THEIR SESSION. Click: every track plays the arrangement again` / `Every track plays the arrangement`. A click while
+  lit sends `ARR_BACK` and says `EVERY TRACK PLAYS THE ARRANGEMENT AGAIN.`; dark, it does nothing.
+- In the arranger, the name of a track or strip that plays its session is drawn in `DIM`; one that follows its
+  arrangement as before. An item's "playing here" mark is drawn only on a row that follows its arrangement.
+- `afolWatch` (`web/js/main/03-boot.js`, at each project state): a row newly taken to its session is said, `{TRACK} PLAYS
+  ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK.`, once a row until it is back, and only while the arranger is shown
+  (in the session view the launch's own words stand).
+- `web/js/cmds.js`: `w_arrback`, and for the next steps `w_alane` (`ARR_ALANE`), `w_reclanes`, `w_lanetouch` and
+  `w_arrspan`.
+- The export's render and the arranger's WRITING switch still send `ARR_MODE` (they are no view switch).
+- Self-test `back527`: every track follows after `ARR_BACK`; a stop launched on a track in the session view takes it
+  alone to its session; ARRANGE, SESSION, MIX and ARRANGE again leave that as it is; its name is DIM and another's not;
+  the switch lit, its tip with 1; a second stop launched while the arranger is shown is said in the new words; the tip
+  says 2; a click brings every track back, said, the switch dark, the name no longer DIM.
+- `docs/WEB.md`: what plays; the ordered run is 63 (`back527` after `strips526`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 63 of
+63 and 63 of 63, `restored.ok` true for every test of both.
+
+## 528. Lanes of any value added and taken out by hand; lanes to 432 dots; the strips' own clips in the clip editor (docs/ARRANGER-STRIPS-SPEC.md 5, answers 16, 17)
+
+After the merge of Builder E's 519 and 520 (`be48fd3`).
+
+- `web/js/main/05-session.js`: a lane of a device's value (`inst` not 0) is found as the clip's lanes find theirs
+  (`laneDevOf`, `laneType`, `laneQ`: `laneQOf`), named by device and value (`laneDev` and the value's name, `FILTER
+  CUTOFF`: answer 16), its points in the value's own units (`laneN`, `laneV`), worded by `laneWords`, held from point to
+  point when the value moves in steps. Its device gone (`laneGone`), the lane is named as last seen (`laneNames`) with `
+  (GONE)` after it, in `DIM`; never seen this session, `VALUE (GONE)`.
+- ADD A LANE (`arrAddMenu`): the mixer's values the row can have (`rowMix`) without a lane, then, under each device's name,
+  its values a step can lock without a lane (`arrLaneDevs`: the instrument, the MIDI effects, the effects, a kit's chosen
+  pad's device; a strip's places). Chosen: `ARR_ALANE` 0 (`w_alane`), the lanes unfolded first if folded, said `{VALUE}
+  OF {TRACK} HAS A LANE ON THE TIMELINE.`. None left: `EVERY VALUE THAT A STEP CAN LOCK HAS ITS LANE.` (the clip's own
+  list's words). Opened by a `+` at the right end of the row's first shown lane's name, its tip `Add an automation lane to
+  {TRACK}`; with no lane shown, the lanes button's right-click list begins with ADD A LANE (answer 16).
+- DELETE THE LANE, below CLEAR THE LANE in a lane's and a point's right-click (`arrLaneDel`): `ARR_ALANE` 1, one step of
+  undo; tip `Take out this lane and every point in it`; said `THE {VALUE} LANE OF {TRACK} IS TAKEN OUT.`.
+- `web/js/main/02-devices.js` (`laneRow`, `modWithMenu`): a value's right-click begins with ADD AN AUTOMATION LANE, or SHOW
+  ITS AUTOMATION LANE when it has one, for a value a step can lock: the track's devices (the mixer's level, pan and sends
+  by the lanes' numbers), or a return's or the master's places and MIX while one is shown. Chosen, ARRANGE comes up and
+  the lane is added or shown, said as ADD A LANE says it.
+- Heights 18 to 432 (`ALHMAX`), the drag's tip saying so. The rows scroll up and down (`arrY`) when they are taller than
+  the room: the wheel over the track list (answer 16; over the timeline it stays as it was). The track list and the
+  rows of the timeline are clipped to the rows' room, under the ruler.
+- A strip's timeline-only item double-clicked (or ITS NOTES) chooses its clip, 16 to 79, by `SCLIP` 2 (Builder E's 519):
+  the clip editor opens it as a strip's session clip.
+- Self-tests: `strips526` reads its lanes lists past the ADD A LANE row, and now checks that return B's own item opens
+  below (`editorOwn`). New `lanes528`: with no lane shown, the lanes list begins with ADD A LANE, its tip; its list has
+  PAN and the first device's name; a value chosen from the device's list is a lane, shown, named device and value, said;
+  the `+` is there and opens ADD A LANE; a click in the lane puts a point at bar 3 in the value's units, said in its
+  words; the lane 300 dots tall; the wheel over the track list scrolls the rows; DELETE THE LANE's tip, the lane taken out,
+  said, one undo brings it back with its point; the instrument's value's right-click begins with ADD AN AUTOMATION LANE,
+  which adds it with ARRANGE up, and then SHOW ITS AUTOMATION LANE.
+- `docs/WEB.md`: lanes of any value; the ordered run is 64 (`lanes528` after `back527`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 64 of
+64 and 64 of 64, `restored.ok` true for every test of both.
+
+## 529. Recording knob moves into the lanes, by Touch: the switch beside KNOB MOVES (docs/ARRANGER-STRIPS-SPEC.md 7, answer 19)
+
+- `web/js/main/04-library.js` (the top bar): beside KNOB MOVES, at x 280, 18 by 13, the switch of the project's `"rlanes"`:
+  lit, a lane's line with three points (into the lanes); dark, a step with a lock's diamond (into the clips, the start).
+  Its tip `Knob moves go into the timeline's lanes` / `Knob moves go into the playing clip as locks`; a click sends
+  `REC_LANES` (`w_reclanes`) and says `KNOB MOVES ARE WRITTEN INTO THE LANES.` / `KNOB MOVES ARE WRITTEN INTO THE CLIPS.`.
+  What came after KNOB MOVES (the tempo, the metronome, LAUNCH AT, the clock, FILL, the key and the scale) is 20 dots
+  further right, the narrow screen's arithmetic with it (answer 19). The ARRANGE button's tip loses ", which then plays"
+  (the view decides nothing heard since 527; answer 19).
+- Touch (`laneTouch`, `web/js/main/05-session.js`): a control that is a value (its hit carries `par` and `pdv`: `turn`'s
+  knobs in `web/js/main/02-devices.js`, and every `pmenu` control, tagged in `hit`, `web/js/main/01-drawing.js`) pressed
+  while `"rlanes"` is on sends `LANE_TOUCH` 1 (`w_lanetouch`: the track, or `8 + s` while a return or the master is shown;
+  the device by its number dv; the value's id), and its release (`release`, `web/js/main/18-phone-frame-fingers.js`) sends
+  `LANE_TOUCH` 0. The turns are the `PARAM_SET` they were; the engine writes the lane while Record is on and the track
+  follows its arrangement (Builder E's 518). Into the clips, nothing more is sent.
+- Self-test `rec529`: the switch dark, its tip; clicked, into the lanes, said, its tip; with Record on and the clock
+  running on a track that follows its arrangement, the instrument's first value knob pressed, turned for a second and
+  let go writes points into its lane, made for it, and no lock into the clip; clicked again, into the clips, said.
+- `docs/WEB.md`: recording knob moves into the lanes; the ordered run is 65 (`rec529` after `lanes528`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 65 of
+65 and 65 of 65, `restored.ok` true for every test of both.
+
+## 530. The pencil, the box and Delete in a lane (docs/ARRANGER-STRIPS-SPEC.md 8, answer 19)
+
+- `web/js/main/05-session.js` (`arrLane`, a lane's hit): with Cmd or Ctrl held over a lane the pointer is a pencil
+  (`PENCIL`, a drawn cursor). A press with it begins a stroke (`arrPen`): at each grid step passed, the steps between
+  two pointer moves included, `ARR_SPAN` takes out the step's points (`w_arrspan`, Builder E's 518) and a point is put
+  at the step's start at the pointer's height. `web/js/cmds.js`: `ARR_SPAN` is an edit of the timeline, as `ARR_LANE` is,
+  so the stroke's first command is a step of undo and the rest go on with it (`FD_CF_CONT`): one step for the stroke.
+- A drag on an empty place of a lane draws a box (`arrBox`, a white frame); let go, the points in it are chosen
+  (`selPts`), drawn in the white box a chosen point has; Shift as the press begins adds to the choice. `lastPick` is
+  then `"points"`. A click on an empty place puts a point, as before, and drops the choice.
+- Delete or Backspace with points chosen (`web/js/main/18-phone-frame-fingers.js`), or DELETE THE POINTS, first in a
+  chosen point's right-click (tip `Take these points of {VALUE} out`, answer 19), takes them out (`arrPointsDel`: one
+  `ARR_LANE` 1 each, one key's gesture, one step of undo) and says `{N} POINTS OF {VALUE} ARE TAKEN OUT.`.
+- A lane's tip ends `. Cmd or Ctrl and a drag draws; a drag on an empty place chooses points; Delete takes out the
+  chosen` (`Ctrl` alone on other systems). A project replaced and the self-tests' put-back let the choice go.
+- Self-test `pen530`: the lane's tip; with Cmd or Ctrl held the pointer is the pencil; a stroke along bar 2 on the beat
+  grid leaves points at its four beats and takes out the two that were in its first; one undo puts the two back and
+  takes the four; a box chooses two points, a Shift box adds a third; a chosen point's right-click begins with DELETE THE
+  POINTS; Delete takes the three out, said, the choice gone; one undo brings the three back.
+- `docs/WEB.md`: drawing and choosing points; the ordered run is 66 (`pen530` after `rec529`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 66 of
+66 and 66 of 66, `restored.ok` true for every test of both.
+
+## 531. A clip's loop starts on any step: `lo`, `CLIP_LOOP` 133, project format 6 (docs/BETA19-SPEC.md 4, engine part)
+
+- `core/core.h`: `fd_clip` gains `lo`, the loop's first step within its first page, 0 to 15; the loop starts at step
+  `la * 16 + lo`, read through one helper, `m_clip_start(c)` (inline). Every read of `la * 16` now goes through it:
+  `seq.c` (`q_loop_ticks`, `move`, the step's play, the audio clip's place, a capture's and a pad's step, a new clip's
+  bar and its growth), `model.c` (`m_lanes_at`, `m_tool_span`, `m_clip_double`), `ui.c`'s loop, the Move's step lights
+  (`leds.c`, that read only) and its doubling limit (`ctl_session.c`, that read only). `m_clip_end` is the page of the
+  loop's last step, `m_clip_tail` the steps on that page, both from the start; with `lo` 0 both are as before.
+- The bounds: every length's room is `256 - m_clip_start` (`span_do`, `devices.c`'s LENGTH, `PARAM_SET`'s CL_LEN,
+  `SCLIP` 3, `rec_rule`'s judgement of CL_LEN). `m_clip_bound` keeps `lo` within 0..15, and 0 on an audio clip, whose
+  loop stays on pages; `pages` reach the loop's last step. Undo's kept shape while REC_CLIP records (453) keeps `lo`
+  with `la`, `len` and `pages`. BAKE and a capture into an empty clip set `lo` 0 with `la` 0.
+- `core/cmd.def`, `core/cmd.c`: `CLIP_LOOP` (133, RC_SHAPE, as `CLIP_SPAN`; a strip's clip too): `a` the loop's first
+  step 0..255, `b` its length in steps, within step 256; the pages grow to its end (`loop_do`, judged by `rec_rule` on a
+  copy as `span_do` is). On an audio track the step is taken to its page's first. A step of undo, as `CLIP_SPAN`.
+- `CLIP_SPAN` (`span_do`): given a first page other than the loop's present one, `lo` becomes 0; given the same page,
+  or none, `lo` is kept. `SCLIP` 5 (a strip's clip's first page) follows the same rule.
+- `core/store.c`: project format 6. A clip writes `"lo"` only when it is not 0, after `"len"`. A format 5 file reads
+  `lo` 0 and plays as before; a build before this one refuses format 6. `tools/cliptest.c`, `web/test.mjs` and `web/host-test.mjs` look for
+  `"feverdream":6` where they looked for 5 (the format written now).
+- `web/js/cmds.js` (the page's copy of the engine's recording rule, which `web/test.mjs` holds to the engine's for every
+  command): `shapeSame` reads `lo` (`q.lo | 0`) and judges `CLIP_LOOP` as `loop_do` does, and CLIP_SPAN's rule for `lo`;
+  `seqSame`'s LENGTH room is `256 - start`. Only what that test needs: the page sends no `CLIP_LOOP` yet (Builder P).
+- `tools/cmdtest.c`: the session sends `CLIP_LOOP`; a test of 531: from step 38 for 20 is page 3 step 6, 4 pages;
+  `CLIP_SPAN` on the same page and with none keeps the step, another page sets 0; the end kept within step 256; format 6
+  writes and reads `"lo"`, a format 5 file reads 0, and `lo` 0 is not written.
+- `tools/clipfuzz.c`: `CLIP_LOOP` and `CLIP_SPAN` come into the sequences (now and then past the ends), and a new rule,
+  `loop`: every used clip's `lo` 0..15, its end within step 256 and its pages, at most 16 pages, an audio clip's `lo` 0.
+
+- The Move's loop tools (spec answer 5): `loop_set` (`core/ctl_pages.c`: Loop held + pages, and Back held + Loop's
+  trim) sends `CLIP_LOOP` from the page's first step, `lo` 0, in place of `CLIP_SPAN`. Shift + Step 15 (`CLIP_OP` 1,
+  `m_clip_double`) doubles from the loop's start and keeps `lo`. The tools that move only the end keep `lo` and stay on
+  `CLIP_SPAN`, their length now counted from the start: Loop mode's last-page length (`ctl_pages.c`), a step on a later
+  page (`grow`, `ctl_steps.c`), the jog's length on a strip (`ctl_strips.c`, its room `256 - start`). With `lo` 0 each
+  sends what it sent before.
+
+Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as recorded; `make bench` no block over 70 %
+(p99 at most 3.5 %). clip-fuzz at 1,000 seeds: 4 failing, seeds 394 and 693 (rule player: a track plays an emptied slot,
+after CLIP_MOVE then CLIP_OP 0, or SCENE_OP 3) and 720 and 933 (rule undo); all four fail the same way on the engine of
+`cea6054` with `CLIP_LOOP` made a no-op, so they were there before; the new commands only changed the random sequences
+that reach them. Not fixed here: given to the design session.
+
+## 532. Crop a clip to its loop, or its loop into a new clip: CLIP_OP 4 and 5 (docs/BETA19-SPEC.md 5, engine part; answers 8, 9)
+
+- `core/model.c` `m_clip_crop(k, s, d)`: what lies in the loop of `s` moved to the clip's start, into `d`: the notes on
+  its steps (micro-offsets and lengths kept), the locks and the step values on them; the rest taken out. The loop then
+  starts at step 0 (`la` 0, `lo` 0), the clip has `ceil(len / 16)` pages, its length unchanged; name, speed, feel,
+  direction and the rest kept. A kit lane under LANES with a length of its own (`m_lane_own`) does not follow the loop:
+  its notes are neither moved nor taken out (answer 9).
+- `core/cmd_clip.c` `clip_crop`, reached from `clip_op` for `a` 4 and 5. **4** crops clip `c` in place: one step of
+  undo, "CROP CLIP"; a playing clip keeps its place in the loop (its playhead counts from the loop's start). **5** puts
+  the crop of clip `c` into empty slot `b` (0..15) of the same track or strip, its name empty (the slot's own, CLIP n),
+  the source unchanged: one step of undo, "NEW CLIP FROM LOOP". The result is how many locks were dropped (none: the
+  same track).
+- Refusals, each changing nothing: an audio clip, or any clip of an audio track, "An audio clip is sound: its loop is
+  not cut out" (answer 8); clip `c` being recorded into, by REC_CLIP or the transport's Record (`rec_rule`: `CLIP_OP` 4
+  and 5 refuse, ops 0 to 3 still end the recording, RC_ENDS unchanged), code 2 with REC_BUSY's words, the recording
+  going on (answer 8); a loop in triplet feel whose start is not a multiple of 4, "In triplet feel the loop must start
+  on a beat to be cropped" (answer 9); 5 onto a used slot, "That slot holds a clip: the loop goes into an empty slot";
+  4 on a clip that is its loop already (starting at step 0, its pages its loop's, nothing past it), "That clip is its
+  loop already: there is nothing to crop". `docs/CLIP-OPS-INVENTORY.md` lists them.
+- `tools/cliptest.c` `test_crop`: the tool test of the invariant: 400 random clips (notes anywhere with micro-offsets,
+  lengths, conditions and ratchets, muted steps, locks, speeds, forward, backward and pendulum, triplet feel from a
+  beat) and random loops from any step, on a synth and on a kit under LANES with lanes of their own length: the cropped
+  clip baked from its start (`q_bake`, 8 bars) gives the original's note events at the same ticks, and op 5's clip is
+  op 4's result byte for byte but its name. A change that does not move the step values fails it (tried). Then each
+  refusal in its words, changing nothing, both kinds of recording with code 2; one step of undo each, named; a playing
+  clip's place kept.
+- `tools/clipfuzz.c`: `CLIP_OP` 4 and 5 come into the sequences (5 now and then onto a used slot or past the slots).
+
+Not decided here: `CLIP_OP` 5 from a slot with no clip is not refused (it makes an empty clip in `b`, used); the spec
+names no refusal for it.
+
+Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as recorded; `make bench` no block over
+70 % (p99 at most 5.9 %). clip-fuzz at 1,000 seeds: 5 failing (223, 394, 416, 879, 933); with the new commands made no-ops, all five fail the
+same way on the engine of `cea6054`, so they were there before (531's note); they are fixed in 533, 534, 546 and 547.
+
+## 533. A dropped wait stops a track left on an emptied slot (clip-fuzz's seeds 394 and 693)
+
+- The cause: a track may play on a slot emptied under it while a launch waits (the design session's answers to F2 and
+  G1). When that wait was then dropped, by its clip deleted or moved away (`player_leave`, `core/cmd_clip.c`) or by its
+  row taken out (`row_stop`, `core/cmd.c`), nothing stopped the track: it played an empty slot with nothing waiting.
+- The fix, by the rule a delete has (Q8, 387; answers 4 and 15): where a wait is dropped and what the track plays is an
+  emptied slot, it stops at its launch time. A strip's player, which always holds its chosen clip, is left as it was.
+- `tools/cliptest.c` `test_pins533`: seed 394 (a clip moved away while the arrangement's launch waits, that launch's
+  clip then deleted) and seed 693 (the wait's row taken out); both fail before the fix and pass after it.
+- With it (the design session's answer 12, closing 532's open point): `CLIP_OP` 5 from a slot holding nothing a person
+  made (`clip_blank`, its used mark aside; now `cx_clip_blank` for `cmd_clip.c`) is refused, "That slot holds no clip:
+  there is no loop to copy", after the audio refusal. `test_crop` checks it, slot `b` left empty.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 4
+failing (223, 416, 879, 933: 534, 546, 547).
+
+## 534. A row's delete undone gives back the chosen clips (clip-fuzz's seeds 416 and 223)
+
+- The cause: `SCENE_OP` 3 takes row `k` out and the rows below move up; a track whose chosen clip was row `k` keeps the
+  number `k`. Its undo opens the row again and every chosen clip from row `k` on moves down one (`row_index`), so that
+  track then chose the clip after the one it had chosen. Undo did not put back what was, and the redo of a step under
+  it then disagreed (seed 416); with the first row, every track's chosen clip went to the second (the start of 223).
+- The fix, as the undo of a row put in already does (F4, 501): the delete keeps the chosen clips before it (after any
+  recording into the row has ended, as `row_take` ends it, so a withdrawn recording's choice is the one kept: seed 146
+  of the first try) and as it leaves them, with whether its `row_chosen` marked the one it left chosen. Undone, each
+  chosen clip still as the delete left it goes back to the one before it, and that mark is taken back; redone, each
+  still as the undo left it goes back to the one the delete left.
+- `tools/cliptest.c` `test_pins534`: seed 416 (the chosen row, moved to by a clip's move, deleted, undone, the move's
+  undo and redo, the delete redone), seed 223's start (the first row deleted and undone) and seed 146 (two recordings
+  waiting, one in the row deleted). Each fails before its fix and passes after it.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 3
+failing (879: 546; 827 and 933: 547; 827 fails the same way on `cea6054`, reached since 533's refusal changed what
+the sequences do).
+
+## 546. A recording withdrawn leaves its track's chosen clip a clip (clip-fuzz's seed 879; 223's end)
+
+(Audits 535 to 545 are Builders M's and P's for beta 19; the design session gave the engine's fixes 546 and 547.)
+
+- The cause: a `REC_CLIP` recording withdrawn before it began (Record off) empties its slot and gives the track's
+  chosen clip back to the one before it (`sel0`, Q3, 384), marking it a clip. Rows above taken out meanwhile move the
+  recording's slot and `sel0` up together; when the row of `sel0` itself was taken out, `sel0` became the recording's
+  own slot. The chosen clip then stayed on the slot just emptied, not marked a clip: a chosen clip that is not one of
+  the track's clips.
+- The fix, by the rule a row's delete has (E, 392): after a withdrawal, the chosen slot is always marked a clip, the
+  case above included (`core/seq.c`, the withdrawal in the recording's end).
+- `tools/cliptest.c` `test_pins546`: seed 879 (a recording waiting in row 3, rows 2 and 1 taken out, Record off); it
+  fails before the fix and passes after it.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 2
+failing (827 and 933: 547).
+
+## 547. clip-fuzz's comparison of chosen clips after a LAUNCH puts back the used marks as they were (seeds 720, 827, 933)
+
+- No fault of the engine's: these failed by the test's own. Where a LAUNCH came after the step an UNDO and REDO take
+  (G3), clip-fuzz leaves the chosen clips out of its comparison and puts back the used marks of the slots chosen before
+  and after: it guessed them from the slot being empty (the one chosen before a clip, the other not). An empty clip may
+  be a clip (a copy of one: seed 933), and a strip's chosen slot is never marked (seed 720 of 531's sequences); seed
+  827 (a move, then a LAUNCH of the slot it left) is the same. The guess made the texts differ where the engine was
+  right.
+- The fix, in `tools/clipfuzz.c` only: every slot's used mark is kept before the UNDO, and the two slots' marks are put
+  back as they were. The shortest sequences of the three seeds are run before the seeds (`pins`); with the old guess
+  all three fail, with the fix none.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 0
+failing.
+## 535. The Move records a new clip that grows: Record on an empty chosen slot (docs/BETA19-SPEC.md 1)
+
+- `core/ctl_buttons.c` (`CC_REC`): Record pressed, turning Record on, with the clock running, on a track that takes notes
+  (`rec_takes`, not among the returns) whose chosen slot holds no clip (`rec_new_here`, `!c_clip_has`): `REC_CLIP` (t,
+  the chosen slot) in place of `RECORD 1`, then answer 13's `move_launch_empty(0)` for the others. The slot is the chosen
+  track's chosen one: in Session Mode the empty pad pressed, in Note Mode the clip edited. Shown `REC NEW` / `CLIP n`,
+  said "Recording a new clip in slot n[ from the next bar]. It grows a bar at a time. Record again to end it." (the
+  words "from the next bar" when its launch waits for the bar).
+- Record pressed while any new clip grows (`q_rec_clip`) and the clock runs: `RECORD 2`, shown `REC ENDS` / `AT THE
+  BAR`, said "Recording ends at the bar."; pressed again while that end waits (`q_rec_ending`): `RECORD 0`, ending it
+  now. Every other case is today's toggle.
+- `CC_PLAY` from a stop with Record on and the same conditions: `REC_CLIP` in place of today's launch of the chosen
+  clip, the other tracks' launches first (`move_launch_but(2, the chosen track)`), so all start with the clock the new
+  clip starts. With COUNT IN set it is counted in, as Play is ("Count in, n bars. " before the words).
+- `rnew_watch` (each tick): the end of a new clip the Move began, by whatever ended it, shown `CLIP n` / `n BARS` and said
+  "Clip n recorded, n bars.". One that never began (emptied again) is not said.
+- The slot is taken as the engine's REC_CLIP takes one (`fd_clip_blank`, `core/cmd.c`, made callable: the design
+  session's answer 10): a used slot with no notes is a clip, and Record and Play do there what they did before beta 19,
+  with no refusal. Any other refusal of `REC_CLIP` is said once (`cmd`), nothing of success: on Record nothing else;
+  on Play, Play as before.
+- The design session's answers 1 to 7 (spec answer 7): an end before it began says nothing; one bar is `1 BAR` / "1
+  bar"; the end is said only for a clip the Move began; Record during the count-in is today's "Record off".
+- Shift + Step 14 is unchanged. `c_describe`: `rnew=` (the chosen track's new clip, -1 none), `rend=` (an end waits).
+- Tests: `tests/rec19.txt` (Record on an empty slot with the clock running, in Note Mode and in Session Mode; Record
+  again and a third time; letting it end on its bar line; Play from a stop with Record on; a used slot with no notes,
+  as before); `tests/record.txt` to the new words; `tests/rec338.txt` (Record is off once a new clip's track stops:
+  one toggle fewer); seq-test `rec_clip_count` (REC_CLIP from a stop with Record on, counted in, then growing).
+
+The red recording pad of Session Mode comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 536. Clip paste like step paste, and a cut, on the Move (docs/BETA19-SPEC.md 2, the owner's answer 1)
+
+- `core/ctl_session.c` (`session_pad`): Copy held + a clip sends `CLIP_HOLD` (t, c): the clip as it is now, into the
+  engine's held clip, one with the page's. Shown `CLIP n` / `COPIED`, said "Clip n copied"; several in one hold, the last
+  wins. Copy held + an empty slot sends `CLIP_PUT` (undo "PASTE CLIP"), shown `CLIP n` / `PASTED` (with dropped locks
+  `CLIP n PASTED` / `n LOCKS DROPPED`), said "Clip pasted to slot n" (", n locks dropped").
+- Copy let go after copying a clip (`ccb_hold`): the paste waits (`ccb_wait`). The next plain press on an empty slot
+  pastes there and the wait ends; a plain press on a clip launches it and the wait goes on; Back ends the wait (and the
+  steps' marks, `back_click`), the clipboard staying.
+- Delete held + a clip: a cut. `CLIP_HOLD`, then today's delete (a playing clip stopped at once first) under one step
+  of undo, "CUT CLIP"; shown `CLIP n` / `CUT`, said "Clip n cut". With Delete still held an empty slot pastes it
+  (`CLIP_PUT`, "PASTE CLIP"). Delete let go: the cut stays held; only Copy held + an empty slot pastes it. An empty slot
+  with Delete held and nothing cut in that hold does nothing. After a cut, each empty slot pressed in the same hold
+  pastes it, as steps do (answer 5).
+- The Move's own track-and-return mismatch check is gone: `CLIP_PUT`'s refusals are said as any refusal is
+  ("Clips paste between tracks, or between returns and master").
+- `docs/DESIGN.md` 7.7: the Session Mode table.
+- Tests: `tests/clip19.txt` (copy; the wait; a press on a clip while it waits; the paste; Back ending the wait; Copy +
+  an empty slot after Back; the cut with Delete held and its paste, twice in one hold; undo of the pastes and of the
+  cut; Delete let go
+  after a cut, the next plain press not pasting, Copy + an empty slot pasting); `tests/sxpad275.txt` to the new words.
+
+The copied pad blinking white while the paste waits comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 537. RECORD, the record settings, on Shift + Record (docs/BETA19-SPEC.md 6, answer 4)
+
+- `core/ctl_buttons.c` (`CC_REC`): Shift + Record opens `OV_RECM` (another list open is left as Back leaves it first);
+  Shift + Record again, or Back, closes it. That press never toggles Record.
+- Built as the settings list is (`core/ctl_lists.c`, `core/ctl_pages.c`, `core/ctl_sampling.c`, `core/ctl_steps.c`):
+  titled `RECORD`, drawn from the top, each row its name small and its value large (`c_ov_split`), the switch cursor;
+  the wheel chooses a row, its click the next value round, knob 1 turns it.
+  - KNOBS INTO: CLIPS or LANES, the project's `REC_LANES` (`recm_put`). Said "Knob moves recorded into the clips" /
+    "Knob moves recorded into the arrangement's lanes".
+  - REC QUANT and COUNT IN: the settings' own rows (`ST_RECQ`, `ST_COUNT`) through `setup_get` / `setup_put`, the same
+    values, said as there. Both stay in the settings list.
+- Opening it says "Record settings", then its first row. `docs/DESIGN.md` 11: the Shift + Record line, "mode" dropped.
+- KNOBS INTO's CLIPS and LANES are drawn in the small face: beside the name the large one has no room, as SOUND OUT's
+  BROWSER in the settings list.
+- `c_describe`: `rlanes=`, `recq=`, `count=`.
+- Tests: `tests/recm19.txt` (Shift + Record opens it and Record stays off; each row by the wheel's click and by knob 1;
+  Shift + Record again closes it; the settings list shows the same values; Back closes it; with COUNT IN 1, Play from a
+  stop with Record on counts in and records a new clip; the values put back).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 538. The new clip's red pad and the copied clip's blink, after 531; RECORD's KNOBS row (docs/BETA19-SPEC.md 1, 2, 6; answers 6 and 13)
+
+- Merged Builder E's 531 (`b89cb87`, the loop's start on any step) into this branch first.
+- `core/leds.c` (Session Mode's pads): the slot a new clip is being recorded into (`q_rec_clip`) is red (`C_RED`) from
+  its start until it ends; while it waits for its bar it pulses green, as any queued clip. Then its own light again.
+- The copied clip's pad blinks white while Copy is held and while its paste waits (`ccb_wait`), a return's or the
+  master's too; Back, or the paste, ends it.
+- RECORD's first row is named `KNOBS` (was `KNOBS INTO`), so its value, CLIPS or LANES, is drawn in the large face as
+  every value is (answer 13); the spoken words are unchanged. `docs/DESIGN.md` 11 to match.
+- Tests: `tests/rec19.txt` (the recording slot's pad red, then not), `tests/clip19.txt` (the copied pad blinking while
+  the paste waits, steady after Back); `tests/recm19.txt` (the value large).
+- Seen on the simulator: a new clip that ends with nothing played is a used clip with no notes, and Session Mode lights
+  it as an empty slot (`c_clip_has`), as any such clip is lit today. Left as it is: the design session's separate fix.
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 539. Empty steps lit in the track's own colour, exact (docs/BETA19-SPEC.md 3)
+
+- `core/leds.c` (`step_led`, `lo_send`): an empty step inside the loop of a track's clip returns `LC_EMPTY`, which
+  `lo_send` lights with `led_rgb`: `FD_TRACK_RGB[track]` at `STEP_EMPTY_F` of 256, one named constant, 20 (the level
+  `kit_pad_rgb` gives a pad not heard), to be tuned once the owner has looked. A step with only its own velocity,
+  length or offset stays lit as an empty one. Nothing else changes: notes white, locks and functions full track
+  colour, the playhead green, outside the loop and past the clip dim grey, dead steps dark, Shift's own lights; a
+  return's or the master's empty steps keep their own dim (`SX_RGB` / 5); Loop Mode's pads keep `LC_DIM`.
+- `docs/DESIGN.md` 7.1's step lights line.
+- The lights' room (`plat/sim/plat_sim.c`, new `ledburst CC MAX`: the packets one frame queues for a click of a
+  control): with the playhead running, a track change queues 131 packets (56 before), 286 onto a kit, whose pads are
+  exact colours too (216 before), 127 onto track 4 (52 before). The ring holds 1024; the Move sends 20 an audio block
+  (about 230 a frame of 33 ms), so the largest is sent within two frames and never fills the ring; `led_rgb` waits
+  for the next frame where there is no room. Seen on the simulator only: the level is the owner's to judge on the Move.
+- Tests: `tests/steps19.txt` (an empty step's exact colour on tracks 1 to 3, a note white, the bursts above at most
+  400); `tests/pgate.txt` and `tests/quartet917.txt` to the exact colour.
+
+Tests: `make check` exit 0; `make golden` as recorded.
+## 541. The clip's loop marks by step or by bar, following the zoom (docs/BETA19-SPEC.md 4, page part; answers 2 and 6)
+
+- `web/js/main/17-routes-lower.js` (`drawClip`, the loop's two marks): a mark lands on any step while a step is drawn 8
+  dots wide or wider, on a bar line (16 steps) while it is narrower, and on any step with Shift at every zoom
+  (`loopFine`). The start keeps the end, and by bar goes no further than the last bar line before it; the end keeps the
+  start, and by bar lands on a bar line after it. Both send `CLIP_LOOP` (`w_cliploop`, Builder E's 531): the loop's
+  first step and its length; the end held at the grid's right edge adds its pages by the same command.
+- Tips (answer 6): `The loop's start: step N. Drag it; with Shift, by single steps at any zoom` and `The loop's end: step
+  N. Drag it; with Shift, by single steps at any zoom`. A start dragged says `THE LOOP'S START: STEP N.`; the let-go's
+  words are as before (`LOOP: STEPS A TO B.`, or pages where both lie on page lines).
+- The page reads `lo` (absent from a clip's text when 0): `clipStart(Q)` is `la * 16 + lo`, read by the note editor's
+  loop, `clipLoopsToEnd`, LENGTH (`clipEnd`), the step page's step numbers and end handle (`15-step.js`), its pages
+  (`seqPages`), the tools over the loop and a lane's loop (`16-tabs.js`), and `web/js/view.js`'s length.
+- LENGTH (answer 6.3) keeps `lo` unless its cut reaches the loop's start: then the loop is from the first step of the
+  clip's new last page, `lo` 0 (`CLIP_LOOP`, then `CLIP_SPAN` for the pages, one gesture, one step of undo). The pages
+  under the steps: a drag that moves the loop's first page sends whole pages from that page's first step, one that
+  moves only its end keeps `lo` (both `CLIP_LOOP`); the loop's last page's length is read as the engine's
+  `m_clip_tail`, from the loop's first step. The end handle on the SEQ's last page keeps `lo` (`CLIP_SPAN` with no page).
+- `web/js/cmds.js`: `w_cliploop`; `CLIP_LOOP` an edit of the clip, as `CLIP_SPAN` (a step of undo a gesture).
+  `web/js/main/01-drawing.js`: `w_cliploop` on a strip's address as the track's commands (the step page of a return's).
+- Self-test `loop541`: on a three-page clip, at 8 dots a step the start dragged to step 5 sends the loop from step 5,
+  its end kept, said, the tips in steps; one undo; the end to step 29. At 7 dots the start lands on bar 2 and the end on
+  bar 3; with Shift the start lands on step 19. A loop from step 21 (`lo` 4) is drawn and tipped where it starts, and its
+  end dragged by bar keeps it and lands on step 32. `loop4` and `edge368` read the start's new tip; `edge368`'s end held
+  past the right edge to sixteen pages is now where the pointer is, by step at the clip's fitted zoom (240 or more, not
+  256 exactly: the grid's edge moves past the held pointer as pages are added, and bars rounded it up before).
+- `docs/WEB.md`: the loop by step or by bar; the ordered run is 67 (`loop541` after `pen530`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 67 of
+67 and 67 of 67, `restored.ok` true for every test of both.
+
+## 542. The loop's list on the clip editor's ruler: crop to the loop, or the loop into a new clip (docs/BETA19-SPEC.md 5, page part; answer 3)
+
+- `web/js/main/17-routes-lower.js`: the note editor's ruler has a right-click (`menu`) that opens `loopMenu` when the
+  step under the pointer lies between the loop's marks, and nothing elsewhere. The editor draws the ruler only for a
+  track's note clip, so an audio clip, a return's or the master's clip and a kit under LANES have no list.
+- `loopMenu(t, c)`: titled `{CLIP} OF {TRACK}` (`clipName`, `trackName`). CROP TO THE LOOP, tip `Keep only what is in
+  the loop, the loop now the whole clip. Undo brings back the rest`, sends `CLIP_OP` 4 (Builder E's 532). THE LOOP INTO A
+  NEW CLIP, tip `A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is`,
+  sends `CLIP_OP` 5 with the slot in `b`: the next empty slot after the clip's, wrapping, by the `used` bit (as
+  DUPLICATE THE CLIP), or for a timeline's own clip (16 to 79) the track's first empty slot. With none empty it says
+  `NO EMPTY SLOT ON {TRACK}: DELETE A CLIP FIRST` and sends nothing.
+- Said once the engine has done it (`landSay`): `{CLIP} OF {TRACK} CROPPED TO ITS LOOP.` and `THE LOOP OF {CLIP} IS NOW
+  CLIP n OF {TRACK}.`; then the new clip is chosen and shown in the editor, not played (answer 3): `landSay` takes a
+  `then`, run when its words are (`web/js/main/04-library.js`). A refusal is said in the engine's words, as any
+  command's.
+- `web/js/cmds.js`: `w_clipop` carries `b` (0 for every other op, as before).
+- Self-test `menu542`: on a three-page clip with notes on steps 3, 21 and 41 and its loop steps 17 to 32, a right-click
+  on the ruler outside the loop opens nothing; inside, the title, the two rows and their tips; THE LOOP INTO A NEW CLIP
+  makes the next empty slot a page with its note on step 5, chosen and not played, said, the source as it was; CROP TO
+  THE LOOP makes the clip that page, said; again, the engine's refusal said; one undo brings the three pages back; every
+  slot used, the row says so and sends nothing.
+- `edge368` (the design session's question on 541): its end held past the right edge to sixteen pages is checked against
+  the snap rule itself, not "240 or more": a step there is drawn 8 dots wide (sixteen pages fitted: `cwFit` is never
+  under 8), so the end is on the held pointer's step, by the grid as drawn at the last pan right (241 at 1600 by 1000);
+  under 8 dots it would be on the nearest bar line. The snap was right; only the test changed.
+- `docs/WEB.md`: the loop's list; the ordered run is 68 (`menu542` after `loop541`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 68 of
+68 and 68 of 68, `restored.ok` true for every test of both.
+
+## 543. `edge368`'s snap check made steady (the design session's finding on 542)
+
+- In the merged branches' run 1, `edge368` asked for step 236 where the end was 241 (`cw16` 8). Cause: the test read the
+  grid at its own 100 ms ticks, but the page's own frames pan and redraw between them; the pan takes the end to the
+  pointer by the grid as it is at that call, and once the engine has the end in, the clip's view ends with it and the
+  roll comes back, so the grid the test kept was by timing sometimes another than the drag's. Nothing in the page was
+  wrong.
+- `web/js/main/09-selftest.js` (`edge368`): while the end mark is held to sixteen pages the test wraps the held mark's own
+  `drag` and keeps, at each call that moves the end, the grid (`loopGeo`) and the pointer as they are then. It checks
+  the last of them by the rule: a step 8 dots wide or more there, the end on the pointer's step (on the nearest bar
+  line after the start under 8 dots), and that end the clip's. The rule is as strict as before; only where the grid is
+  read changed.
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered runs on one freshly loaded page: 68 of
+68, 68 of 68 and 68 of 68, `restored.ok` true for every test of all three.
+
+## 548. A track's colour: `col`, `TRACK_COLOUR` 134, every light through it (docs/ARRANGER-FEEDBACK-SPEC.md 2, engine part)
+
+- `core/core.h`, `core/model.c`: a track's `col`: 0 its number's, else 1 + one of the eight track colours, which are today's
+  `FD_TRACK_COL`, `FD_TRACK_DIM` and `FD_TRACK_RGB`, now with names (`FD_TRACK_COLNAME`: ORANGE, AMBER, YELLOW, CHARTREUSE,
+  TURQUOISE, SKY, PERIWINKLE, PURPLE). Track n's default is colour n. Read by `m_track_colour` (0 to 7), `m_track_col`,
+  `m_track_dim`, `m_track_rgb`; `m_track_colour_of` for a track of another project.
+- `core/cmd.def`, `core/cmd.c`: `TRACK_COLOUR` (134, RC_NONE): `t` the track, `a` 0 to 7, or -1 for its default; any other, or
+  a strip, refused. A step of undo, "TRACK COLOUR" (`u_push_colour`, -15 in the journal); with FD_CF_CONT it goes on with
+  the step before where that is this track's colour: a knob's run is one step. The colour it has already: nothing is done
+  and no step is kept. The result is the colour.
+- `core/store.c`: `"col"` in the track, 0 to 7, only where it is not the default: a project with no colour set writes the
+  file it did. The format stays 6: a build from before passes over a name it does not know. A page reads it with
+  the track, in the project's text and in a change's.
+- The colour goes where the track's name goes: COPY TRACK carries one that was set (a track on its default gives the copy
+  the copy's own), REMOVE TRACK puts the default back, a change of kind, a rack, a kit or a preset leaves it; the undo of
+  those gives it back.
+- `core/leds.c`: the 21 places that read a track's colour by its number ask the helpers.
+- Tests: `tools/cmdtest.c` (the session sends it; defaults, set, joined, undone, redone, saved, read, copied, removed,
+  refused); `tests/col548.txt` (the track buttons, the empty steps' exact colour and a kit's, set by a page and let go;
+  `plat/sim/plat_sim.c`: `page colour T N`); `tools/clipfuzz.c`: TRACK_COLOUR in the sequences, a strip's refused.
+- clip-fuzz's sequences are others with it, and seed 83 of them failed by the test's own fault: a clip copied onto itself is
+  taken, does nothing and keeps no step, and the test counted one. It does no longer (`onto_itself`); pinned.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.
+
+## 549. The Move's COLOUR row; the FM-1's screen in the tracks' colours (docs/ARRANGER-FEEDBACK-SPEC.md 2, the Move's part; answers 5 and 6)
+
+- `core/ctl_lists.c`, `core/ctl_pages.c`, `core/ctl_sampling.c`: a track's list (Shift + Step 3, then a click) has `COLOUR`,
+  last, on every kind of track; a return's and the master's have none. As the project's COLOUR row: the name small, the
+  value beside it, the switch cursor; knob 1 changes it, a colour in six clicks, to the list's ends; the wheel's click gives the
+  next one, round after PURPLE, and the list stays. Said "Track 2 is now turquoise"; reached by the wheel, "Colour: turquoise".
+  A run of turns is one step of undo.
+- `core/leds.c`: while the row is chosen every pad is lit in the track's colour, at half, as the project's is.
+- `core/ctl.h`: `trow` holds twelve rows (a synth with an effect has nine; it held eight).
+- `core/fm1.c`: the FM-1's own table of the tracks' colours (`TRK_HEX`, the page's old ones) is gone; it asks `m_track_rgb`,
+  so it looks as the page and the Move do, its defaults now the Move's eight.
+- `docs/DESIGN.md` 3.2 and 11 (Step 3's list).
+- Tests: `tests/col549.txt` (the row, its words, knob 1, the click round, the end, the pads, one undo for the run);
+  `tests/track92.txt` and `tests/fxrack281.txt` count one row more; `tools/fm1linktest.c` (track 1); `tools/fm1test.c` (track 1 and 3 in the new colours; track 3
+  given turquoise and let go).
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+
+## 550. A row's own height: `ARR_VIEW` 3, `"ah"` (docs/ARRANGER-FEEDBACK-SPEC.md 4, engine part)
+
+- `core/core.h`: `ah` in a timeline's fields, so a track's and a strip's (return A, return B, the master): its row's height in dots,
+  or 0, small, as the page works it out.
+- `core/cmd.def`, `core/cmd.c`: `ARR_VIEW` `a` 3 (`t` 0 to 10): `d` the height, 14 to 432 (14 the least a page draws a small row;
+  432 a lane's most), held to them; 0 or less, small. Kept with the project, no step of undo; an undo of the timeline leaves
+  it as it is. The result is the height.
+- `core/store.c`: `"ah"` beside `alanes` and `alfold`, in the track and in the strip's entry of `stl`, only while not small: a
+  project nobody resizes writes the file it did. The format stays 6: a build from before passes over it. A change's text
+  carries it in `tracks` and in `arrs`.
+- `web/js/model.js`: the page's copy takes `ah` from a change, and drops it when it is gone; a strip with a height
+  alone is not blank (what `web-test` checks: the page draws nothing of it yet).
+- Tests: `tools/cliptest.c` (a track's and a strip's, the ends, small again, no step, kept by an undo and a redo, saved and
+  read); `tools/cmdtest.c` (the session sends it); `web/test.mjs` (the copy kept by deltas, in the random run and step by
+  step); `tools/clipfuzz.c`: it comes into the sequences.
+- clip-fuzz's sequences are others again, and seed 846 of them failed by the test's own fault: where a LAUNCH came after the
+  step undone, the used marks of the chosen slots are put back (547), but not that of an empty slot one LAUNCH chose and the
+  next left. Now they are too; pinned. Over 3,000 seeds one fails, 2295, with none of the round's commands in it, and the
+  same on beta 19's merge (`b501df1`): told to the design session, not changed here.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.
+
+## 551. Any audio clip's 128 peaks for the page (docs/ARRANGER-FEEDBACK-SPEC.md 4, engine part)
+
+- `core/view.c`: `w_peaks(t, c)`: 4 bytes of frames and 128 peaks, as `w_wave` gives them, of any clip of an audio track, the
+  session's (0 to 15) or the timeline's own (16 to 79): the whole sound, each peak the loudest of its 128th. Frames 0: the
+  clip has no sound. `w_peaks_part` gives some of the columns.
+- The host (`plat/net/serve.c`): a page asks with message 12, two bytes a clip (its track, its number), as many as it likes;
+  each is answered once with 143: track, number, two bytes of padding, the frames (four bytes), the 128 peaks. The protocol
+  stays 4: an older host passes over a message it does not know, and an older page does not ask.
+- `core/cross.h`, `core/cross.c`: the job `XJ_PEAKS`: 32 columns, at most one a block, one clip at a time, so that a long
+  sound's picture never costs one block what it cost in 160; a clip takes about four of the host's rounds. A sound that
+  changes under it is begun again. `d_sample_peak_once` reads past the four pictures kept for the screens, so it puts none out.
+- When to ask again: the two spare numbers of `w_state` (178 and 179) hold, six bits a track, how often an audio track's sounds
+  have become others (loaded, recorded, trimmed, undone; a knob or a note changes nothing): tracks 1 to 4 on the first, 5 to 8
+  on the second, the first of them in the lowest bits. Another clip in the same place, or another sound for it, is in the project's
+  own text (`au`).
+- Tests: `web/host-test.mjs`: clips with no sound answered with no frames, places that are none passed over, an audio clip's
+  peaks to the page that asked alone, the six bits; `web/test.mjs`: `w_peaks` gives the chosen clip's own outline (`w_wave`), an own
+  clip's too, and leaves it as it was.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+
+## 552. A new clip waiting to be recorded, launched again after another took its place, waits again (clip-fuzz's seed 2295)
+
+- The cause: a launch of the clip being recorded into withdraws whatever else waits on its track and leaves its playhead
+  (396). That rule was written for a recording that has begun. Where the recording still waited for its bar and another launch
+  had taken that wait, a launch of it left nothing waiting: it was not recorded but withdrawn at the next stretch of sound,
+  and, until then, a track whose own clip had been moved away meanwhile stood on an emptied slot with nothing waiting.
+- The fix, by 396's rule (a launch of it does everything a launch does but restart its playhead, and the recording goes
+  on): one that has not begun and no longer waits is launched as any clip is, at its LAUNCH AT (`core/seq.c` `q_launch_at`,
+  `q_rec_begun`; `core/cmd.c`, LAUNCH gives the time). One that has begun, and one whose own wait still stands, are as before.
+- Tests: `tools/cliptest.c` `test_pins552` (it waits for its bar again and is recorded); `tools/clipfuzz.c`: seed 2295's five steps
+  pinned. Both fail before the fix and pass after it. The fault is older than the round: the same on `b501df1`.
+- clip-fuzz over 5,000 seeds: two others fail, 3165 and 4569, both on `b501df1` too; told to the design session, not changed here.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.
+
+## 553. An item's own clip let go while its track waits for it, or plays it, in its session (clip-fuzz's seed 3165)
+
+- The cause: an own clip (16 to 79) is let go when no item of the timeline plays it any more. A track that follows its
+  arrangement then goes by its timeline (517), but one that plays its session was left as it was: with a launch of that clip
+  still waiting (a recording withdrawn had given the wait back), it waited for a clip that was none.
+- The fix, by the rule a delete has (the owner's answer 4; 533): a wait on it is dropped, a recording's kept wait too, and what
+  the track plays plays on; where it plays that clip, or a slot emptied before, and nothing else waits, it stops at its launch time.
+  `core/cmd.c`: `touch_arr` notes the own clips a command lets go, and `own_gone` sees to their players once the command
+  is done, a strip's too. `core/cmd_clip.c`: `player_leave` is `clip_player_leave`, called from both files.
+- Tests: `tools/cliptest.c` `test_pins553` (waited for: dropped, the clip before plays on; played: the track stops); `tools/clipfuzz.c`:
+  seed 3165's four steps pinned. Both fail before the fix and pass after it. The fault is older than the round (`b501df1`).
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.
+
+## 554. A return or the master left on an emptied own clip of its timeline (clip-fuzz's seed 4569)
+
+- The cause: 533's stop, for a track left on an emptied slot when its last wait is dropped, passes over the returns and the
+  master, whose player always holds its chosen clip, used or not. That is so of their session clips; an own clip of their
+  timeline (16 to 79, 515) is played as a track's is. A return playing one that an undo had emptied, with a launch waiting,
+  stayed on it once that launch's clip was moved away or its row taken out.
+- The fix, by 533's rule: the same stop, at its launch time, for a strip that plays an emptied own clip (`clip_player_leave`,
+  `core/cmd_clip.c`; `row_stop`, `core/cmd.c`). Its session clips are as before.
+- Tests: `tools/cliptest.c` `test_pins554` (the wait's clip moved to the master; its row taken out); `tools/clipfuzz.c`: seed 4569's
+  five steps pinned. Both fail before the fix and pass after it. The fault is older than the round (`b501df1`).
+- clip-fuzz over 5,000 seeds: 0 failing.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+## 556. The arranger zoomed in until one bar fills it, its grid lines, and the page turned by the playhead (docs/ARRANGER-FEEDBACK-SPEC.md 1)
+
+- `web/js/main/05-session.js`: the largest zoom is one bar as wide as the timeline as last drawn (`arrGW`), never under 96;
+  the smallest stays 12. One clamp, `arrZClamp`, for the ruler's drag, the wheel, Cmd and the wheel, and the frame's own
+  check of `ui.abwd` (a window made narrower shows the bar at its new width). `+` past 96 goes to that zoom and `-` from
+  there to 96. The project is still sent the nearest of its four steps (`arrZStep`).
+- The rows' lines (`drawArrange`): every 4 bars as before; every bar from 48 dots a bar, every beat from 24 dots a beat,
+  every sixteenth from 12 dots a sixteenth: bars `GREY`, beats `GREY` at half strength, sixteenths at a quarter (`fade`;
+  the design session's answer 4). The ruler numbers beats 2 to 4 (`5.2`) from 32
+  dots a beat, and its beat marks stand where the rows' lines do (they were a quarter of the bar's width rounded down).
+- The follow: once the playhead is out of the view, the view moves so it is at the left eighth. Before, a bar's width was
+  kept free at the right, so with a bar as wide as the view it was moved every frame. While the session is written to
+  the timeline the playhead is put in the middle, as before. A drag pauses it, as before.
+- Self-test `zoom556`: the buttons past 96 and their tips, the project's step kept; the lines at 47, 48, 95, 96, 191 and 192
+  dots a bar, read off the picture; the beats' numbers at 127 and 128; playing with a bar the width of the view, the
+  playhead put at the left eighth, the view then still, turned only as the playhead leaves. `zoom513` checks the new
+  largest zoom in place of 96.
+- `docs/WEB.md`: the zoom, the lines, the follow; the ordered run is 69 (`zoom556` after `menu542`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 69 of
+69 and 69 of 69, `restored.ok` true for every test of both.
+
+## 557. The arranger panned both ways, and the wheel Live's way (docs/ARRANGER-FEEDBACK-SPEC.md 3; answer 3)
+
+- `web/js/main/05-session.js` (`drawArrange`): the timeline and the track list share one `pan`, `arrX` and `arrY` together, so the
+  middle button and two fingers carry both ways over either; the ruler keeps its own (zoom and move along).
+- The wheel over the timeline: up and down scrolls the rows; with Shift, or more sideways than up and down, it moves
+  time; with Cmd or Ctrl it zooms, as before. Over the track list and the ruler it does what it did.
+- `arrY` keeps its fraction and is rounded where the rows are placed: cut to a whole dot every frame, a trackpad's
+  turns of under two points never moved the rows.
+- The playhead's follow waits while two fingers are down (`two`), as it does for a drag.
+- `web/js/main/04-library.js` (`projectGone`): `arrY` back to 0 for another project.
+- Self-test `pan557`: each of those, with a lane 432 dots tall so the rows have somewhere to go; the follow held under two
+  fingers and the middle button and back after them. `zoom513` expects the plain wheel over the timeline to leave time
+  where it is and Shift's to move it.
+- `docs/WEB.md`: the wheel, the pan; the ordered run is 70 (`pan557` after `zoom556`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 70 of
+70 and 70 of 70, `restored.ok` true for every test of both.
+
+## 558. The page's track colours are the Move's eight, asked for in one place (docs/ARRANGER-FEEDBACK-SPEC.md 2, the defaults; answers 1 and 2)
+
+- `web/js/main/01-drawing.js`: `PAL` is the eight of `FD_TRACK_RGB` (`core/model.c`): orange `#ff6e14`, amber `#ffaa00`, yellow
+  `#ffe61e`, chartreuse `#96eb28`, turquoise `#1edcbe`, sky `#3caaff`, periwinkle `#8282ff`, purple `#b45aff`. Every place that
+  colours a track asks `tcol(t)`, in all the parts; it answers track t's default, a track's own colour to come with the engine's.
+- Three places used `PAL` for something that is no track: the ZONES panel's groups and its frames keep the eight colours
+  they had (`ZPAL`), and one synth panel's green (`10-quartet-back-waves.js`) is written out, as its neighbours are.
+- The self-tests that read `PAL`: `z4`, and `x2`'s four colour checks of a device carried, ask `tcol`.
+- Self-test `colour558`: each track's row in the arranger and its header in the session, read off the picture.
+- `docs/DESIGN-LOOK.md`: the tracks' colours. `docs/WEB.md`: the ordered run is 71 (`colour558` after `pan557`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 71 of
+71 and 71 of 71, `restored.ok` true for every test of both.
+
+## 559. A track given another colour on the page: COLOUR, its swatches (docs/ARRANGER-FEEDBACK-SPEC.md 2, page part; answer 1)
+
+- `web/js/main/05-session.js` (`trackMenu`): the row COLOUR after RENAME, tip `Give this track another colour`. It opens the list
+  COLOUR (`trackColours`): DEFAULT, drawn in the track's own colour, then the eight in the Move's order, four a row, each
+  named on hover. One is marked: the colour given, or DEFAULT while the track has its default. A choice sends
+  `TRACK_COLOUR` (134, Builder E's 548; -1 for DEFAULT) and says `{TRACK} IS NOW {COLOUR}.`, for DEFAULT the colour it gives.
+- The arranger's row header opens the track's list by a right-click, as the session's column header does; before it had
+  none (a return's and the master's had theirs).
+- `web/js/main/07-device-bar.js` (`drawMenu`): a row of swatches (`sw`), 15 dots tall, 22 in a list opened by a finger.
+- `web/js/main/01-drawing.js`: `tcol(t)` reads the track's `col`, there only when it is not its default; the colours' names
+  (`COLN`). `web/js/cmds.js`: `w_trackcol`, sent with no flag, so each choice is a step of undo of its own.
+- Self-test `colour559`: the list in the session and in the arranger, the nine swatches, four a row, the marks; SKY, then
+  PURPLE, each said and shown in the header and the row, two undos one after the other; DEFAULT back.
+- `docs/WEB.md`: a track's colour; the ordered run is 72 (`colour559` after `colour558`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 72 of
+72 and 71 of 72 (`x3`, whose wait for a file to load was too short: 562), `restored.ok` true for every test of both.
+
+## 560. Taller rows in the arranger, and the notes of their clips (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part; answer 7)
+
+- `web/js/main/05-session.js` (`drawArrange`): each row has its own height, `arrRowH`: small (`ARH`, worked out as before and not
+  from the tall rows, so no other row moves size) or its own `ah` (Builder E's 550), up to 432, never under small. Its
+  lower edge in the track list is a handle, tip `{NAME} is N dots tall. Drag its lower edge for its height, up to 432;
+  double-click for small`: a drag sends `ARR_VIEW` 3 (0 at small or under), a double click says `{NAME} IS SMALL AGAIN.` The
+  name and the buttons stay at the top of a tall row, where a small one has them.
+- `arrMini`: in a row of 40 dots or more, a note clip's notes under its name, over a loop that begins at the item's start less
+  its offset, the steps at the clip's rate, only what is heard in the item; bars whole dots, at least one by one, a dot
+  between two where there is room. Pitch from the clip's lowest note in its loop to its highest, under an octave the octave
+  centred on them; a kit's a row a pad with notes, the lowest at the foot. With no notes to show (TUMBLE, locks only, an
+  empty clip) and for a strip's clip, the tint as before. Under 40 dots an item is drawn as before.
+- A handle (a row's or a lane's) is there only where the rows show (`edge`): a lane's scrolled above the room lay over the
+  ruler, as handles are not cut by the clip rectangle other controls are.
+- `web/js/main/17-routes-lower.js`: a device carried over a tall row frames the whole row.
+- Self-test `tall560`: the handle's tip, a row dragged to 80 dots and the others as they were; three notes over two bars, laid
+  from the ninth step, read off the picture where they are heard, then the loop's second bar alone; at 39 dots none; small
+  again by a double click, said; a kit's rows; a return's height and tint; no handle over the ruler when scrolled.
+- `docs/WEB.md`: the taller rows; the ordered run is 73 (`tall560` after `colour559`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 73 of
+73 and 73 of 73, `restored.ok` true for every test of both.
+
+## 561. An audio clip's sound in a taller row (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part)
+
+- `web/js/main/05-session.js` (`arrSound`, called by `arrMini` for an audio track's row): under the item's name, its clip's peaks in
+  the row's colour, a whole dot a column. The stretch `au[1]` to `au[2]` lies over the clip's length, round and round from
+  the item's offset; backwards with REV; in FREE at the sound's own speed and PITCH, then nothing until the clip comes
+  round. A column that covers more than one peak shows the loudest.
+- The peaks (Builder E's 551) are kept by track and clip (`peaksKept`) under the clip's sound (`au[0]`) and its track's count
+  of changed sounds (`S.state` 178 and 179, six bits a track); asked for when either is another, and again after 3 s with
+  no answer; forgotten with the project (`projectGone`). Until they come, and for a clip with no sound, the tint.
+- `web/js/worklet.js`: `{ peaks: [[t, c], ..] }` answered one clip at each look (32 ms), so several clips never cost one block
+  together. `web/js/remote.js`: message 12 sent, 143 read; nothing is kept to send while the engine is out of reach.
+- In FREE the engine plays a sound at the rate it was kept at, which the page is not told: 44,100 a second is taken, what
+  every sound the page takes in is brought to, so one kept at another rate is drawn a little long or short there.
+- Self-test `sound561`: a sound of four steps of loudness on an audio track: its columns over two rounds, asked for once; its middle
+  half alone; REV; FREE; an item that starts part way in; another sound in its place asked for again; nothing at 30 dots.
+  `web/host-test.mjs`: the page's own client asks a host for two clips' peaks and is given them.
+- `docs/WEB.md`: the audio clips; the ordered run is 74 (`sound561` after `tall560`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.
+
+## 562. `x3` waits for the sound to load, not for a fixed time (the design session's answer on 559's gates)
+
+- In one ordered run of 559, `x3` failed: the sound file it drops on a track had not loaded 800 ms later, and its `LOADED X3BEEP`
+  came in the test's next step. Nothing in the page was wrong.
+- `web/js/main/09-selftest.js` (`x3`): it waits for the load itself, its words, the page's own copy of the sound and the track's
+  devices in the project, up to 10 s; for each undo, until the project has changed; and for a refusal's words, then 800 ms
+  more, in which a load that should not come would. What it checks is as it was.
+- Seen with a file made to take 2 s to read: the test as it was fails, this one passes.
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.
+
+## 563. The Move's Play plays the arrangement, as the page's does (the owner, trying beta 19 with the page open)
+
+The owner: "pressing play on the move will always switch to session view [..] play button on the move should do the same as
+pressing play in the browser and start the arranger." Two causes, both in `core/ctl_buttons.c`:
+- 517's answer 13: each track and strip with nothing on its timeline under the playhead was launched by the Move's Play and Record.
+  With an item on track 1 alone, one Play took the seven other tracks, the returns and the master to their sessions, and that was saved.
+- In Note Mode the track in hand, playing nothing, had its chosen clip launched, whatever its timeline held.
+
+The owner's choice (18 December), in place of answer 13:
+- With anything on any timeline (an item or a lane's point), the Move's Play, with Shift too, launches nothing: it is the page's Play.
+- With nothing on any timeline, where the page's Play is silent, the chosen clips are launched as before, so the Move alone is heard.
+- Record follows the same rule: it takes no track off an arrangement with something on it. On a track that plays its session it
+  launches the clip in hand to be recorded into, as before. A new clip recorded into an empty chosen slot (535) is as it was: that
+  one track goes to its session, the others stay.
+- A track already on its session stays on it, as with the page's Play; BACK TO ARRANGEMENT brings it back.
+
+`arr_blank` and `rec_may_launch` say it. The simulator has `page lay T N` and `page back`. Test: `tests/play563.txt`, which fails
+before the change; `tests/follow517.txt` is the empty project, unchanged but for its note.
+
+## 564. The session view shows who plays: the returns' clips with the clock stopped, the arranger's clips in blue, grey names (the owner, trying beta 20)
+
+Three things the owner saw on the page, in `web/js/main/05-session.js`:
+- A return's and the master's playing clip lost its white edge when the clock stopped, though Play starts it again; a track's kept it. Both
+  are now drawn by one rule, `slotPlays`. Their stop button too is lit with the clock stopped, and says so in a track's words.
+- A clip the arranger plays looked launched. It now has a blue edge (`ARRC`, two dots; one inside the white edge of the chosen clip), its block as
+  at rest and its button a play sign, and its tip says `The arranger is playing it`. With the clock stopped, a row that follows its arrangement
+  shows none: the timeline says what Play starts. A scene is lit only when its clips play in their sessions.
+- A column's name is grey (`DIM`) in the session while its track or strip follows its arrangement, its header whole grey when it is the chosen one, as a
+  row's name is grey in the arranger while it plays its session (527). In MIX the names keep their colours. The header's tip says
+  `It plays the arrangement: launch a clip or a scene and it plays its session`.
+
+Self-test `sess564`; `colour559` looks at the header's colour with its track on its session. `docs/WEB.md`: the ordered run is 75.
+
+## 565. A sound let go on an audio track lands where it is let go: a slot, an item, the timeline (the owner, trying beta 20)
+
+The owner: a sound dragged from the browser onto the session replaced the audio of the track's clip, "even if I dragged it to a empty clip slot".
+Cause: every load of a sound went into the track's chosen clip (`loadStarter`, `loadHostFile`, `loadFile` in the page); where it was let go was not looked at.
+
+- Page, `audioSpot`: an empty slot: a new clip there; a slot with a clip: that clip's sound is changed. In the arranger an empty place: a new
+  clip there, from GRID's line at or before the pointer, as long as the sound; an item: the sound of the clip it plays is changed, the item
+  stays as it is (a linked one's clip is the session's, as everywhere). On the track's header, its mixer, its row's name or the lower part: its
+  chosen clip, as a double-click does. While it is carried, what it would land on is marked. The same for a sound carried out of a
+  sampler, the sounds of THIS PROJECT, the Move's files and a file dropped from the computer. A sound the track holds already (the same
+  file, the same starter sound) takes no second place of its sixteen.
+- Engine, `AUDIO_LAY` (135): the page could not make a timeline's own clip, which is kept only while an item plays it; and the length was fitted by
+  watching the chosen clip for two seconds. Now the engine, which knows the sound, does both: on the timeline new clips named by the sound, at the
+  sound's own speed; a sound longer than 256 steps is laid as several, one after the other; in a session clip the whole bars nearest its length, as
+  before. One step of undo with the sound put in its place (`u_push_arr_on`, as `u_join_clip` for a clip).
+- A sound that lasts no whole number of steps: its clip is the next whole step long and its stretch ends past the sound (`ae` over 1, to
+  `FD_AE_MAX`): silence, so it is heard at its own pitch. Kept in the project as such; a beta 19 reads it as 1 (the sound a little slow). Format 6 stays.
+- A host that reads a file after the command that names it (the Move): `fd_host_slot_waiting`; AUDIO_LAY answers 0, changes nothing, and the page
+  asks again until the sound is there, 15 s at most. A file that cannot be found is refused.
+
+Tests: `audio-test` (the length, the pitch, the silence after, one undo and redo, the project's text, 40 s as two clips and their seam, a clip's
+sound changed, not read yet, missing, no such place); `tests/lay565.txt` (the Move's later reading); self-test `drop565`; `docs/WEB.md`: the ordered run is 76.
+
+## 566. The Move's Session Mode shows a clip the arranger plays in blue, as the page does (the owner: "they could show blue to match the gui")
+
+- Pads (`core/leds.c`): a clip its arranger plays comes and goes between blue and its track's colour (a return's: blue and grey), where one its session
+  plays does between white and its colour. With the clock stopped, a track that follows its arrangement shows its clips as at rest; a return's
+  session clip is white then, as a track's was. Queued, recorded into, stopping and copied are as before.
+- A scene's light is green only when its clips play in their sessions (`c_scene_playing`, the FM-1's scene lights too).
+- The Move's screen, which has no colour: outlined, as at rest, with a lit play mark that stays. The FM-1's SESSION: a blue edge.
+- Test: `tests/blue566.txt`; the simulator's `seen` and `unseen` say what a light is over the next second.
+
+## 567. Shift + Play plays from the top: the loop's start, or bar 1 (the owner's)
+
+The owner: "Is there a way to trigger playing arranger from start or loop start if loop is on? [..] on Move you could use shift + play". There was
+not: PLAY a 2 (Move's retrigger) began the clips again and left the arrangement's playhead where it was.
+
+- `PLAY` a 2, `q_from_top`: the arrangement from the loop's start while the loop is on, else from bar 1, an item the loop begins in played from part
+  way in; every clip a session plays from its first step, as before. From a stop it starts the clock (counted in as Play is). While the session is
+  written into the arrangement (ARR_REC) the place stays: only the clips begin again.
+- Move: Shift + Play (and Note/Session held + Play): `PLAY FROM` / `START` or `LOOP`, said "From the start", "From the loop's start, bar N".
+- Page: Shift + Space, and Shift + a click on Play. Plain Play and Space go on from where it stopped, as before.
+- Tests: `tests/top567.txt` (the simulator's state has `apos`, and `page loop BAR N`); self-test `top567`; `docs/WEB.md`: the ordered run is 77.
+
+## 568. With the clock stopped the arranger's playhead stands on its sixteenth, not at its bar's start (the owner, trying beta 20)
+
+The owner: "the playhead in arranger always stops on or jumps to the nearest bar when you click. It should use the grid size". The engine had it right:
+a stop and a click on the ruler (GRID's line) leave `Q.apos` on a sixteenth, and Play goes on from there. `q_arr_frac` told the page 0 with the
+clock stopped, so the playhead, the position in the top bar and a paste at the playhead were at the bar's start. It tells the sixteenth now.
+Self-test: `top567`, a click at GRID 1/16 and at BAR, and a stop within a bar.
+
+## 569. The socket is opened only for our own pages, and a project is deleted in two steps (QA finding F1; the owner, 19 December)
+
+Held back until now at the owner's word. Any page open in a browser on the same Wi-Fi could open `/ws` and give orders; one message deleted a project.
+- `plat/net/net.c`, `page_ok`: the page named by Origin must be this host's own (the name in Host, http or https) or one of the computer the
+  browser runs on; any other is answered 403. No Origin, no browser's page: let in, so the FM-1's tools and the tests are as they were. A POST
+  asks the same function.
+- `PROJ_FORGET` over the socket (message 10): 4 deletes nothing and is answered `"took": 2`; 132 with the same name from the same page within ten
+  minutes does it. The page sends the first when FORGET... opens its question and the second on YES.
+- Not covered, as the owner chose: another device on the Wi-Fi that opens the Move's page itself. No pairing code.
+Tests: `web/host-test.mjs`, six other pages refused and five of ours let in; seven messages, one deletion.
+
+## 570. A clip with nothing in it is a clip on the Move, as on the page (the owner, 19 December)
+
+A recording nothing was played into, a copy of an empty clip: the Move lit its pad as an empty slot, and a press stopped the track. `c_clip_has` now
+takes a used clip that has its name (what the page goes by) though nothing is in it: lit in its track's colour, launched by a press, taken by Copy and
+Delete, drawn on the screen and the FM-1. Whether a scene is playing still asks for something in the clip (`c_clip_full`, 324). A slot only chosen
+has no name and stays an empty slot. Tests: `tests/empty570.txt`, `tests/rec19.txt`.
+
+## 571. A sound put into a session clip keeps its own length and speed (the owner, 19 December)
+
+"Use the audio's own length, clip settings can then stretch it to a specific length." It was fitted to a quarter bar, a half, one, two, four, eight or
+sixteen bars, so three bars became four, slower. `AUDIO_LAY` gives a session clip what it gives the timeline's (565): the next whole step, at the
+sound's own speed, 256 steps at the most (the page says when that is not all of it).
+- A length given by hand (LASTS, the Move's loop length): the sound fills it exactly, the silence past its end gone (`len_by_hand`). X2 and /2 keep it:
+  exactly half and twice the speed. FIT is as it was: the bars nearest.
+Tests: `audio-test`; self-test `drop565`.
+
+## 572. The self-tests read the picture from a copy (found releasing beta 20)
+
+Late in a second ordered run on one page the last tests failed: the page drew at 2 to 9 frames a second and the engine's answers took two seconds.
+A trace of Chrome showed some thousand images read back from the graphics processor in each frame. The cause is the tests' own `getImageData`
+on the page's canvas: after some 4,000 of them Chrome stops drawing it with the graphics processor, for good. A fresh page with nothing but
+such reads goes from 60 to 4 frames a second. The page itself never reads its picture back; one left playing 25 minutes stayed at 60.
+`pix` in `web/js/main/09-selftest.js` reads a copy, made once a frame (`drawnN`).
+
+## 573. A timeline's own audio clip is shown its sound when the engine is the Move's (the owner, 19 December)
+
+"The waveform stops rendering in the clip view", and FIT said the clip holds no sound: the host took a page's chosen clip no further than 15
+(`plat/net/serve.c`, message 2), so for a clip of the timeline's own (16 to 79) it sent session clip 16's outline and length. The browser's own
+engine had no such limit, which hid it. Test: `web/host-test.mjs`.
+
+## 574. LOOP's values belong to the audio clip, not to the track (the owner: "each clip should be unique")
+
+MODE, GRID, PITCH, LENGTH, REVERSE, LEVEL and FOR were the track's, so every audio clip on it shared them, a duplicate with the clip it came from.
+- `fd_clip` has `lpon` and `lp[LP_NP]`; `lp_render` plays a clip by its own (`m_au_vals`). `dev_get` and `dev_set` on an audio track's player mean the chosen
+  clip; PARAM_SET takes the clip in c, a timeline's own too. A clip given its first sound starts as a new player does (`m_au_fresh`). LEVEL goes from
+  one clip's to the next's over a block, so it is no click.
+- A project from before: its clips play by the track's values, as they did, until one is turned; that one then has its own, all seven. Saved as "lp" in
+  the clip, format 6 stays; beta 20 plays such a clip by the track's values.
+- Page: the device shows the chosen clip's values. Turning one, or dragging the stretch in the device, with a linked item chosen on the timeline makes
+  the item its own first, as an edit of its notes does; before, only with the CLIP tab open.
+Tests: `audio-test` (the pitch of a clip and its duplicate, the file, an older project); self-test `audio574`.
+
+## 575. Solo: a track the soloed one feeds is heard only when it is needed (the owner, 19 December)
+
+Track 4, soloed, went to the master and into track 3 as well; track 3 was let through, with its own sends, so a delay was heard from a track that was
+not soloed. A soloed track's sound now passes through another only where it has no way to the master of its own (`carriers`, `core/seq.c`). Test: `seq-test`.
+
+## 576. Shift + Step 14 records a new clip while it plays (the owner, 19 December)
+
+It made a clip of one bar and launched it. With the clock running it is REC_CLIP now: from the clip's LAUNCH AT on, a bar longer for every bar, until
+Record (at the bar) or Play. With the clock stopped the slot is chosen; Record and Play then record a clip that grows into it (it was made one bar by being
+given its speed). On an audio or a TUMBLE track as before. Test: `tests/newclip576.txt`.
+
+## 577. A drag along an audio track's row lays the sound last used on it (the owner, 19 December)
+
+It laid the track's first session clip. The sound last dropped, laid or chosen there is laid now (`auBrush`), as a clip of its own where it is the timeline's;
+a double-click lays the whole of it. The C button shows a wave for it. LOOP's picture has FIND IN BROWSER in its right-click list, as a sampler's sound has.
+
+## 578. The loop's ends brought to the playhead (the owner, 19 December)
+
+LOOP STARTS AT THE PLAYHEAD and LOOP ENDS AT THE PLAYHEAD in the right-click list of the arranger's ruler, its loop strip and an empty place in a row. The
+other end stays, or goes along when the playhead is past it; the loop is turned on. Self-test `audio574`; `docs/WEB.md`: the ordered run was 78 with it.
+
+## 579. EXPORT AS A WAV FILE has the arranger's own sounds when the engine is the Move's (the owner, 19 December)
+
+"It does not match what is on the arranger." The file is made by a second engine in the page. It was given only the sounds this page held; a sound that
+was a file on the Move was missing there, and an engine plays one of its own sounds where a file is missing. So the clips lay in the right places and
+played a drum sound. ZONES' and MULTI's recordings were never given to it, with the engine in the page either.
+- `renderSounds` (`web/js/main/04-library.js`) gives it every sound the project names (`refsOf`): from the Move by `/sound/track/place`, as the zip export
+  asks; a ZONES' and a MULTI's recordings as the page hands them to its own engine. `/sound` hands out an AIFF too (`plat/net/serve.c`), which the zip missed as well.
+- A sound that cannot be had is silent in the file and named in the message.
+- The metronome is left out of the file. A soloed track is heard alone, as on the arranger, and the message says so.
+Tests: self-test `render579`, run by hand against `fd-host` too (audio clips of a WAV and an AIFF, a MULTI, a ZONES, all files of the host's); `web/sounds-test.mjs`.
+
+## 580. EXPORT STEMS (the owner, 19 December)
+
+FILE, EXPORT STEMS: the arrangement as a WAV for each track, RETURN A and RETURN B, zipped. Each begins at bar 1 and all are as long.
+- One pass: `d_stems` (`core/dsp.c`, `core/fx.c`) keeps what each track and return adds to the master, so they carry level, pan, mute, sends and ducking as
+  played. The master's DRIVE, GLUE, effects, level and limiter are not in them. 32-bit float, so nothing over 0 dB is lost. Asked for by the page's render alone.
+- Solo is ignored. A track that makes no sound is left out; one routed only into another track is heard in that one's stem.
+- Added up they are the song, to the bit the test prints, with the master at rest. Tests: `web/test.mjs`, self-test `render579`; `docs/WEB.md`: the ordered run is 79.
+
+## 581. The song's file is at full level (the owner, 19 December: "Export at full level")
+
+EXPORT AS A WAV FILE followed the master's level, which is the volume one listens at: a song worked on quietly came out as quiet, 31 dB down for one at
+0.135. It is rendered with the master at 0 dB now, always; DRIVE, GLUE, the master's effects and the limiter are in it as before. A level the master's own
+clip or a lane on the timeline moves is still followed. Stems never had the master's level. Self-test `render579` (its `level`).
+
+## 582. An item just copied is the one the clip view shows (the owner, 19 December)
+
+An audio clip copied on the timeline by Alt and a drag was marked as chosen there, while the clip view and the device went on with the clip it was copied
+from, so an edit meant for the copy changed the first. The page cannot know the copy's clip until the engine has made it, and nothing went back to ask.
+`arrPick` chooses the item at once and shows its clip when the engine's answer and its revision are here. It serves every way an item is made or changed:
+Alt and a drag, PASTE HERE, DUPLICATE, a drag along an empty row, a double-click, a move along a row or to another, the left edge. A sound dropped on the timeline
+shows its new clip too. What the person chooses meanwhile stands. Self-tests `items524` (`altShown`), `audio574` (`copyShown`, `copyEdited`, `dupShown`).
+
+## 583. MOVE LOOP TO PLAYHEAD (the owner, 19 December)
+
+First in the lists of audit 578: the loop goes to the playhead, as long as it was, and is on. Self-test `audio574` (`moved`).
+
+## 584. Several items of the timeline at once: ARR_GROUP (the owner, 19 December)
+
+"It would be nice to have a way to drag select and move multiple clips on the arranger and also ... multiple steps notes in the clip view. It should also work for
+touch screens like iPad." One command for the group, so it is one step of undo and all or none: moved, copied, taken out, held, and laid from what is held.
+It is tried first on copies of the rows' items; a refusal leaves everything as it was. What is held (`g_ahold`, at most 64 different clips) lies outside the project, as
+CLIP_HOLD's clip does, so a cut group pastes when it is gone; the sounds it plays count as used. Tests: `clip-test`, by hand and 4,000 by chance.
+
+## 585. Several notes of a clip at once: NOTE_GROUP
+
+Moved, copied and taken out by their steps and pitches, each with the pitch it goes to (a group moved by rows of a scale goes by unequal steps); put in whole for a
+paste, every value with them. By whole steps a note keeps its nudge. Tests: `clip-test`, by hand and 4,000 by chance.
+
+## 586. The arranger: SELECT, and Shift with a mouse
+
+- SELECT, beside GRID: on, a drag draws a box and the clips it covers are chosen; a press takes one more or one less. Off, a drag on an empty place lays a clip, as it did
+  (the owner's choice). With a mouse, Shift does the same without the button. A box may begin on a clip that is not chosen, for rows with no empty place.
+- Any of the chosen dragged moves them all, along the grid and between rows; Alt copies. They stop at bar 1 and at the last row of their kind; with an audio clip
+  among them they stay on their rows. The edges of a chosen one are not handles.
+- Cmd+C, Cmd+X, Cmd+V (the playhead, the same rows), Delete, Escape; PASTE HERE puts the topmost on the row pressed. A right-click, or a finger held: COPY, CUT, DUPLICATE,
+  DELETE, CHOOSE NONE. An empty place pressed lets them go.
+- Shift held before the page had the keyboard is known from the pointer itself.
+
+## 587. The clip view's notes
+
+- A drag from an empty place of the note grid draws a box, by mouse or finger; it did nothing before. Shift and a press: one more or less; Shift and a drag: another box.
+- Any of them dragged moves them all, by the steps' grid and the rows shown; Alt copies. They stop at the clip's ends and the top and bottom row.
+- Cmd+C, Cmd+X, Cmd+V: after themselves, from the next beat, or in another clip at the steps they had. The right-click list, which the grid had not: the same, with PASTE
+  HERE and CHOOSE ALL. With several chosen a press on an empty place lets them go and puts no note there.
+Self-test `many586`, by mouse and finger events; `docs/WEB.md`: the ordered run was 80 with it. Not tried: a finger on an iPad itself.
+
+## 588. A sound loaded on the Move keeps its own length and speed (the Nettle review's 3; the owner, 19 December: "Start all four")
+
+The Move gave its clip the sound and left the length as it was, so a hat of a tenth of a second filled a bar and a GRAB of four bars played in one. It asks for
+AUDIO_LAY now, as the page does, and asks again until the host has read the file (`c_snd_lay`, `snd_tick`, `core/ctl_sampling.c`); LOADED is said then, with how
+long the clip is. Both looked for a free place among the session's clips alone and could take one a clip of the timeline plays: all are looked at.
+Tests: `tests/move588.txt`, `tests/sampling.txt`.
+
+## 589. A LOOP value is a step of undo (the Nettle review's 1)
+
+LOOP's values are the clip's since 574, but turning one kept no step: undo took back whatever was done before it, the clip with its sound, and the value stayed. A
+turn or a press is one step now, on the page and on the Move (`LOOP`). Tests: `audio-test`, `tests/move588.txt`, self-test `four588`.
+
+## 590. The marks of an audio clip's stretch trim (the Nettle review's 5; the owner)
+
+Dragging a mark left the clip's length, so REPITCH changed the pitch: a quarter off the front was 4.9 semitones down. The length goes with the mark now and the pitch
+stays; with Cmd, or a second finger held, it is as it was. In FREE only the mark moves, as before.
+- Where the stretch reaches the sound's end, its start goes anywhere and the last step's rest is silent; where the end is cut already, the start goes by whole steps.
+  The end goes by whole steps, or to the sound's very end.
+- AUDIO_CLIP 3 sets both marks and the length at once (`audio_trim`). An item of the timeline as long as its own clip stays so, and stops at the next item; one step of undo
+  for both. Tests: `audio-test`; self-test `four588`.
+
+## 591. A sound file let go on a track's column or row goes to that track (the Nettle review's 4)
+
+Only an audio track was looked for under the pointer; a file let go on a kit went into the chosen clip of an audio track elsewhere. The track under the pointer is the one
+now, and is chosen. A synth, an empty track, a return and the master say they cannot hold it, and nothing changes. With a return shown (352) a file let go on its panel is refused as before; on a
+track's column it goes there, and that track is shown. The file is read for the track it was let go
+on, whichever is chosen by the time it is read. A file let go on an audio track was loaded and then said to be unreadable: the words named things that
+function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run was 81 with it.
+
+## 592. Every track tall by one button; a track's height by a finger (the owner, 19 December)
+
+"It's hard to drag and expand tracks to see the notes and waveforms" on the iPad: a row's handle is its lower edge, three dots.
+- A button at the head of the track list, beside BACK TO ARRANGEMENT: every track tall enough to show its notes or its sound (44 dots; one taller already stays); again, every
+  row small, the returns' and the master's too. The chosen track stays where it was on the screen. LOOP, MASTER and BACK are narrower for it.
+- By a finger a track's height is drawn by its name, up or down, as far as the edge would; a lane's by its own. A tap chooses the track as before, a hold opens its list. The mouse
+  keeps the edge: its name does not move a row. Two short lines under the name show the place on a tall row.
+No step of undo, as a row's height never was. Self-test `rows592`; `docs/WEB.md`: the ordered run was 82 with it.
+
+## 593. Sound recorded onto an audio track's timeline (the Nettle review's 2; the owner, 19 December: "Build it")
+
+Record wrote into a session slot only; with a clip of the timeline's own chosen it was refused, "No such clip". With the arranger shown it records onto the timeline now.
+- AUDIO_REC with clip -1 (`rc_start_tl`, `core/rec.c`). While the clock runs it begins at the timeline's next bar, which need not be the clock's (`q_arr_bar`); while it
+  stands it starts the clock, counted in where the Move counts in, and records from the playhead. The track follows its arrangement; its items are silent while it records.
+- It ends at the timeline's next bar when Record is pressed again; at the loop's end by itself, and is heard as the loop comes round; at once by Stop or a move of the
+  playhead, to the nearest sixteenth; and when it is full.
+- It becomes clips of the timeline's own, sixteen bars at the most in each, playing one sound (`rec_land_tl`). What was there gives way; an item it lies within keeps both its sides.
+  One step of undo for all of it. A recorded input's lateness is taken off, as in a slot.
+- Four minutes at the most, where a slot's is a minute: an audio track's sounds may be that long wherever they are read (files, the page, a render). In a page the memory is
+  neither cleared nor copied on the thread that makes the sound.
+- The page: the Record button, R and the CLIP tab's REC. A red block waits where it will begin, then grows with its bars; the clip is chosen when it is laid.
+With the session shown Record is as it was; the Move's Sampling Mode records into its slots. Tests: `rec-test`, `web/host-test.mjs`, `web/sounds-test.mjs`, self-test
+`record593`; `docs/WEB.md`: the ordered run is 83. By ear and with a microphone: not yet.
+
+## 594. An instrument from outside is handed the pads' pressure (asked for by a tester, 19 December)
+
+A tester plays a device of their own that bends with the hand, and kept a changed Feverdream for it, put back after every update: the context an instrument
+is handed had no pressure. `fd_inctx` has `press` at its end: the track's pressure, 0 to 1, every stretch (the hardest of its pads, and what comes in by MIDI), on a kit's pad
+as well. Devices built before it load as they did. One that cannot do without it says so (`FD_DEV_PRESS`): a Feverdream too old to give it refuses it, by the rule
+there already was for flags it does not know. Written here from the request; nothing was taken from the tester's change. Test: `dev-test`; `devices/README.md`.
+
+## 595. Work that could be lost, found by the design session's review of beta 22 (the owner, 19 December: "Fix them now")
+
+- **Undo gave back a timeline's item with another clip's notes.** A step of the timeline keeps which slot an item's own clip lies in, not what is in it; a deleted item's slot is free, and
+  the next own clip on that row took it. Undone past both, the item played the second one's notes, its own gone. Older than beta 18. What a slot holds is kept when another clip is put
+  in it and a step could bring back an item that plays it, with the step that puts it there, and goes and comes with that step (`u_own_keep`, `core/model.c`).
+- **Notes pasted as a group into a slot that was no clip were played and not saved** (beta 22): `note_group` did not make the slot a clip. Its steps take the track's own values first
+  now, as a note put in alone does, and a pad's condition and ratchet are kept within their range.
+- **An edit could be folded into an older step.** A clip as it was last kept for undo was not kept again, though other steps had come since; that step's own undo then left the edit
+  in, or an edit of a clip in a slot another had held was no step at all. It is folded into the newest step alone now.
+- **Clips held, more than 64 different ones refused:** what was held before stays.
+Tests: `clip-test`, four hundred random sessions undone and redone, the project compared at every step; `clip-fuzz`.
+
+## 596. A project file that will not open is kept (the review)
+
+One that is spoiled, or made by a later version, was written over by the next save. It is put aside first, as `project.json.unread1` and on, beside the project, and the log says so.
+Test: `scripts/powerloss.sh`.
+
+## 597. Names that can be pointed at the Move (the review; 569's gap)
+
+569 asked whether a page's own name is the one it asked this host by. A page elsewhere can have its name answer with the Move's address, and then both are the same. The name itself is
+asked about now, for every request (`host_ok`, `plat/net/net.c`): an address, localhost, a name with no dot, and the endings of home networks (.local, .lan, .home, .internal,
+.localdomain, .home.arpa, .fritz.box) are answered; any other gets a 403 and a line that says how to open it. Who reaches the Move by a name of their own on the
+internet, or by a virtual network's, opens it by its number. Not covered, as before: a program that is no browser, and another device that opens the Move's page. Test: `web/host-test.mjs`.
+
+## 598. Four faults of beta 22's page (the review)
+
+- After a press with Shift the next plain press in the arranger was taken as with SELECT on: what lies under a press was drawn by the keys of the press before.
+- Delete took the notes chosen in the clip view when an item of the timeline had been pressed since.
+- PASTE HERE with a return shown put notes into the track hidden behind it; CHOOSE ALL took notes past the clip's end, unseen.
+- A cut took its clips away though the engine had refused to hold them. It waits for the answer now.
+Self-test `many586`, whose five new checks fail on beta 22's page.
+Left for the owner: the Move's way back to the arrangement, and the review's smaller findings (`docs/reviews/BETA-22-REVIEW.md`, not kept here).
+
+## 599. The rest of the review of beta 22 (the owner, 20 December: "Please fix the open faults")
+
+**The Move**
+- RECORD (Shift + Record) has a fourth row, TRACKS: ARRANGE, or how many play their session; a press takes them all back to the arrangement (ARR_BACK), which the Move had no way to do.
+  A track that has something on the timeline and is taken off it, by a clip launched or recorded, is said, with the way back; shown too, the first time. No button does anything new.
+- A clip pasted while Copy is held leaves no paste waiting. A copy made on a page ends the Move's mark on the one before. Delete + a clip being recorded into leaves what was copied,
+  and the track plays on.
+- A knob let go ends its own value's Touch; the last one let go ends them all, and the locks. The colours
+  chosen in one visit to a track's list are one step of undo (549), and the next visit's another.
+**The engine**
+- A row whose lanes hold all the points they can is not written by Touch, nor emptied by it; said on the Move. LANE_TOUCH asks whether the device has the value. A project made or
+  opened lets go what the hand held for the lanes.
+- The journal holds 32 steps, 12 before: a group of clips over every row is eleven joined.
+- More than about a hundred clips copied or moved at once on the timeline could be undone in part only: the places where what a slot held is kept (595) were 96, and with none left
+  the command pushed out steps of its own. There is one for every slot now. GitHub's run of `clip-test` found it, its compiler drawing other numbers than ours; the test draws three runs.
+- A redo could give a clip of a timeline's own the wrong session clip to be linked to again (its src; its notes were right): a timeline's step holds the src of every slot, and took it
+  after the kept clip had come back (since 595). The last that gives a slot its clip says it, once the step is whole.
+- A project an earlier version made: its file is kept once as `project.json.format` and its number, before it is first saved in this format.
+**The page**
+- Another project forgets what waited for the one before (a sound on its way into a clip, what follows a command), what was chosen and what was copied. A host launched again is
+  another project, though its count of them begins at one again.
+- While the engine is out of reach, a project opened, made, forgotten or saved and EXIT TO MOVE are refused in words. They were kept, and done when it was found again.
+- EXPORT STEMS writes its files as it renders, two megabytes at a time, handed to the browser: ten stems of a long song were all held in memory at once. An export is called off by Esc
+  or the FILE menu.
+**The network**
+- A connection that is no page's link and is quiet for fifteen seconds is closed; with every place taken, the quietest gives way. An upload from a page of somewhere else is refused
+  at its headers. One that is being closed keeps nothing it goes on sending.
+**The checks**
+- `make main-check`: main.js is its parts joined. On GitHub, checks that fail once must then pass twice running. A self-test that does not put back what it found fails.
+Left as they are: Record with an empty timeline starts the other tracks' chosen clips (563, the owner's); a program that is no browser is let in (569, the owner's); a knob on a track
+that plays its session is written into its clip with KNOBS: LANES (518), which is said as it is written. Not done: a slot with no clip but a shape of its own still records one
+bar on the Move; the cost of many lanes on the Move is not measured.
+Tests: `tests/open599.txt`, `clip-test`, `seq-test`, `web/host-test.mjs`, `web/test.mjs`, `scripts/powerloss.sh`, self-test `render579`.
+
+## 600. Nothing of the project before reaches the next (refactor phase 3b, step 0)
+
+`docs/REFACTOR-SPEC.md`, phase 3b, approved by the owner on 19 December 2026. A sound file let go on a pad, a kit's sounds on their way, a microphone asked for: with another project opened before they
+were done, they went into that one. Shown by the self-test on beta 23's page, where all three and the choices kept fail.
+
+- `projNo`: one more at every `projectGone()`. Work that waits keeps it as it began, and stops if it is another when it goes on; asked for by hand, it says "ANOTHER PROJECT WAS OPENED MEANWHILE." and
+  what was not done. One list of what is let go, not two: `projectGone()` has `pendingKit`, `pendingFit`, `padRecAsk`, `selPt`, `selPts`, `rollKey`, `arrClip` and `missTold` too, and what `loaded` had of its own is gone, but for
+  `select(0, 0)` and `fixPitch`, which are only for a project the page opens or makes.
+- `epochOwn`: a project the page opens is told of twice, by `loaded` and by its new epoch after it. The second was taken for another project again; it would now have stopped the sounds a project brings with it.
+  After `loaded` the next epoch is its own, always; after NEW PROJECT and THE DEMO for a second, since a command may never be done. A link found again starts afresh.
+
+**Every place that waits and then writes**, and what was done:
+- Stopped: `feedSounds`, `feedBundle`, `findSounds`, `loadFile`, `zonesLoadFiles`, `soundDrop`, `loadFar`, a sound of the project loaded from the browser, `audioRec`, `padRecMenu`, `audioFromMenu`, `monitorSet`. `kitTryOn` and
+  `loadMoveKit` by `kitSeq`, which `projectGone()` now moves on.
+- Stopped too, for they ask the engine for sounds by their place, which is another project's by then: `saveChain`, `savePreset`, `saveKit`, `copyDevice`, `libSave`, `exportBundle`, and both exports.
+- Right as they are: `multiHand` and `zonesHand` ask at each sound whether the track still plays what they bring; the dice and a hold end with the drag; the two zooms and the renames touch no project; `layStrip`'s timer only lets a
+  note go; `manyCopy` and `notesPaste` wait for an answer, and those are let go. `filesToLib` keeps files in My Samples.
+**Found, and left for a decision**: a list or a name box open when another project comes in stays open, and what is chosen in it is done to the new one; a command sent in the moment between the
+Move's change and the page hearing of it reaches the new project (nothing in a command says which project it is for).
+Test: self-test `other600` (84 now).
+
+## 601. Who changes what in the page: a check (refactor phase 3b, step 1)
+
+`web/partcheck.mjs` (`make part-check`, in `make check`) reads the page's parts with acorn, which Emscripten comes with, and follows every name through its scopes. It fails when a part changes another's variable in
+more places than `web/partcheck-baseline.json` allows, when a name is used that nothing declares, and when a part uses a later part's constant, variable or class while the page loads. `--map` prints who changes and
+reads what; `--write` writes the baseline, which only goes down. On beta 23's parts it says what the spec was written from: 155 variables changed from another part, in 458 places; 157 and 460 since step 0, which lets two more go from
+`projectGone()`. No name was found undeclared, and none used too early.
+Its limits: a change inside a variable (a field, an item of a list) is not seen; a function called while loading is not followed.
+Test: `web/partcheck-test.mjs`, three small parts, right and then wrong in each way.
+
+## 602. 76 of the page's variables declared in the part that changes them (refactor phase 3b, step 2)
+
+Each was declared in one part, never changed there, and changed by one other part alone: its declaration stands now at the head of that part (`W`, `H`, `hits`, `mouse` in `18`; `model`, `S`, `node`, `link` in `03`; the catalog's lists
+in `02`), its comment with it. The spec counted 75 on beta 23; step 0 made `doneWaits` one more. All could go: none is used by a part that runs before its new place. The baseline is 81 variables and 337 places.
+Nothing else moved. A script took every top-level `let` out of the parts before and after: what is left is the same, byte for byte, in all 18 parts, and the 355 variables are the same, with the same first values.
+
+## 603. What the page keeps of the open project is one object, made anew with every project (refactor phase 3b, step 3, its first group)
+
+`proj`, made by `freshProj()` in `04-library.js`, holds the thirty things the page keeps of the open project beside the project itself: what is chosen on the timeline and in the clip, what waits, what is copied of
+it, the kit being heard. Another project is `proj = freshProj()`, in `projectGone()`: there is no list of them to add to, and none to forget one in.
+
+- Work that waits keeps `proj` as it began (`forProj`) and asks whether it is still the one; `projNo` (600) is gone.
+- Each field has a home, named over it in `freshProj` and in `PROJ` in `web/partcheck.mjs`, and only its home changes it. `part-check` holds the fields as it holds variables, finds one that `freshProj` does not make (a
+  misspelt one), and one that is nobody's.
+- What other parts changed, they ask for now: `itemLetGo`, `itemsLetGo`, `pointLetGo` (05), `noteLetGo`, `notesLetGo` (17), `fitWhenKnown` (03), `padRecTake` (16), `kitSoundsDue` (04, which was in the page's reading of the engine's state).
+- 762 uses renamed by the parser's positions, not by hand; three functions' own `proj` (a project being exported) is `song`.
+The baseline is 59 variables and 299 places, from 157 and 460. Groups 2 to 5 of the step wait for the owner's word.
+Tests: `partcheck-test` has the fields; self-test `other600` passes without `projNo`; nothing else of the self-tests changed but the thirty names.
+Twelve pictures of the page, beta 23's and this one's, drawn twice each at one fixed time (the session, the arranger, the clip with notes and with sound, the browser, a kit, a synth, a return, the master, QUARTET's large
+view, a phone's width, an iPad's): eleven are the same to the dot. The large view is not the same in two runs of beta 23 either, and one run of each are the same. With touch events at an iPad's size, a clip dragged and a box
+over three rows end as they do on beta 23. A pinch made so zooms on neither page: not checked, and for a hand.
+
+## 604. An audio clip goes to another audio track, its sound with it (beta 24)
+
+The owner's testers asked to drag audio clips between tracks. Until now a clip of an audio track was refused anywhere else (393), as it names one of its own track's sixteen sounds. Now `CLIP_MOVE`, `CLIP_COPY`,
+`CLIP_PUT`, `ARR_LAY` with another track's clip, `ARR_EDIT` 8 and `ARR_GROUP` 0, 1 and 4 take it to another audio track, and the sound goes too. Between an audio track and one of notes it is refused in one sentence, `Audio
+clips go on audio tracks, note clips on the others`.
+
+- Where the sound goes: a place there that holds the very same sound (name, length and every frame), else an empty place, else one that nothing plays. The last is kept for undo with what it held. With none, refused before
+  anything changes.
+- The copy is made by the asker (`fd_cmd_prepare`), never by the thread that makes the sound. At most sixteen sounds a command.
+- The clip keeps its stretch, and the LOOP values it was played by: a clip that played by its track's has them as its own from then on. Its locks are carried to the same kind of device, as a note clip's are.
+- One step of undo, the sound's place with it. A place's step of undo that holds no sound costs nothing to keep, so twenty are kept, and four that hold one, as before.
+- In use (`au_used`, now the one rule for recording, trimming, cleaning and this): what a clip plays, what a copied clip or copied clips play, what a COPIED SCENE plays, and the place being recorded into. The copied scene was
+  found by `clip-fuzz` (seed 1262): its pasted clip played another sound. Cleaning unused sounds had the same gap since 397.
+- The page keeps the sound's file for the place it went to (`soundsGo`), and a file set aside from a place whose sound is still kept elsewhere is given back to that place (it was forgotten: a clip cut, pasted on another
+  track and pasted back had no file after).
+Not changed: an audio clip does not make an empty track an audio track; recording a sound under way stays on its own track until it is put away.
+In a browser with no Move, the copy is made where the sound is made: a clip of a recording some minutes long may click once as it lands.
+Tests: `cliptest` (moved, copied, held: heard the same to the fourth decimal; undo and redo exact, sounds and all; a full track; a cut clip with the unused sounds cleaned between; the timeline), `clip-fuzz`'s second half of seeds on
+three audio tracks with the rule "a clip plays the sound it is called by" (4,000 seeds; with the place's undo broken by hand, it fails), self-test `audio604`.
+
+## 605. What was meant for the project before does not reach the next (beta 24)
+
+The two faults 600 found and left.
+
+- A list or a name box open when another project came in stayed open and acted on the new one. `projectGone()` shuts both (`listLetGo`, `nameLetGo`); one that came from the Move or another page is said.
+- A command sent between the Move's opening of another project and the page's hearing of it changed the new project, an UNDO or a NEW PROJECT among them. A page says which project it has been sent (message 13, the epoch), each
+  command goes across with it, and the audio thread refuses one whose project is not open any more (`core/cross.c`, code 9, `Another project was opened. Nothing was changed in it`). Notes, the clock, FILL, the metronome and
+  a preview are done whatever is open. The page that opened or made the project itself goes on in it at once, before it has been sent it. An older page says nothing and is served as before; an older Move reads past it.
+Tests: `host-test` (an edit, a NEW over it, a note's end, the maker's next command, the other's once it has been sent the project), self-test `shut605`.
+
+Also, from a review of 600 to 603: `layWaits` and `doneWaits` are changed by `05-session.js` alone, so that is their home now (603 said `04`: the check does not see a change inside a list); the timeline's eleven rows are one
+number, `ANR`, in `04-library.js`.
+
+## 606. The File menu emptied the project that was open on the Move (beta 24)
+
+The owner, on the Move: FILE > NEW PROJECT kept the project's name, WEIRD DROP, and cleared everything in it. The song was brought back from a backup.
+
+Why: FILE's NEW PROJECT and THE DEMO PROJECT sent `PROJECT_NEW` and `PROJECT_DEMO`, and OPEN A PROJECT FILE a `PROJECT_LOAD`, whatever engine they spoke to. In a browser alone that is right: there is one project, and the
+question says it is thrown away. The Move keeps a folder for each project and saves the open one by itself, three seconds after a change: the empty project went over the song's file, and at the next save over its `.bak`.
+It has been so since the page could speak to the Move. The browser's own `+ NEW PROJECT` row, and the Move's PROJECTS list, always did it rightly: the open one saved, then a folder of its own.
+
+Now, where the engine keeps projects:
+- NEW PROJECT asks as the browser's row does. THE DEMO PROJECT is a project of its own too (`PROJ_DEMO`, folder `DEMO_1`). Neither asks "throw this away?", as nothing is. How it went is said though the list is not on the screen.
+- OPEN A PROJECT FILE makes a project named for the file (`fd_proj_file`, `PROJ_FILE`; `MY_SONG`, then `MY_SONG_1`). The sounds it names that the project being left stores are copied beside it. Its page is told it is open before
+  it is sent it, and goes on in it at once. A file that is no project leaves no folder behind.
+- The server refuses a bare `PROJECT_NEW`, `PROJECT_DEMO` or `PROJECT_LOAD` (`Nothing was changed. Reload this page, then do that again`): a page left open since before, or any other, cannot do it either. The checks that run on the Move
+  say they mean it (`FD_CF_REPLACE`, or the word `open` with a file), and put back what they found.
+
+Found on the way: forgetting a project left its folder, and said it could not be done, once a file of an earlier version was kept in it (599, 596). All that is kept beside `project.json` goes now.
+
+Why no check found it: `fd-host` has names for projects and no files. `tools/apphost.c` is the app as the Move runs it, with a disk, its threads and its server; `make app-test` does to it what a page can and reads the
+files after. Without the server's and the app's part (`node web/app-test.mjs bare`) six of its checks fail, the first with the song's file emptied. Self-test `file606` does the same for the menu.
+
+## 607. A safety copy of each project, as it was when it was opened; Save Incremental in the page (beta 25)
+
+On 20 December the owner lost a song on the Move. The fault of 606 emptied the open project, and the Move's save wrote the empty project over `project.json`, and at the next save over `project.json.bak`. Nothing kept the
+song as it was.
+
+Now:
+- When a project is opened (at the start, from the Move's PROJECTS list, from the page's), its file as it is on the disk then is kept beside it as `project.json.opened` (`st_project_keep_opened`), before the first save
+  of that opening can write: at the start before anything is saved, otherwise still under the file's lock. A second name of the same file where the disk allows, else a copy made to reach the disk; either under a
+  temporary name first, as `st_save` writes. A save writes beside the file and renames, so the copy keeps what it held whatever is saved after. The next opening of that project replaces it.
+- None from a file that would not open (596): it is refused, or at the start the one before it is opened, and the copy kept at the last opening stays. None for a project with no file yet: a new one, the demo,
+  a file a page opened and a safety copy opened have theirs from their next opening. SAVE AS, SAVE INCREMENTAL and RENAME are not openings: a renamed project keeps its copy, as it is in its folder.
+- Cleaning unused sounds (the Move's, the page's CLEAN OUT UNUSED SOUNDS: `fd_host_clean`, the one place a project's stored sounds are deleted) keeps every sound the safety copy names (`proj:`, the whole name).
+- Forgetting a project takes the copy with the rest (`st_project_remove` takes every `project.json*` since 606).
+- The page: right-click a project in the browser's PROJECTS list, open or not: `OPEN THE SAFETY COPY`, only where one is kept (the list says which, `"safe"`). It is opened as a project of its own, `NAME_SAFE`, then
+  `NAME_SAFE_1`, `_2` (`PROJ_SAFE`, 11; `st_project_safe_free`), the open one saved first, the stored sounds it names copied from the project's folder: the path of `PROJ_FILE`. Nothing is replaced. Said:
+  `THE SAFETY COPY OF NAME IS OPEN AS NAME SAFE.`
+- SAVE INCREMENTAL in the page (`PJ.INCR`, the Move's own `PROJ_INCR`): in the open project's right-click menu after SAVE AS..., and in FILE after OPEN A PROJECT FILE where the engine keeps projects. Said while asked
+  `SAVING NAME UNDER THE NEXT NUMBER.`, and when done `SAVED AS: NAME 1.` (it said `SAVED`).
+- A numbered name keeps 36 characters of its base, not 20 (`st_project_free`): the longest name is 40, and `_999` is 4. New project, copy, incremental, file, demo. A safety copy's name keeps 35 of the project's
+  name alone (`NAME_SAFE`) and 31 numbered (`NAME_SAFE_1`, so `_SAFE_999` fits in 40): the cut never eats into `_SAFE`, and a `_` or `-` the cut leaves at the end goes, so it never reads `NAME__SAFE` (the design
+  session's rule). The 36 of the others is cut as before, with nothing taken off its end.
+
+Gap: the Move's own Projects menu has no row for the safety copy in this round. On the Move it is in the project's folder, `project.json.opened`.
+
+Tests: `app-test` (a song opened and changed, its copy as it was after two saves and after the project was emptied in place and saved twice, `FD_CF_REPLACE`; a clean keeps the sound only the copy names; OPEN THE
+SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`, and its safety copy opened twice, to 35 and `_SAFE`, then 31 and `_SAFE_1`; a spoiled file not kept; forgotten
+with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
+forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.
+
+## 608. An audio clip in the session is named by its sound; Cmd+E splits, Cmd+D duplicates (beta 25)
+
+From an outside review of audio tracks, its items 9 and 12: the session's slots of audio clips read `1`, `2`, `3` where Live names a clip by its sound, and Cmd+E and Cmd+D did nothing.
+
+**A clip named by its sound.** One rule, `clipName` by way of `slotName` and `clipSound` (`05-session.js`): a clip's own name wins; else, for a clip that plays a sound, that sound's name as its device shows it
+(`soundName`); else `CLIP n`, or the number where a slot is narrow, as before. Nothing is stored: a name given still wins, and cleared the sound's name is back.
+- Where: the slot's text and its tip, the arrow keys' words, the words of a launch by Enter, a dragged clip's label, the clip's right-click title (a used slot's now says its name, as a return's did), the clip view's header,
+  and the phone's slots.
+- An arranger item linked to a session clip uses the same function, so it reads the sound's name too, as its slot does. An item's own clip keeps the name it was given, as before.
+- Follow-up: the lower part's tab bar names the chosen clip with the same `clipName` (it said `CLIP n` even for a named clip); `names608` checks it by what the bar draws. `menu542` set `flash = null` to clear its words, and `drawStatus` then read `.until` of null on the next frame: the test now clears it as the others do, `{ text: "", until: 0 }`, and the self-test runs log no page error. The Move's screen is not changed in this round.
+
+**Cmd+E and Cmd+D** (Ctrl on Windows and Linux; `18-phone-frame-fingers.js`, `keySplit` and `keyDup`). Both are kept from the browser (`preventDefault`: no bookmark, no find), do nothing while a name or the
+browser's FIND is typed, and are refused with `WRITING_WHY` while the session is written to the arrangement. What is chosen is what Delete takes: the timeline last pressed, several items (`manyItems`) or one (`arrChosen`).
+- Cmd+E splits each chosen item the playhead lies inside, not on its edge, at the playhead: one item by `ARR_EDIT` op 3, as SPLIT HERE, with its words; several by the new `ARR_GROUP` op 5, one step of undo
+  (`<n> ITEMS ARE SPLIT AT ...`, or the one item's words when only one of them holds the playhead). Inside none: `THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM.` (or `ITEMS`); nothing chosen, or not in the arranger:
+  `CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.`
+- Cmd+D: several items as their DUPLICATE (`manyMove`), one as its DUPLICATE (`ARR_EDIT` op 4); else a pressed slot's clip as the EDIT menu's DUPLICATE THE CLIP (now `clipDup`, `04-library.js`, which the menu
+  calls too); else several notes in the clip view by the notes' own DUPLICATE (copy, then paste after themselves); else `CHOOSE A CLIP OR AN ITEM TO DUPLICATE IT.`
+- The page shows no list of keyboard shortcuts, nor does `docs/WEB.md`: none was made.
+
+**`ARR_GROUP` op 5** (`core/cmd.c` `arr_group`, `core/cmd.def`), the design session's answer: several splits as one step of undo needed it, as `ARR_EDIT` makes a step of its own each time. The blob names the items as
+for the other ops; `d` is the sixteenth. Each named item it lies strictly inside is split there as `ARR_EDIT` op 3 splits one (an own clip's second piece has a clip of its own); the others are left. Room is counted
+first, so a refusal changes nothing. One step of undo, `SPLIT CLIPS`, a timeline each for the rows it touches. Result: how many were split; none: refused, `The playhead is not inside the chosen items`, and no step. The page
+sends it only with two or more items chosen. `tools/clipfuzz.c` draws no `ARR_GROUP`; `cliptest`'s chance runs are left as they were.
+
+Tests: `cliptest` (two items split at once, one with an own clip, one left; one undo brings all back, redo exact; on an edge and outside every one refused, nothing changed, no step), self-tests `names608` (the sound's
+name in the slot's tip, the words, a dragged label; a name given wins, cleared the sound's is back; a clip of notes still `CLIP 1`) and `keys608` (Cmd+E inside, on the edge and outside, one and several, one undo for several;
+Cmd+D on one item, several and a slot; both refused while writing; neither while the name box is open). The ordered run is 89. `sess564` looked for a slot's tip `Clip 1 of ...`; the demo's clip has a name, which its tip now says, so it looks for the slot's name.
+
+## 609. One track back to its arrangement (the arranger on the Move, engine work 3)
+
+On the Move a second click of a chosen track button brings that track back to its arrangement (`docs/mockups/arranger-move/NOTES.md`, decided 13). `ARR_BACK` brought back every one.
+- `ARR_BACK` with t a track, or `FD_NT` + s a strip, brings back that one alone, from the playhead's place, as `q_arr_follow` does; the others stay on their session. t -1 brings back all, as before:
+  every sender sent -1, so nothing that is sent today changes. A t past the strips is refused, `No such track`. Kept with the project as before (`afol`), no step of undo. Result: the bits of those that follow.
+- The page does not send it with a track yet; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (after a scene, track 3 back alone, then return B; past the strips refused; none given, all of them).
+
+## 610. TIME: the Move's readings in bars and beats or in minutes and seconds (the arranger on the Move, decided 6)
+
+Testers asked to read places in the song in seconds. The owner decided it changes the readings alone; the grid stays in sixteenths and bars, so the engine needs no seconds of its own: one tempo for the song turns
+a sixteenth into time.
+- `TIME_SHOW` (138): a 1 seconds, a 0 bars and beats, -1 asks. Kept with the project as `"tsec":1`, written only when it is seconds: a file from before, and every project that never set it, read as bars and beats,
+  and write the same file as before. An older build reads past the key. No step of undo, as `REC_LANES`; refused past 1.
+- Read by the Move alone (`P.tsec`). The page keeps it with the project and does not read it; its own switch needs a design of its own (NOTES.md). `web/js/cmds.js` is unchanged.
+- The project's format stays 6: nothing an older build reads changes meaning.
+Tests: `cliptest` (new 0; set; asked; 2 refused; saved and read back; a file without it reads 0; no step of undo), `cmdtest`'s session.
+
+## 611. A jump that waits for the launch quantize (the arranger on the Move, decided 12)
+
+The owner decided that a step clicked in the Move's arranger while playing moves the playhead on the project's launch quantize, the step blinking until then. A seek went at once.
+- `ARR_SEEK` with b 1 (`q_arr_jump`, `core/seq.c`): while the clock runs the playhead goes to its place on the next line of the project's LAUNCH AT, the same line a clip launched then would begin on (`q_quant`,
+  the beat's, or at once). From that tick the arrangement plays from there, each item part way in as a seek gives it. With the clock stopped, or LAUNCH AT at once, it goes at once. d 1 a sixteenth, else a bar, as before.
+- One waits at a time: another jump takes its place; a plain seek, and PLAY from the top, put it away; a stop lands it where it was going.
+- `q_arr_jump_wait` says whether one waits and where, for the Move's blinking step. It is the engine's running state: nothing of it is saved, and it is no step of undo.
+- As with a plain seek, sound being recorded onto a timeline (593) ends when the jump is asked, not when it lands.
+- Every sender sent b 0; nothing sent today changes. The page does not send b 1.
+Tests: `seqtest jump` (by the bar, waiting until past the line and landing within a sixteenth of it; by the beat; at once; a plain seek over a wait; landed by a stop; at once while stopped).
+
+## 612. A ramp in a lane (the arranger on the Move, decided 5)
+
+The owner chose curves for the Move's lanes as a ramp between two steps: hold a step, press a later one, knob 1 the end value, knob 2 BEND, one step of undo on letting go. Lanes are straight lines
+between points, so a bent ramp is written as points.
+- `ARR_RAMP` (139, NT; t `FD_NT` + s a strip): lane number pad, from sixteenth a to a later sixteenth d, from a start value to the end value v, BEND b from -100 through 0 to +100. The start is the blob,
+  four bytes of a float; with none, what the lane holds at a (refused where it holds nothing there: `The lane has no value there: give the ramp its start`). The Move can always send it.
+- The curve: the share of the way gone at x of it (0 to 1) is x to the power 4^(-b/100): 4 at -100 (rises late: half way it has gone a sixteenth of the way), 1 at 0, 1/4 at +100 (rises early: half way, 0.84
+  of it). A falling ramp falls early or late the same way. A power curve keeps both ends where they are and is the same shape whatever the values.
+- The points from a to d, both ends, are replaced. Straight: a point at each end, the line between them being the ramp. Bent: a point every sixteenth, a to d. Each value is kept within what the
+  lane's value can be, as `ARR_LANE` keeps it (a device's range, a stepped value whole, the mute 0 or 1).
+- One step of undo (`FD_CF_CONT` joins it to the one before, as `ARR_SPAN`). Refused whole, nothing changed, with no such lane, d not after a, BEND past 100, a value not a number, or more points
+  than a track's 2,048. Result: how many points the track has.
+- The page does not send it; `web/js/cmds.js` is unchanged. `clip-fuzz` draws no lane edits, so it has no draw for this.
+Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
+with nothing changed; return A's lane), `cmdtest`'s session.
+
+## 613. A new empty clip laid on the timeline (the arranger on the Move, engine work 4)
+
+The Move's NEW CLIP, and Shift + step 14 in its arranger, lay a new empty clip on the timeline. Nothing did that in one step: the page lays a clip that exists.
+- `ARR_NEW` (140, NT; t `FD_NT` + s a strip): a new clip of the timeline's own, empty, laid from sixteenth a for b sixteenths. The clip is as long as what is laid, up to a clip's 256 steps; a
+  longer item loops it. What it lays over gives way as under `ARR_LAY` (an item it lies inside keeps its start, cut where the new one begins). It plays no session clip, so LINK is refused for it.
+- Its name (the design session's answer, 20 December): `CLIP n`, the next from 17 up that none of the track's own clips is called (`own_name`). Never 1 to 16: those read as the session slots'
+  own names. A new clip recorded onto the timeline is named the same way; `AUDIO_LAY` keeps naming by the sound.
+- One step of undo, the slot it takes kept with it (`u_own_keep`): undone and redone exactly. Refused on an audio track (`An audio track's clips are recorded as sound`), with no length, before the
+  start, and with all 64 own clips in use. Result: its slot. The Move chooses the length it sends (Shift + step 14: a bar).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (CLIP 17, a bar, empty, one step; undone and redone exactly; a 32-bar item looping a 256-step clip; CLIP 18 next; a return's timeline; refusals), `cmdtest`'s session, `clip-fuzz`'s new
+draw (`ARR_NEW`). A run of 3,000 seeds also found four faults of older commands, none with `ARR_NEW` in its shortest sequence (seeds 1564, 2091, 2443: a clip moved, a scene remembered, undone,
+remembered again, and an audio clip plays a sound it is not called by; 2747: a launch, a scene's row taken out, a launch, and undo then redo does not give the text back). Not fixed here.
+
+## 614. ADD BARS and CUT BARS on every row (the arranger on the Move, engine work 7, decided 16)
+
+The owner decided that bars are added or cut across the whole song from the loop: set the loop over them, then ADD BARS or CUT BARS. `ARR_GROUP` moves items only.
+- `ARR_BARS` (141, N0): a 0 ADD, a 1 CUT, over the loop's sixteenths, on every row: the eight tracks and the two returns' and the master's timelines (`arr_bars`, `bars_row`).
+- ADD: empty time as long as the loop is put in at the loop's start. Every item and lane point from there moves later. An item across the start is split there as `ARR_EDIT` 3 splits one; its second
+  piece moves, with a clip of its own where the item had one. The loop stays where it is, over the new empty bars (the design session's answer).
+- CUT: the loop's bars are taken out and everything after moves earlier. An item partly inside is cut to what lies outside; one across the whole cut is split and joined up shorter, two pieces as
+  `ARR_EDIT` 3 makes them (the second with a clip of its own where it had one). The loop then goes off; the Move keeps it as the last loop, as Loop's click keeps it (`arr_lpa`, the Move's side).
+  A playhead inside the cut goes to the cut's place; one before or after it stays where it is.
+- Lanes play as before on both sides of the edge: where a lane has points from the loop's start on, a point is put at each edge with the value heard there (ADD: at the start and at the end of the new
+  bars, so they hold it; CUT: at the sixteenth before the cut and at the cut's place). A lane that moves in steps gets one only where it had a value.
+- Tried first on copies of every row, so a refusal changes nothing: no loop (`Set the loop over the bars first`), something pushed past the timeline's end or a point past sixteenth 65,535, more
+  items or points than a row holds, a row without room for the clips of its own its splits need. Then one step of undo for every row it changed (a group); the loop is no step of undo (engine work 5
+  is for later). Result: how many rows changed.
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (ADD: an item split, an own item into two own clips, return A's item moved, the lane the same at 16, across the new bars and after, the loop staying, one undo and redo exact; CUT: an
+item joined up, an own item cut, return A's item inside gone, the lane the same on both sides, the loop off, the playhead to the cut, exact; refused with no loop; an own item across the whole cut into
+two own clips), `cmdtest`'s session, `clip-fuzz`'s draws `ARR_BARS` and `ARR_LOOP`.
+
+Found: with these draws `clip-fuzz`'s 200 seeds reach a fault that `engine-rework` has too (its own 3,000-seed run: seed 2529). An audio clip moved to another audio track (604), its row
+remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 with this entry's draws; with 616's
+the 200 seeds no longer reach it, longer runs do). Not fixed in this entry.
+
+## 615. Notes recorded into a linked item make it its own first (the arranger on the Move, engine work 2)
+
+Notes recorded while an item of the timeline played a session clip went into that session clip, so every other item linked to it, and the session, changed too. The design says the item becomes its
+own first, as an edit from the page makes it, and it is how Live treats a clip of the arrangement. The design session's answer: for the whole engine, the page's Record included.
+- The first note a Record pass writes into an item that plays a session clip, on a track that follows its arrangement, makes that item its own (`rec_own`, `core/seq.c`), as `ARR_EDIT` 6 makes it: a
+  copy of its clip, its alone, that keeps the name it had and can be linked again. Its player goes on in the copy from where it is, with no restart, and the note goes into the copy. Later notes of the
+  pass go on in the same copy. The session clip and the other items linked to it stay as they were.
+- One step of undo with the pass's notes (`u_push_arr_rec`: the timeline before it, joined to the pass's steps as the clips' are, the copy's slot kept with it as 595 keeps one): one undo gives back
+  the linked item and the session clip as they were, one redo the item of its own with its notes.
+- A track playing its session, a clip being recorded by `REC_CLIP`, and an item that has a clip of its own already, are as before.
+- With no slot free for the copy the item cannot become its own, and the note is not written: writing it would change the other items. It is told, and can hardly come about (617).
+- The page says nothing when an item becomes its own this way; its corner mark shows it (the design session's answer).
+Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
+linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
+
+## 616. Notes recorded onto the timeline where it is empty (the arranger on the Move, engine work 1)
+
+`REC_CLIP` records a new clip into a session slot only, so on the Move's arranger nothing could be recorded where the timeline is empty. As `AUDIO_REC` -1 does for sound (593), notes now grow a
+new clip of the timeline's own there.
+- `REC_TL` (142, NT), the shape proposed and taken by the design session: a new clip of the timeline's own on track t, named as `ARR_NEW` names one (613). While the clock runs it begins on the
+  timeline's next bar (`q_arr_bar`, at once on a bar line); with the clock stopped it starts the clock (counted in, where the host counts in) and begins at the playhead. Record goes on and the track
+  follows its arrangement. Result: the slot its clip takes.
+- How it grows (`rt_step`, `core/seq.c`): when the playhead comes to its place an item of it is laid a bar long; each time the playhead comes into the bar after it, the item and its clip are made a
+  bar longer, so they are always the bars begun. What it grows over gives way as under `ARR_LAY`, a bar at a time (the design session's answer: as 593).
+- How it ends: at once, where it got to, by Record off, a stop, a move of the playhead (`ARR_SEEK`, PLAY from the top, and a jump that waited, 611, when it lands; Record goes off with it), another `REC_TL`, a `REC_CLIP` on its track, or its
+  track taken to its session; by `RECORD` 2 at its own next bar line (the end of the bar it is in), Record off there; by itself at the loop's end and at sixteen bars, a clip's 256 steps, Record
+  going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
+- Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).
+- One step of undo for it all, joined to the Record pass's notes on every track (`u_push_arr_rec`, `u_push_rec`): one undo takes the timeline and the slot back as they were, one redo gives them again.
+  The step is kept as it begins; ended before it began, it leaves none (617).
+- Refused on a strip, an audio track (it records sound: `AUDIO_REC` -1), TUMBLE, while a `RECORD` 2 end waits, while the session is written into the arrangement, and with all 64 own clips in use.
+- For the Move: `q_rtl_track` (the track, waiting or begun) and `q_rtl_clip` (the slot it grows, once begun).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+
+Fixed on the way, found by `clip-fuzz` with the new draws:
+- The slot of a new clip was kept for undo twice, by its own step and by `u_own_keep` (595), when it held a clip of its own let go before: undo then redo gave the old clip back in it (seed 46 here: a
+  loop, CUT BARS, `REC_TL` at once on the bar the cut put the playhead on). The same in 615's `rec_own`. Now the slot's own step is kept first, and `u_own_keep` sees it and keeps nothing more.
+- `ARR_NEW` (613) cleared the marks of the own clips it covered itself, before `touch_arr` looked: a track playing one of them from its session went on waiting for a clip no longer there (seed 1478:
+  a clip moved, every track to its session, `ARR_NEW` over an item of its own). `touch_arr` lets them go now, their players with them.
+Both pinned in `clip-fuzz` (`46`, `1478`).
+Tests: `seqtest rectl` (while playing from the next bar, a bar at a time, grown over an item, a note in it, one step exact both ways; `RECORD` 2 at its line; the loop's end; the clock stopped; a
+stop; ended before it began; sixteen bars full; refusals), `cmdtest`'s session, `clip-fuzz`'s draw `REC_TL`. A run of 4,000 seeds besides finds only faults of older commands (the sound of 614;
+`CLIP_LOOP` from step 256 on an audio track: seeds 2644, 3454, 3512, 3673).
+
+## 617. Notes that found no room are told; an empty REC_TL leaves no step of undo (the arranger on the Move)
+
+From the design session's review of 613 to 616.
+- A full row lost work in silence. A row holds 64 items. On one that had them all, `REC_TL` said it was done, with Record on, and recorded nothing; `ARR_NEW` said it was done and laid nothing. Both are refused now, before
+  anything changes: `No room on the timeline: a track has 64 items`, unless what they lay covers an item whole, which gives up its place (`m_arr_fits`).
+- 615 said a note into a linked item is not written when all 64 own clips are in use. That cannot come about by itself: 64 own clips are 64 items, so no linked one is left. It stays as a guard, for a slot still marked in
+  use after recording grew over its item.
+- What can still be lost is told: `q_rec_lost` counts the Record passes that had notes with no room for a clip of their own, once a pass. A pass counts when the guard above drops a note, or when a `REC_TL` that waited
+  finds its row filled, or its slot taken, as it comes to begin.
+  The words: `Not recorded: this track has no room for another clip of its own`.
+- The page reads the count's low three bits in the state it is sent already (`w_state` 8, bits 20 to 22, free until now and masked off by every reader: no change of the protocol), and says the words once for each
+  (`recLostWatch`). Another engine's count is taken as it is.
+- The Move: `q_rec_lost()` is there to read, kept beside the last value seen. Its toast and its spoken words are the Move builder's, not in this entry.
+- `REC_TL`'s step of undo is kept as it begins, not when it is asked for (616). Ended before it began, it leaves no step, and what could be redone still can. An edit of the row made while it waits is a step of its own
+  before it.
+Tests: `seqtest reclost` (no step left, the redo kept; a full row refused with nothing changed, taken over an item; the row filled while it waits; two passes of three notes with no slot, counted once each, the session clip
+untouched, the page's bits), self-test `lost617` (said, once, again for the next, not for another engine's; the grid, zoom and colour on the same number as before). `docs/WEB.md`: the ordered run is 91.
+
+## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
+
+The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
+steps of time and the steps are the ruler. Built in `core/ctl_arr.c`, drawn in `core/ui.c` (`draw_arr`), lit in `core/leds.c` (`arr_*_led`). Stage 1 of five.
+
+- **The way in.** Session Mode's belt has ARRANGE before SESSION, today's CLIP box renamed on the screen and in the words (`SP_NAME`). The wheel on ARRANGE says `Arrange. Press to open` and the pads stay the clips
+  until a press (`C.sarr`). Inside, the Session button's click is the chosen track's pads (the track popup, `Track 2, BASS, SYNTH`), and its next click the arranger again: Session Mode remembers its page (`C.arr`,
+  clash 3). Back goes out to SESSION, the clips.
+- **Shift + a double click of Session**, from anywhere: the arranger, said `Arranger, bar 6`; again, back where it was (its mode, Session Mode's page, the returns, a mixer). It acts at the second press. Shift + a
+  single click does what it did (the returns and the master; on a mixer's TRACK to SEND B boxes their columns) once the double-click window has passed with no second press (`C.sm_wait`, clash 6). The 35 scripts
+  and the 62 places in `tools/fm1test.c` that open the returns that way wait the window out (`wait 320`, `step(320)`).
+- **The map**, as `render/draw.py` lights it: where an item starts its row's colour, where it goes on a third of it, a muted row a fifth, an item with a clip of its own halfway to white (decided 10), a row that
+  plays its session light grey. The pad under the playhead comes and goes blue while its row follows the arrangement, dark green over nothing. The steps: every fourth grey, the loop light grey with its ends white,
+  the playhead green. A pad pressed is white.
+- **The screen at rest**: the header of the device pages (the playhead's place `6.3` in the small face; the chosen row's clips over the whole song, the bars on the pads framed, the playhead marked), the loop on its
+  dotted rule, the four rows twelve dots high with each item a box and its clip's name cut to fit, a tab for its track's kind, a round right side, a folded corner on an own clip, dots for a row that plays its session,
+  a muted row dithered; the playhead a solid line in front (decided 9). The song's length for the overviews is its last item's or the loop's end in whole screens of sixteen bars, as the mockup's 48 bars.
+- **Moving around.** The wheel: a pad a click; Shift + the wheel, or knob 8 (six clicks a level), the zoom, 8 bars a pad to 1/32, to the screenful that holds the playhead (`A step is a beat. Bars 5 to 8`); the two
+  finest land on the sixteenth and say so. Left / Right a screenful, with Shift the song's start or end. The view follows the playhead a screen at a time until scrolled away, and again once back over it. Plus / Minus:
+  tracks 1 to 4, 5 to 8, then return A, return B and the master, the fourth button dark. Loop held (after the hold window): the steps are the whole song, a screenful each, the screen the song's eleven rows with the
+  part on the pads framed (`Song, page 2, bars 17 to 32`).
+- **The track buttons** are the rows' names as in Note Mode: a click chooses the row (a track's chooses the track); held, its name, Volume its level and the wheel its pan; Shift + one the same row in the other bank of
+  tracks; Mute + one mutes it, with Shift solos (clash 7). A soloed track's button stays blue.
+- **Knobs.** 7 TEMPO and 8 ZOOM with their cards (name, picture, value, as drawn); 5 and 6 lit by the loop; 1 to 4 dark with nothing chosen.
+- **Words**: the wheel touched says `Arranger, tracks 1 to 4, bars 1 to 16`, and how many play their session; Play says `Playing, bar 6`.
+
+The test harness: `fd-sim` scripts can `include` a file and lay the timeline as a page would (`page type`, `page arr T C BAR BARS NAME`, `page own`, `page seek`; `fd_test_cmd2` in `core/app.c`). `tests/arrsong.inc` is
+the mockup's example song. `docs/mockups/arranger-move/render/built.py` puts the built screens beside the mockup's in `built/`: nine of ten match dot for dot; the belt differs only in its neighbours, today's SESSION
+and TRACK boxes, which the mockup drew as stand-ins, and the house belt's dashes.
+
+Tests: `tests/arr620.txt` (the way in and out, the shortcut both ways and Shift + a single click after the window, the pictures, the lights of the map, the ruler, the buttons and the knobs, zoom, banks, pages,
+the words; and Session Mode as before: a pad launches its clip, a track button its scene, the belt, Shift + a click on LEVEL flips the columns after the window).
+
+Waits on the engine (`claude/b25-arr-engine`): a second click of a chosen row's button bringing that row back (decided 13: one track back); until then it says whether the row plays its session.
+
+## 621. The arranger on the Move, stage 2: playing and the loop (beta 25)
+
+The second stage of 620 (`docs/mockups/arranger-move`, "Play from here, and the loop"). All in `core/ctl_arr.c`.
+
+- **A step's click**, at its release: the playhead there, playing or stopped, said `Bar 9` (off the bar line `Bar 9, beat 3`, at the finest `.., sixteenth 2`). Its **double click** starts with the same and plays:
+  `Playing, bar 9`. The view follows the playhead again.
+- **A step held and another pressed** (the second within the window counts at once): the loop over both and all between, on (`ARR_LOOP` in sixteenths), `Loop, bars 9 to 12`. Neither let go is a click.
+- **Loop's click**, at its release (Loop held is the song's pages, 620): the loop off, and on again with the same bars. The Move keeps the last loop's bars as the page does, wherever they were set, and forgets them
+  with the project. With none yet: `No loop yet. Hold a step and press a later one`, and nothing changes. The screen's rule shows the kept bars as dashes while off, as drawn.
+- **Knob 5 LOOP FROM, knob 6 LOOP LEN**: a step a click on the zoom's grid, their cards as drawn (`BAR 5`, `8 BARS`; all the way down `OFF`, the picture in dashes). LOOP FROM moves the loop and keeps its length;
+  with the loop off it moves the kept bars. LOOP LEN turned up from OFF puts the loop on again from where it was. Lengths off the bar read `6 BEATS` or `3/16`. Said on touch (`Loop from, bar 5`,
+  `Loop length, 8 bars`) and as they turn.
+- Shift + Play from the top, Play, as today.
+
+Built screens beside the mockup's (`built/`): play from here, the loop set, the loop off, the three cards; each matches dot for dot.
+
+Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps and its lights, Loop's click both ways, the cards and their turns, a step clicked while playing, Shift + Play).
+
+Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
+jump is at once.
+
+## 622. The arranger on the Move, stage 3: items; the row back and the waiting jump wired (beta 25)
+
+The third stage of 620 (`docs/mockups/arranger-move`, "Choose, move, trim, split, delete" and "Lay a clip, copy a clip"), with the design session's answers of 20 December. New part `core/ctl_arri.c`.
+
+- **What waited on the engine, wired** (its 609, 611 merged): a second click of a chosen row's button brings that row back to the arrangement from the playhead (`ARR_BACK` t; `TRACK 3` / `ARRANGE`,
+  `Track 3 plays the arrangement`). A step clicked while playing lands on the project's launch quantize (`ARR_SEEK` b 1); its step blinks white until then (`q_arr_jump_wait`).
+- **The answers**: a clip on an empty track has an outline for its tab, no instrument. The Session button with a return or the master chosen opens the returns and the master as a track, that one chosen;
+  Session from there comes back to the arranger. Shift + a track button goes to the other bank of tracks; from the third bank to tracks 1 to 4, that button's row.
+- **Choosing.** A pad on an item chooses it at its press (its double click starts with the same: rule 2): white on the pads, filled on the screen with its name cut out, the name in the header for a
+  second, knobs 1 to 4 lit; said `Sub 1, linked, bars 5 to 12` (`its own` for an item with a clip of its own). An empty pad lets it go; so does Back. With the Session button held each tap adds an
+  item or takes it out (`3 ITEMS`). A chosen item the timeline no longer has (Undo, a page) is let go.
+- **Held** (past the hold window, when its card shows): the wheel moves it a step a click, Left / Right too, Plus / Minus to the row above or below (a track to a track, a strip to a strip). The
+  lights and the screen show where it would land and, dotted, where it was; the card is its name, the moving item and its place. It moves at the let go, one step of undo (`ARR_EDIT` 0, or 8 to
+  another row; several chosen and one of them held: `ARR_GROUP` 0); Back before that calls it off (`Not moved`). A second pad sets its end there (`ARR_EDIT` 1), or one before it its left edge (2).
+  A step cuts it there (3): the steps inside it light amber, the rest dark.
+- **Its notes**: its double click, or a press of the wheel. Note Mode on the item's clip; one with a clip of its own shows that clip (16 to 79, `C.oclip`): the steps, the notes, a step put in go
+  there, not into the session clip. Choosing a track or another clip lets it go.
+- **Laying a clip**: an empty pad held. After the window the row's clips that hold something, its chosen one first, on the wheel, each with its card (its name, a box for each clip, its notes);
+  the empty pads it can fill to grey; a later pad pressed sets the length; let go, laid (`ARR_LAY`), linked, chosen: `Stabs laid, bar 1`. Back while held: not laid.
+- **Copy, cut, paste**: Copy held + an item copies it (`ARR_GROUP` 3: the engine holds it, clips and all); it blinks white while Copy is held and while its paste waits. Copy held + an empty pad pastes
+  there (`ARR_GROUP` 4, again and again); Copy let go, the next empty pad pastes. Delete held + an item takes it out, cut; Delete held + a press takes out what is chosen, Copy held + a press copies it
+  (one hand each). A clip copied in Session Mode pastes here as itself (`ARR_LAY`), until an item is copied.
+- **Knobs 1 to 4**: START, LENGTH, LEFT EDGE, CLIP (the row's clips that hold something, six clicks a clip), their cards as drawn; turned, the screen and the lights show the change, which is sent when
+  the knob is let go, one step of undo. CLIP lays the other clip over the same bars.
+- **Shift + a press**: the item's list (answer 5): ITS NOTES, DUPLICATE, SPLIT (at the playhead; outside the item `The playhead is not inside this item`), MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN
+  (none once its session clip is gone, as the page), RENAME, written with the wheel as a track's name is (`NM_CLIP`, `CLIP_NAME`).
+- **Shift + steps** (answer 6): 1, 2, 3, 5, 6 and 12 as today; 15 the chosen item again after itself; 14 dark until the engine has a new clip on the timeline; the other eight say their job and where it
+  is: `Pad layout: in Note Mode, not in the arranger`.
+
+Built screens beside the mockup's: chosen, moving, several, laid and the START, LENGTH and LEFT EDGE cards match dot for dot. The LENGTH and SPLIT cards differ by the name in the box (the item's
+own; the mockup's said SUB 2 on each); the CLIP card draws the row's clips and the clip's real notes where the mockup drew four boxes and made-up notes; the list and the messages are drawn as every
+list and message on the Move.
+
+Tests: `tests/arr622.txt` (each gesture, its lights, its screen, its words and the timeline after; undo of a move; a step put into an own clip's notes and not the session's).
+
+Waits on the engine: NEW CLIP at the end of the lay list and Shift + step 14 (engine work 4).
+
+## 623. The arranger on the Move, stage 4: lanes; TIME; an own clip's edits kept in it (beta 25)
+
+The fourth stage of 620 (`docs/mockups/arranger-move` "Automation lanes: the first version", decided 5 and 17), and TIME from the fifth (decided 6). New part `core/ctl_arrl.c`.
+
+- **In and out.** A press of the wheel with nothing chosen opens the chosen row's lanes, one large over the pads' bars, LEVEL first: `Level, track 2, 3 points`. The wheel walks LEVEL, PAN, SEND A, SEND B, MUTE, with
+  points or without, then every device value that has a lane; a return has LEVEL, PAN and MUTE, the master LEVEL. Back closes them. A lane takes all eight knobs (R3); Shift + the wheel still zooms.
+- **A step held + knob 1**: a point there (`ARR_LANE` 0), the card its value (`-9.5 DB`), said `Level, bar 7, minus 9.5 decibels`. Steps with a point are in the row's colour. A step's click is still the playhead. Delete
+  held + a step takes its points out (`ARR_SPAN`), Delete held + a press clears the lane (`ARR_LANE` 2).
+- **A ramp**: a step held and another pressed, from the earlier to the later (`ARR_RAMP`), its ends at what the lane holds there. Knob 1 is its end, knob 2 BEND, -100 to +100; its ends light white, the steps between dim.
+- **The pads draw**: a column is a pad's time, a row a quarter of the range, how hard the press the height inside it. One held and another pressed: a ramp, which knob 2 bends. A column lights up to its height, the top
+  pad bright.
+- **One step of undo a hold**: the first change begins it, the rest go on with it (`FD_CF_CONT`), so what is held is heard as it turns.
+- **Nothing held, knob 1** is the value itself; with Record on and KNOBS on LANES it is recorded (`LANE_TOUCH`), as any knob is.
+- **Nothing chosen, Shift + a press**: LANES, TAKE LOOP (every item that starts in the loop, on all eleven rows, chosen), ALL BACK, TIME.
+- **TIME** (`TIME_SHOW`, 610): the header, the cards, the song pages and the words read minutes and seconds (`0:11`, `0:32.0`, `16.0 SEC`, `Start, 32 seconds`). The places and lengths have one set of words now.
+
+Mended in 622 on the way:
+- With an item's own clip open in Note Mode, a value locked on a step, a note's pitch lock, Capture, an audition, the clip tools' reading and the FM-1's steps went to the session's chosen clip. They go to the clip that is open,
+  and the clip's own values (speed, length) are read from it.
+- Copy held before anything was copied made the item at bar 1 of track 1 blink; several copied by a press now wait to be pasted as one does. A clip copied in Session Mode after an item is the one pasted, a strip's too.
+- A pad let go after the arranger was left stayed lit as pressed. A clip laid is as long as it plays, whatever its speed.
+- As many as 256 items can be chosen (16 before).
+
+Built beside the mockup's: the lane and the seconds screens match dot for dot. The BEND card draws the curve the engine plays; the lists are drawn as every list on the Move.
+
+Tests: `tests/arr623.txt`.
+
+Waits on the engine: ADD BARS and CUT BARS (before TIME in the list), NEW CLIP and Shift + step 14, notes recorded onto the timeline.
+
+## 624. The arranger on the Move, stage 5: Record onto the timeline, NEW CLIP, ADD BARS and CUT BARS (beta 25)
+
+The last stage of 620, on the engine's 613 to 616. New part `core/ctl_arrr.c`.
+
+- **Where a recording lands** is the page's rule: come from the arranger (it, or the pads its Session button went to: `C.arr`) and it lands on the timeline; come from the clips and Record is as it was.
+- **Notes.** With the clock running, Record over nothing grows a new clip from the next bar (`REC_TL`), said `Recording onto the timeline, bar 13`; over an item it goes into the item (`Recording into the item`), which the
+  engine makes its own first (615), the track taken back to the arrangement if it played its session. From a stop Record waits, as ever, and Play begins it at the playhead. Whether there is an item is asked of the
+  place it would begin at. Record again ends a growing clip at its bar line, once more at once; when it ends, by whatever ended it: `Clip 17 recorded, 2 bars`.
+- **Sound.** On an audio track Record records right there (`AUDIO_REC` -1), from what the track takes in, and Record again ends it at the bar. A stopped clock starts with it, as the notes' does.
+- **In the arranger** what is being recorded is red on its row and filled on the screen, sound too, which has no clip until it ends (`NEW`). The wheel touched: `Arranger, recording, bar 14`. A return's or the
+  master's row: Record on or off, for its knobs and lanes.
+- **SONG** in the RECORD list (Shift + Record), OFF or WRITE, the Move's own, kept with its settings. At WRITE, Record in Session Mode writes what is launched onto the timeline (`ARR_REC`), and Record again ends that.
+- **NEW CLIP** ends the row's clips when an empty pad is held (not on an audio track): an empty clip, a bar or up to a later pad (`ARR_NEW`). **Shift + step 14**: the same, a bar, at the playhead on the chosen row.
+- **ADD BARS, CUT BARS** before TIME in the list for nothing chosen, over the loop's bars on every row (`ARR_BARS`): `Add bars, 4`, then `ADDED` / `4 BARS`. With no loop the engine's words. After a cut the loop is off and
+  Loop's click puts it on again over the same bars.
+- The list's rows are said as words (`Take loop`), not as they are written.
+
+Tests: `tests/arr624.txt` (a clip grown from a stop with a note in it, ended at its bar, one undo; into a linked item; sound; NEW CLIP both ways; ADD and CUT BARS and the loop after; SONG writing one row and leaving the
+others). `recm19`, `open599`: the RECORD list's new row.
+
+Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).
+
+## 625. The Move tells of notes that found no room (beta 25)
+
+617 counts the Record passes that had notes with no room for a clip of their own (`q_rec_lost`). The Move reads it each tick, wherever it is, and when it goes up shows `NO ROOM` / `TO RECORD` and says `Not recorded: this
+track has no room for another clip of its own`, once a pass. The count at the start, and another project's, are taken as they are.
+
+Test: `tests/reclost625.txt` (a recording that waits for its bar, its row filled meanwhile, told in Note Mode, once).
+
+## 630. What is chosen is changed by its home alone (refactor phase 3b, step 3, group 2)
+
+The chosen device, the browser's chosen row, what the next copy means, the return or master shown and the chosen track are changed in the part that declares them. Other parts ask:
+
+- `chooseDevice(key)` and `deviceLetGo()` (07), `focusOn(kind)` (04);
+- the browser's row (06): `browChoose` chooses it, `browSeek` also brings it into view once its folder has been read, `browStep` is the arrow keys', which moves the list as little as will do. `bseek`, which was in 07, is
+  declared with `bsel`: the same call sets both;
+- `strip` and `SQS`, which were in 05, are declared beside `showMaster` in 01, where `select` sets the three at once; `stripShown(s)` is the other way round, and `stepsOwner()` is what each frame asks;
+- TAKE EMPTY ROWS AWAY had its own copy of `selHidden`, and calls it now. It asks only when the chosen row is past the eighth, so `selHidden`'s look for a choice that is no change never stops it.
+
+`seldev`, `bsel`, `focusKind`, `strip`, `showMaster` and `sel` are out of the baseline, and with them `SQS`, `bseek` and `bkeep`: it is 50 variables and 240 places, from 59 and 299. No self-test changed; `web/test.mjs`, which runs
+`selSync` by itself with stand-ins for what it uses, has one for `chooseDevice` beside its `seldev`.
+Twelve pictures as in 603: ten are the same to the dot. The kit and the large view are not the same in two runs of the page before either.
+
+## 631. What the hand holds is changed by its home alone (refactor phase 3b, step 3, group 3)
+
+- `drag`, the press in hand, was declared in 01 and changed there by nobody: its home is 18, where presses begin and end. `dragLetGo()` is what another project asks (`projectGone`), and `loopLetGo()` (17) beside it.
+- `carryUp(what)` and `carryLetGo()` (06): a device, a pad, a clip, a sound or a modulator taken along by the pointer.
+- `bigShut()` and `bigMoved(to)` (14): the large view shut, or staying with a MIDI effect that is put elsewhere. `stepsLetGo()` (01): a device pressed takes Cmd+C and Delete back from the chosen steps.
+
+`drag`, `carry`, `bigKey`, `stepsHeld` and `loopDrag` are out of the baseline: it is 45 variables and 209 places. No self-test changed. Twelve pictures as in 603: the same ten to the dot.
+
+## 632. The ink and the clip are changed by their home alone (refactor phase 3b, step 3, group 4)
+
+`FG`, what a shape is drawn in when it names no colour, and `clip`, the part of the screen being drawn in, are set by `inkTo(c)` and `clipTo(r)` in 01. Each answers what it was, to put back: `const was = clipTo(r)` ...
+`clipTo(was)`, and no function is made for it in a frame. All 62 writes are calls now, each with the value it had: a picture that left its ink for the next leaves it still, and one that set INK or no clip at its end sets
+that, not what it found.
+
+`FG` and `clip` are out of the baseline: it is 43 variables and 147 places. No self-test changed. Twelve pictures as in 603: each is to the dot one that the page before drew too, the large view among them.
+The time of a frame, before and after, drawn in turns by the two pages with the processor slowed four times: the middle of 300 times of five frames each, four measures, two of them with
+the pages' places changed. The session 1.00 to 1.08 ms before, 1.02 to 1.06 after; the arranger 1.04 to 1.10 and 1.02 to 1.08; a kit 2.74 to 3.08 and 2.80 to 3.16. The most any view was longer by is 2.6 in 100, the most it
+was shorter by 7.8; the page before measured against itself differs by 2. The limit was 3.
+
+## 633. The rest: no part of the page changes another's variable (refactor phase 3b, step 3, group 5)
+
+The baseline is empty, from 43 variables and 147 places: `part-check` allows no change of another part's variable at all now, but the self-tests'. Nothing had to stay.
+
+- The note last played and its flash (01): `noteIs(p)`, chosen; `notePlayed(p)`, chosen and heard; `noteFlash()`, heard alone. `trig` came from 07 to stand with `lastPitch`.
+- What is kept in the browser: `keepSoon()` (03). A project this page opens or makes: `openedHere(until)` and `trackOneFirst()` (03), which the file and FILE's NEW PROJECT share; `bundleTake()` (04) hands over the sounds
+  a zip came with; `clipForgotten()` (04).
+- Drawing: `originTo(x)` (01), `lowerAt(tab, bar, foot)` and `footAt(y)` (05), `stepsPads`, `padRectsNone` (16), `layRectsNone` (02).
+- The rack and the steps: `rackToStart`, `resyncSoon`, `seqCardOpened` (16), `pageTo(k)` and `followFlip()` (14), `lockLast` (01), `seqLiveNone` (15), `elOpen` (11), `wvOscTo` (10).
+- Presses and keys: `halfIs`, `octBy(d)` and `pickSound(more)`, which opens the picker too (18); `pickIs`, `atSpot(q, load)` (05); `askLetGo`, `bakeLetGo` (16); `devMenuHere`, `kitSeqNext`, `renderCallOff` (04); a list is shut by
+  `listLetGo` (07), which was there. The browser's list: `browPlace`, `browFindNone`, `browTop` (06). Recording: `recStepNow`, `recTurnDone`, `recWhyNone` (02). Words: `tellWords`, `infoAtOnce` (17).
+- Declared in another part now, with the function that changes them: `clipboard`, `bundleIn` (04), `epochOwn` (03), `scrollX` (16), `lastHalf` (18), `said` (17), `trig` (01).
+
+No self-test changed. Twelve pictures as in 603: eleven are the same to the dot; the large view, whose LFO and cables move, is not the same in two runs of the page before either. The page has the same 358 variables as before group 2; 85 of them the self-tests still change, in 731 places, on purpose.
+Its limit is 601's: a change inside a variable (`ui.tab = 1`, `drag.dead = true`, `bpath[1] = folder`) is not seen.
+
+## 634. A zip's sounds go into the project they came with, and no other (beta 25)
+
+Found by reading, in 633's work. A project's zip was read, its sounds put into one variable, and given to whichever file next answered that it had opened. The Move takes its time to open one: a second zip chosen meanwhile, and
+the first project got the second one's sounds, in the places they were named for, and not its own. It took no more than that the second was refused, which the Move does while it is busy with the first. (A zip refused by
+itself, then another project, was right already: a file chosen forgot the zip before it.)
+
+- Each file is sent with a word of its own (`file1`, `file2` ..), which every host gives back with its answer, and its sounds are kept by it (`bundlesIn`): opened, they go in; refused, they are let go.
+- NEW PROJECT, the demo, a project opened at the Move and a Move started again let go the sounds of every zip not answered for yet. One that opens after all that has its sounds missing, as any project whose sounds are not there.
+- No word of the page is new, and the engine and the hosts are as they were.
+Test: self-test `zip634`, by the file picker itself: the first zip has its own sounds and none of the refused second's; a refused zip, then a file and then the demo have none of them; NEW and a project opened elsewhere let go what waits.
+On the page before, the first project has the second's sounds. `other600`, which puts a zip's sounds there by hand, does it by that word.
+
+## 635. A part of the frame that breaks off leaves nothing of its own behind (beta 25)
+
+Found by reading, in 632's work. Where a part of the screen cannot be drawn, the frame stops there, and only the clip was put back. The ink stayed the device's own, so until a later picture set it again every shape that names no
+colour was drawn in it; the origin and the width stayed the rack's, and between two frames a press is measured by them; the help stayed the device's, whose words other controls were then looked up under.
+The fault's own path puts back what the frame's end does, and what a device sets round its picture: `inkTo(INK)`, `originTo(0)`, `W`, the faintness, and `deviceLeft()` (07: whose help it is, and the box that measures what a device paints).
+Where the lower part and the browser stand (`TABY`, `BARY`, `BWID`) is laid out anew by every frame, and the letters' face and case put themselves back: nothing to do for them.
+Test: self-test `fault635`, a knob made to throw in a device's picture. On the page before, the ink, the origin, the width and the help are the device's after it.
+
+## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
+
+A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.
+Why: an audio clip names one of its track's sixteen sounds by its place. The undo puts back what that place held before, and a copy, which is no part of the project, was not told: it went on naming the place.
+- When an undo or a redo changes a place that a copy names, the copy keeps which sound it meant: its name, length, rate and a mark taken of some of its samples (`held_out`, `held_in`, `core/cmd.c`). When a
+  redo puts that sound back, the copy is at home again.
+- A paste of it finds that sound wherever the project has it, its own track first (`held_src`), and takes it along as 604 takes a sound to another track: a place that holds the same one, an empty one, or one no clip
+  plays, in the paste's own step of undo. CLIP_PUT, SCENE_OP 1 and ARR_GROUP 4 alike. The place it is found in counts as in use, so it is not given away before the paste.
+- A sound that is nowhere in the project any more (loaded or recorded, copied, and its loading undone): the paste is refused and nothing is changed, `The copied sound went with the undo. Redo, or copy again`. A
+  scene with one such clip is refused whole. It pasted a clip with no sound, or the wrong one, before.
+Tests: `cliptest` (a scene, a held clip, the same with the other track's sixteen places full, held items: heard as before; undo and redo exact, sounds and all; redone, no second place; refused with nothing changed).
+Without the change they fail.
+
+## 641. A loop asked past step 255 on an audio track's empty clip (`clip-fuzz` seed 2644; the owner, 20 December: fix it for beta 25)
+
+`CLIP_LOOP` from step 256 or later on an audio track's empty clip left its loop on step 16 of its last page, one step long. An audio clip's loop stays on pages (531). A clip with a sound was never touched by it.
+Why: the step was cut to its page before it was kept within 0 to 255, so 256 became 255 afterwards. Beta 24 has it.
+- Its text promises 0 to 255, and a clip of notes takes a later step as 255. So does an audio track's now, first; then its page: the loop begins on page 16, 16 steps long.
+- A project saved with such a clip opens with the loop at the start of that page, a page long (`core/store.c`): that
+  shape alone, so a clip of notes whose track was made an audio track keeps its loop. The clip has no sound, so nothing that was heard changes. The file is written so at the next save. The
+  project's format stays 6.
+Tests: `cliptest` (an empty clip, one with a sound, one of notes; a file that has the broken loop, opened; another loop kept). Without the change it fails.
+
+## 642. A scene's row taken out, another clip launched, then undo and redo (`clip-fuzz` seed 2747; the owner, 20 December: fix it for beta 25)
+
+Scene 16's slot launched on a track, that scene deleted, another clip launched, then undo and redo: the project was not as it was. The track's slot 16 was no clip any more, where it had been an empty one. Beta 24 has it.
+Why: the slot chosen when its row goes is made an empty clip (a chosen clip is always one of the track's). The undo opens the row again and pushes row 16 off the end, that mark with it; the redo gave the mark back only
+where the slot was still the chosen one.
+- The delete's undo keeps row 16's marks as it finds them, and its redo gives them back (`ulast`, `u_row_swap`), the returns' and the master's too. An empty clip's mark is all there was to lose: no notes, no sound.
+Tests: `cliptest` (the sequence; the project's text the same after undo and redo). Without the change it fails.
+
+## 643. A clip waiting to start, its slot left empty by a scene pasted over it (`clip-fuzz` seeds 4691, 6026; the owner, 20 December: fix it for beta 25)
+
+A track waited to start a clip, and a scene with nothing on that track was pasted over the clip's row, or such a paste was undone or redone. The wait stayed, and at the next bar the track left what it played for an empty
+slot. The returns and the master alike. Beta 24 has it.
+Why: where a pasted row and the one before it change places (`row_swap_in`), only the clip that plays was looked at, not the one that waits. A row taken out dropped its waits already (`row_stop`).
+- The slot left with nothing in it: the wait is dropped, as a deleted clip's is, with the one a new clip's recording keeps for afterwards; what plays goes on (`row_unwait`, now the one rule for both). Nothing in it is what
+  `REC_CLIP` calls an empty slot (`clip_blank`): a slot marked in use only because it is the chosen one counts as empty, an empty clip with a name or a length of its own is a clip.
+- The new row has a clip there: the wait stays, and starts that one. A row put in or taken out above it: the wait follows its clip, as before.
+- The undo of a paste into an empty slot whose clip was waiting to start: what plays goes on now, too. It stopped at its launch time before, or left for the empty slot.
+Tests: `cliptest`, a track, a return and the master, each: an empty row pasted over it, undone and redone; a row with a clip there, and with an empty one that has a name; a pasted clip undone; a row put in above, undone,
+taken out; its own row taken out; a row put in and undone. Without the change they fail, in the cases that leave the slot empty.
+
+## 650. One chosen track in the Move's arranger (beta 25)
+
+650 to 658 are what an independent review of 620 to 624 found, each traced before it was changed.
+
+The arranger kept a chosen row of its own beside the chosen track, and the two drifted: Note Mode on track 3, Shift + a double click of Session, Record: the screen showed track 1 and the clip grew on track 3; track 1's button
+then counted as its second click. There is no second one now. The chosen row is the chosen track (`c_arr_row`), unless a return's or the master's row was chosen, which is kept apart (`C.arr_sx`) and is chosen only in the arranger or
+on coming back from that strip's own page. In by the belt, the shortcut or the Session button, the row is the chosen track's; one chosen on the page while the arranger is open moves the row, its bank with it. The view is as it was
+left when the row is.
+Test: `tests/arr650.txt`, on the project itself (which track grew an item).
+
+## 651. An item's own clip open in Note Mode is let go when it is not what is in hand
+
+It was kept for each track until that track was chosen again, so an edit could land in a clip no longer shown, or in another item's that had taken its slot. One is open at a time now, asked of one function (`c_oclip`), and let go
+(`oc_watch`, before and after each event and every tick) when another track, clip or item is chosen by any way, another project is opened, or no item of its track's timeline plays its slot (undone, deleted, linked again). Gone
+under the player's hands, Note Mode has the track's chosen session clip: `CLIP GONE`, `That clip is gone from the timeline. Clip 1 shown`; a step held is let go with it.
+Left as it is, the design session's answer: the page choosing, on that same track, the session clip that was chosen already. Nothing has changed, so the own clip stays open.
+Test: `tests/arr650.txt` (linked again under the hand; the clip chosen in Session Mode, the same one; another row and back: which clip the next step is in).
+
+## 652. The notes of a strip's item open its own clip
+
+`LAUNCH` refuses a clip of 16 to 79, and the Move went on into the strip's session clip. It is chosen by `SCLIP` 2, which takes them. A command refused, for a track's item too, opens nothing.
+Test: `tests/arr650.txt` (the clip chosen on return A).
+
+## 653. A paste that waits ends as the arranger is left
+
+It went on waiting, and the first empty pad on coming back took it. What was copied stays copied: Copy held and a pad pastes it.
+Test: `tests/arr650.txt`.
+
+## 654. Come from the arranger, a step launches nothing
+
+A step put in on a track that played nothing launched the track's session clip, which takes the track off its arrangement. In Note Mode come to from the arranger no step launches anything, nor a note dropped into TUMBLE; come to any
+other way it is as it was.
+Test: `tests/arr654.txt`.
+
+## 655. A let go ends what its press began, a list open or not
+
+A step, Loop, a knob or a row's button let go while a list was open was not seen by the arranger: the lane's hold went on, the steps stayed the song's pages, the wheel turned a pan, and a turned START was never sent. Each ends now,
+under a list as no click; a knob's change is sent as it is let go, or as the arranger is left.
+Tests: `tests/arr655.txt` (a lane's step), `arr655b.txt` (Loop), `arr655c.txt` (START, a row's button).
+
+## 656. A lane's hold ends with its row
+
+Another row chosen while a step or a pad was held in a lane: what was turned next was written on the new row, joined to the step of undo before. Choosing a row ends the hold (`arr_choose`), so the next change begins its own step.
+Test: `tests/arr656.txt` (points on both rows, and two undos).
+
+## 657. The arranger's slowest frame
+
+The Move's screen is drawn under the lock the sound is made under. A held item's picture was filled over its whole length, however long, past the screen; its ghost the same; and which items are chosen was looked for in the whole
+choice for each item of each row, once for every pad. Boxes are cut to the screen before they are drawn, the chosen of a row are found once, and the lights work each row out once a pass.
+Measured in the simulator on the desk (`cost`, the slowest of 200 frames, the best of three runs), 64 items on every row, 256 chosen, 1/32 a pad, a 64-bar item held:
+
+| | before | after |
+|---|---|---|
+| At rest, nothing chosen | 21 to 23 us | 12 to 18 us |
+| 256 chosen | 141 to 173 us | 27 to 43 us |
+| Held | 370 to 411 us | 15 to 17 us |
+| Held and moved | 340 to 554 us | 12 to 18 us |
+
+Not measured on the Move, which is several times slower: to try on the unit.
+Test: `tests/arrcost.txt` (no such frame takes more than four times the one at rest, and 50 us).
+
+## 658. An item's list closes with its item
+
+Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
+goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
+Test: `tests/arr658.txt` (no bars added).
+
+# The Move's arranger, beta 26 (660 to 679)
+
+From a review of the build at beta 25 and the owner's decisions 18 to 24 (`docs/mockups/arranger-move/NOTES.md`). Each was reproduced first: its script fails on the build before it.
+
+## 660. A pad held in Note Mode and let go in the arranger is let go
+
+Its note went on for ever: the arranger took the release and did nothing with it. A pad let go there now ends whatever it held, as anywhere: its note and its pressure, a layer or a pitch played alone, a STUTTER, a clip's
+GATE, a fader.
+Pressed and let go again in Note Mode it went on sounding: the engine counts how often each pitch is held, so a chord's shared note lasts until both are let go, and the second press wrote over the pad's record of the note it still
+held. A press now ends first whatever its pad still holds.
+Test: `tests/arr660.txt` (a note, its pressure, the pad pressed again, a let go that never came, a STUTTER), `tests/arr660b.txt` (a layer, a clip on GATE, a fader; the fader's hold ended with its page before too).
+
+## 661. Record on an audio track's row while Record is on switches it off
+
+Record on from elsewhere stays on when the row is chosen; one press turns it off, and with it off a press records sound (decided 18). Before, the press began to record sound and Record could not be left there.
+Test: `tests/arr661.txt`.
+
+## 662. All of a hold is one step of undo, measured from where the item is shown
+
+A second pad set the item's end at once, from where the item had been before the wheel moved it, and the move came after it as a step of its own. Now everything done to a held item is only shown (the lights, the screen, the
+card, the steps it can be cut at) until it is let go, and goes as one command: a move alone and an end alone as before, both together as `ARR_GROUP` 0 with the first item's start and length (688).
+Back calls off all of it: `Not moved`, or `Not changed` for an end alone (decided 19). With several chosen the held one gets its end and the others move with it; refused, everything is where it was. A step pressed after a move in the same hold: the item is put there first, then cut where it is shown.
+Test: `tests/arr662.txt`, on the items themselves.
+
+## 663. A second pad within the hold window shows and says nothing yet
+
+For an item and for an empty pad alike. The length it set is kept when the window has passed, and shown then; the wheel afterwards changes the clip and keeps the length. Both pads let go before the window ends: nothing was
+held, and nothing changes.
+Test: `tests/arr663.txt`.
+
+## 664. The shortcut works everywhere
+
+Shift + a double click of Session goes to the arranger with a list, a question or a name open (closed as Back closes it, a level at a time), on every mixer page and in Sampling, and again back, to Sampling too (decided 20).
+Not while Sampling records: there each click does what it did, at once. Shift + a single click does on each page what it did before, once the double-click window has passed: the mixer's columns, the returns and the master, or on a
+return's page of the mixer the mode.
+Tests: `tests/arr664.txt`, `tests/arr664b.txt` (a question).
+
+## 665. At rest the wheel's touch says what is chosen
+
+`Arranger, tracks 1 to 4, bars 1 to 16. Sub 1 chosen`, or `3 items chosen` (the notes' rule 5).
+Test: `tests/arr665.txt`.
+
+## 666. A row's button is the row it named when it was pressed
+
+Held, it says that row, a return or the master by its own name; it said the track of Note Mode's bank. Let go, held for its pan or its level, it acts on that row though the bank changed under it.
+Test: `tests/arr666.txt`.
+
+## 667. Delete held + a pad in a lane speaks as a step does
+
+`Point taken out, bar 3`, or `No point there, bar 1`. It said nothing.
+Test: `tests/arr667.txt`.
+
+## 668. A ramp with both ends in one sixteenth says so
+
+At the two finest zooms two steps, or two columns of pads, can be the same sixteenth. `Both ends are in one sixteenth: no room for a ramp`, and nothing else; two such pads put a second point over the first.
+Test: `tests/arr668.txt`.
+
+## 669. A clip that grew and ends with nothing in it is told
+
+`Clip 17, 1 bar, nothing recorded in it`, and `EMPTY` on the screen. It said it was recorded. One taken away by Undo before it ends says nothing more.
+One that waited for its bar and never began is told why (691), shown and said: `Not recorded: this track went to its session` (`GONE TO SESSION`), `Not recorded: the loop no longer reaches that bar` (`OUT OF THE LOOP`), or that
+there is no room, as before (625).
+Tests: `tests/arr669.txt`, `tests/arr669b.txt`.
+
+## 670. Words too long for the screen are made shorter, never smaller
+
+Loop held past bar 96: `113-128` without BARS. A card's name of eleven letters is cut to the ten that fit. The list's row is `RELINK CLIP`. Two times that do not fit together, from ten minutes on, are the first alone: `10:08`;
+the map under it shows how far the pads reach. What is said stays whole (decided 15 and 23).
+Tests: `tests/arr670.txt`, `tests/arr670b.txt`.
+
+## 671. A very narrow clip of its own keeps its fold and its tab inside its box
+
+The fold goes first (under ten dots), then the tab (under five). Both were drawn over what stood beside it.
+Test: `tests/arr671.txt`, by the dots themselves.
+
+## 672. A pad pressed in a lane lights the row it is in
+
+Pressed as hard as can be, a pad's height is the top of its quarter, which lit the row above. A quarter's top is its own row's.
+Test: `tests/arr672.txt`.
+
+## 673. A lane with many points shows its shape from all of them
+
+The lights took the first 64 as stored and the screen the first 256, so a long recorded lane was dark or flat in places. Points are taken in order of time, whatever order they are stored in, and all of them: a step is lit if any
+point is in it, and where several stand in one column of dots the line goes through the lowest and the highest (decided 24).
+Test: `tests/arr673.txt` (a thousand points, the first put in last).
+
+## 674. The lane's cost
+
+The lane was named and all its points gone through again for each of 56 lights, and its points sorted one by one for each step. It is worked out once a frame, for the screen and the lights together. A lane of 256 points is now
+part of the slowest-frame check, and one of 2,048, all a row can hold. On the desk, the slowest of 200 frames, the best of three, over three runs:
+
+| | before | after |
+|---|---|---|
+| 256 points, a pad a 32nd | 32 to 45 us | 8 to 9 us |
+| 256 points, a pad 8 bars | 72 to 88 us | 10 to 14 us |
+| 2,048 points, a pad 8 bars | 137 to 174 us | 30 to 47 us |
+| .. a step held | 131 to 165 us | 41 to 46 us |
+
+Not measured on the Move.
+Test: `tests/arrcost.txt`.
+
+## 675. After the mixer, Session goes back to the arranger
+
+Shift + Step 12 twice in a track's pads left the mixer's page behind, and in the arranger Shift + a click of Session flipped the mixer's columns. The page is put back as the arranger comes.
+Test: `tests/arr675.txt`.
+
+## 676. A lane's hold carried across Undo or Record
+
+What was turned next joined the step of undo before it, so one more Undo took away what was there before the hold. Its next change begins a step of its own.
+Test: `tests/arr676.txt`.
+
+## 677. A paste ends the wait; a new clip lands on a step
+
+Pasting repeats while Copy is held and ends when it is let go; copied and let go before any paste, it waits for one pad, and a refusal there leaves it waiting, as in Session Mode (decided 22). Shift + Step 14 lays the new clip on
+the step the playhead is in (decided 21).
+Test: `tests/arr677.txt`.
+
+## 678. A knob's change goes to the item it was turned for
+
+Another item chosen while a knob was turned and not let go: the change was lost, and so was the first of two knobs turned together. It is sent to its own item before the choice changes.
+Test: `tests/arr678.txt`.
+
+## 679. The shortcut's way back
+
+The mixer's bank is put back with its page, and nothing that was held crosses (Loop held as it went back stayed held). Back out of the arranger, or in again by the wheel, clears the place to go back to: the shortcut used to
+jump to a place left long before.
+Test: `tests/arr679.txt`.
+
+## 680. The clips ADD BARS and CUT BARS make reach a page that takes only the changes (beta 26)
+
+680 to 686 are the engine's part of a review of beta 25's arranger. Each fault was read from the code there and reproduced with a failing test here before anything was changed.
+
+An item with a clip of its own, across an edge of the bars added or cut, is split, and its second piece plays a copy of the clip. The copy was not marked as changed: `touch_arr` marks a slot only as it comes into use, and this one
+was in use already. A page beside the Move was told of the item and not of its clip, until it next took the whole project.
+Now the copy is marked where it is made (`bars_row`), as `ARR_EDIT` marks its own.
+Test: `cliptest`, what a client is sent after ADD and CUT BARS: a track's new clip, whole, and a return's by its mark.
+
+## 681. A REC_TL that waits, its track taken to its session (beta 26)
+
+It was laid all the same as its bar came, on a track that no longer followed the timeline: a bar with nothing in it, and a step of undo. Now nothing is laid, no step is kept, what could be redone still can, and it is counted for the
+player (`q_rec_lost`). Record stays as it is, as where a full track ends it (617). A track brought back to its arrangement before the bar comes is recorded.
+Test: `seqtest recwait`, by `ARR_MODE` 0, a launch and `STOP_ALL`.
+
+## 682. A REC_TL that waits for a bar that can no longer come (beta 26)
+
+With the loop set in front of its bar, or taken to another place, the playhead never came to it. `REC_TL` went on waiting, and began by itself much later, when the loop was moved again. At each sixteenth it is asked whether the playhead,
+going on as the loop is now, still comes there (`rt_comes`); if not, it ends, and is counted for the player.
+A bar that still comes is waited for: a loop set after it or round it, and a loop whose first bar it waits for, made longer (it comes later then, at the new end).
+Test: `seqtest recwait`, two loops that end it, brought back after, and three that do not.
+
+## 683. A REC_TL that waits, its slot taken (beta 26)
+
+Its slot was chosen as it was asked for. Another new clip on the track before its bar came took the same one, and the recording was given up with 63 slots free. It takes the next free slot as it begins now; only a track with none, or a
+row with all its items, ends it. The slot in `REC_TL`'s answer is the one it takes if nothing else does first; `q_rtl_clip` gives the one it has.
+Test: `seqtest recwait`, an `ARR_NEW` while it waits, with a note, undone and redone exactly; every slot in use.
+
+## 684. A value without end is refused by the lanes (beta 26)
+
+`ARR_RAMP` refused a value that is no number and let an infinite one by. It cleared the points under the ramp, and what it then put there was wrong or nothing. `ARR_LANE` let one by too: it was kept as the value's end, and in a lane
+whose device is gone, as it was.
+Both refuse it now, before anything is cleared or kept for undo: `That is not a number`. `ARR_SPAN` and `ARR_ALANE` take no value.
+Test: `cliptest`, no number and both infinities, as a ramp's end and start, straight and bent, and as a point by the lane and by the mixer's value: 18 refusals, nothing changed.
+
+## 685. ADD BARS refuses what would begin past the timeline's end (beta 26)
+
+An item after the loop's start was checked against the timeline's end (`FD_ARR_END`), the second piece of one across it was not, so it could be laid where no command reaches. It is checked the same way, on the copies tried first, so a
+refusal changes nothing: `That does not fit on the timeline`. A piece that begins at the end itself is laid, as `ARR_LAY` lays one there.
+Test: `cliptest`, both.
+
+## 686. More of the timeline in the tests (beta 26)
+
+- `clip-fuzz` edits the timeline's lanes: a point put (now and then two in one stroke), taken out, a lane cleared; a span; a ramp, bent or straight, from a value or from what the lane holds; a lane made or taken out, the mixer's and an
+  instrument's; on tracks and strips, some of them to be refused. A new rule for each point (its lane is there, one to a place, a number, the mixer's within 0 to 1), and an undo right after each such edit gives the text before it back.
+  With the step of undo taken out of `ARR_SPAN` it fails. The other seeds make other sequences than before; the pinned ones are as they were.
+- `cliptest`: ADD and CUT BARS with no loop, with a loop from the start, with a mute's lane and a stepped one at every sixteenth, while playing, while recording into an item, and in front of a `REC_TL` that records.
+- `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
+  the loop switched under it, and with a project opened.
+
+## 687. A recording undone, and played on (beta 26)
+
+Found by 686's test. Undo while `REC_TL` records takes its item and its clip away, and the track plays the emptied slot until its launch time, up to a bar later. A note played in that time was written into it, and so was a knob turned,
+as a lock, with a step of undo of its own. The slot was then in use with no item: one of the track's 64 gone, and nothing to show it.
+Nothing is recorded now into one of the timeline's own slots that is no longer in use (`q_own_gone`), a note or a lock. The note sounds, and the knob turns its device's own value, as where no clip plays. The player is not told, having
+just undone it. Session slots are as they were.
+Test: `seqtest recundo`, a synth's note, its knob, a kit's pad with its knob, each at once and a tenth of a second after the undo: the own slots in use counted before, while it records and after, the slot as it was, no step of undo, and
+the redo whole.
+
+## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
+
+The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
+over neighbours it does not cover in the end.
+`ARR_GROUP` 0 with `pad` 1: the named items move as before by b sixteenths and d rows, and the first one named then starts at sixteenth `v` and is `c` sixteenths long. The other named items only move.
+- The fields: `a` 0, `b` and `d` the move (both may be 0), `c` the length, `pad` 1, `v` the start; the names in the blob, the one with the new shape first. `v` is a float, which holds every whole number up to 16,777,216 exactly; the
+  timeline ends at 159,984.
+- What is heard of it at every sixteenth stays as the move alone gives it, its place in the clip going on by the difference and round the clip's loop, as `ARR_EDIT` 2 has it.
+- Only the last shapes are laid. One step of undo. The result is how many, as before.
+- Refused before anything changes, with op 0's own refusals: `c` under 1; `v` before the start; `v` + `c` past the timeline's end, or longer than the 999 bars an item can be; the new shape over another of the named ones where that one goes:
+  `Those clips would lie over each other`.
+- `pad` -1 or 0, and every other op: as before.
+Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
+what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
+
+## 689. An undo does not bring back an item whose clip is gone (`clip-fuzz` seed 3688; beta 26)
+
+A new clip waited to be recorded, and its slot was laid on the timeline. The item was taken out (deleted, moved to another row, or its bars cut), and Record went off before the clip began, so its slot was no clip again. Undo gave back
+the item, which named a slot not in use. Beta 25 has it.
+By the rule there is already for a slot emptied under its items (500, 520), the item comes back with an empty clip in its slot. It is seen to when all the steps of an undo or a redo are done (`u_items_kept`), so a clip that comes back
+with its item in the same step is not touched. It is no step of its own: the redo takes the mark back, unless the slot has been chosen or filled since.
+Tests: `cliptest`, the item deleted, cut, moved, and its slot chosen before the redo; both `clip-fuzz` pins, by a cut and by a delete. They fail without it.
+
+## 690. A track left on an emptied slot as a row pushes its wait off the session (`clip-fuzz` seed 1014 as drawn at `c38b0fd`; beta 26)
+
+A clip that plays is moved to another track, and its own track plays the emptied slot until its launch time. A row was taken out, the last slot launched, and the undo gave the row back: the launched slot went off the session, its wait
+with it, and nothing was left to stop the track. It played on an empty slot until something else was launched. Beta 25 has it.
+The track stops at its launch time now, as where any other wait it hung on is dropped (533, `row_head`). A track that plays a clip that is there plays on.
+Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it was drawn then passes with it.
+
+## 691. Why a recording onto the timeline came to nothing (beta 26)
+
+681 and 682 are counted for the player with 617's count, and its words, `this track has no room for another clip of its own`, are not true of them. The words, the design session's:
+- `Not recorded: this track went to its session` (681)
+- `Not recorded: the loop no longer reaches that bar` (682)
+
+The engine keeps why the last of them was (`q_rec_lost_why`: `RL_ROOM` 0, `RL_SESSION` 1, `RL_LOOP` 2), set before the count goes up. The Move reads it there; its toast and spoken words are the Move builder's.
+For the page it is on `w_state` 15, bits 12 and 13, over the twelve notes of the key, as number 8, which has the count, has one bit left that a float holds exactly. The count is written first and the reason after it, in the same
+message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. The message is as long as it was.
+An older page reads the number in one place, `phoneNotes`, and only the key's bits of it: it says the old words. A newer page with an older engine reads 0, and says them too. `phoneNotes` takes the low twelve bits first now, so a reason
+alone never stands for the key's notes.
+Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
+Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
+notes the same).
+
+## 700. Two fingers pinched over the timeline or the notes zoom their time (beta 27)
+
+The owner's report from Safari on an iPad: a pinch zoomed the whole screen, wherever it was made. Now what a pinch zooms goes by where it begins, the middle between the two fingers:
+- the arranger's timeline (its rows, lanes, ruler and loop strip): the song's time, by `arrZoomAt` and `arrZoomEnd`, in the one clamp `arrZClamp`;
+- a clip's notes and their ruler: the notes' time, by `noteZoomAt` and `noteZoomEnd`;
+- anywhere else, the track list, the notes' keys and the lanes under the notes included: the whole screen, as before.
+
+It holds until both fingers are up, wherever they go. The bar or step under the fingers stays under them, and the row too, so moving them while they pinch carries the view along. An area that zooms has a `pinch` on its hit (`start`, `to`, `end`), and
+`touchDown` asks what is under the fingers for one. At the end it is kept and said as the ruler's drag is: `A BAR IS N DOTS WIDE.`, `A STEP IS N DOTS WIDE.`. It sends no step of undo, and works while the session is written to the timeline, as the wheel's does.
+With the screen zoomed larger, a pinch begun over the timeline or the notes still zooms those; two fingers moved there without a pinch move the screen round, now at the size it has. Two fingers moved with nothing zoomed scroll the view, as before.
+One finger lifted and put back goes on from there with no jump. While the notes are pinched they do not turn after the playing step; the arranger's follow waited already (557). A list open: the pinch is the screen's. The phone's layout is as it was.
+Told to a finger only, in the rulers' words in the Info box: `Pinch two fingers anywhere over the timeline to zoom too` (`the notes` in the clip editor), and in `docs/WEB.md`. The page has no other list of gestures.
+Tests: self-test `pinch700`; a run of Chrome's own touches at an iPad's size over the timeline, the notes and the track list.
+
+## 701. The page below the status bar as a Home Screen app on an iPad (beta 27)
+
+The owner's report: opened from the Home Screen, the top bar looked foggy, as iPadOS draws its status bar over the page and blurs what lies near it. The bar cannot be hidden. Now, when the page is opened that way (`navigator.standalone` or `display-mode: standalone`)
+on a screen at least 600 points across its short side, `web/index.html` sets the class `home` and asks for the safe area (`viewport-fit=cover`). The body is padded by the safe area on all four sides, `fit()` takes the room that is left (`homeEdges`), and a fixed,
+opaque strip of the page's own colour, the whole width and as tall as the status bar, takes the touches behind it. That such a strip stops the blur is what other developers report, not Apple's word. `at()` reads the canvas's own place, so a finger finds its dot.
+In a browser's tab, on the desk and on a phone the class is never set: no padding, no strip, and the picture where it was.
+Test: self-test `home701` (a tab's layout by the numbers; a status bar of 24 points stood in for, the strip, the dots under a finger, and all as it was after). Not seen on an iPad: whether the blur is gone.
+
+## 710. ELASTICAT: each added key of a chord was off by the first key's distance from middle C (beta 27)
+
+On TRIG the first key held sets the track's pitch, PITCH and how far the key is from middle C. Every other key is a chord note of the engine's, whose pitch is given as the distance from the track's and has the track's added to it, all
+the time it sounds (`chord_on`, `chord_render`). `el_on` gave PITCH and how far the key is from middle C. So the first key's distance went in twice, and PITCH too: 57 with 64 gave 57 and 61. With the first key on middle C and PITCH at 0
+it was right. It has been so since chords came (103). The engine's header called that pitch absolute; it says what it is now.
+A chord note is given its distance from the track's note. It follows PITCH, turned or locked, as the first key does. The pitch wheel is a mapping, and PITCH goes in steps, so it never reached ELASTICAT's pitch: as before. The INTRVL
+values are the track's, and the same for each key: as before.
+
+## 711. ELASTICAT: a new first key ended the chord notes still held (beta 27)
+
+The first key let go, the others held on, at their own pitch. But the next key pressed was a first key again: the engine ends a track's chord notes in slots 1 to 8 with its next note, so the keys still held went silent.
+- The chord notes are in slots 9 to 16, which the engine keeps for keys held by hand. Each ends when its own key is let go, or its step's length is over.
+- As the track's pitch goes to the new first key, what the chord notes are counted from goes back as far, in the same moment (`ec_dsp_chord_shift`, an addition of this engine's), so they stay where they are. The same as the machine is
+  turned from TRIG to LOOP under a chord, where the key leaves the track's pitch.
+In a song: a chord note longer than the first of its chord now sounds on under the next step's note, for its whole length, where it was cut off.
+
+Songs with chords on TRIG sound different: right, where the added notes were off, and with the held notes of 711. One note at a time, the first note of a chord, and LOOP, SLICE and S.POLY are as they were. `golden` has no ELASTICAT in it.
+Tests, by what is heard, in `elastitest`: 19 chords of two, three and eight keys, the first below, on and above middle C, pressed at once and apart, and again with the first let go; 120 keys pressed and let go by chance, up to eight held;
+five warps; PITCH before a chord and turned under one; the machine turned. The first four fail without 710, the second also with 710 alone, and the last with 710 alone.
+
+## 712. CASSETTE's crackle fades out when no sound comes in (beta 27, the owner's)
+
+HISS on GATE shut the hiss and not the crackle: a song left open and stopped, with CRACKLE on its master, clicked on by itself.
+- **GATE**: the crackle goes by how loud the sound coming in is: the mean square of the last tenth of a second, the louder side's. At -48 dBFS and over it is whole, at -60 and under there is none, and between them its level is in proportion
+  to the dB. It goes to the most asked for in the last second, no faster than 4 seconds from whole to none, and up in 50 ms. So a gap shorter than the second changes no click, a stop fades it out, and under a sound that dies away it
+  sinks with it, evenly, a second behind. It is counted by the frame, so a block's length does not matter, and it turns down what sets a click off, so one that has begun rings out. New on a stopped track, it is silent until the first sound.
+- **ALWAYS**: hiss and crackle all the time. A project from before GATE was made opens on ALWAYS, and crackles on as it did.
+- The hiss's gate is as it was.
+First it went by the hiss gate's own level, any peak over -66 dBFS. On the song it was asked for it never shut: JUNE's chorus hisses for ever, about -80 dBFS with peaks near -66, and an echo and a long reverb rang over that for most of a
+minute. A hold that began again at each new level would have gone down a reverb in stairs, a second a step: hence the most of the last second.
+Found on the way: the effect was put to sleep after a tenth of a second of silence, and with no hiss the gap between two clicks was enough. With NOISE at 0 the crackle stopped at the first such gap, on ALWAYS too (CRACKLE at 20 %: 0.1 s
+after the sound). And turned to ALWAYS while asleep, it neither hissed nor crackled until sound came. It stays awake now while it has a sound of its own to make (`sounds_alone`), and sleeps as the others do after that; on ALWAYS with
+NOISE or CRACKLE up, never.
+The help of HISS and CRACKLE says it, in the design session's words.
+Tests, in `ecfxtest`: there with sound and for a second after; lower each second and nothing at all after 6; the same with few clicks; no click changed by a gap of half a second; back within a tenth of a second; ALWAYS; blocks of 32 and of
+441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it. By loudness: noise at -80 dBFS
+for ever, its peaks at -64; a tail from -30 to -70 in 20 seconds; a passage at -45; and JUNE's hiss under CASSETTE on the master, with no note and after one. All but the passage fail with the first way of it.
+
+## 713. BATTERY in the Move's settings (beta 27, the owner's)
+
+While Fever Dream runs there was no way to see how much battery is left.
+- Shift + Step 2 has a row BATTERY, the second, so it is on the screen as the list opens: its value large, "98%", or "-" while it is not known. It is only a reading: a press says it ("Battery: 98 percent"), and knob 1 has no job there.
+  SPEECH stays the first row, where someone who cannot see the screen looks for it.
+- The number is the surface's own: it is in the report the power button comes in, and was thrown away. The surface sends it only when it changes, a percent every few minutes, so at a launch the host reads what Move, which ran until a
+  moment before, wrote of it last in the system's log (`battery_noted`). From the surface's first report on, only that counts. A number over 100 is not believed.
+- Not there: whether it is charging. The report's other bits follow the power source, but which means what is not known for certain, and has not been tried with a cable in.
+Found on the way: the power button opens this list on EXIT TO MOVE, as its code says, and had been landing on the second row, SOUND OUT, since rows were added between them. It is on EXIT TO MOVE again.
+Tests: `battery713`, with the surface's own bytes (`power` in the simulator). The rows after SPEECH are one further on in nine others.
+
+## 714. The lower part's edge can be seen, and is large enough to take hold of (beta 27, the owner's, on an iPad)
+
+By an iPad's trackpad the lower part was hard to resize, and nothing said that it could be. The pointer's shape was the only sign, and an iPad's pointer has one shape.
+- The edge was lit, by a line one dot tall in the track's colour, and the part's own frame was drawn over it in the same frame: it has not been seen since the frame came. It is drawn last now, three dots tall.
+- A handle stands in the free middle of the tab row: three lines, as tall as the row and 64 dots wide, less where the name leaves less, and none under 24. Under the pointer it is framed; held, it is filled with the track's colour.
+  The gaps between the tabs are not a handle, as 60 decided.
+- The strip along the edge is 6 dots tall, from 4.
+- The edge stays lit wherever the drag takes it: it was held to be the mixer's, or nobody's, once it had been dragged past where it was pressed. An edge is known by its name while it is dragged (`edgeOn`). So a loop's end dragged
+  on the timeline no longer lights the browser's edge. The mixer's and the browser's edges are lit as thick.
+Test: `edge714`, with a mouse's pointer, as a trackpad's is.
+
+## 715. Stop pressed again goes back to the start (beta 27, the owner's)
+
+In the arranger it was hard to get back to where the song begins. Stop, pressed while stopped, took the playhead to bar 1, only with the timeline shown, and left the view where it was.
+- Pressed while the song plays, Stop stops, as before. Pressed again, the playhead goes to the loop's start while the loop is on, or to bar 1, and the timeline's view goes with it. The page says where. The button's help says it first.
+- Twice quickly is enough: the second press counts though the engine has not yet said that it stopped, as over a network it may not have. Until it has, the view does not follow the playhead back to where it was.
+- In SESSION and MIX the playhead goes back too, and the view shown stays.
+Space plays and stops, as it did. The Move has no Stop button: Shift + Play there plays from the same place.
+Test: `stop715`.
+
+## 720. Bars put in at any place, and a paste that makes room for itself (beta 28, the engine's part)
+
+The page's arranger is to add bars at the playhead and to paste with the rest going later (docs/BETA28-SPEC.md, the owner's). ADD BARS knew only the loop, and a paste laid what it held over what was there.
+- **`ARR_BARS`** takes a place and a length: `d` sixteenths of empty bars at sixteenth `b`, on every row, with no loop needed. The loop goes along: later where it begins at `b` or after, longer where it lies across `b`, else as it was; one that is off stays off,
+  and its start goes along the same way. The playhead stays. With `d` 0 it is as it was. Cut with a length is refused. A loop that would pass what a loop can be refuses it all.
+- **`ARR_GROUP` 6** lays what is held (3) with room made for it: the rows it lands on, or with `v` 1 every row and the loop, go later first by the held span in whole bars. All or none, one step of undo. Its answer is 4's, how many were laid: the first is at `b`, and
+  the others as far from it as they were held, so a page follows them as it does after 4.
+- The shifting of a row is in one place (`bars_try`, `bars_change`, `bars_do`), which both use.
+The page's calls are in `web/js/cmds.js`: `w_arrbars`, `w_arrpaste`, `w_rectl`, `w_arrnew`, `w_arrramp`, `w_timeshow`. A ramp sent again and again in one drag is one step of undo.
+Found on the way: TIME turned back to bars and beats did not reach a page's copy, which kept the seconds until it was sent the whole project (`tsec` is written only while it is on: model.js now knows it is gone when it is not there).
+
+## 721. The page is told of notes being recorded onto the timeline (beta 28, the engine's part)
+
+`REC_TL` was the Move's alone, which has the engine beside it. A page has four numbers, `S.rtl`: the track or -1, the sixteenth it begins at, how long it is so far (the bars begun, in sixteenths; 0 while it waits), and 1 waiting or 2 recording (`w_rtl`).
+Over the socket they are the last sixteen bytes of what moves (132), after the effects' pictures and a strip's own. The protocol's number stays 4: a page from before reads the pieces it knows by their places and never looks at the end; a page of now tells by how much
+is left whether they are there, and with a host from before shows nothing being recorded.
+
+## 722. A page's change could be lost to every page when a file was asked for (beta 28)
+
+Found by 720's checks. The project asked for as a file (message 4, FILE > SAVE and what the page keeps by itself) first brings what has changed into the server's copy. The engine says once what has changed, and that bringing told no page: what one had changed in the
+thirtieth of a second before was then missing from every page's copy until that piece changed again. Whoever brings it now tells it (`changes_out`).
+
+Tests of 720 in `clip-test`, each row and lane read at every sixteenth before and after: ARR_BARS at a place with no loop and a loop before, after, across, touching and off; inside an item with and without a clip of its own; at 0, at the song's end, past it and at the timeline's
+end; the refusals; a full row; while playing and recording, and in front of REC_TL. ARR_GROUP 6: one item and several, its rows and every row, a row down, onto a strip, copied and cut, a span that is not whole bars, the refusals, room for clips of its own; audio items with
+their sounds, and one cut whose clip was then deleted. Three thousand of both by chance, every one undone and redone, saved and opened again. `clip-fuzz` has both among its steps.
+Tests of the three: `host-test`, with a page that takes only what changed, its copy held to the host's file after each command and its undo; `web-test` for the browser's own engine.
+
+## 723. Nothing a program on the network sends stops the host (beta 28)
+
+A message 10 whose second byte was 0 asked the host for its list of projects with no place to put it, and the host died: the Move silent, by one message from anything on the network. Every message the server takes was then looked at for the same kind of fault, and sent at
+random to a host built to notice them.
+- **10** with a 0 is answered as 9 is, with the list. `fd_proj_page` writes nothing past the room it is given, and gives a whole line or none.
+- **8**: the strip a page has chosen was read from the middle of a picture's own bytes where the message named more than six pictures, and any number was taken for a strip. It is read after all the message names, and only a strip there is counts.
+- **1, a command**: a value that is no number, or a place or count so large that it is another once multiplied, is refused (`numbers_ok`: "That is no number for this"). BAKE asked for such a count of bars never came back, and the sound with it; it is refused there too.
+- **A sound's own numbers** (PAD_SAMPLE, PREVIEW): one that is none, or past all sense, stayed in the engine's echoes and filters, and there was no sound from then on. They are made silence, or cut, as the sound is taken in. A sound heard once also had four frames after its end
+  that nobody had set.
+- **A command's list longer than 200 bytes was dropped**: more than 40 items of the timeline, or 22 notes, chosen in a page linked to the Move could not be moved, copied or taken out ("No items named"). Up to 8192 bytes are kept now, more than any list there is.
+The other messages (2 to 7, 9, 11 to 13) take short, long and odd ones without harm, as they did.
+Tests: `host-test`, on a host of its own, each of these and three thousand messages of any kind; `lock-test` for the list with no room. By hand, a build that checks every reach into memory took 8000 such messages, and every command there is took 360000 random records with
+the sound still sounding.
+
+## 724. A render onto a new audio track is one step of undo (beta 28, for the page's render: render732)
+
+A render to an audio track while none is there makes the track an audio track, puts the sound in a place of it, and lays it on its timeline: three steps of undo, and one undo took away the clip and left an empty audio track. AUDIO_LAY with `d` 1 joins the step that made
+the track, where it is the one just before the sound's (`u_join_type`), so one undo takes all three away and one redo brings them back. Without `d`, or with another step between, it is as it was. `w_audiolay(t, c, at, place, made)`.
+Test: `clip-test`.
+
+## 725. A sound of more than 24 MB to the Move (beta 28)
+
+The server took no message over 24 MB: a sound longer than about two minutes and a half in two channels, sent by a page linked to the Move, closed the page's link, and the page said only that the engine was not connected. An audio track holds four minutes.
+- A message may be 81 MiB (`NET_MSG_MAX`, plat/net/net.h): four minutes of two channels as PAD_SAMPLE sends it is 84,672,057 bytes. The page's own limit is to be the same.
+- A longer one is let go as it comes, never kept, and a command is answered by its seq, refused: "That is too long to send at once: four minutes of sound at the most"; a project's file, by 135 with nothing opened. The link stays.
+- A message of one frame, as a browser sends it, is handed up where it lies, not copied once more: a sound of four minutes takes its 85 MB while it comes in and the engine's own copy, about 170 MB for a moment, and the buffer is given back after it.
+Not measured: how much memory the Move has free for it while a song plays.
+Test: `host-test`, 27 MB and 85 MB taken, a longer one refused, the link still there. With the server before it the first two closed the link.
+
+## 726. A copied item whose clip was deleted while chosen pastes what was copied (beta 28)
+
+An item of a session clip, copied or cut, was pasted onto its own track as that session clip again, while the slot held a clip. A clip deleted while it is the chosen one leaves its slot a clip with nothing in it, so the paste laid an item that played nothing.
+- Pasted (ARR_GROUP 4 and 6), the session slot is played again only if it holds something, or the copy holds nothing either. A slot left empty where the copy has notes, locks or a sound: the copy is laid, as a clip of the timeline's own, as where the slot holds no clip.
+- A session clip only changed is followed as before: its notes as they are now.
+Test: `clip-test`, cut and copied, one item and three, pasted by 4 and by 6, each undone and redone; and a clip with a note added. The first four fail without it.
+
+## 730. The loop's list and the ruler's are two lists; bars added and cut from the page (beta 28)
+
+By the mock-up `docs/mockups/arranger-page`, its sections 1 and 7.
+- THE LOOP, over the loop strip: ADD n BARS HERE and CUT THESE n BARS; the two renders (732); the loop's three rows as they were. A loop that is not whole bars reads ADD THE LOOP'S LENGTH HERE and CUT WHAT IS IN THE LOOP.
+- THE RULER: BARS or MIN:SEC (733), ADD BARS AT THE PLAYHEAD, the two shifting pastes (734), the loop's three rows. The bars go in at the start of the bar the playhead is in, 1, 2, 4, 8 or 16 of them.
+- With the loop off, its own four rows are dim, and pressed they say to set it first. A list left open while the loop is moved elsewhere cuts nothing: it says so.
+- The loop turned off is remembered by the page alone, so it goes along or grows by the engine's rule here.
+Test: `lists730`.
+
+## 731. A row of a list shows what it would do (beta 28)
+
+With a mouse on it: a white line down the rows where bars or clips go in, red over what is cut, a frame round what is rendered, the place on a track where the sound lands. It goes with the pointer. A finger has none: the row acts
+at once. A list's row may have `show` and `off` (`drawMenu`, `drawMenuShow`).
+Test: `lists730`.
+
+## 732. The loop's bars rendered to sound (beta 28)
+
+By a second engine that plays the song from bar 1, as FILE > EXPORT does, so what rings into the bars is in them; only the loop's frames are kept, exactly as many as it is long. Mutes and solos count.
+- To a WAV file: the way out, at full level, stereo, 16 bits, named by the project and the bars. The way out is 64 frames late (its limiter looks ahead): taken off, so the file begins on its bar.
+- To an audio track: what the eight tracks and the two returns give the master, before its effects. Such a track plays one channel, so the two are made one, and as loud as they were: a sound far to one side gets back what the sum takes from it, at most
+  four times as high. Measured with both tracks at the left and at full level: within 0.03 dB; a kit at the left with a bass at the right, and a kit through WIDTH at its widest: as loud, its low, middle and high each within half a decibel. The numbers are kept as they are, also over full scale: nothing is cut off. The clip is named BARS 5-8, chosen, its sound open below. Over sixteen bars it is
+  several clips end to end, as any long sound is (565).
+- What was asked for is held as it was asked: the loop moved changes nothing; another project opened, a tempo changed or the track made another kind meanwhile, and nothing is put anywhere, in words. A file is saved all the same.
+- Over four minutes: refused for a track, before any work. With the engine on another computer, so is what its host does not take in one message (`HOST_TAKES`). Esc or the FILE menu calls it off. Silence is not laid or saved.
+Test: `render732`.
+
+## 733. Minutes and seconds in the page's arranger (beta 28)
+
+`TIME_SHOW`, the project's, one with the Move's TIME. The ruler has a number wherever there is room for one, every 1, 2, 5, 10, 15, 30 seconds and up, and lines between them down to a tenth of a second; the lines down the rows stay on the bars. The position in
+the top bar, the tips, the lists' names and what is said of a place, a clip or the loop read time too (0:12.5). Counts of bars stay in bars, as does a rendered clip's name.
+Test: `time733`.
+
+## 734. Paste and shift (beta 28)
+
+PASTE AND SHIFT TRACK (TRACKS for several clips) and PASTE AND SHIFT ALL (`ARR_GROUP` 6), after PASTE HERE in the list of an empty place, of a clip and of several chosen, and in the ruler's, there at the playhead's bar on the rows copied from. A clip's list has PASTE HERE too. Dim with
+nothing copied. One clip copied is held by the engine as several are, so it pastes as it was copied when its own is changed or gone. A clip of the timeline's own is laid as it was copied by PASTE HERE and Cmd+V too, on its own row and on another, with the words they had: its slot may hold
+changed notes, or another clip, since the engine gives a new clip the first free slot (the design session's review). A linked item is laid as before. Cmd+X with one item chosen cuts it, as it cut several.
+Test: `paste734`.
+
+## 740. New empty clips on the page's timeline (beta 28)
+
+Only the Move could lay one (`ARR_NEW`, 613). Two ways, as `docs/mockups/arranger-page` 3 shows:
+- **NEW CLIP HERE**, first in an empty place's list (the right button, or a finger held): a bar long from the grid line, trimming what it covers.
+- **NEW CLIP**, first in a row's LAY DOWN: a drag along the row then lays a new clip as long as the drag, and a double-click one bar, or up to the next item. The row's button reads NEW, until a clip is chosen from the list again. It is
+  the page's, not kept with the project (`proj.arrNew`).
+Laid, it is chosen and its notes are open below, unless something else was chosen while it was on its way. It is the timeline's own, so it takes no slot of the session. An audio track has neither row; the returns and the master have both.
+The gestures are in a part of their own, `19-arranger-gestures.js`, for 741 and 742 too. Test: `new740`.
+
+## 741. Bent automation lines on the page (beta 28)
+
+As `docs/mockups/arranger-page` 4 shows. With Alt (Option) down, the line of a lane under the pointer, from point to point, turns white; a drag up or down bends it (`ARR_RAMP`, 612).
+- The line goes with the pointer, there where it was taken, so up is up on a line that rises and on one that falls. BEND, from -100 to +100, is what that comes to. On a line under 36 dots high the pointer goes further than the line does:
+  a dot would be too big a step.
+- While it is dragged it is only drawn: the old line in dashes, a label with BEND. It is sent once, as it is let go: one step of undo however long the drag, and Escape leaves nothing behind. A line changed meanwhile by another hand is
+  not bent, and the page says so.
+- In the lane's list, opened on a line (a finger's way): EARLY, STRAIGHT and LATE, +70, 0 and -70. The list stays open, so one can be tried after the other, each a step of undo.
+- A point with others less than 7 dots away on both sides has no mark until the pointer is on it, or it is chosen: a bend is a point every sixteenth, and reads as a curve. Points drawn close with the pencil are shown so too.
+- Not bent: a lane that moves in steps, a level line (its help says why, with Alt over it), and a line one sixteenth long, as a bend is made of. A finished bend is points like any others: to bend it again, undo first or draw a new line over it.
+`ARR_RAMP` is a step of undo of its own in the page's gestures (`web/js/cmds.js`): it was one of the commands that go on with the step before. Test: `bend741`.
+
+## 742. Notes recorded onto the timeline from the page (beta 28)
+
+As `docs/mockups/arranger-page` 2 shows. Record, or R, makes a new clip on the timeline (`REC_TL`, 616) when the arranger is shown, the chosen track follows its arrangement, Record is off and there is no item where the recording would begin:
+at the playhead with the clock standing, which starts, else at the next bar. Everywhere else Record does what it did: over an item, on a track that plays its session, in the session, on an audio track.
+- How it stands is the engine's (`S.rtl`), whoever began it. It is drawn as sound being recorded is (593): a box that blinks at its bar, then the red block, whole bars.
+- Record, or R, ends it at the coming bar, and Stop, a click on the ruler, the loop's end and sixteen bars end it too. While it waits, Record calls it off, also before the engine has answered.
+- Done, the page says how many bars and notes, the clip is chosen and its notes are open below, if its track is still the one chosen. With nothing played, it says so; the clip stays, and Undo takes it out.
+- A refusal is said in the engine's words.
+Test: `rec742`.
+
+## 743. The page's arranger zooms out to the whole song
+
+The least width was 12 dots a bar, about 35 bars beside the open browser, so a song never fitted. Now the way out ends where the end of the last clip, or of the last lane point, is in view: 12 dots a bar where that is enough, as before, else a whole number down to 1 (`arrZMin`).
+- The minus button has one step more, from 12 to that width; plus goes back to 12. A drag on the ruler, the wheel and a pinch end there too. The view then starts at bar 1. The button's tip and what is said tell that the whole song is in view.
+- All the way out it stays so when the window or the browser changes the room. A song made shorter leaves the zoom alone.
+- Under 12 dots a bar the ruler's numbers and the lines down the rows are every 4, 8, 16 or 32 bars, whichever first has 24 dots, with four marks to each. In minutes and seconds the ruler did so already.
+- There, a clip under 10 dots wide is all middle, as the loop is (523): it moves, and has no edges to take. At 12 dots a bar and up every clip has its edges, as before. One too short for its name is filled with its track's pattern, and one too short for its name and the linked sign has the name.
+- A song longer than the view has dots goes to 1 dot a bar and scrolls: over 421 bars beside the open browser in a window of 1600 by 1000.
+- The project still keeps the nearest of its four steps, so it opens at 12 on the page and nothing is new for the Move.
+Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
+
+## 750. BRACKISH: the approved sound in the repository
+
+BRACKISH is a new instrument: eight tanks of water with creatures in them. Its sound was approved as a model in JavaScript, played by the owner. That model is kept as it was approved in `tests/brackish/` and is never edited:
+`tank.js` (the sound), `values.js` (33 values, 17 presets) and `throw.js` (the dice). `ref.mjs` beside them plays 118 cases as the engine is to play them and compares the engine's sound with them.
+`tests/brackish-tables.mjs` makes the engine's tables of values, words, pages, presets and dice from those files, into `core/brackish_tab.h`; with `--check` it says whether that file is still what it makes.
+
+## 751. BRACKISH: what the engine, the commands and the file know of it (silent)
+
+The instrument is there, without its sound yet: type 45, engine `EN_BRACKISH`, five pages of eight values (33 in all, by id: never renumber), 17 presets. `core/brackish.h` says what everything reads.
+- **Words.** SHAPE, HARD, HEAT, EAR X, TILT, RIPPLE and OCTAVE have units of their own (`U_BSHAPE` to `U_BOCT`), so a lane, a macro, the Move and the page all say TUBE+, MALLET, ICY, R94, L40, UP 3, +1. The engine's and the page's words are set against the approved mockup's at 19,051 places.
+- **Its notes.** 0 to 7 shake a tank, 8 to 15 feed it, 16 to 23 lift and drop it; from 24 a tank is struck. The pad layout TANKS (`LY_TANKS`) is a column a tank, those four rows from the bottom. It comes with the instrument and goes with it, as STRUM's does (`m_engine_layout`).
+- **Its name.** Beside its values it keeps two numbers: the dice's side and one, and the nudges since. `bk_title` makes the name of them: the player's own, else DICE 417, else the preset's, then +2. A name given, by hand or by a preset, makes both 0.
+- **Its picture.** Two slots of an effect's picture, 64 (449 numbers: what is heard, the eight tanks, the one in front whole) and 65 (all eight whole). An older page never asks for them; another instrument answers nothing.
+- **`INST_ACT`, 143.** NUDGE, DICE, UNDO, KEEP. As yet it refuses what it cannot do and does nothing else.
+- **ON HIT is always a step's own** (`m_own_steps`). A lane that plays by itself puts its value again on every step, which would throw the dice on every one. So LANE_MODE, a lane on the timeline and a macro are refused, a turn of it while Record is on is written as TRIG, and a file with such a lane opens with it TRIG.
+`same-test` leaves BRACKISH out until it sounds. Tests: `make brackish-test` (in `check`), and in `web-test` the page's words.
+
+## 752. BRACKISH: its dice
+
+`bk_hash`, `bk_throw` and `bk_nudge` in `core/brackish.c` are `hash`, `throwOf` and `nudged` of the approved `tests/brackish/throw.js`: a hash of four whole numbers in 32 bits, and a side's 33 values drawn from it one after another, in `double`, kept as `float`.
+So side 417 is the same sound on the Move, in the page and in the mockup. ON HIT is never thrown; a nudge leaves LEVEL, TILT and OCTAVE too.
+`make brackish-test` compares all 1,024 sides, 1,024 nudges and 4,000 hashes with those of `tests/brackish/ref.mjs`.
+
+## 753. BRACKISH: its sound
+
+`core/brackish.c` is the approved model (750) in C: eight tanks of eight modes in pairs, the wave that bends and ducks them, stones, eleven motions, nine creatures, bubbles, rain, and what a step throws. It works in ticks of 64 frames, whatever the block.
+- **Close to the model.** `make brackish-test` plays the 118 cases of `tests/brackish/ref.mjs` and compares: at most -40 dB of the case left over, -30 dB in the worst tenth of a second. The furthest is MUSIC BOX, -64.1 and -49.4; most are 80 to 105 dB down.
+- **A tie hangs on a last bit.** Two knocks of the same loudness in one tick: the model lets the one give way that is smaller in the last bits of a `double`. So a knock's loudness, its thump and a ripple's velocity stay `double`; as `float`, side 595 was 32 dB off.
+- **Four at a time.** The inner loops are written once, on four floats: NEON where there is one, else the same steps one by one, as in the browser and with `-DBK_PLAIN`. Both give the same bits in all 118 cases, and blocks of 32, 37, 128 and 512 do too.
+- **Cost.** `fd-bench --devices` times the class itself: about 9 us a block as it comes on the development machine, 19.0 the longest at its worst (all eight tanks, everything on; 22 allowed). On the Move, measured on 22 December beside Fever Dream running: 144 us, 5.0 % of a block, as it comes, 218 us, 7.5 %, at its worst, 303 us the longest; about what QUARTET takes there. So its class is heavy, no more a guess. Its state is 64,544 bytes of the 65,536 allowed.
+- **Its picture** (751) comes out of the tanks: every number of it is compared with the mockup's own `view()`, 2.7 million in the 118 cases. It looks at a copy, so to look changes no bit of the sound. Marks of a LAUNCH are those of the strike that is heard; the mockup keeps the ones of the strike before.
+- **STOP ends the motions too.** In the model one that dies away goes on stirring the creatures, which sang on for over six seconds in 35 of 434 sounds. No case has a STOP in it.
+- `out_trim` 0.841: six notes held were -5.0 dBFS, over the -6 `inst-test` allows.
+Tests: `make brackish-test`; BRACKISH is in `clean-test`, `held-test`, `inst-test`, `same-test` and `fd-bench`. `fd-brackishtest --riff DIR` writes each preset over the mockup's RIFF as a WAV file.
+
+## 754. BRACKISH: a cracked tank lent to another note does not click
+
+In the approved model a tank with CRACK up that is lent to another note lets go softly of its modes as if there were no crack, and drops what the crack made of them: a step, heard as a click, 13 in ten minutes of random playing.
+Now `retune` lets go of what is heard. The modes fade over four ticks by as much of them as was not cracked. The cracked part fades over one (`CFADE`, 1.5 ms), the shortest there is, from its place and at the speed it had: standing still it would still leave a corner to hear.
+- **Three of the 118 cases are compared with a copy of the model that has the same fade: `dice-926`, `dice-595` and `dice-419`.** In those a cracked tank is lent while it is loud, and against the model as approved they leave the limits (-28.0, -31.2 and -44.3 dB, the last by its worst tenth of a second), for the few milliseconds of the fade alone. Against the copy they are 87 to 101 dB down. The other 115 are compared with the model as it was approved.
+- The approved files are not touched. `tests/brackish-fade.mjs` reads `tank.js`, changes four places in it as it loads and stops if one of them is not there.
+Test: `make brackish-test`, two runs of ten minutes, no click in either.
+
+## 755. BRACKISH in a song: what a step throws, and what clears it
+
+A step with ON HIT nudges the sound, throws the dice or takes the last of those back. What it throws lies over the player's own values and never changes them, sixteen deep.
+- **Which side** hangs on the place in the song and the track (`bk_hash` of 1 + eight to the quarter note). In the session the place counts from Play: each pass of a clip throws anew, and Play again throws the same in the same order. On the timeline (`P.afol`) it is the timeline's: bar 9 throws the same wherever Play began, on each pass of a loop and in an export.
+- **What clears it:** Play, Play from the top, Stop, a clip or a scene launched, FOLLOW, an item on the timeline, the timeline's loop, one of its 17 presets, the project's undo of the track, a preset from the library, another instrument, another project. All but three go through `d_all_off`, and `all_off` clears. Play is `begin()`; a library preset on the same instrument calls `bk_own` (`core/cmd.c`), so what swims in it swims on; another project calls `bk_fresh` (`d_fresh`), as a BRACKISH there may have the same id as the one before.
+- **What does not:** a clip's loop coming round in the session. What was thrown stays, the next lies on top, and creatures and stones carry on.
+- A chord throws once, RIPPLE's own notes never. SHAKE, FEED and DROP act only by a lock on their own step. A step with a lock and no note acts too.
+- A step's ON HIT is an ordinary lock: saved in the clip, copied with it, carried to another BRACKISH, left out and counted where there is none.
+- `scene_brackish` is the golden `brackish`: three of them, with dice, nudges, locks and the three rows. No other golden changed.
+Tests: `make brackish-test`: every row above, and an export made twice from a new engine, compared byte for byte.
+
+## 756. BRACKISH by hand: DICE, NUDGE, UNDO, KEEP, and 60 steps back
+
+`INST_ACT` does what 751 said it would. The command asks `bk_change` what the sound would become, keeps the project's step of undo, then `bk_change_to` makes it so.
+- **From what is heard:** NUDGE and KEEP start from what a step threw, if anything is thrown. A value no step moved is taken from the player's own, so a modulator's place at that moment is not written down.
+- ON HIT stays as the player set it in all four. The macros hold what they hold.
+- **No note is let go.** Tanks ringing without a step's locks are the new sound at once, one with locks keeps them.
+- **DICE with nothing playing and no tank held** strikes the tank struck last, velocity 100, for 260 ms, at the note it has. No note is sent: nothing records it and ON HIT does not act.
+- **The history** is `PAST` in `core/brackish.c`: 60 whole sounds for each track, by the instrument's id, written by commands only. In memory alone. Another instrument or another project: gone.
+- A step is kept before DICE, NUDGE, KEEP, one of its presets, a library preset, and each turn by hand. The same value again within 600 ms of itself is the same turn, also while another is turned. A step's lock, a macro, a move written into steps or lanes, and the value put back after such a move are none.
+- UNDO passes over sounds equal to the one there is, so after the project's undo it does nothing twice.
+- The project's undo gives a BRACKISH its own name back (`chain_take`, `chain_put`): the dice take it away.
+The state is as large as it was, 64,544 bytes.
+Tests: `make brackish-test`: 70 changes of six kinds, each undone and redone in one by the project's undo, then 60 steps back to the bit; the four hand rows of the table in 755; what is a turn; what is heard when stopped.
+
+## 757. BRACKISH in the rack: the tank, a hand on it, and what a step throws shown
+
+`web/js/main/21-brackish.js`, with the art in `web/js/brackish.js`, ported from the approved mockup: 3318 pictures drawn by both, not a dot apart.
+- **The picture is the engine's** (slot 64), asked for only while the panel is drawn. Scrolled out of sight, or another track: nothing is asked and nothing drawn. In view it costs the page about 1.8 ms a frame, as SUB does.
+- **The hand:** the ear, the tank's corner (SHAPE) and the water are taken hold of where they are or were in the last 450 ms, as the tank swings. Anywhere else strikes it there, and dragged sideways tilts it; let go, TILT is the player's own again. With a step chosen it makes no sound and the drag is locked.
+- **DICE, NUDGE, UNDO, KEEP** do what 756 says. With a step chosen the first three are ON HIT's lock on it, on or off. A block moves when a step does it, too.
+- **While something thrown is heard** the knobs, the name and KEEP show that. The project's own values are not touched, and a knob turned then sends the player's.
+- **A step's sign** is `bkStepSign`, one function for any row of steps; its words are `bkStepWords`.
+- **Keys:** 1 to 8 strike the tanks, 9 nudges, 0 throws. On the panel two fingers hold two tanks (a second finger was Cmd), and one slid up presses harder.
+- **Less movement** (`prefers-reduced-motion`), the page's first: the die does not tumble, a cracked tank's picture does not tear and the weather stands still. Listened to, so it counts at once.
+- The words said are the spec's, after the engine has answered. What a step throws is never said. While the song plays, the tank's words stay as they were when the pointer came on it.
+- After Stop a tank shows the sound it still rings with until it is still, as in the approved model.
+Test: `brack757` in the page's ordered run: every drag by mouse and by finger, the blocks with and without a step, signs, keys, two fingers, less movement, scrolled away, and no word cut in its 17 sounds and 40 throws.
+
+## 758. BRACKISH's large view
+
+EXPAND in its header opens it over the session or the arrangement; CLOSE, EXPAND again or another instrument on the track closes it, Escape does not. The rack goes on under it.
+- From the top: the tank, as high as there is room for (94 to 140), with the four blocks at its right; the eight tanks, each its own picture (slot 65, asked for only while it is open); the four parts, choices standing open as rows. Narrower than 540: one part at a time under four tabs.
+- The rack's code draws it: `bkPicture`, `bkBlock`, `bkKeyHit` and `bkKnob` take a place and a size. Each place has its canvas, and where its handles have been.
+- The value under the hand stands in the picture's corner, and 0.9 s after. The ear has two: the second, EAR Y, is the one written, as in the mockup.
+- A motion chosen with nothing playing strikes the tank in front for 120 ms. With a step chosen it is locked there, silent.
+- A value that does nothing now is dim, and its help says why: "MOTION is STILL".
+- CREATURE has its label only where the ten buttons leave it room: at 1600 x 1000 with the browser open a part is 268 wide, and they do not.
+Test: `big758` in the page's ordered run, at 1600 x 1000 and at 1180 x 820: opened and closed each way, every drag by mouse and finger, two fingers, the blocks, a choice of each kind of row, a lock, and no word cut at four widths in its 17 sounds and 40 throws.
+
+## 759. BRACKISH in a page linked to a host
+
+Nothing had to be built: slots 64 and 65 go over the socket as every effect's picture does, and `INST_ACT` as every command. Now it is tested.
+Test: `make host-test`, three checks. The two pictures as a socket brings them, read by the page's own `bkRead` and `bkReadAll`, with a tank held; a page that asks only for effects is sent no tanks; DICE, NUDGE and UNDO pressed on one client are on another that gets only changes, the whole project not sent again.
+By hand, once: a real page in a browser linked to a headless host, the large view open, DICE, NUDGE, UNDO, a tank and the key 0 by mouse and key, each seen by a second client. The page's self-tests do not run there: they would change the host's project, and the page refuses.
+
+## 760. BRACKISH on the Move: five pages, the wheel's press, and pads a column a tank
+
+`core/ctl_brackish.c` (what a hand does and what is said) and `core/brackish_pic.c` (the drawing, one ink, from the approved mockup: 5640 pictures drawn by both, four of them different, 16 dots in all, each an exact half rounded the other way).
+- **Pages** TANK, WATER, MOTION, LIFE, DICE: the tank at the left as the engine has it, what the page is about at its right, the eight sliders under them. A value that steps lock has a mark at its slider.
+- **The wheel's press inside them:** let go before 300 ms NUDGE, held DICE, at once. Turned, or its pages left while it is down: neither. A press at the chain goes in, as on every device, and its letting go is nothing. Shift and the press is the instrument's list, with KEEP THIS SOUND first in it while something thrown is heard: that is while it plays, since Stop clears it (755).
+- **Pictures in place of cards:** a knob touched, DICE and NUDGE. A knob touched or the wheel turned closes the last two.
+- **Pads, TANKS:** from the bottom TAP, SHAKE, FEED and DROP. Shift and a pad brings its tank to the front, silent, until one is struck.
+- With a step held a pad sounds as it goes on the step, playing or not, as on every synth.
+- Everything seen is said. A throw by a step is not. The wheel touched says what is heard: "Dice 809. Bounce, jellyfish".
+- **While something thrown is heard** the sliders, a knob's picture, its light and its words show that, and a knob turned goes on from there, as in the page. A value turned to where the player had it already counts too: the project did not change, so nothing told the instrument, and the thrown value went on (`bk_turn`).
+- SPEED says how long one movement takes: "2 BEATS".
+- In the list of layouts the upper three rows are drawn as pads. They are no notes of a scale, and a dot there means a note outside it.
+- `form()` looked for a tank of the same shape beside the copy that the picture is made from, past its end. A copy has none beside it now.
+A frame takes 18 to 27 microseconds on this computer, a SUB's page 7.
+Compared with the mockup's `moveScreen`, drawn from the same numbers: 26 screens of the script and 500 of every knob through its range. All that differ are 28 values exactly between two percents, which C rounds to the even one (751), and two the comparison does not know (the list, a tumbling die).
+Test: `tests/brackish760.txt`, in the simulator: 28 breakages of the code, each caught by it. `make brackish-test`: a value turned lies over what was thrown.
+
+## 761. A block of BRACKISH pressed again at once is taken off
+
+With a step chosen, DICE pressed twice quickly locked it twice. Whether the step has the lock was read from the knobs, which are a message behind the project's copy. It is read from the copy now, as the step's sign is.
+Found by `brack757` failing twice in 42 runs. The test now makes that moment every time: with the old line six of its checks fail, with the new one 28 of 28 runs pass.
+
+## 762. BRACKISH after its review: labels apart, idle knobs greyed on the Move, its lowest notes by name
+
+- **The large view:** OCTAVE and SPREAD stood 3 dots apart and read as one word, COUNT and NERVES 5. LIFE's knobs stand 40 apart now, not 36, which leaves 7 at the least; the other three parts have 6 or more as they were.
+- **Knobs that do nothing** are greyed on the Move as in the page, the same six: R TIME with RIPPLE off, STONES with MANY at 0, COUNT and NERVES with no creature, FORCE and SPEED with MOTION on STILL (`c_bk_idle`, `bkIdle`). The cap, the light and the knob's picture are greyed, the reason stands in a dark box beside its name, and is said: "Ripple time: 1/16. Ripple is off". The value stays readable, and the knob still turns. What counts is what is heard, or a held step's lock. The rack greys the same six, its two lists as a row of the large view is (R TIME and STONES), and every hint in the page gives the reason in the Move's words. A lock's sign on a greyed row of the large view no longer brightens the words after it.
+- **Its notes under 24** are what is done to a tank, and are named so on its track wherever a note is named: "SHAKE 2", said "Shake tank 2" (`c_note_name`, `noteOf`, `noteSaid`). In the page's roll each of those rows has its name, as a kit's have, and the column is wide enough for it; the line between SHAKE, FEED and DROP runs over the grid only, not through a name. Two or more of them in hand are "3 NOTES", never a chord. A step held says all eight it can have (`ui_words` had room for three and a half). The notes stay as they are: another instrument on the track shows them by their names again.
+- Too narrow for the whole word: the lowest keys of the keyboard on the screen, blank with their name in their hint; the button for its octave, which keeps the note's name; GRIII's NOTE, short with its number, "SHK2", "FED2", "DRP2" (`noteFit`), whole in its hint. The FM-1's screen still names them as notes.
+Test: `tests/brackish762.txt`, in the simulator: 18 breakages, each caught. In the page `names762`; `brack757` checks the six in the rack, and that each can still be set, `big758` the six there and, with `brack757`, that no two words on a line stand closer than they did.
+
+## 780. REVERB has rooms
+
+Testers found REVERB not that good, and too large for everyday use. Measured: fully wet it was about 20 LU louder than what went in, so at its default on a track the track got 9 dB louder; it made one mono sum of its input, so a sound at the left came
+back from the middle; and its tail was grainy, eight combs in a row of all-passes. Its DECAY was a comb's feedback, a percent.
+- MODE: HALL, ROOM, PLATE, CHAMBER, STUDIO, CLOUD, and CLASSIC, which is the reverb as it was, to the bit. The rooms are `core/verb.c`, written from published theory (a feedback delay network, Jot; absorbent all-passes, Dahl and Jot): each side has its own way in
+  and its own first reflections, then eight lines, each with an all-pass within it, mixed by a Hadamard matrix. DECAY is seconds, 0.2 to 12, the middle's fall by 60 dB; BASS and DAMP are how long the lows and the highs ring next to it. SIZE moves the walls and leaves DECAY
+  alone. LOCUT and HICUT are on the way in, outside the loop, so they do not shorten anything. DUCK follows the dry sound of both sides as one.
+- New: HALL, 2.2 seconds, 22 ms, 180 Hz to 9 kHz, DRY/WET 14 %; a track with it is 0.85 dB louder. A new project's return B has it at 100 %. Ten presets, JUST ENOUGH the first, which is the default. A preset on a return leaves DRY/WET as it stood.
+- MODE turned by hand brings that room's own length (2.2, 0.65, 1.8, 1.35, 0.9, 6.5 seconds), but only where DECAY still stands at the last room's: a length set by hand stays. A step's lock and an automation lane on MODE move MODE alone.
+- Songs from before: the device is of version 2 now. A REVERB in a file of version 1 opens as CLASSIC with LOCUT and MOD as an old file had them (`read_values`), and so does a return's own old REVERB (`m_reverb_old`). The ids 0 to 6 are the same values, with the same
+  ranges, so locks, lanes and macros hold. `v1reverb` is such a project, saved by the build before, with its sound recorded by that build: the same to the bit, as are the seven scenes recorded before, but the demo, which is made anew each time and has the new reverb (0.2 LU quieter).
+- Nothing clicks: MODE, SIZE, DIFFUSE, EARLY and PREDELAY are one shape, and a new shape is faded in over the old one, one change at a time; the rest glide. To and from CLASSIC it fades out, is cleared 32 KB a stretch, and fades in.
+- Cost, on a desk (64 frames): CLASSIC 1.4 us, 2.1 with LOCUT and MOD; HALL 2.7, and 3.5 while a shape is faded. An eight-track project with return B's reverb and four more: 4 us more a block of 2902. 496 KB each, from 210.
+- On the Move (22 December, `fd-bench` beside Fever Dream running, stopped): HALL 114 to 129 us, 4.1 % of a block, CLOUD 4.3, PLATE 3.5, CLASSIC 3.5. The 1.04 % said of the old one was reckoned from a desk and never measured there. REVERB's class stays medium: as heavy, thirteen would be let in where sixteen were promised, and a song with many would open with its last effects off.
+- The page: a drawing of the room its settings make (the sound, PREDELAY's gap, the first reflections, the tail; the lows' and the highs' fall as a line each), time drawn in close at its start. The reflections are the engine's own (the catalog's `rooms`). In CLASSIC
+  only the old seven values show, and DECAY is a percent. On the Move the same drawing stands over the two pages, SPACE and TAIL, and beside DECAY, SIZE, PREDELAY, MODE, DAMP, BASS, EARLY and DIFFUSE as they are turned; what CLASSIC does not have is greyed, and says so.
+Tests: `make verb-test`, `v1reverb` in `make golden`, `tests/reverb780.txt`, `verb780` on the page. The first listening was not done here: what is said of the sound is measured.
+
+## 789. An iPhone in Silent Mode hears the page
+
+No sound in Safari on an iPhone (the owner, 22 December), though the page ran: the tank swung, which it does only while the engine makes sound. iOS mutes what a page makes with Web Audio while the phone is in Silent Mode, and plays a music player's sound. A page can say which it is (`navigator.audioSession`, Safari 16.4 and later); this one never did. Now it says that it plays (`soundIs`): when its engine starts, when it listens to the Move, and when it plays a sound of the browser's by itself. While the input is open it says that it plays and records, for else iOS ends the input.
+A sound the browser paused, for a call or while the page was away, goes on at the next touch (`soundWake`).
+Test: `sound789`, with the browser's part stood in for. Not seen here: an iPhone in Silent Mode.
+
+## 790. Bars a finger can take
+
+The owner, on an iPad: "Scrollbar for the clips is also very difficult to use with a finger." In the session the bar was a mark 3 dots wide that nothing could take hold of: only the wheel or two fingers moved the rows. The notes' was 7 dots wide, and along the notes it was a line of 1 dot, a mark only.
+- On a screen that takes fingers (`navigator.maxTouchPoints`) the session's rows, the notes and a kit's lanes have a bar 18 dots wide, its grip 12, at least 24 long. It keeps its width there when a mouse is used, so nothing moves about. The scenes make room for it. Along the notes and the lanes the bar lies under them.
+- Elsewhere they look as before, and the session's can now be dragged with a mouse too: 7 dots take it.
+- A press beside the grip brings it there. All of them are one function, `scrollBar`.
+- One finger drawn up or down over an empty slot or a scene scrolls the rows, as a list, and launches nothing. A clip in its slot is still carried (`own`). Two fingers do it anywhere, as before.
+- Beside a wide browser the eight tracks, the three strips and the scenes did not fit, and the scenes and the master were off the screen: 683 dots on an iPad of 12.9 inches. There the strips now give way; MST is dark, and says why when it is pressed. MIX, which has no scenes, keeps them.
+Test: `fingers790`.
+
+## 791. The timeline's tracks as numbers only
+
+The owner: "In arranger it would be nice if there was a way to collapse the track display to just show the track number inside the colored boxes."
+- The arrow over the tracks' heads makes them 18 dots wide, from 135: each track's number in its block of colour, A, B and M for the returns and the master. The same arrow, or VIEW, TRACK NUMBERS ONLY, brings them back. It is kept with the page's layout, not with the project.
+- A number is pressed for its track, held or right-clicked for its list, and double-clicked for its name, as the whole head is. Muted, the box is empty; soloed, it has a line of the loop's colour under it; greyed, the track plays its session.
+- LOOP, BACK TO ARRANGEMENT and the tall rows' button go to the ruler's right end, beside SELECT. MASTER goes: M is the way there. The lanes stay as they are, with no names; their tips and their lists tell.
+Test: `fingers790`.
+
+## 792. A phone held upright shows the devices' live pictures
+
+BRACKISH's tank was an empty box on an iPhone (the owner, 22 December). The page tells the engine each frame which pictures are in sight, and is sent only those. That was said in the desk's branch of the frame alone, so a phone's page asked for none: BRACKISH's tank, the effects' pictures (WIDTH, DUCK, the spectrum) and FEVER DREAM's clock all stood still there, and what was to be asked piled up unsent. It is said after either layout now.
+Test: `phone792`, in a window said to be 393 x 700: the tank's and an effect's picture arrive, what was asked is forgotten each frame, and with neither in sight nothing is asked. Without the change four of its checks fail.
+
+## 793. PAD BEND and BEND RANGE: two values of a track, in the pad layouts' list
+
+The left column of the pads bends the pitch, for a thumb while the other hand plays (the owner approved it on 22 December). This section is the setting; 794 is the sound, 795 the pads, 796 the recording, 797 the page.
+- **Two values beside the layout:** `PD_BEND` (off, on) and `PD_RANGE` (1 to 12 semitones, then 24) on `DV_PADS`, the track's: `fd_track.bend` and `.brange`. A new track has OFF and 2. In the file `"bend"` and `"brange"`, written only where they are not that, so a project that uses neither has the file it had. A file without them opens with OFF and 2; an older build opens one that has them, plays it without, and does not keep them.
+- **On JUNE BEND RANGE is JUNE's own BEND,** 0 to 12, one value in two places.
+- **In the list** (Shift + Step 8) knob 1 is PAD BEND and knob 2 BEND RANGE, six clicks a step, with the full-screen card and the blue lights that any knob has. The pads change at once. Back puts all three back; the wheel's press keeps them as one step of undo, "PADS". The layout alone was no step before; it is now, in the page too.
+- The picture of the pads has the column: an arrow up, an arrow down, a line at the middle.
+- Said: "Pad bend: on", "Bend range: 2 semitones", and after a layout's words "The left column bends".
+- **Where there is none** the knob does nothing and its card is greyed with the reason (`c_bend_idle`): "NOT ON A KIT", "NOT ON AUDIO", "EMPTY TRACK", "NOT ON STRUM", "NOT ON TANKS", "THIS DEVICE DOES NOT BEND". In STRUM's and BRACKISH's own layouts only PAD BEND is greyed: a keyboard's wheel still has its range there.
+Test: `tests/bend793.txt`, `bend793b.txt`, `bend793c.txt`; `make bend-test` for the file. By hand: a project with both values and a BEND lane opened in the build before this one, which plays it as it was, to the bit.
+
+## 794. The bend, and every instrument by the track's range
+
+JUNE, QUARTET, STRUM and WAVES heard the pitch wheel, the last three by 2 semitones always. The other nine and the sampler did not.
+- **`core/mod.c` keeps the bend** (`md_bend_go`, `md_bend_run`): where it goes, how fast, and who holds it. It is moved once a stretch of 32 frames, and an instrument is given it in semitones as the stretch begins and as it ends (`md_st`). SUB, FM, PLUCK, MULTI, ZONES, the sampler, QUARTET, STRUM, WAVES and EVIL GENIUS run in a line between the two; FM TONE, ELASTICAT, BRACKISH and JUNE take the end of each stretch.
+- **No bend is the same to the bit:** a factor of exactly 1, or no code run. `make golden` is unchanged. Eight scenes and three sounds of every instrument and of the sampler were compared with the build before, bit by bit: all the same (three of them had no sample to play there: their own tests cover those).
+- **`EXPR` with the pitch wheel** has a time in `b`: 0 a wheel, -1 let go, above 0 so many milliseconds from rest to an end.
+- **A wheel's places are joined:** each is reached as the next comes, 10 ms, or up to 30 when they come further apart. A page tells of a finger sixty times a second: it stood still for 7 ms of each 17, and was heard in steps at 24 semitones.
+- In tune: 69 measurements, each instrument and the sampler at +2, -2, +12 and -5 semitones with ranges from 2 to 24. The furthest off is 2.7 cents (SUB, 5 down); 3 are allowed.
+- Smooth: 24 semitones in 40 ms and back, up and down, on each. No corner in the sound sharper than it has standing still at either end.
+- Edges: PLUCK and STRUM go no lower than their longest string, about 22 Hz. MULTI and ZONES play a sample at most 16 times as fast. A filter that follows the keys does not follow the bend.
+Test: `make bend-test`, in `make check`.
+
+## 795. The pads and their lights
+
+`core/ctl_bend.c`. With PAD BEND on, the notes stand one pad to the right (`c_pad_pitch`), so the rows are as far apart as they were and no note between the lowest and the highest is lost.
+- The four places and the three between are the mixer's PAN page's. The speed goes evenly with the pressure, as the mixer's does: 600 ms from rest to an end at the lightest, 40 at the hardest. These two are to be set by feel on the Move.
+- **Let go:** the hand waits 30 ms, for a finger that slides to the next pad or for the other of two, then 50 ms back: 80 in all.
+- With a step, Delete or Shift held when the pad is pressed, the column does nothing.
+- **Never left hanging:** another track, a list, another mode, PAD BEND turned off: `bc_tick` sees that the pads are no longer the bend's and lets it go, whatever the hand holds. The layouts' list itself lets the column play, as the other pads do there.
+- **The lights show the bend** (`c_bend_rgb`), so a keyboard's wheel and a clip's lane move them too. At rest the middle two are lit and the ends dim; the inner pad brightens first, then the outer.
+- No card and no words while bending.
+Test: `tests/bend793.txt` in the simulator, which has two words for it: `pitch PAD NOTE`, what a pad plays, and `bent LOW HIGH`, where the bend is. It and the other two scripts: 27 breakages of the code, each caught.
+
+## 796. A bend is recorded: the clip's lane BEND
+
+A lane is a value of a device of the track. The bend is no device's, so its locks are kept with the mixer's, by a number of their own (`MX_BEND`), which no knob has: only a step's lock may.
+- **With Record on** a bend goes into the clip as notes do: into the playing clip of each armed track, and of an item in the arrangement once that is its own. One step of undo, joined to the pass.
+- **A lock a step,** with what was heard as the step began, and the lane plays as GLIDE, in a line. A short bend inside one step is kept by its furthest point. The way back to rest is kept too.
+- **The hand before the lane:** while a hand bends, the lane is not heard. Let go, the pitch goes back to where the lane has it. The second time round what is bent replaces what was there, and only where it was bent.
+- The locks hold the wheel's place, not semitones: another BEND RANGE makes a recorded bend larger or smaller.
+- On another track the lane goes with its clip or its step. To a return it does not.
+- It is a clip's only. There is no BEND lane on the timeline: with knob moves going there, a bend still goes into the clip.
+- On the Move it is cleared a step at a time, as every lock is. The page draws it (797).
+Test: `make bend-test`, the lane's 31 checks. With what it checks of 793 and 794: 13 breakages, each caught.
+
+## 797. The page: the two values, the strip, and the lane
+
+- **The two values** are in the list where the keys' LAYOUT is chosen, and on the phone's SOUND page in a row over the keys. Each choice is a step of undo. Where there is no bend the row is greyed, its hint the Move's reason; the phone's row is not there for a kit or an audio track.
+- **The strip** (`web/js/main/22-bend.js`) stands in the keys' left column on ISO KEY and ISO CHROM, the notes one to the right. PIANO has none, and its row's hint says so. Dragged from where the finger lands, half its height is all the way. It shows the bend itself, whoever bends it.
+- **On the phone** the keys are always the scale's, so PAD BEND puts the strip there whatever the layout: seven keys a row, and the notes run on without a gap.
+- **Two fingers:** while the strip is there, each finger on it or on a key is a press of its own. A second finger was Cmd or a gesture, and one could not bend what the other held. Without the strip it still is.
+- **Never left hanging:** a list, another track, the keys shut, PAD BEND off or the window left let it go. On a linked Move the engine does it for a page that is gone (`bends_settle`, `plat/net/serve.c`).
+- **The lane BEND** is drawn with the clip's others, in semitones up to the range, and is in ADD A LANE. It is painted, cleared and taken away as they are.
+Test: `bend797` in the page's ordered run, 45 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700: 15 breakages, each caught. `make host-test`: a page that goes while it bends, which fails without `bends_settle`.
+By hand: both sizes by touch, two fingers too, and a page linked to a headless host.
+
+## 798. MIDI that is let in already is on as the page starts
+
+Where the browser says that this page may use MIDI (the Fever Dreamer app, or a browser that was asked before), the page uses it as it starts and says nothing. One that would ask first is not asked: MIDI is turned on in the menu there, as before.
+Test: `midiLet`, each answer a browser can give in a page of its own.
+
+## 799. The page on a phone held upright: parts that fold, maps, two keyboards
+
+The owner tried the page on an iPhone (21 December): in the timeline the tracks' names took most of the width, moving along needed a larger window with the devices small in it, the keys wanted more than one layout, and the parts wanted folding. Tried as a page of its own and approved on 22 December.
+- **Every part has a head, an arrow and its name;** a tap folds it, and what is left takes the room (`ui.fold`, kept with the page's layout): the clips and the mixer; the devices, the steps, the keys. A folded part's head shows a little of what is in it.
+- **The timeline:** the heads are 42 dots, a number and four letters, or whole by the arrow over them; the tools have a row of their own (LOOP, back to the arrangement, tall rows, SELECT, GRID, zoom); under them the whole song as a map, whose frame a finger drags; the chosen row's clip, M, S, arm and LANES in one strip at the foot. Two fingers pinch the time there too.
+- **The devices' map:** each device's own picture made small, of each patch of its dots the one colour that stands out most. A device is looked at as it is drawn; those out of sight are drawn once when the chain changes, and ask the engine for no pictures.
+- **The keys:** ISO or PIANO, IN KEY or CHROM. Three of the four are the track's own pad layout, the one the Move's pads have; a piano with only the scale's notes is the page's. As many fingers as are put down, each a press of its own, and one drawn along plays each key it comes to. PAD BEND and BEND RANGE stand over them, and the strip in place of ISO's left column (797); a finger on it bends what the others hold.
+- **The steps** go by the bar, two arrows in their head; two bars at once where there is room.
+- **Found on the way:** a track with more than 32 clips of the timeline's own showed session clips as empty or filled that were not (`1 << q.i` past 31 comes round again): now only the session's sixteen are looked at. In the try-out the track row's buttons still answered, unseen, between the timeline's tools.
+- It is one layout with the tracks as numbers only (791), which is the desk's and leaves a phone alone.
+Not there: on the smallest phones, in Safari with its bars, the keys have no room until the devices or the steps are folded. No browser and no step-lock tabs, as before.
+Test: `phone799`; `bend797` has the phone's strip. Looked at with touches at 393 by 700 and 375 by 553.
+
+## 800. A release is checked in six parts at once, and not twice
+
+The owner, 22 December: "Why does a release take so long on Github? initially it only took a few minutes." Betas 13 to 18 took one to two minutes and ran no checks; from beta 20 on `make check` came first (481), 20 to 31 minutes, one check after another on one machine, and all of it twice: by hand before the tag, and for the tag. In beta 27's run 1585 of 1689 seconds were the checks, most of that the engine compiled again for each.
+- **`scripts/checks.sh PARTS PART`** runs one part of `make check`. The list is the Makefile's own, shared out by about how long each takes, so a check added there is in a part from then on; if the parts do not add up to the list it stops. One that fails must pass twice running, as before (599), alone now and not with all the others.
+- **`.github/workflows/release.yml`**: six machines with a part each, at the same time as the build. Nothing is published before all six and the build are done.
+- **A tag asks first** whether a run of this same workflow on this same commit has passed. If so only the build is made and published: it is made anew, since it says which beta it is. If not, or if the asking fails, the checks are run.
+So: `gh workflow run release.yml --ref engine-rework` before the tag, as always, and the tag's own run is the build alone.
+Tried here: the parts of 1, 5, 6 and 28 have each of the 56 checks once; a check that always fails, and one that fails every other time, stop a part; one that failed once and then passed twice does not.
+
+## 801. BATTERY says whether the Move is charging (beta 29)
+
+713 left it out: the surface's report of its battery has other bits, and which means what was not known.
+- **What is known now**, from reports written down with what the battery did: 00 while it ran down (75, 74, 73 percent, a Move on its battery), 21 while it charged, 22 at 100 percent with the cable in. So bit 5 (20) is the cable, and bit 0 (01) with it
+  charging. 02, 06 and 10 have been seen without bit 5 and are not understood: then nothing is said of a cable, rather than something wrong. Bit 3 is the power button, as before.
+- **Before the first report** the host knows it from the line it already reads, where Move writes `isPsuConnected` and `chargingState` beside `batteryCharge` (`battery_noted`).
+- **On the screen**, between BATTERY and its number: a bolt while it charges, a plug while the cable is in and it does not. **In words**: `Battery: 97 percent, charging`, `Battery: 100 percent, plugged in`. With that row the chosen one, a cable that goes in or
+  out is said as it happens.
+- The host's log has the bits as they came, once a change (`power: bits 21, battery 96%, charging`), so that a cable put in and taken out settles the rest.
+Not checked on a Move: a cable put in and taken out while this runs.
+Test: `cable801`. The simulator's `power` takes `cable 0..2`, the host's word.
+
+## 802. The Move's arranger: nothing that changes the timeline covers it (beta 29)
+
+`docs/mockups/arranger-move-tools`, approved by the owner on 22 December 2026. Before: a card over the whole screen while a clip was moved, and a message over the whole screen for a copy, a cut or an undo, so what it did to the song was not to be seen.
+- **The strip.** In the arranger every message is one filled line over the clips (`arr_strip`, `arr_line`): what was done at the left, to which clip or where at the right. 1.5 s, or until the next one. Refusals and what a recording says as well. Full
+  screen still: TEMPO, ZOOM, a lane's values, the lists.
+- **The marks**, for the same time, on the screen and the pads: what came, came back or was copied blinks (white on the pads); what is gone stays in dots (grey); what only goes later or earlier slides there in 250 ms; a dashed line where bars went in or out.
+  What to blink is found by comparing the rows before and after (`arrm_was`, `arrm_diff`), the old ones shifted first after bars or a shifting paste. Nothing of it on the screen: the view slides to it.
+- **Undo** says what it took back and of what: `UNDO MOVE / SUB 1`, `UNDO CUT BARS / BAR 9`, spoken "Undo move, Sub 1". The engine keeps with each step which clip or place it was of (`u_note`, `u_was_on`, `u_was_at`).
+- **A clip in the hand** stays in the arranger's own view: filled where it would be, dots where it was, what it would cover covered, its place and row on top (BAR 35 / T2). The view follows it when it comes within two steps of the edge; let go, it stands; Back
+  gives both back. Its length, its start and the knobs of a chosen clip and of the loop show the same way. The cards AC_MOVE, AC_CLIP and their like are gone.
+- **A filled clip keeps its left side:** the kind's tab is cut out of it one dot in; from the very edge it looked half a bar late.
+- With all 256 clips held a frame took 139 us in the simulator, each held against every other nine times; now only the ones that can be covered are looked at: 43.
+Test: `arr802`, `arr802b`, `arrcost`; `arr622`, `arr623`, `arr662`, `arr670`, `arr670b` say the new words.
+
+## 803. Bars put in or cut out anywhere, on the Move (beta 29)
+
+- **A step held (300 ms) and the wheel:** right, 1 to 32 empty bars go in at that step's bar on every track, the returns and the master, lanes too; left, as many are cut out. The song is shown as it would be, on the screen, the pads and the steps (going in: grey
+  pads, white steps; going out: hatched, red). Done at let go; Back calls it off; back at 0 nothing is done. ADD BARS and CUT BARS in the song's list show the same lights over the loop.
+- **The engine:** `ARR_BARS` a 1 with b and d cuts from a place, which was refused until now. The loop goes along: what of it was cut is gone from it, all of it cut turns it off. The playhead after the cut comes earlier with what it stands on, one inside goes
+  to the cut.
+- **An item across the whole cut is one again, shorter,** if the cut is a whole number of rounds of its clip and nothing in the clip counts rounds: it sounds as its two pieces would. Else it is two, as before.
+- **Undo gives the loop and the playhead back** where bars or a shifting paste moved them, on the page too: the loop only if nobody set it since; the playhead, while the song runs, with what it plays, but not out of a loop. The Move's loop that is off, kept for
+  Loop's click, comes back too.
+- **From its review:** bars put in or cut where nothing follows are a step of undo like any other (without one, the undo after them took back something older). Sound being recorded onto the timeline ends, and is laid, when bars go in or out at the playhead or before
+  it, or it would have landed on what moved there. A list opened over a held step, or RENDER begun, calls the hold off.
+Test: `arr803`, `arr803b`, `arr803c`; `clip-test` (ARR_BARS cut at a place, and two thousand by chance), `clip-fuzz`.
+
+## 804. Paste and shift on the Move (beta 29)
+
+- **Copy held and a step's click:** what is copied is laid there on the tracks it came from, and everything from there on goes later by its length in whole bars (`ARR_GROUP` 6, as the page's, 733). Kept held, the song as it would be, and the wheel picks who goes
+  later: ALL TRACKS (left) or ITS TRACK (right). What was picked last is kept on the Move. Back calls it off. With something copied and Copy held the steps are lit, for that is where it goes.
+- Copy and an empty pad is the plain paste, as before. A clip copied in Session Mode goes in the same way, once through.
+Test: `arr804`.
+
+## 805. RENDER on the Move: the loop as sound on an audio track (beta 29)
+
+- **In the song's list,** after CUT BARS. The wheel picks the audio track, or NEW TRACK last where a track is empty; the clip to come stands in dots at the loop. A press starts: the loop plays once from its start, at once, and what is heard is recorded before the
+  master's level, mutes and solos and all, in one channel. On top BAR 3/8, the clip grows on its row, its pads red. Laid as the loop ends, named by its bars (BARS 17-24), one step of undo with the track if one was made for it.
+- **Back or Play calls it off,** and nothing is changed; every other control waits meanwhile. The song then stands where it stood, or runs on round the loop if it ran.
+- **The engine:** `AUDIO_REC` c -1, b 3, v 1 (2: onto a track made for it). It ends at the loop's end or is none: a stop, a moved playhead or a changed loop from a page lays nothing. What its own track has there is heard, and rendered. The metronome is not in it.
+  Refused with no loop, with one longer than four minutes, with no room for a clip every sixteen bars of it, and while Record is on. The tempo changed on a page ends it as well, and COUNT IN is not for it: it begins at once.
+- **A page meanwhile:** the track picked is looked at again until the press. Called off, the track made for it goes, unless something was changed since: then it stays, and that is what is said.
+- Out loud, once, unlike the page's, which renders silently: that takes a second copy of the engine, which the Move has no room for.
+Not checked on a Move: the memory for a long loop taken there while the song plays.
+Test: `arr805`, `arr805b`, `arr805c`, `arr805d`; `rec-test` (frame for frame what was heard, called off four ways, refused).
+
+## 806. MIDI effects made outside the engine (beta 29)
+
+Asked for by a tester who makes devices: a third kind, MIDI effects, from the devices folder, into the place before the instrument.
+- **The interface** (`core/device.h`): `FD_DEV_MIDI`, and at the very end of the description `mi`, two calls: `run`, once a stretch, is handed the messages that came and writes the ones that go on; `reset`. `FD_DEVICE_API` stays 1: `mi` is read only where the flag
+  is, so a library built before loads as it did, and a Fever Dream before this refuses the new kind by its flag. Up to 16 values, with all an effect's have: knobs, locks, macros, modulators, presets, words, the project file.
+- **What it is given** (`takes`): notes always; the bend, pressure, controllers and the clock if it asks. What it does not ask for goes past it. What is left past the last place is what the track hears, its instrument, its mappings and its meters; a recorded
+  bend is still the hand's. One bend and one pressure a track, as everywhere here: no MPE.
+- **Out as MIDI:** its notes as any; bend, pressure and controllers only where a device from outside put them out itself. A hand's bend with no such device still stays in. Stopped, switched off or taken out, the bend goes to rest and the pressure to 0 out there.
+- **In the engine** (`core/midifx.c`): a queue of 256 a place, 96 of it for anything but the ends of notes. Runs in `z_tick`, after the stretch's notes have begun and before its sound is made: no delay added. Its notes are its own, as an arp's are, 64 at most, and
+  the engine ends them when the track is hushed. `tag` carries clip and step, so that a step's locks on the instrument reach it through such a device; or that a hand played it; or that another track sent it, and then it goes no further, as without a device. Its state is by the device's id, from the pool: it moves with the device, and goes when the device does.
+- **The order of a stretch:** where such a device is in the song, the hand's bend is read before the MIDI effects run and what they left of it after them (`md_bend_run`, `md_bend_out`). With none the order is as it was, to the frame.
+- **From its review:** NOTE DELAY held a note's end back by TIME as it was at the end, not at the beginning, and could leave a note on. Two tracks that play each other with a device on each went round for ever: a note without a tag does not go to a track whose
+  devices would send it back, however many devices it passes (`AW_MADE`), and what CHORALROOT strikes again as another track's note ends is that track's (`z_off_far`). A flood of one pitch could push out another note's end. A bend's way back to rest that found the MIDI out's queue full is said again until it is out, on the channel it was bent on. Thirty-two devices got their memory one at a time.
+- **Baked after the MIDI effects,** a device runs on a state of its own, begun afresh: what it had learned as it played is as it was.
+- **In the page:** a WebAssembly module like the others, one call more (`fd_ext_midi`). The plain panel, in the MIDI effects' pink; in the browser's list, the + and by its name. Controllers other than 1 and 11 go from the page to the engine only where a track holds
+  such a device. A message goes to a MIDI port with as many bytes as its kind has: pressure with three was refused by the port.
+- **NOTE DELAY** (`devices/notedelay`) is the example: TIME, VELOCITY, BEND.
+- Known, and older than this: with no such device at all, two tracks that play each other can leave a note on, where one pitch is held on both and let go in the order it was pressed (TRANSPOSE on both).
+Limits: clock is told, never given back; kits and instruments from outside do not bend; a message has no place inside its 32 frames.
+Test: `make extmidi-test` (`tools/miditest.c`): refusals, delays, nothing left on after seven kinds of change, bend, pressure and controllers in and out, chains, tracks that play each other, moves, bake, a flood, TIME turned under held notes, a song with none of it, and four thousand blocks of a device that answers nonsense. `web/test.mjs` holds the
+page's engine to `tests/fixtures/notedelay.txt`, message for message and frame for frame as the native library.

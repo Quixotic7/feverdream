@@ -1,0 +1,46 @@
+# Whether the Move is plugged in, beside its battery (docs/M0-AUDIT.md 801). The numbers are the surface's own reports, as
+# they were seen: 00 while the battery ran down, 21 (33) while it charged, 22 (34) plugged in and full.
+speech 1
+cc 49 127
+step 2
+cc 49 0
+power was 97            # the host's word, before the surface's: 97%, charging
+power cable 2
+expect batt=97
+expect cable=2
+wait 300
+shot ca0-list
+cc 14 1
+said Battery: 97 percent, charging
+wait 300
+shot ca1-charging
+drewbig 97%
+power 34 100            # the surface: full, the cable still in. Said, since its row is the chosen one
+expect cable=1
+said Battery: 100 percent, plugged in
+wait 300
+shot ca2-plugged
+drewbig 100%
+power cable 2           # the host's word no longer counts
+expect cable=1
+power 0 99              # the cable out
+expect cable=0
+said Battery: 99 percent
+wait 300
+shot ca3-battery
+power 33 99             # in again
+expect cable=2
+said Battery: 99 percent, charging
+power 41 99             # the power button down while it charges, and up (29, 21): the cable is as it was
+expect cable=2
+expect cur=8
+power 33 99
+expect cable=2
+power 16 95             # 10, 02 and 06, seen and not understood: nothing is claimed of a cable
+expect cable=0
+power 6 95
+expect cable=0
+power 32 94             # the cable alone
+expect cable=1
+tap 51
+expect ov=0

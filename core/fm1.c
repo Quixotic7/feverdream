@@ -23,19 +23,44 @@
 #include "fm1_silk.h"
 #include "gfx.h"
 
+/* A gesture of the FM-1 whose command the engine refuses as REC_BUSY (a page's REC_CLIP recording into the clip) says that once and nothing
+ * of success, as the Move's own (465, 470): after it, the rest of the event's words are held back (c_fm1_ev, c_fm1_hush; docs/M0-AUDIT.md 477) */
+#define say(...) (c_fm1_hush() ? (void)0 : (say)(__VA_ARGS__))
+
 #define G 120                           /* the page's dots across and down */
 
 /* ------------------------------------------------------------------ the page's colours (web/js/main.js) */
 #define RGB(h) FM1_RGB(h)                /* with the FM-1's own contrast (fm1.h) */
 static const uint16_t INK = RGB(0xeae6d4), PAPER = RGB(0x0f1219), PANEL = RGB(0x1a1e2a), WELL = RGB(0x0b0d13),
                       OFF = RGB(0x2c3242), REC = RGB(0xef4b3f), GREY = RGB(0x3a4256), DIM = RGB(0x9aa1b5);
-static const uint32_t TRK_HEX[8] = {0xf07a28, 0xf2d22e, 0x4bd26b, 0x2cc6d2, 0x4c8df6, 0x9b7bff, 0xf25fa7, 0xa8d24b};
 #define ORANGE RGB(0xf07a28)
 #define YELLOW RGB(0xf2d22e)
 #define GREEN RGB(0x4bd26b)
 #define CYAN RGB(0x2cc6d2)
 
-static uint16_t trk_col(int t) { return RGB(TRK_HEX[t & 7]); }
+/* a track's colour: its own, as the Move's lights and the page have it (m_track_rgb, docs/M0-AUDIT.md 549) */
+static uint32_t trk_hex(int t)
+{
+    const uint8_t *c = m_track_rgb(t);
+    return (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2];
+}
+static uint16_t trk_col(int t) { return RGB(trk_hex(t)); }
+/* STEPS among the returns (BETA-18-REVIEW-3 U5, docs/M0-AUDIT.md 328): the steps shown and edited are the lane owner's (c_lo: the chosen
+ * track, or a return or the master wherever the Move shows its steps), its clip c_clip(), exactly as the Move's steps are; never P.t
+ * indexed with FD_NT + s. A return's step plays no note: its pitch and velocity are dark and refused in the Move's words */
+static const uint32_t SX_HEX[3] = {0x7aa5d8, 0xb29cf5, 0xeae6d4};     /* return A, return B, the master: the Move's own (core/leds.c SX_RGB) */
+static uint32_t lo_hex(int lo) { return lo >= FD_NT ? SX_HEX[(lo - FD_NT) % 3] : trk_hex(lo); }
+static int lo_kit(int lo) { return lo < FD_NT && P.t[lo].type == TY_KIT; }
+static float lo_meter(int lo) { return lo < FD_NT ? d_meter(lo) : lo >= FD_NT + 2 ? d_meter(FD_NT) : x_ret_meter(lo - FD_NT); }
+static const char *lo_name(int lo) { static const char *const N[3] = {"RETURN A", "RETURN B", "MASTER"}; return N[(lo - FD_NT) % 3]; }
+static const char *lo_say(int lo) { static const char *const N[3] = {"Return A", "Return B", "Master"}; return N[(lo - FD_NT) % 3]; }
+static int lo_dark(int l);                              /* (below: a lane a return's step has none of) */
+static void lo_no(int l);
+/* Whose this view is now (BETA-18-REVIEW-4 Y, docs/M0-AUDIT.md 340): the lane owner, as the Move's own controls take it (c_lo): the
+ * chosen track, or a return or the master among the returns or on its mixer page. A view's drawing and every press of it ask this
+ * one function, never C.trk alone; and no press leaves the returns before it acts (note_mode) */
+static int fm1_lo(void) { return c_lo(); }
+static int fm1_sx(void) { const int lo = fm1_lo(); return lo >= FD_NT ? (lo - FD_NT) % 3 : -1; }     /* a return's (0, 1) or the master's (2) view; -1: a track's */
 static uint16_t mix565(uint32_t a, uint32_t b, float f)   /* a toward b by f */
 {
     uint32_t r = (uint32_t)lroundf((float)((a >> 16) & 255) * (1 - f) + (float)((b >> 16) & 255) * f);
@@ -236,6 +261,7 @@ static struct {
     uint32_t shift_t, now;
     uint8_t btn[FM1_NB], key[27];
     int8_t key_pitch[27];
+    int8_t key_trk[27];                 /* the track a key's note began on: its release ends it there (Y4, 340) */
     int held_trk;                       /* a track key held: one more than the track; 0 none */
     /* round 2 (docs/mockups/fm1, the owner's answers of 13 December 2026) */
     int keys_on;                        /* B11 clicked: the white keys a keyboard in the scale, in every view */
@@ -247,6 +273,9 @@ static struct {
     uint32_t del_t;
     uint32_t tap_t[8];                  /* MIX: a track key's last tap (a second within 300 ms solos) */
     int dkey;                           /* a device's black key held: one more than its dv */
+    struct { int on, mode, spg, mixer, tset, sview, bank, from; } fxw;   /* (from: where the mixer was opened from, with it: 414) */       /* the Move as it was when FX was entered: put back on leaving it (F6, 375) */
+    uint16_t wstep;                     /* the white keys whose press went to the Move as a step's: their release goes there too, whatever is shown (F3, 372) */
+    int dkb;                            /* .. and which black key it is: its release clears what its press set, wherever key + SELECT moved the device (F2, 371) */
     int dagain, dused;                  /* .. it was the chosen one already (its next page, on the release); something done while held */
     int dlist;                          /* .. and a list opened from it: 1 what can replace it (ALGORITHM), 2 its presets (PRESETS) */
     int layout[FD_NT], lay_on[FD_NT];   /* each track's layout, and whether it is on */
@@ -259,6 +288,9 @@ static struct {
     int viewdv, viewtrk;                /* SCOPE / SPECTRUM: its VIEW page shown (one more than the device; 0 not) */
     int bus, fxhalf;                    /* FX: the bus shown (0 return A, 1 return B, 2 the master), its knobs 1-4 or 5-8 */
     int btab;                           /* BROWSE: its tab (c_fm1_browse) */
+    uint32_t kdead;                     /* keys let go by a view change while held: their release does nothing (the sixth review R5, 407) */
+    uint8_t crk;                        /* keys 0-6 whose press put a CHORALROOT type key down: their release lets it go in every view (411) */
+    int cr_trk;                         /* .. and the track they went down on: let go there, whatever track is chosen by then (411) */
 } F = {.view = FM1_V_TRACK, .oct = 3, .tab = 1, .cr_root = 60};
 
 static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -302,11 +334,78 @@ static void move_turn(int cc, int d)    /* a relative turn: 1..63 one way, 65..1
 }
 static void move_click(int cc) { move_cc(cc, 127), move_cc(cc, 0); }
 
+/* the Move on a tracks' mixer page: Session Mode, or Note Mode with the mixer up, on TRACK .. SEND B, a track shown. Only a key that needs
+ * steps or a device shown (a white key as a step, a black key as a device) leaves it; a knob or an encoder turn, or a view's button, never
+ * changes the Move's mode, page, bank or mixer (the fifth read F1, docs/M0-AUDIT.md 370) */
+static int tracks_mixer(void)
+{
+    return fm1_sx() < 0 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB;
+}
 static void note_mode(void)             /* the step keys are steps only in Note Mode: there, as a quick click on Note/Session puts it */
 {
-    if (C.mode != MODE_NOTE)
-        move_click(CC_MODE);
+    /* never when the click would change whose view it is (Y1, 340): on a return's mixer page, in Session Mode or from FX, its
+     * steps and knobs are already its own, and the Move stays where it is; Session Mode among the returns (their clips' columns)
+     * goes to Note Mode still among them; a track's page as before */
+    if (tracks_mixer())
+        c_fm1_note_mode(0);                              /* a tracks' mixer page: the click there flips the bank (and in Note Mode the mixer's
+                                                         * steps are S1, S2): the chosen track's Note Mode, with no click (Y6, 349) */
+    else if (C.mode != MODE_NOTE && fm1_lo() == (C.sview ? FD_NT + C.strk : C.trk) && (fm1_sx() < 0 || c_ssview()))
+        c_fm1_note_mode(1);                             /* (set, never a simulated click: with Shift held or latched that is Shift + Note, F8, 377) */
 }
+
+/* TRACK among the returns (Y2, docs/M0-AUDIT.md 341): the return's or the master's own chain, as a track's: its effects, then its
+ * modulators, as the black keys, ten at a time with the chosen among them; the box the Move marks (C.sxsel) the chosen one; its
+ * names, its pages and its words the return's, never the hidden track's */
+static int sx_keys(int s, int out[10])
+{
+    int all[FD_NINS + FD_NMOD], n = 0, at = 0, k = 0;
+    const int ne = m_sx_n(&P, s), nm = mm_mod_n(&P.sxm[s]);
+    for (int i = 0; i < ne; i++)
+        all[n++] = i + 1;
+    for (int i = 0; i < nm; i++)
+        all[n++] = SXB_MOD0 + i;
+    for (int i = 0; i < n; i++)
+        if (all[i] == C.sxsel[s])
+            at = i;
+    for (int i = at - 9 < 0 ? 0 : at - 9; i < n && k < 10; i++)
+        out[k++] = all[i];
+    return k;
+}
+static const fd_dev *sx_box_dev(int s, int box)       /* its device: an effect's, a modulator's, its SEQ's, its MACROS', its MIX's; none for a + */
+{
+    return box == 0 ? dev_of(C.trk, DV_SMIX0 + s) : sxb_ok(s, box) ? sxb_dev(s, box) : 0;
+}
+static int sx_box_off(int s, int box)
+{
+    const int ms = sxb_mod(s, box);
+    return ms >= 0 ? P.sxm[s].modoff >> ms & 1 : box >= 1 && box <= m_sx_n(&P, s) ? m_sx_off(&P, s, box - 1) : 0;
+}
+static int sx_pg_at(int s)                              /* the chosen box's page shown; -1: it has none */
+{
+    const int box = C.sxsel[s];
+    const fd_dev *d = sx_box_dev(s, box);
+    if (!d || !d->npage || !sxb_ok(s, box))
+        return -1;
+    return *sxb_pg(s, box) < d->npage ? *sxb_pg(s, box) : 0;
+}
+static const fd_page *sx_page(int s) { const int p = sx_pg_at(s); return p < 0 ? 0 : &sx_box_dev(s, C.sxsel[s])->page[p]; }
+static int sx_halves(void) { fd_target g; return c_target(4, &g) ? 2 : 1; }   /* the knobs the Move gives it now: 1-4, and 5-8 where it has them */
+static int sx_pages(int s, int *at)                     /* the FM-1's pages of four of the chosen box, and which is shown */
+{
+    const int cur = sx_pg_at(s);
+    const fd_dev *d = sx_box_dev(s, C.sxsel[s]);
+    int n = 0;
+    *at = F.half;
+    if (cur < 0)
+        return sx_halves();
+    for (int p = 0; p < d->npage; p++) {
+        if (p == cur)
+            *at = n + F.half;
+        n += d->page[p].n > 4 ? 2 : 1;
+    }
+    return n;
+}
+static const fd_page *view_page(void) { int n = 0; return fm1_sx() >= 0 ? sx_page(fm1_sx()) : c_page(&n); }     /* the page the knobs are on: the view's */
 
 /* ------------------------------------------------------------------ the views' words */
 static void fm1_say_view(void)
@@ -314,15 +413,26 @@ static void fm1_say_view(void)
     const int t = C.trk;
     switch (F.view) {
     case FM1_V_TRACK: {
-        const fd_dev *d = c_dev(t);
-        int n = 0;
-        const fd_page *pg = c_page(&n);
-        say("FM-1, track %d, %s%s%s, knobs %d to %d", t + 1, d ? d->say : "", pg ? ", " : "", pg ? pg->name : "",
-            F.half * 4 + 1, F.half * 4 + 4);
+        const int sx = fm1_sx();                        /* (among the returns: the return's, its chosen box, Y2) */
+        const fd_dev *d = sx >= 0 ? sx_box_dev(sx, C.sxsel[sx]) : c_dev(t);
+        const fd_page *pg = view_page();
+        if (sx >= 0)
+            say("FM-1, %s, %s%s%s, knobs %d to %d", lo_say(fm1_lo()), d ? d->say : "", pg ? ", " : "", pg ? pg->name : "",
+                F.half * 4 + 1, F.half * 4 + 4);
+        else
+            say("FM-1, track %d, %s%s%s, knobs %d to %d", t + 1, d ? d->say : "", pg ? ", " : "", pg ? pg->name : "",
+                F.half * 4 + 1, F.half * 4 + 4);
         break;
     }
     case FM1_V_KEYS: say("FM-1, keys, track %d, octave %d", t + 1, F.oct); break;
-    case FM1_V_STEPS: say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16); break;
+    case FM1_V_STEPS: {
+        const int lo = fm1_lo();                          /* (the lane owner's: a return's or the master's among the returns, U5, 328) */
+        if (lo >= FD_NT)
+            say("FM-1, steps, %s, clip %d, steps %d to %d", lo_say(lo), c_lo_sel(lo) + 1, C.spage[lo] * 16 + 1, C.spage[lo] * 16 + 16);
+        else
+            say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16);
+        break;
+    }
     case FM1_V_SESSION: say("FM-1, session, scenes %d to %d", F.scene_top + 1, F.scene_top + 4); break;
     case FM1_V_MIX: say("FM-1, mix, track %d", t + 1); break;
     case FM1_V_FX: say("FM-1, FX, %s", F.bus == 2 ? "master" : F.bus ? "return B" : "return A"); break;
@@ -334,21 +444,60 @@ static void bus_show(void)              /* FX: the Move's mixer, on the bus show
 {
     C.mixer = 1, C.tset = 0, C.spg = SP_RA + F.bus;
 }
-static void go(int v)
+static void steps_let_go(void)          /* every step a white key pressed on the Move, let go there (F3, 372) */
+{
+    for (int w = 0; w < 16; w++)
+        if (F.wstep >> w & 1)
+            move_note(N_STEP0 + w, 0);
+    F.wstep = 0;
+}
+/* a view change lets go of what the FM-1 holds (the sixth review R5, docs/M0-AUDIT.md 407): a device's key (what K4, ALGORITHM, PRESETS
+ * and SELECT do while it is held, and what its release would do), a track key held in SESSION, any key held whose press played no note and
+ * pressed no Move step; each one's later release does nothing. A note (Y4, 340) and a Move step (F3, 372) end at their own release, as before */
+static void held_let_go(void)
+{
+    for (int k = 0; k < 27; k++) {
+        const int w = white_of(k);
+        if (F.key[k] && F.key_pitch[k] < 0 && !(w >= 0 && (F.wstep >> w & 1)) && !(k < 7 && (F.crk >> k & 1)))     /* (a chord type key: its own
+                                                         * release lets it go, 411) */
+            F.kdead |= 1u << k;
+    }
+    F.dkey = 0, F.dlist = 0, F.dagain = 0, F.dused = 0, F.held_trk = 0;
+}
+static void fx_leave(void)               /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375); the snapshot forgotten */
+{
+    if (F.fxw.on)
+        C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank,
+        C.mix_from = F.fxw.from, F.fxw.on = 0;
+    else                                                /* (not reached: FX is entered only by go(), which takes the snapshot; kept as a guard, and the
+                                                         * mixer shut here forgets where it was opened from, as 381's rule: 405) */
+        C.mixer = 0, C.spg = SP_LEVEL, C.mix_from = 0;
+}
+static void go_to(int v, int speak)    /* speak 0: the view not said here, a caller says it once when it has chosen what it shows (414) */
 {
     if (v != F.view) {
-        if (F.view == FM1_V_FX)                         /* out of FX: the Move's mixer closed again */
-            C.mixer = 0, C.spg = SP_LEVEL;
+        held_let_go();
+        if (F.view == FM1_V_FX)
+            fx_leave();
+        if (v == FM1_V_FX)
+            F.fxw.on = 1, F.fxw.mode = C.mode, F.fxw.spg = C.spg, F.fxw.mixer = C.mixer, F.fxw.tset = C.tset, F.fxw.sview = C.sview, F.fxw.bank = C.mixbank,
+            F.fxw.from = C.mix_from;
         F.view = v;
         if (v == FM1_V_FX)
             bus_show(), F.fxhalf = 0;
-        if (v == FM1_V_BROWSE && !C.ov)                 /* BROWSE: its tab's list */
-            c_fm1_browse(F.btab);
-        if (v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS)
-            note_mode();
+        if (v == FM1_V_BROWSE && !C.ov) {               /* BROWSE: its tab's list. A step a white key holds is let go once the list is open (the Move marks it
+                                                         * let go with no click: F3, 372; 412); a tab refused opens none and lets none go */
+            c_fm1_browse(F.btab, fm1_sx());
+            if (C.ov)
+                steps_let_go();
+        }
+        if ((v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS) && !tracks_mixer())
+            note_mode();                                /* (a view's button never leaves a tracks' mixer page: F1, 370) */
     }
-    fm1_say_view();
+    if (speak)
+        fm1_say_view();
 }
+static void go(int v) { go_to(v, 1); }
 
 /* ------------------------------------------------------------------ what the FM-1's knobs are */
 static int track_knob(int k, fd_target *g) { return c_target(F.half * 4 + k, g); }
@@ -362,6 +511,8 @@ static int clicks(const fd_param *p, int d)    /* the Move's clicks for one FM-1
 }
 static int half_count(void)             /* the FM-1's pages of four in the Move's page shown: its knobs 1-4, and 5-8 where it has them */
 {
+    if (fm1_sx() >= 0)
+        return sx_halves();
     int n = 0;
     const fd_page *pg = c_page(&n);
     return pg && pg->n > 4 ? 2 : 1;
@@ -372,7 +523,7 @@ static int has_view(int t, int dv)       /* SCOPE and SPECTRUM: a page of their 
     const int sl = DV_INS_SLOT(dv);
     return sl >= 0 && (P.t[t].ins[sl] == IN_SCOPE || P.t[t].ins[sl] == IN_SPECTRUM);
 }
-static int on_view(void) { return F.viewdv && F.viewdv == C.dev[C.trk] + 1 && F.viewtrk == C.trk && has_view(C.trk, C.dev[C.trk]); }
+static int on_view(void) { return fm1_sx() < 0 && F.viewdv && F.viewdv == C.dev[C.trk] + 1 && F.viewtrk == C.trk && has_view(C.trk, C.dev[C.trk]); }
 static void view_set(int on)
 {
     const int t = C.trk, dv = C.dev[t];
@@ -382,6 +533,8 @@ static void view_set(int on)
 }
 static int fm1_pages(int *at)
 {
+    if (fm1_sx() >= 0)                                  /* (among the returns: the chosen box's, Y2) */
+        return sx_pages(fm1_sx(), at);
     const int t = C.trk, dv = C.dev[t];
     const fd_dev *dev = c_dev(t);
     const int view = has_view(t, dv);
@@ -402,9 +555,9 @@ static int fm1_pages(int *at)
 }
 static void page_banner(void)           /* a page turned: said big in the well for a second, and aloud */
 {
-    int at, n = 0;
+    int at;
     const int np = fm1_pages(&at);
-    const fd_page *pg = c_page(&n);
+    const fd_page *pg = view_page();
     const char *nm = on_view() ? "VIEW" : pg ? pg->name : "";
     snprintf(F.banner, sizeof F.banner, "PAGE %d  %s", at + 1, nm);
     F.banner_t = F.now + 1500;
@@ -449,8 +602,13 @@ static void algo_turn(int d)            /* ALGORITHM: the FM-1's pages of four (
     if (after != before)
         page_banner();
 }
+static void sx_page_next(int s);
 static void page_next(void)             /* the chosen device's black key again: its next page, round to the first (Fizz's group keys) */
 {
+    if (fm1_sx() >= 0) {
+        sx_page_next(fm1_sx());
+        return;
+    }
     const int t = C.trk, dv = C.dev[t];
     int at;
     const int n = fm1_pages(&at);
@@ -467,8 +625,82 @@ static void page_next(void)             /* the chosen device's black key again: 
     }
 }
 
+/* SELECT among the returns (Y2, 341): the chosen box's pages, then on into the box before or after, as a track's; the Move's own marks
+ * (C.sxsel, C.sxin 2: in its pages, C.sxpg), so its screen and its knobs follow */
+static void sx_walk(int s, int d)
+{
+    int before, after;
+    const int box0 = C.sxsel[s];
+    sx_pages(s, &before);                               /* (an encoder's turn: the Move's mode left as it is, F1, 370) */
+    while (d) {
+        const int step = d > 0 ? 1 : -1, box = C.sxsel[s], h = F.half + step, cur = sx_pg_at(s);
+        const fd_dev *dv = sx_box_dev(s, box);
+        if (h >= 0 && h < sx_halves())
+            F.half = h;
+        else if (cur >= 0 && cur + step >= 0 && cur + step < dv->npage) {
+            *sxb_pg(s, box) = (uint8_t)(cur + step), C.sxin[s] = 2;
+            F.half = step > 0 ? 0 : sx_halves() - 1;
+        } else {
+            int dk[10], i;
+            const int n = sx_keys(s, dk);
+            for (i = 0; i < n && dk[i] != box; i++)
+                ;
+            const int to = i + step;
+            if (i >= n || to < 0 || to >= n)
+                break;
+            const fd_dev *nd = sx_box_dev(s, dk[to]);
+            C.sxsel[s] = (uint8_t)dk[to], C.sxin[s] = 2;
+            if (nd && nd->npage)
+                *sxb_pg(s, dk[to]) = (uint8_t)(step > 0 ? 0 : nd->npage - 1);
+            F.half = step > 0 ? 0 : sx_halves() - 1;
+        }
+        d -= step;
+    }
+    F.last_knob = 0;
+    sx_pages(s, &after);
+    if (after != before || C.sxsel[s] != box0)
+        page_banner();
+}
+static void sx_page_next(int s)         /* the chosen box's key again: its next page, round to the first */
+{
+    int at;
+    const int n = sx_pages(s, &at);
+    if (n < 2)
+        return;
+    if (at + 1 < n)
+        sx_walk(s, 1);
+    else {
+        if (sx_pg_at(s) >= 0)
+            *sxb_pg(s, C.sxsel[s]) = 0;
+        C.sxin[s] = 2, F.half = 0;
+        page_banner();
+    }
+}
+
 static void page_walk(int d)            /* SELECT: the pages of the chosen device; past its first or last, the device before or after */
 {
+    if (fm1_sx() >= 0) {                                /* (among the returns: the return's chain, Y2) */
+        sx_walk(fm1_sx(), d);
+        return;
+    }
+    if (tracks_mixer()) {                               /* a tracks' mixer page: its two halves, then on into the next mixer page by the Move's wheel, as it walks
+                                                         * on into the next device elsewhere; never the mixer shut, the mode or the bank (the design session, F1, 370) */
+        while (d) {
+            const int step = d > 0 ? 1 : -1, h = F.half + step;
+            if (h >= 0 && h < half_count())
+                algo_turn(step);
+            else if ((step < 0 && C.spg <= SP_TRACK) || (step > 0 && C.spg >= SP_SB))
+                break;                                  /* (the first half of the first tracks' mixer page, or the last half of the last: no further,
+                                                         * never the clips' page or RETURN A's, from which SELECT is not the mixer's to walk back:
+                                                         * the sixth review R9, docs/M0-AUDIT.md 404; its other end, 414) */
+            else {
+                move_turn(CC_JOG, step);
+                F.half = step > 0 ? 0 : half_count() - 1;
+            }
+            d -= step;
+        }
+        return;
+    }
     const int t = C.trk;
     while (d) {
         const int step = d > 0 ? 1 : -1;
@@ -481,7 +713,7 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
             int ch[NCHAIN], all[NCHAIN], na = 0, i;
             const int nc = c_chain(t, ch);
             for (i = 0; i < nc; i++)
-                if (ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
+                if (ch[i] != DV_MACS && ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
                     all[na++] = ch[i];
             for (i = 0; i < na && all[i] != C.dev[t]; i++)
                 ;
@@ -509,7 +741,7 @@ static int dev_keys(int t, int out[10], int *first_out)
     const int nc = c_chain(t, ch);
     for (int i = 0; i < nc; i++) {
         const int dv = ch[i];
-        if (dv == DV_SEQ || dv == DV_MIX || dv == DV_ADD || dv == DV_MADD || dv == DV_MODADD)
+        if (dv == DV_MACS || dv == DV_SEQ || dv == DV_MIX || dv == DV_ADD || dv == DV_MADD || dv == DV_MODADD)
             continue;
         if (dv == C.dev[t])
             at = n;
@@ -584,7 +816,7 @@ static const int8_t BANK_ALL[NBANK_ALL][4] = {{SL_NOTE, SL_C2, SL_C3, SL_C4}, {S
 static int bank_id(int i)                               /* the i-th bank this track shows */
 {
     static const int8_t MEL[4] = {BK_NOTES, BK_STEP, BK_TRIG, BK_FUNC}, KIT[4] = {BK_STEP, BK_TRIG, BK_FUNC, BK_LANE};
-    return (P.t[C.trk].type == TY_KIT ? KIT : MEL)[i & 3];
+    return (lo_kit(fm1_lo()) ? KIT : MEL)[i & 3];          /* (a return's: as a synth's, 328) */
 }
 #define NBANK 4
 #define BANK_NAME_OF(i) BANK_ALL_NAME[bank_id(i)]
@@ -594,7 +826,7 @@ static const char *const SL_LANE_SAY[4] = {"Lane length", "Lane rate", "Lane dir
 static int nbank(void) { return NBANK; }
 static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane: its value, or the clip's ("CLIP") */
 {
-    const int t = C.trk, pad = P.t[t].pad_sel & (FD_NLANE - 1);
+    const int t = fm1_lo(), pad = t < FD_NT ? P.t[t].pad_sel & (FD_NLANE - 1) : 0;
     const fd_lane *q = &c_clip()->lane[pad];
     if (l == SL_LLEN)
         q->len ? snprintf(out, (size_t)cap, "%d", q->len) : snprintf(out, (size_t)cap, "CLIP");
@@ -603,11 +835,14 @@ static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane:
     else if (l == SL_LDIR)
         snprintf(out, (size_t)cap, "%s", q->dir ? FD_DIR_NAME[(q->dir - 1) % DIR_N] : "CLIP");
     else
-        snprintf(out, (size_t)cap, "%s", P.t[t].seq == SQ_LANES ? "LANES" : "STEP");
+        snprintf(out, (size_t)cap, "%s", t < FD_NT && P.t[t].seq == SQ_LANES ? "LANES" : "STEP");
 }
 static void lane_turn(int l, int d)
 {
-    const int t = C.trk, cl = P.t[t].clip_sel, pad = P.t[t].pad_sel & (FD_NLANE - 1);
+    const int t = fm1_lo(), cl = c_lo_sel(t);
+    if (t >= FD_NT)                                     /* (a kit's lanes: no bank of a return's, 328) */
+        return;
+    const int pad = P.t[t].pad_sel & (FD_NLANE - 1);
     const fd_lane *q = &c_clip()->lane[pad];
     const int dd = d > 0 ? 1 : -1;
     char b[16];
@@ -655,15 +890,19 @@ static int held_step(int *s)
 }
 static void step_fill(int s)            /* a step held with no note: one put on it first (the owner: a knob turned on an empty step adds it) */
 {
-    const int t = C.trk;
+    const int t = fm1_lo();
     const fd_clip *c = c_clip();
     int idx[FD_CHORD];
-    if (m_step_notes(c, s, idx) && (P.t[t].type != TY_KIT || c_step_on(t, c, s)))
+    if (m_step_notes(c, s, idx) && (!lo_kit(t) || c_step_on(t, c, s)))
         return;
+    if (t >= FD_NT) {                                   /* a return's step: on, at the one pitch its clip keeps, as the Move's step press puts it (256) */
+        c_fm1_cmd(FC_NOTE_PUT, t, c_lo_sel(t), s, 60, 100, 0);
+        return;
+    }
     const fd_trig *g = &c->t[s];
     const int pitch = P.t[t].type == TY_KIT ? 36 + (P.t[t].pad_sel & (FD_NPAD - 1)) : 12 * (F.oct + 2) + m_t_root(&P.t[t]);
     const int vel = g->gvel ? g->gvel : 100, len = g->glen ? g->glen : P.t[t].deflen ? P.t[t].deflen : FD_SUB;
-    c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, s, pitch, vel, (float)len);
+    c_fm1_cmd(FC_NOTE_PUT, t, c_lo_sel(t), s, pitch, vel, (float)len);
 }
 static int chord_of(const fd_clip *c, int s, int p[FD_CHORD], int *vel, int *len)
 {
@@ -693,8 +932,12 @@ static void chord_text(int j, const fd_clip *c, int s, char *out, int cap)     /
 }
 static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest, the chord moving with it; 1..3 a note over it */
 {
-    const int t = C.trk, cl = P.t[t].clip_sel;
+    const int t = fm1_lo(), cl = c_lo_sel(t);
     int s, p[FD_CHORD], vel = 100, len = FD_SUB;
+    if (t >= FD_NT) {                                   /* (a return's step has no notes to move: 328) */
+        lo_no(SL_NOTE);
+        return;
+    }
     static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     if (!held_step(&s)) {
         say(j ? "Note %d: hold a step" : "Lowest note: hold a step", j + 1);
@@ -707,7 +950,7 @@ static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest
     if (j == 0) {                                       /* the whole chord up or down */
         if (p[0] + d < 0 || p[n - 1] + d > 127)
             return;
-        for (int i = d > 0 ? n - 1 : 0; d > 0 ? i >= 0 : i < n; i += d > 0 ? -1 : 1)
+        for (int i = d > 0 ? n - 1 : 0; (d > 0 ? i >= 0 : i < n) && !c_fm1_hush(); i += d > 0 ? -1 : 1)     /* (stopped at a REC_BUSY refusal: 477) */
             c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, p[i], 2, (float)(p[i] + d));
         say("Lowest note: %s%d", NN[(p[0] + d) % 12], (p[0] + d) / 12 - 2);
         return;
@@ -736,8 +979,11 @@ static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest
 /* a lane's value on step s (s < 0: the track's own for new steps). 0: none there */
 static int ln_raw(int l, const fd_clip *c, int s, float *v)
 {
-    const int t = C.trk;
-    const fd_track *tk = &P.t[t];
+    const int t = fm1_lo();
+    static const fd_trig none;                          /* (a return has no values of its own for new steps: the Move's "Hold a step", 328) */
+    const fd_track *tk = t < FD_NT ? &P.t[t] : 0;
+    if (s < 0 && !tk)
+        return 0;
     if (l <= SL_MICRO) {
         if (s < 0) {
             if (l != SL_LEN)
@@ -762,7 +1008,7 @@ static int ln_raw(int l, const fd_clip *c, int s, float *v)
         *v = l == SL_VEL ? n->vel : l == SL_LEN ? n->len : n->micro;
         return 1;
     }
-    const fd_trig *g = s < 0 ? &tk->deftrig : &c->t[s], *d = &tk->deftrig;
+    const fd_trig *g = s < 0 ? &tk->deftrig : &c->t[s], *d = tk ? &tk->deftrig : &none;
     switch (l) {
     case SL_CHANCE: *v = g->chance ? g->chance : d->chance ? d->chance : 100; break;
     case SL_COND: *v = g->cond; break;
@@ -812,8 +1058,9 @@ static void step_turn(int k, int d)
     const int l = BANK_OF(s_bank)[k];
     if (l < 0)
         return;
-    if (bank_id(s_bank) == BK_NOTES) {                  /* the chord: the bars show its lowest notes */
-        s_lane = SL_NOTE;
+    if (bank_id(s_bank) == BK_NOTES) {                  /* the chord: the bars show its lowest notes (a refused one leaves the picture as it was: Y5, 342) */
+        if (!lo_dark(SL_NOTE))
+            s_lane = SL_NOTE;
         chord_turn(k, d);
         return;
     }
@@ -821,11 +1068,19 @@ static void step_turn(int k, int d)
         lane_turn(l, d);
         return;
     }
+    const int t = fm1_lo(), cl = c_lo_sel(t);
+    if (lo_dark(l)) {                                   /* a return's step: no pitch, no velocity (328) */
+        lo_no(l);
+        return;
+    }
     s_lane = l;
-    const int t = C.trk, cl = P.t[t].clip_sel;
     int s = -1;
     if (held_step(&s))
         step_fill(s);
+    if (s < 0 && t >= FD_NT) {                          /* none held on a return: its steps' values want a step, as the Move's knob says (257) */
+        say("Hold a step to set its %s", SL_SAY[l]);
+        return;
+    }
     const fd_clip *c = c_clip();
     float v;
     if (!ln_raw(l, c, s, &v)) {                         /* no note here (or no value of the track's own): the lane shown, named */
@@ -852,6 +1107,15 @@ static void step_turn(int k, int d)
     ln_say(l, v, 1);
 }
 
+static int lo_dark(int l) { return fm1_lo() >= FD_NT && (l == SL_NOTE || l == SL_VEL || l >= SL_C2); }
+static void lo_no(int l)                                /* the Move's own refusal (edit_steps, ctl.c) */
+{
+    if (l == SL_VEL)
+        c_lo_refuse("NO VELOCITY", "Its steps play no notes to strike");
+    else
+        c_lo_refuse("NO NOTE", "Its steps play no notes to move");
+}
+
 /* ------------------------------------------------------------------ the events */
 static void release_all(void)
 {
@@ -859,11 +1123,12 @@ static void release_all(void)
         if (F.key[k]) {
             const int w = white_of(k);
             if (F.key_pitch[k] >= 0)
-                c_fm1_cmd(FC_PAD, C.trk, -1, F.key_pitch[k], 0, 0, 0);
+                c_fm1_cmd(FC_PAD, F.key_trk[k], -1, F.key_pitch[k], 0, 0, 0);
             else if (w >= 0)
                 move_note(N_STEP0 + w, 0);
             F.key[k] = 0, F.key_pitch[k] = -1;
         }
+    F.wstep = 0, F.kdead = 0;                           /* (each let go above: F3, 372) */
     static const int MOD_CC[FM1_NB] = {[FM1_B_GLO] = CC_SHIFT, [FM1_B_PLAY] = CC_PLAY, [FM1_B_REC] = CC_REC};
     for (int b = 0; b < FM1_NB; b++)
         if (F.btn[b] && MOD_CC[b])
@@ -872,13 +1137,13 @@ static void release_all(void)
         move_cc(CC_COPY, 0);
     if (C.del.down)
         move_cc(CC_DELETE, 0);
-    const int sl = croot_slot(C.trk);                   /* CHORALROOT's type keys let go */
+    const int sl = croot_slot(F.cr_trk);                /* CHORALROOT's type keys let go, on the track they went down on (411) */
     for (int i = 0; i < 8; i++)
         if (sl >= 0 && F.cr_sent >> i & 1)
-            c_fm1_cr_key(C.trk, sl, i, 0);
+            c_fm1_cr_key(F.cr_trk, sl, i, 0);
     memset(F.btn, 0, sizeof F.btn);
     F.shift_down = F.shift_map = 0, F.held_trk = 0;
-    F.copy_sent = F.del_sent = 0, F.dkey = 0, F.dlist = 0, F.cr_phys = F.cr_sent = 0, F.del_dv = 0;
+    F.copy_sent = F.del_sent = 0, F.dkey = 0, F.dlist = 0, F.cr_phys = F.cr_sent = 0, F.crk = 0, F.del_dv = 0;
 }
 
 void fm1_linked(int on)
@@ -888,8 +1153,10 @@ void fm1_linked(int on)
         return;
     if (!on) {
         release_all();
-        if (F.view == FM1_V_FX)                         /* (the Move's mixer, opened for FX, closed with it) */
-            C.mixer = 0, C.spg = SP_LEVEL;
+        if (F.view == FM1_V_FX)                         /* the link dropped in FX leaves it as its button would, the snapshot forgotten, and the FM-1
+                                                         * back on TRACK with no press of its own (no note_mode): FX's drawing would put its bus back
+                                                         * on the Move (the sixth review R4, docs/M0-AUDIT.md 403) */
+            fx_leave(), F.view = FM1_V_TRACK;
     }
     F.linked = on;
     memset(F.key_pitch, -1, sizeof F.key_pitch);
@@ -904,13 +1171,13 @@ static void pad_on(int k, int p, int vel)               /* a key that plays: the
 {
     if (p < 0 || p > 127)
         return;
-    F.key_pitch[k] = (int8_t)p;
+    F.key_pitch[k] = (int8_t)p, F.key_trk[k] = (int8_t)C.trk;
     c_fm1_cmd(FC_PAD, C.trk, -1, p, F.vel_fixed ? 100 : vel ? vel : 100, 0, 0);
 }
 static void pad_off(int k)
 {
     if (F.key_pitch[k] >= 0)
-        c_fm1_cmd(FC_PAD, C.trk, -1, F.key_pitch[k], 0, 0, 0);
+        c_fm1_cmd(FC_PAD, F.key_trk[k], -1, F.key_pitch[k], 0, 0, 0);     /* (on the track it began on, Y4) */
     F.key_pitch[k] = -1;
 }
 static const uint8_t BLACK_K[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
@@ -924,9 +1191,11 @@ static int key_pitch_scale(int w)                        /* the in-scale keyboar
  * F3 G3 A3 B3 the extensions 6, m7, M7, 9; C4 up the roots */
 static void cr_sync(void)
 {
-    const int t = C.trk, sl = croot_slot(t);
-    if (sl < 0)
+    const int t = F.cr_trk, sl = croot_slot(t);         /* (the track the type keys went down on, 411) */
+    if (sl < 0) {                                       /* the device gone: nothing is down in it (the second reader of 411, 442) */
+        F.cr_sent = 0;
         return;
+    }
     uint8_t want = F.cr_phys & 0xF0;
     const uint8_t ty = F.cr_phys & 7;
     want |= (ty & 6) == 6 ? 8 : ty;                     /* MIN and MAJ together: SUS */
@@ -937,14 +1206,19 @@ static void cr_sync(void)
     }
     F.cr_sent = want;
 }
+static const int8_t CR_BIT[7] = {4, 0, 5, 1, 6, 2, 7};    /* F3 F#3 G3 G#3 A3 A#3 B3: CHORALROOT's type and extension keys */
+static void cr_type_up(int k)                           /* a type key let go: whatever is shown, by its own release (411) */
+{
+    F.crk &= (uint8_t)~(1u << k);
+    F.cr_phys &= (uint8_t)~(1u << CR_BIT[k]);
+    cr_sync();
+}
 static void layout_key(int l, int k, int down, int vel)
 {
     const int w = white_of(k), b = black_of(k);
     if (!down) {
         if (l == LAY_CROOT && k < 7) {
-            static const int8_t BIT[7] = {4, 0, 5, 1, 6, 2, 7};    /* F3 F#3 G3 G#3 A3 A#3 B3 */
-            F.cr_phys &= (uint8_t)~(1u << BIT[k]);
-            cr_sync();
+            cr_type_up(k);
             return;
         }
         pad_off(k);
@@ -958,8 +1232,13 @@ static void layout_key(int l, int k, int down, int vel)
         break;
     default:                                            /* LAY_CROOT */
         if (k < 7) {
-            static const int8_t BIT[7] = {4, 0, 5, 1, 6, 2, 7};
-            F.cr_phys |= (uint8_t)(1u << BIT[k]);
+            if (F.cr_trk != C.trk && (F.crk || F.cr_sent)) {    /* keys still down from another track: let go there first, then this track's
+                                                         * (a type key goes to the track chosen at its press: 442) */
+                F.cr_phys = 0, F.crk = 0;
+                cr_sync();
+            }
+            F.cr_trk = C.trk;
+            F.cr_phys |= (uint8_t)(1u << CR_BIT[k]), F.crk |= (uint8_t)(1u << k);
             cr_sync();
         } else {
             F.cr_root = key_pitch_chrom(k);
@@ -972,23 +1251,97 @@ static void layout_key(int l, int k, int down, int vel)
 
 static void steps_key(int w, int down, int vel)          /* a white key as the Move's step button; F1 held: Copy, F2: Delete */
 {
+    if (!down)                                          /* a step's own release went to the Move before this (F.wstep, F3, 372): a release here is of a press
+                                                         * that pressed no step (a pad picked with B11, a list's wait), so it does nothing; a release never
+                                                         * calls note_mode() (the sixth review R10, docs/M0-AUDIT.md 408) */
+        return;
     if (down && F.btn[FM1_B_OCTDN] && !F.copy_sent)
         move_cc(CC_COPY, 127), F.copy_sent = 1;
     if (down && F.btn[FM1_B_OCTUP] && !F.del_sent)
         move_cc(CC_DELETE, 127), F.del_sent = 1;
     if (down && (F.btn[FM1_B_OCTDN] || F.btn[FM1_B_OCTUP]))
         F.bused[F.btn[FM1_B_OCTDN] ? FM1_B_OCTDN : FM1_B_OCTUP] = 1;
-    note_mode();
+    if (!c_shift())                                     /* the Move's Shift on, held by GLO or latched: the white key is the Move's Shift + that step in the
+                                                         * Move's state as it is, no Note Mode put before it (the sixth review R6, docs/M0-AUDIT.md 405;
+                                                         * latched, 413); without it, Note Mode first (350) */
+        note_mode();
     move_note(N_STEP0 + w, down ? (vel ? vel : 100) : 0);
+    F.wstep = (uint16_t)(down ? F.wstep | 1u << w : F.wstep & ~(1u << w));
 }
 
+static void sx_device_key(int s, int b, int down)      /* among the returns (Y2, 341): a black key is the return's effect or modulator, as a track's device */
+{
+    int dk[10];
+    const int n = sx_keys(s, dk);
+    if (!down) {
+        if (F.dkey && b == F.dkb) {                     /* (the key that set it, not the box it names now: F2, 371) */
+            if (F.dlist && C.ov)
+                move_click(CC_JOG_CLICK);
+            else if (F.dagain && !F.dused)
+                sx_page_next(s);
+            F.dkey = 0, F.dlist = 0, F.dagain = 0;
+        }
+        return;
+    }
+    if (b >= n)
+        return;
+    const int box = dk[b];
+    const fd_dev *d = sx_box_dev(s, box);
+    note_mode();                                        /* (Session Mode among the returns: Note Mode, still among them; a return's page as it is: Y1) */
+    if (F.btn[FM1_B_OCTDN]) {                           /* F1: the first copies it, another puts the copy there (the Move's Copy and a press on it) */
+        F.bused[FM1_B_OCTDN] = 1;
+        if (!F.copied_dev) {
+            C.sxsel[s] = (uint8_t)box, C.sxin[s] = 1, F.half = 0;
+            if (!F.copy_sent)
+                move_cc(CC_COPY, 127), F.copy_sent = 1;
+            move_click(CC_JOG_CLICK);
+            F.copied_dev = 1;
+        } else
+            c_fm1_sx_paste(s, box);
+        return;
+    }
+    if (F.btn[FM1_B_OCTUP]) {                           /* F2: taken out, pressed twice (the Move's Delete and a press on it) */
+        F.bused[FM1_B_OCTUP] = 1;
+        if (F.del_dv != box + 1 || F.now - F.del_t > 3000) {
+            F.del_dv = box + 1, F.del_t = F.now;
+            say("Delete %s? Press again", d ? d->say : "the device");
+            return;
+        }
+        F.del_dv = 0;
+        C.sxsel[s] = (uint8_t)box, C.sxin[s] = 1, F.half = 0;
+        if (!F.del_sent)
+            move_cc(CC_DELETE, 127), F.del_sent = 1;
+        move_click(CC_JOG_CLICK);
+        return;
+    }
+    F.dkey = box + 1, F.dkb = b, F.dused = 0, F.dagain = box == C.sxsel[s] && C.sxin[s] == 2;     /* (again only when already inside its pages; marked, 1, it goes in: F4, 373) */
+    if (F.dagain)
+        return;
+    C.sxsel[s] = (uint8_t)box, C.sxin[s] = 2, F.half = 0;    /* (in its pages, so the Move's knobs are its own on a mixer page too) */
+    say("%s%s", d ? d->say : "", sx_box_off(s, box) ? ", off" : "");
+}
+
+/* among the returns, a box of the return's own chain shown as a track's device is by ENV and LFO: its macros' or a modulator's page, or the
+ * modulators' + marked; the hidden track's chosen device left alone (F5, 374) */
+static void sx_box_show(int s, int box)
+{
+    const fd_dev *d = sx_box_dev(s, box);
+    C.sxsel[s] = box, C.sxin[s] = box == SXB_MODADD ? 1 : 2, F.half = 0;
+    if (box != SXB_MODADD)
+        *sxb_pg(s, box) = 0;
+    say("%s", d ? d->say : "Add a modulator");
+}
 static void device_key(int b, int down)                 /* a black key in TRACK, STEPS, TRANSPORT: a device */
 {
+    if (fm1_sx() >= 0) {                                /* (among the returns: the return's own, Y2) */
+        sx_device_key(fm1_sx(), b, down);
+        return;
+    }
     const int t = C.trk;
     int dk[10];
     const int n = dev_keys(t, dk, 0);
     if (!down) {
-        if (F.dkey && b < n && F.dkey == dk[b] + 1) {
+        if (F.dkey && b == F.dkb) {                     /* (the key that set it, not the box it names now: F2, 371) */
             if (F.dlist && C.ov)                        /* a list opened while it was held: what it points at, loaded */
                 move_click(CC_JOG_CLICK);
             else if (F.dagain && !F.dused)              /* the chosen one's key clicked again: its next page (on the release, as Fizz's) */
@@ -1027,7 +1380,7 @@ static void device_key(int b, int down)                 /* a black key in TRACK,
         move_click(CC_JOG_CLICK);                       /* Delete and a press at the chain: taken out */
         return;
     }
-    F.dkey = dv + 1, F.dused = 0, F.dagain = dv == C.dev[t];
+    F.dkey = dv + 1, F.dkb = b, F.dused = 0, F.dagain = dv == C.dev[t];
     if (F.dagain)
         return;
     C.dev[t] = dv, C.indev[t] = 0, F.half = 0;
@@ -1062,11 +1415,11 @@ static void mix_key(int b, int down)                    /* MIX: B1-B8 the tracks
 
 static void b11_key(int down)                           /* B11, the second shift: a click flips the keys, held the step view */
 {
-    const int t = C.trk;
+    const int t = fm1_lo();                               /* (the lane owner's clip: a return's too, 328) */
     if (down) {
         int hs[16];
         if (c_held_steps(hs)) {                         /* a step held, then B11: that step's locks gone */
-            c_fm1_cmd(FC_PARAM_UNLOCK, t, P.t[t].clip_sel, -1, hs[0], 0, 0);
+            c_fm1_cmd(FC_PARAM_UNLOCK, t, c_lo_sel(t), -1, hs[0], 0, 0);
             say("Step %d reset", hs[0] % 16 + 1);
             F.kused[25] = 1;
         }
@@ -1087,8 +1440,27 @@ static void key_event(int k, int down, int vel)
     if (down == F.key[k])
         return;
     F.key[k] = (uint8_t)down;
+    if (!down && k < 7 && (F.crk >> k & 1)) {           /* a key that put a CHORALROOT type key down lets it go at its release, whatever is shown: in a
+                                                         * view with no layout too (the sixth review's reader of 407, docs/M0-AUDIT.md 411) */
+        cr_type_up(k);
+        return;
+    }
+    if (F.kdead >> k & 1) {                             /* let go by a view change while held: its release does nothing (R5, 407) */
+        F.kdead &= ~(1u << k);
+        if (!down)
+            return;
+    }
     if (down)
         F.kt[k] = F.now, F.kused[k] = 0;
+    if (!down && F.key_pitch[k] >= 0) {                 /* a key let go always ends its own note, whatever is shown at the release (Y4, 340) */
+        pad_off(k);
+        return;
+    }
+    if (!down && w >= 0 && (F.wstep >> w & 1)) {        /* .. and a white key that pressed a step lets that step go, whatever is shown now (F3, 372) */
+        F.wstep &= (uint16_t)~(1u << w);
+        move_note(N_STEP0 + w, 0);
+        return;
+    }
     if (F.btn[FM1_B_SEL] && down && F.now - F.bt[FM1_B_SEL] >= FD_HOLD_MS)
         return;                                         /* the layout list open: the keys wait */
     const int lay = lay_active();
@@ -1112,7 +1484,7 @@ static void key_event(int k, int down, int vel)
             F.kused[25] = 1;
             if (down) {
                 const fd_clip *c = c_clip();
-                C.spage[t] = b;                         /* past the clip's end: a new page, as the Move's arrows show one */
+                C.spage[fm1_lo()] = b;                    /* past the clip's end: a new page, as the Move's arrows show one (the lane owner's, 328) */
                 say(b >= c->pages ? "Page %d, new" : "Page %d", b + 1);
             }
             return;
@@ -1142,6 +1514,11 @@ static void key_event(int k, int down, int vel)
             }
             return;
         case FM1_V_STEPS:
+            if (fm1_lo() >= FD_NT) {                      /* among the returns: no notes; a step held, refused in the Move's words (328) */
+                if (down && c_held_steps(0))
+                    lo_no(SL_NOTE);
+                return;
+            }
             if (P.t[t].type != TY_KIT) {                /* a melodic track: B1-B10 notes of the scale; a step held: that note in or out of it */
                 const int k = BLACK_K[b];
                 if (!down) {
@@ -1152,8 +1529,8 @@ static void key_event(int k, int down, int vel)
                 int hs[16];
                 const int nh = c_held_steps(hs);
                 if (nh) {
-                    for (int i = 0; i < nh; i++)
-                        c_fm1_cmd(FC_NOTE_TOGGLE, t, P.t[t].clip_sel, hs[i], p, 0, 0);
+                    for (int i = 0; i < nh && !c_fm1_hush(); i++)       /* (stopped at a REC_BUSY refusal: 477) */
+                        c_fm1_cmd(FC_NOTE_TOGGLE, t, c_lo_sel(t), hs[i], p, 0, 0);
                     say("%s%d on step %d", FD_NOTE_NAME[p % 12], p / 12 - 2, hs[0] % 16 + 1);
                 } else
                     pad_on(k, p, 100);
@@ -1174,9 +1551,11 @@ static void key_event(int k, int down, int vel)
         }
     }
     /* the white keys */
-    if (b11_down() && P.t[t].type == TY_KIT && F.view != FM1_V_SESSION && F.view != FM1_V_BROWSE) {
-        F.kused[25] = 1;                                /* B11 held on a kit: the white keys pick the pad, silently */
-        if (down) {
+    if (b11_down() && (lo_kit(fm1_lo()) || fm1_sx() >= 0) && F.view != FM1_V_SESSION && F.view != FM1_V_BROWSE) {
+        F.kused[25] = 1;                                /* B11 held on a kit: the white keys pick the pad, silently (the view's kit, as drawn) */
+        if (down && fm1_sx() >= 0)                      /* among the returns: no pads to pick, refused in the Move's words (Y3, 340) */
+            c_lo_refuse("NO PADS", "It has no pads to choose");
+        else if (down) {
             const int pad = (P.t[t].pad_sel & 16) + w;
             c_fm1_cmd(FC_PAD_SELECT, t, -1, pad, 0, 0, 0);
             say("Pad %d, %s", pad + 1, c_pad_name(t, pad));
@@ -1202,10 +1581,6 @@ static void key_event(int k, int down, int vel)
             pad_off(k);
         return;
     }
-    if (!down && F.key_pitch[k] >= 0) {                 /* (a note begun before the keys were flipped back) */
-        pad_off(k);
-        return;
-    }
     steps_key(w, down, vel);                            /* TRACK, STEPS, MIX, TRANSPORT: the Move's step buttons */
 }
 
@@ -1222,6 +1597,9 @@ static void button_event(int b, int down)
     if (down && !was)
         F.bt[b] = F.now, F.bused[b] = 0;
     if (b == FM1_B_GLO) {                               /* GLO is Shift: the Move's own, and its map shown once held */
+        if (!down && F.bused[FM1_B_GLO])                /* a GLO press used for any FM-1 combo is a used Shift press: it never counts toward the double
+                                                         * click that latches the Move's Shift (the second reader, docs/M0-AUDIT.md 443) */
+            C.shift.used = 1;
         move_cc(CC_SHIFT, down ? 127 : 0);
         F.shift_down = down, F.shift_t = F.now;
         if (!down)
@@ -1305,11 +1683,23 @@ static void button_event(int b, int down)
         } else
             go(FM1_V_BROWSE);
         break;
-    case FM1_B_ENV:                                     /* the track's macros */
+    case FM1_B_ENV:                                     /* the track's macros; among the returns the return's own (F5, 374) */
         go(FM1_V_TRACK);
-        c_fm1_macros();
+        if (fm1_sx() >= 0)
+            sx_box_show(fm1_sx(), SXB_MACS);
+        else
+            c_fm1_macros();
         break;
-    case FM1_B_LFO: {                                   /* its modulators: the first, or their + */
+    case FM1_B_LFO: {                                   /* its modulators: the first, or their +; among the returns the return's own (F5, 374) */
+        if (F.view == FM1_V_FX)                         /* out of FX first: inside it the Move's mixer is on a return's page, so whose view it is
+                                                         * is asked after leaving it, as ENV does (the sixth review R1, docs/M0-AUDIT.md 400); the
+                                                         * view said once below, with what LFO chose (414) */
+            go_to(FM1_V_TRACK, 0);
+        if (fm1_sx() >= 0) {
+            go(FM1_V_TRACK);
+            sx_box_show(fm1_sx(), mm_mod_n(&P.sxm[fm1_sx()]) ? SXB_MOD0 : SXB_MODADD);
+            break;
+        }
         int ch[NCHAIN];
         const int n = c_chain(C.trk, ch);
         for (int i = 0; i < n; i++)
@@ -1325,7 +1715,7 @@ static void button_event(int b, int down)
     }
 }
 
-static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none */
+static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none (the lane owner's clip, 328) */
 {
     const fd_clip *c = c_clip();
     for (int i = 0; i < c->nf; i++)
@@ -1333,8 +1723,19 @@ static int swing_at(void)               /* the chosen clip's SWING function: its
             return i;
     return -1;
 }
-static void track_by(int d)                             /* PRESETS: the track (round 2) */
+static void track_by(int d)                             /* PRESETS: the track (round 2); among the returns the return or the master (379) */
 {
+    /* 379's walk only in the views that show a return as a track; FX (whose bus puts the Move on a return's mixer page), MIX and SESSION walk
+     * the tracks as before 379 (the sixth review R3, R8's SELECT, docs/M0-AUDIT.md 402) */
+    if (fm1_sx() >= 0 && F.view != FM1_V_FX && F.view != FM1_V_MIX && F.view != FM1_V_SESSION) {
+        const int s = fm1_sx() + (d > 0 ? 1 : -1);
+        if (s < 0 || s > 2)                             /* (at an end: nothing, as at the tracks' ends) */
+            return;
+        release_all();
+        c_fm1_sx_choose(s);
+        F.half = 0;
+        return;
+    }
     const int to = C.trk + (d > 0 ? 1 : -1);
     if (to < 0 || to >= FD_NT)
         return;
@@ -1366,7 +1767,10 @@ static void encoder_event(int e, int d)
         if (F.dlist != want || !C.ov) {
             if (C.ov)
                 move_click(CC_BACK);
-            F.dlist = c_fm1_dev_list(F.dkey - 1, want == 2) ? want : 0;
+            F.dlist = (fm1_sx() >= 0 ? c_fm1_sx_list(fm1_sx(), F.dkey - 1, want == 2) : c_fm1_dev_list(F.dkey - 1, want == 2)) ? want : 0;     /* (a return's effect's: Y2) */
+            if (F.dlist)
+                steps_let_go();                         /* (a list opened from the FM-1 lets its held steps go, only once it is open: the Move marks them let go
+                                                         * with no click: R7, 406; the sixth review's reader, 412) */
             if (!F.dlist)
                 say(want == 2 ? "No presets for this device" : "Nothing can replace this device here");
         } else
@@ -1386,6 +1790,18 @@ static void encoder_event(int e, int d)
         return;
     }
     if (e == FM1_E_SELECT) {
+        if (F.dkey && fm1_sx() >= 0 && (F.view == FM1_V_TRACK || F.view == FM1_V_STEPS || F.view == FM1_V_TRANSPORT)) {
+            const int s = fm1_sx(), box = F.dkey - 1;  /* among the returns: its effect moves along its chain, the Move's Shift and wheel (Y2); a modulator keeps its place */
+            F.dused = 1;
+            if (box >= 1 && box <= m_sx_n(&P, s)) {
+                C.sxsel[s] = (uint8_t)box, C.sxin[s] = 1;
+                move_cc(CC_SHIFT, 127);
+                move_turn(CC_JOG, d);
+                move_cc(CC_SHIFT, 0);
+                F.dkey = C.sxsel[s] + 1;
+            }
+            return;
+        }
         if (F.dkey && (F.view == FM1_V_TRACK || F.view == FM1_V_STEPS || F.view == FM1_V_TRANSPORT)) {
             C.dev[t] = F.dkey - 1, C.indev[t] = 0;      /* a device's key held: SELECT moves it along the chain (Fizz's MIDI effects) */
             F.dused = 1;
@@ -1444,8 +1860,15 @@ static void encoder_event(int e, int d)
         return;
     }
     if (e == FM1_E_ALGO) {
-        if (F.view == FM1_V_TRACK) {                    /* ALGORITHM walks the chain, as the wheel does at the chain */
-            if (!C.ov && !c_held_steps(0))
+        if (F.view == FM1_V_TRACK && fm1_sx() >= 0) {  /* among the returns: the return's chain, its wheel at the chain (Y2); the Move's mode left as it is (F1, 370) */
+            if (!C.ov && !c_held_steps(0) && c_sx_strip() >= 0)
+                C.sxin[c_sx_strip()] = 1;
+            move_turn(CC_JOG, d);
+            F.half = 0;
+        } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain (on a tracks' mixer page the Move's wheel: its pages, F1, 370) */
+            if (!C.ov && !c_held_steps(0) && C.mode == MODE_NOTE && !C.mixer)     /* (only where the Move's wheel walks the chain, Note Mode with no
+                                                                                     * mixer: any mixer page of either mode, the clips' page too, leaves
+                                                                                     * C.indev alone: R9, 404; 414; Session Mode, 441) */
                 C.indev[t] = 0;
             move_turn(CC_JOG, d);
             F.half = 0;
@@ -1458,22 +1881,26 @@ static void encoder_event(int e, int d)
         else {
             static const char *const TABS[5] = {"Synths", "Kits", "Effects", "MIDI effects", "Presets"};
             F.btab = (F.btab + (d > 0 ? 1 : 4)) % 5;
-            c_fm1_browse(F.btab);
-            say("%s", TABS[F.btab]);
+            say("%s", TABS[F.btab]);                    /* (the tab's name first, then what its list says or why there is none: R2, 401) */
+            c_fm1_browse(F.btab, fm1_sx());
+            if (C.ov)
+                steps_let_go();                         /* (412) */
         }
         return;
     }
     const int k = e - FM1_E_K1;                         /* K1-K4 */
     if (F.dkey && k == 3 && (F.view == FM1_V_TRACK || F.view == FM1_V_TRANSPORT)) {
-        c_fm1_dev_power(F.dkey - 1);                    /* a device's key held, K4: it on or off */
+        if (fm1_sx() >= 0)                              /* a device's key held, K4: it on or off (a return's own among the returns, Y2) */
+            c_fm1_sx_power(fm1_sx(), F.dkey - 1);
+        else
+            c_fm1_dev_power(F.dkey - 1);
         F.dused = 1;
         return;
     }
     switch (F.view) {
     case FM1_V_TRACK: {
         fd_target g;
-        if (track_knob(k, &g)) {
-            note_mode();
+        if (track_knob(k, &g)) {                        /* (what its cell shows; the Move's mode, page, bank and mixer left as they are: F1, 370) */
             move_turn(CC_KNOB1 + F.half * 4 + k, clicks(g.p, d));
             F.last_knob = k, F.banner_t = on_view() ? F.now + 1200 : 0, F.val_t = F.now + 1500;
             if (on_view()) {                            /* the VIEW: the value said over the picture for a moment */
@@ -1516,7 +1943,7 @@ static void encoder_event(int e, int d)
             c_fm1_cmd(FC_METRONOME, -1, -1, d > 0, 0, 0, 0);
             say(P.metro ? "Click on" : "Click off");
         } else if (k == 1) {                            /* SWING: the chosen clip's SWING function (the engine's swing is a clip's) */
-            const int t = C.trk, cl = P.t[t].clip_sel;
+            const int t = fm1_lo(), cl = c_lo_sel(t);
             int at = swing_at();
             if (at < 0 && d > 0)
                 c_fm1_cmd(FC_FN, t, cl, 0, 0, LF_SWING, 0), at = swing_at();
@@ -1539,6 +1966,10 @@ static void encoder_event(int e, int d)
 void fm1_event(const fm1_ev *e)
 {
     faces_init();
+    if (F.btn[FM1_B_GLO] && ((e->kind == FM1_EV_KEY && e->down) || (e->kind == FM1_EV_BUTTON && e->down && e->id != FM1_B_GLO) ||
+                             (e->kind == FM1_EV_ENCODER && e->value)))
+        F.bused[FM1_B_GLO] = 1;                         /* (GLO used: something pressed or turned while it is held, 443) */
+    c_fm1_ev(1, e->kind == FM1_EV_ENCODER ? e->id : -1);       /* (one gesture: a REC_BUSY refusal in it said once, nothing after it: 477) */
     switch (e->kind) {
     case FM1_EV_KEY:
         if (e->id < 27)
@@ -1557,14 +1988,17 @@ void fm1_event(const fm1_ev *e)
         break;
     default: break;
     }
+    c_fm1_ev(0, -1);
 }
 
 /* ------------------------------------------------------------------ drawing */
-static void top(int t, const char *title, float level)
+static void top(int t, const char *title, float level)    /* t: a lane owner; a return's or the master's letter where a track's number is */
 {
     char s[32];
-    fillr(0, 0, 13, 11, trk_col(t));
-    snprintf(s, sizeof s, "%d", t + 1);
+    fillr(0, 0, 13, 11, RGB(lo_hex(t)));
+    snprintf(s, sizeof s, "%s", t >= FD_NT + 2 ? "M" : t == FD_NT + 1 ? "B" : t == FD_NT ? "A" : "");
+    if (t < FD_NT)
+        snprintf(s, sizeof s, "%d", t + 1);
     text_c(6, 2, s, PAPER, F_SANS);
     snprintf(s, sizeof s, "%s", title);
     fit(s, 80, F_SANS);
@@ -1657,13 +2091,25 @@ static void well_icon(int x, int y, int w, int h, const fd_target *g, uint16_t h
                 px(x + 1 + i, y + 1 + j, hue);
 }
 
+static int pic_well(int x, int y, int w, int h, uint16_t hue);
 static int dev_pic(int x, int y, int w, int h, int t, int dv, uint16_t hue)
 {
-    /* the Move's picture (128 x 64, its lines at rows 13 to 63) shrunk into the well: a dot lit where any of the
-     * dots it covers is, so a one-dot line survives */
     const int sl = DV_INS_SLOT(dv), k = sl >= 0 ? P.t[t].ins[sl] : -1;
     if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_dev_pic(&icon_g, t, dv))
         return 0;
+    return pic_well(x, y, w, h, hue);
+}
+static int sx_pic(int x, int y, int w, int h, int s, uint16_t hue)     /* among the returns: the chosen box's, as the Move draws it on its page (Y7, 354) */
+{
+    const int box = C.sxsel[s], k = box >= 1 && box <= m_sx_n(&P, s) ? m_sx_kind(&P, s, box - 1) : -1;
+    if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_sx_pic(&icon_g, s, box))
+        return 0;
+    return pic_well(x, y, w, h, hue);
+}
+static int pic_well(int x, int y, int w, int h, uint16_t hue)
+{
+    /* the Move's picture (128 x 64, its lines at rows 13 to 63) shrunk into the well: a dot lit where any of the
+     * dots it covers is, so a one-dot line survives */
     const int iw = w - 2, ih = h - 2;
     for (int j = 0; j < ih; j++) {
         const int y0 = 13 + j * 51 / ih, y1e = 13 + (j + 1) * 51 / ih, y1 = y1e > y0 ? y1e : y0 + 1;   /* (larger than the picture: each dot its nearest) */
@@ -1700,24 +2146,24 @@ static int dev_pic_cover(int t, int dv, uint16_t hue)
 static void keybelt(int y, int t)       /* the chain as the black keys: each box its key's number over it, a line of its kind's colour */
 {
     int dk[10];
-    const int n = dev_keys(t, dk, 0);
+    const int sx = fm1_sx(), n = sx >= 0 ? sx_keys(sx, dk) : dev_keys(t, dk, 0);    /* (among the returns: the return's chain, Y2) */
     int x = 2, want = 0;
     for (int i = 0; i < n; i++) {                       /* the names as they are, if they all fit; else each its share */
-        const fd_dev *d = dev_of(t, dk[i]);
+        const fd_dev *d = sx >= 0 ? sx_box_dev(sx, dk[i]) : dev_of(t, dk[i]);
         const int w = tw(d ? d->name : "?", F_SILK, 1) + 4;
         want += (w < 11 ? 11 : w) + 1;
     }
     const int share = n ? (G - 3) / n - 1 : 0;
     for (int i = 0; i < n && x < G; i++) {
-        const int dv = dk[i], on = dv == C.dev[t];
-        const fd_dev *d = dev_of(t, dv);
+        const int dv = dk[i], on = sx >= 0 ? dv == C.sxsel[sx] : dv == C.dev[t];
+        const fd_dev *d = sx >= 0 ? sx_box_dev(sx, dv) : dev_of(t, dv);
         char nm[12], kb[4];
         snprintf(nm, sizeof nm, "%s", d ? d->name : "?");
         if (want > G - 3)
             fit(nm, share - 4, F_SILK);
         int w = want > G - 3 ? share : tw(nm, F_SILK, 1) + 4;
         w = w < 11 ? 11 : w;
-        const uint16_t hue = dev_hue(dv);
+        const uint16_t hue = sx < 0 ? dev_hue(dv) : sxb_mod(sx, dv) >= 0 ? RGB(0x9b7bff) : CYAN;     /* (a return's effects are audio effects) */
         snprintf(kb, sizeof kb, "B%d", i + 1);
         text_c(x + w / 2, y - 8, kb, on ? INK : DIM, F_SANS);
         fillr(x, y, w, 9, on ? hue : OFF);
@@ -1755,11 +2201,11 @@ static void draw_track(uint32_t now)
         draw_view(now);
         return;
     }
-    const int t = C.trk;
-    const uint16_t hue = trk_col(t);
-    const fd_dev *d = c_dev(t);
-    int npg = 0, hs[16];
-    const fd_page *pg = c_page(&npg);
+    const int t = C.trk, lo = fm1_lo(), sx = fm1_sx();  /* (among the returns: the return's name, colour, chosen box and pages, Y2) */
+    const uint16_t hue = RGB(lo_hex(lo));
+    const fd_dev *d = sx >= 0 ? sx_box_dev(sx, C.sxsel[sx]) : c_dev(t);
+    int hs[16];
+    const fd_page *pg = view_page();
     const int held = c_held_steps(hs);
     char s[48];
     if (held) {
@@ -1768,8 +2214,11 @@ static void draw_track(uint32_t now)
         snprintf(n, sizeof n, "%d", held);
         top_bar(s, n, GREEN);
     } else {
-        snprintf(s, sizeof s, "%s", P.t[t].dname[0] ? P.t[t].dname : P.t[t].name[0] ? P.t[t].name : d ? d->name : "");
-        top(t, s, d_meter(t));
+        if (sx >= 0)
+            snprintf(s, sizeof s, "%s", lo_name(lo));
+        else
+            snprintf(s, sizeof s, "%s", P.t[t].dname[0] ? P.t[t].dname : P.t[t].name[0] ? P.t[t].name : d ? d->name : "");
+        top(lo, s, lo_meter(lo));
         if (F.keys_on) {                                /* the keys play: a green mark in the top bar */
             fillr(70, 1, 27, 9, GREEN);
             text_c(83, 2, "KEYS", PAPER, F_SILK);
@@ -1805,7 +2254,7 @@ static void draw_track(uint32_t now)
     }
     if (have) {
         char num[16], unit[8], sp[64];
-        const int pic = dev_pic(4, 25, 112, 30, t, C.dev[t], hue);     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture */
+        const int pic = sx < 0 ? dev_pic(4, 25, 112, 30, t, C.dev[t], hue) : sx_pic(4, 25, 112, 30, sx, hue);     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture (a return's too: Y7, 354) */
         if (!pic)
             well_icon(4, 25, 112, 30, &focus, hue, now);
         if (now < F.val_t) {                            /* the knob's name and value over the well only a moment after it turned, on every device (the owner, 13 December) */
@@ -1815,7 +2264,9 @@ static void draw_track(uint32_t now)
             fillr(6, 27, tw(s, F_SANS, 1) + 4, 9, WELL);
             text(8, 28, s, INK, F_SANS, 1);
         }
-    }
+    } else if (sx >= 0)                                 /* a return's EQ 8 on its first page: its knobs are the chosen band's own (the Move's e8_knob), none a
+                                                           target here; its curve is drawn all the same, as the Move draws it (Y7, 354) */
+        sx_pic(4, 25, 112, 30, sx, hue);
     if (F.keys_on) {                                    /* the notes held, green, in the well */
         static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         s[0] = 0;
@@ -1836,15 +2287,22 @@ static void draw_track(uint32_t now)
 
 static void draw_steps(void)
 {
-    const int t = C.trk;
+    const int t = fm1_lo();                               /* (the lane owner's: a return's or the master's among the returns, 328) */
     const fd_clip *c = c_clip();
     int hs[16];
     const int held = c_held_steps(hs), base = C.spage[t] * 16, play = Q.playing ? q_step(t) : -1;
     char s[32], r[16];
-    snprintf(r, sizeof r, "CLIP %d", P.t[t].clip_sel + 1);
+    snprintf(r, sizeof r, "CLIP %d", c_lo_sel(t) + 1);
     if (held) {
         snprintf(s, sizeof s, "STEP %d HELD", hs[0] + 1);
         top_bar(s, r, GREEN);
+    } else if (t >= FD_NT) {                            /* its name where a track's number is: RETURN A, RETURN B, MASTER */
+        fillr(0, 0, 13, 11, RGB(lo_hex(t)));
+        text_c(6, 2, t >= FD_NT + 2 ? "M" : t == FD_NT ? "A" : "B", PAPER, F_SANS);
+        snprintf(s, sizeof s, "%s STEPS", lo_name(t));
+        fit(s, 80, F_SANS);
+        text(16, 2, s, INK, F_SANS, 1);
+        chip(99, 1, lo_meter(t));
     } else if (P.t[t].type == TY_KIT) {
         const int pad = P.t[t].pad_sel & (FD_NPAD - 1);
         snprintf(s, sizeof s, "PAD %d %s", pad + 1, c_pad_name(t, pad));
@@ -1857,9 +2315,11 @@ static void draw_steps(void)
     for (int i = 0; i < nbank(); i++)                   /* the banks, SELECT's: dots first, then the bank's name (as a device's pages) */
         fillr(4 + i * 6, 17, 5, 5, i == s_bank ? GREEN : OFF);
     text(6 + nbank() * 6, 16, BANK_NAME_OF(s_bank), GREEN, F_SILK, 1);
-    text_r(115, 16, SL_LAB[s_lane], DIM, F_SILK);
-    /* the lane of the last knob turned: a bar a step, its height the value; a bipolar one from the middle */
-    const int topy = 29, bot = 71, mid = (topy + bot) / 2, bip = s_lane == SL_MICRO || s_lane == SL_AMOUNT;
+    /* the lane of the last knob turned: a bar a step, its height the value; a bipolar one from the middle. Among the returns a lane a return's
+     * step has none of (VEL, NOTE) is drawn as LENGTH in its place: drawn only, the lane remembered is kept (Y5's look, docs/M0-AUDIT.md 349) */
+    const int ln = lo_dark(s_lane) ? SL_LEN : s_lane;
+    text_r(115, 16, SL_LAB[ln], DIM, F_SILK);
+    const int topy = 29, bot = 71, mid = (topy + bot) / 2, bip = ln == SL_MICRO || ln == SL_AMOUNT;
     for (int i = 0; i < 16; i++) {
         const int cx = 4 + i * 7, s2 = base + i;
         int isheld = 0;
@@ -1870,11 +2330,11 @@ static void draw_steps(void)
         rect(cx, topy, 6, bot - topy, i % 4 ? WELL : OFF);
         const int kind = step_kind(t, c, s2);           /* drawn as the step view draws a step: a trig a block, with locks dimmer under a
                                                            white cap, a ghost dithered; no step a line at the foot */
-        if (kind == SK_NONE || !ln_raw(s_lane, c, s2, &v)) {
+        if (kind == SK_NONE || !ln_raw(ln, c, s2, &v)) {     /* (no step, or no value: a line at the foot) */
             rect(cx, bot - 2, 6, 2, isheld || s2 == play ? INK : GREY);
             continue;
         }
-        const float f = ln_norm(s_lane, v);
+        const float f = ln_norm(ln, v);
         const uint16_t fill = col == INK ? INK : kind == SK_LOCKED ? mix565(0x4bd26b, 0x0b0d13, 0.45f) : col;
         int y0, h;
         if (bip) {
@@ -1899,6 +2359,12 @@ static void draw_steps(void)
         if (l < 0)
             continue;
         float v;
+        if (lo_dark(l)) {                               /* a return's step: no note, no velocity; the knob named, dark (328) */
+            snprintf(cl[k].label, 12, "%s", l >= SL_C2 ? "-" : l == SL_NOTE && bank_id(s_bank) == BK_NOTES ? "LOW" : SL_LAB[l]);
+            snprintf(cl[k].value, 12, "-");
+            cl[k].on = 0;
+            continue;
+        }
         if (l >= SL_C2) {                               /* NOTES: the notes over the lowest */
             snprintf(cl[k].label, 12, "N%d", k + 1);
             chord_text(k, c, held ? hs[0] : -1, cl[k].value, 12);
@@ -2017,24 +2483,25 @@ static void draw_session(void)
                 fillr(x, y, 12, 12, OFF);
                 continue;
             }
-            const int playing = Q.playing && Q.tr[k].clip == cl, queued = Q.tr[k].queued == cl,
+            const int arr = c_arr_plays(k, cl) && Q.tr[k].queued == -1;     /* (the arranger plays it: as at rest, a blue edge, as on the page: 566) */
+            const int playing = Q.playing && Q.tr[k].clip == cl && !arr, queued = Q.tr[k].queued == cl,
                       stopping = Q.tr[k].queued == -2 && Q.tr[k].clip == cl;
             if (playing && !stopping) {
                 fillr(x, y, 12, 12, trk_col(k));
                 for (int dd = 0; dd < 4; dd++)
                     rect(x + 4 + dd, y + 2 + dd, 1, 8 - 2 * dd, INK);
             } else if (queued) {
-                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
+                fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
             } else
-                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, stopping ? 0.55f : 0.25f));
+                fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, stopping ? 0.55f : 0.25f));
+            if (arr)
+                box(x, y, 12, 12, mix565(0x2f6bff, 0x2f6bff, 1));
         }
     for (int k = 0; k < FD_NT; k++)
         rect(5 + k * 14, 24, 12, 2, k == t ? INK : PANEL);
     int playing_scene = -1;
     for (int i = 0; i < FD_NC; i++) {
-        int has = 0;
-        for (int k = 0; k < FD_NT; k++)
-            has |= c_clip_has(k, i);
+        const int has = c_scene_has(i);                 /* (the returns' and the master's clips too: V3, 331) */
         if (Q.playing && c_scene_playing(i))
             playing_scene = i;
         fillr(4 + i * 7, 86, 6, 6, i == playing_scene ? INK : has ? DIM : OFF);
@@ -2071,7 +2538,7 @@ static void draw_browse(void)
         const int row = first + i, y = y0 + i * 14, on = row == C.ov_sel;
         if (on)
             fillr(3, y - 2, 114, 13, CYAN);
-        if (c_ov_split(row, lab, sizeof lab, val, sizeof val)) {
+        if (c_ov_split(row, lab, sizeof lab, val, sizeof val) && val[0]) {
             fit(lab, 70, F_SANS), fit(val, 40, F_SILK);
             text(6, y + 1, lab, on ? PAPER : INK, F_SANS, 1);
             text_r(114, y + 1, val, on ? PAPER : DIM, F_SILK);
@@ -2132,7 +2599,7 @@ static void draw_transport(void)
 {
     char s[32];
     const int64_t tk = Q.tick < 0 ? 0 : Q.tick;
-    top(C.trk, "TRANSPORT", d_meter(FD_NT));
+    top(fm1_lo(), "TRANSPORT", d_meter(FD_NT));         /* (the chip of whose clip SWING is: a return's among the returns, Y5, 342) */
     panel(0, 13, G, 107, GREY);
     well(4, 17, 112, 33, GREY);
     snprintf(s, sizeof s, "%.1f", (double)P.bpm);
@@ -2215,7 +2682,7 @@ static void pages_grid(int y, int t, const fd_clip *c, uint16_t hue)
             if (k == SK_GHOST)
                 dither(cx, cy, 4, 4, hue);
             else
-                rect(cx, cy, 4, 4, k == SK_TRIG ? hue : k == SK_LOCKED ? mix565(TRK_HEX[t & 7], 0x0b0d13, 0.5f) : PANEL);
+                rect(cx, cy, 4, 4, k == SK_TRIG ? hue : k == SK_LOCKED ? mix565(lo_hex(t), 0x0b0d13, 0.5f) : PANEL);
         }
         if (Q.playing && play >= 0 && play / 16 == p)
             rect(x + 3, yy + box_ + 1, box_ - 6, 1, INK);
@@ -2226,14 +2693,14 @@ static void steps_row(int y, int h, int t, const fd_clip *c, uint16_t hue, int m
     /* the page's 16 steps, one over each white key: a trig a block, with locks dimmer under a white cap, a ghost the
      * block dithered, no step a line at the foot; the playing step white; copied or picked-up steps a yellow bar over */
     const int base = C.spage[t] * 16, play = Q.playing ? q_step(t) : -1;
-    const int mine = C.cb_clip == t * FD_NC + P.t[t].clip_sel;
+    const int mine = C.cb_clip == t * FD_NC + c_lo_sel(t);
     for (int i = 0; i < 16; i++) {
         const int x = 4 + i * 7, s = base + i, k = step_kind(t, c, s), now_ = s == play;
         const uint16_t col = now_ ? INK : hue;
         if (k == SK_TRIG)
             rect(x, y, 6, h, col);
         else if (k == SK_LOCKED) {
-            rect(x, y, 6, h, now_ ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.45f));
+            rect(x, y, 6, h, now_ ? INK : mix565(lo_hex(t), 0x0b0d13, 0.45f));
             rect(x, y, 6, 2, INK);
         } else if (k == SK_GHOST)
             dither(x, y, 6, h, col);
@@ -2247,12 +2714,12 @@ static void steps_row(int y, int h, int t, const fd_clip *c, uint16_t hue, int m
 }
 static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
 {
-    const int t = C.trk;
+    const int t = fm1_lo();                               /* (the lane owner's, 328) */
     const fd_clip *c = c_clip();
-    const uint16_t hue = trk_col(t);
+    const uint16_t hue = RGB(lo_hex(t));
     const int np = c->pages < 1 ? 1 : c->pages;
     char title[32], right[16];
-    const int kit = which == 0 && P.t[t].type == TY_KIT;
+    const int kit = which == 0 && lo_kit(t);
     if (kit) {
         const int pad = P.t[t].pad_sel & (FD_NPAD - 1);
         snprintf(title, sizeof title, "B11  PAD %d %s", pad + 1, c_pad_name(t, pad));
@@ -2260,7 +2727,7 @@ static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
         snprintf(right, sizeof right, "%d/%d", C.spage[t] + 1, np);
     } else {
         snprintf(title, sizeof title, "%s", which == 0 ? "B11 HELD" : which == 1 ? "F1 COPY" : "F2 MOVE");
-        if (which == 1 && C.cb_n && C.cb_clip == t * FD_NC + P.t[t].clip_sel)
+        if (which == 1 && C.cb_n && C.cb_clip == t * FD_NC + c_lo_sel(t))
             snprintf(right, sizeof right, "%d COPIED", C.cb_n);
         else if (which == 2 && C.cb_cut)
             snprintf(right, sizeof right, "1 IN HAND");
@@ -2273,7 +2740,7 @@ static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
     if (kit) {
         for (int i = 0; i < 16; i++) {                  /* the pads, one over each white key: the chosen one white */
             const int pad = (P.t[t].pad_sel & 16) + i;
-            fillr(4 + i * 7, 65, 6, 32, pad == (P.t[t].pad_sel & (FD_NPAD - 1)) ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.25f));
+            fillr(4 + i * 7, 65, 6, 32, pad == (P.t[t].pad_sel & (FD_NPAD - 1)) ? INK : mix565(trk_hex(t), 0x0b0d13, 0.25f));
         }
         steps_row(102, 14, t, c, hue, 0);
         return;
@@ -2350,7 +2817,7 @@ static void draw_layout(int l)
         text(4, 15, s, hue, F_SILK, 1);
         for (int i = 0; i < 16; i++) {
             const int k = WHITE[i];
-            fillr(4 + i * 7, 30, 6, 60, F.key[k] ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.25f));
+            fillr(4 + i * 7, 30, 6, 60, F.key[k] ? INK : mix565(trk_hex(t), 0x0b0d13, 0.25f));
         }
         return;
     }
@@ -2457,10 +2924,11 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
     lv[FM1_B_PLAY] = Q.playing ? FM1_LED_LIT : FM1_LED_DIM;
     lv[FM1_B_REC] = Q.rec ? FM1_LED_LIT : FM1_LED_DIM;
     *green = Q.playing;
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_clip();                        /* (the steps' keys: the lane owner's clip, 328) */
+    const int lo = fm1_lo();
     const int np = c->pages < 1 ? 1 : c->pages, b11 = b11_down() && v != FM1_V_KEYS && v != FM1_V_BROWSE && lay == LAY_NONE;
     int dk[10];
-    const int ndk = dev_keys(t, dk, 0);
+    const int sx = fm1_sx(), ndk = sx >= 0 ? sx_keys(sx, dk) : dev_keys(t, dk, 0);     /* (among the returns: the return's chain, Y2) */
     for (int k = 0; k < 27; k++) {
         const int w = white_of(k), b = black_of(k), id = FM1_NB + k;
         uint8_t l = FM1_LED_OFF;
@@ -2482,7 +2950,7 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
             l = F.key[k] ? FM1_LED_LIT : F.keys_on ? FM1_LED_DIM : FM1_LED_FAINT;
         } else if (b >= 0) {
             if (b11 && b < 8)                           /* B11 held: B1-B8 the clip's pages */
-                l = b == C.spage[t] ? FM1_LED_LIT : b < np ? FM1_LED_DIM : FM1_LED_OFF;
+                l = b == C.spage[lo] ? FM1_LED_LIT : b < np ? FM1_LED_DIM : FM1_LED_OFF;
             else if (v == FM1_V_FX)
                 l = b < 3 ? (b == F.bus ? FM1_LED_LIT : FM1_LED_DIM) : FM1_LED_OFF;
             else if (v == FM1_V_MIX || v == FM1_V_SESSION) {
@@ -2493,7 +2961,9 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
                     l = b == t ? FM1_LED_LIT : P.t[b].mute ? FM1_LED_OFF : has ? FM1_LED_DIM : FM1_LED_FAINT;
                 }
             } else if (v == FM1_V_STEPS) {             /* a kit: its pads, eight at a time; B9 / B10 the bank */
-                if (P.t[t].type != TY_KIT)              /* a melodic track: notes of the scale */
+                if (lo >= FD_NT)                        /* among the returns: no notes, dark (328) */
+                    l = FM1_LED_OFF;
+                else if (P.t[t].type != TY_KIT)         /* a melodic track: notes of the scale */
                     l = b < 10 ? (F.key[k] ? FM1_LED_LIT : b % 7 == 0 ? FM1_LED_MID : FM1_LED_DIM) : l;
                 else {
                     const int sel = P.t[t].pad_sel & (FD_NPAD - 1), pad = sel / 8 * 8 + b;
@@ -2501,26 +2971,23 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
                               : b == 8 ? (sel >= 8 ? FM1_LED_DIM : FM1_LED_OFF) : b == 9 ? (sel < FD_NPAD - 8 ? FM1_LED_DIM : FM1_LED_OFF) : l;
                 }
             } else if (v != FM1_V_BROWSE && b < ndk)    /* the devices: the chosen lit, another there dim, none off */
-                l = dk[b] == C.dev[t] ? FM1_LED_LIT : FM1_LED_DIM;
+                l = dk[b] == (sx >= 0 ? C.sxsel[sx] : C.dev[t]) ? FM1_LED_LIT : FM1_LED_DIM;
         } else if (v == FM1_V_SESSION) {
-            int has = 0;
-            for (int cl = 0; cl < FD_NT; cl++)
-                has |= c_clip_has(cl, w);
-            l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : has ? FM1_LED_DIM : FM1_LED_OFF;
-        } else if (b11 && P.t[t].type == TY_KIT) {     /* B11 held on a kit: the pads; the chosen lit */
+            l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : c_scene_has(w) ? FM1_LED_DIM : FM1_LED_OFF;     /* (every lane owner's: V3, 331) */
+        } else if (b11 && lo_kit(lo)) {                /* B11 held on a kit: the pads; the chosen lit */
             l = (P.t[t].pad_sel & 16) + w == (P.t[t].pad_sel & (FD_NPAD - 1)) ? FM1_LED_LIT : FM1_LED_DIM;
         } else if (F.keys_on && v != FM1_V_BROWSE) {    /* the keys play the scale: the roots mid */
             l = F.key[k] ? FM1_LED_LIT : w % 7 == 0 ? FM1_LED_MID : FM1_LED_DIM;
         } else if (v != FM1_V_BROWSE) {
-            const int s = C.spage[t] * 16 + w;
+            const int s = C.spage[lo] * 16 + w;
             int locked = 0;
             for (int i = 0; i < c->nl; i++)
                 locked |= c->l[i].step == s;
             if (F.key[k])
                 l = FM1_LED_LIT;
-            else if (c_step_on(t, c, s))
+            else if (c_step_on(lo, c, s))
                 l = locked ? FM1_LED_MID : FM1_LED_LIT;      /* a trig with locks dimmer (decision 8) */
-            else if (s == q_step(t))
+            else if (s == q_step(lo))
                 l = FM1_LED_DIM;
         }
         lv[id] = l;

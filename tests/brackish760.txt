@@ -1,0 +1,456 @@
+# BRACKISH on the Move (docs/BRACKISH-SPEC.md 7, docs/M0-AUDIT.md 760): put on from the list of instruments, its pads
+# become TANKS, a column a tank: tap, shake, feed, drop. Its five pages, each with the tank and the sliders; a knob
+# touched is a picture; the wheel's press inside its pages is NUDGE as it is let go and DICE as it is held, and neither
+# if it turns; Shift and the press its list, with KEEP THIS SOUND while a step has thrown something; a step that throws.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+cc 14 12
+said BRACKISH
+tap 3
+expect eng=12
+expect lay=5
+wait 1300
+
+# ---- the four rows, from the chain
+rgb note 76 301321      # SHAKE, FEED and DROP have a colour each, at rest
+rgb note 83 301321
+rgb note 84 301808
+rgb note 91 301808
+rgb note 92 302A09
+rgb note 99 302A09
+pad 1 100               # TAP: the first tank's note, white while it is held
+wait 20
+led note 68 120
+wait 150
+peak 100
+pad 1 0
+wait 20
+expect voices=1         # let go it rings on, in the track's colour
+shot bk-chain
+wait 6500
+expect voices=0
+pad 9 100               # SHAKE: white while it is pressed
+wait 20
+led note 76 120
+rgb note 77 301321
+pad 9 0
+wait 20
+rgb note 76 301321
+wait 5000
+peak -1
+pad 17 100              # FEED: heard, with no note struck
+wait 20
+led note 84 120
+pad 17 0
+wait 600
+peak 1
+pad 25 110              # DROP
+wait 20
+led note 92 120
+wait 900
+pad 25 0
+peak 30
+
+note 9 127              # the wheel touched: what is heard
+said Fishbowl. S
+note 9 0
+
+# ---- its pages, by the wheel
+cc 3 127                # at the chain a press goes in, as on any device: it is no NUDGE, short or long
+wait 500
+cc 3 0
+wait 50
+expect in=1
+expect page=0
+said Brackish, tank, page 1 of 5. Fishbowl
+wait 100
+nosaid
+drew BRACKISH
+drew TANK
+shot bk1-tank
+cc 14 1
+expect page=1
+said Brackish, water, page 2 of 5. Fishbowl
+shot bk2-water
+cc 14 1
+expect page=2
+said Brackish, motion, page 3 of 5. Fishbowl
+pad 4 100
+wait 150
+pad 4 0
+shot bk3-motion
+dot 75 12 1
+cc 49 127               # the tank struck is the one drawn, its movement's line crossing the page; another brought to the front is still
+pad 5 100
+pad 5 0
+wait 20
+dot 76 12 0
+dot 77 12 0
+shot bk3-still
+pad 4 100
+pad 4 0
+cc 49 0
+wait 20
+dot 78 12 1
+shot bk3-again
+cc 14 1
+expect page=3
+said Brackish, life, page 4 of 5. Fishbowl
+shot bk4-life
+cc 14 1
+expect page=4
+said Brackish, dice, page 5 of 5. Fishbowl. On hit, off
+rgb cc 71 000000        # ON HIT is OFF: knob 1 is dark
+shot bk5-dice
+cc 14 1                 # there is no sixth
+expect page=4
+
+# ---- the wheel pressed: NUDGE
+cc 3 127
+wait 200
+nosaid Nudge
+cc 3 0
+wait 30
+said values moved
+drewbig NUDGE
+shot bk-nudge-die
+wait 600
+drewbig NUDGE
+shot bk-nudge
+wait 1200
+nodrewbig NUDGE
+drew DICE
+cc 3 127                # a knob touched while its card is there: the knob's
+cc 3 0
+wait 700
+drewbig NUDGE
+said moved
+note 0 127
+wait 50
+drewbig ON HIT
+nodrewbig NUDGE
+note 0 0
+wait 1500
+said On hit: off
+
+# ---- held: DICE, at 300 ms and once, and its letting go does nothing more
+cc 3 127
+wait 250
+nosaid Dice
+wait 100
+said Dice
+drewbig DICE
+shot bk-dice-die
+wait 500
+shot bk-dice
+wait 600
+nosaid
+cc 3 0
+wait 50
+nosaid                  # (nothing at all)
+wait 1000
+nodrewbig DICE
+
+# ---- turned while it is down: a page, and neither of the two, however long
+cc 3 127
+wait 60
+cc 14 127
+expect page=3
+said page 4 of 5
+wait 600
+cc 3 0
+wait 50
+nosaid
+cc 14 1
+expect page=4
+wait 1500
+
+# ---- left while it is down, by Back or for another BRACKISH in its own pages: neither, on either
+cc 3 127
+wait 60
+tap 51
+expect in=0
+said Track 2
+wait 500
+cc 3 0
+wait 50
+nosaid
+tap 41                  # track 3, a BRACKISH too, inside its pages
+cc 49 127
+step 7
+cc 49 0
+cc 14 12
+tap 3
+tap 3
+expect in=1
+expect eng=12
+tap 42
+tap 3
+expect in=1
+wait 1500
+said page 5 of 5
+cc 3 127
+wait 60
+tap 41
+said Track 3
+wait 500
+cc 3 0
+wait 50
+nosaid
+tap 3
+expect in=1
+wait 100
+said page 1 of 5
+cc 3 127
+wait 60
+page track 2            # (a page beside chooses the track)
+wait 50
+expect trk=2
+cc 3 0
+wait 50
+nosaid Nudge
+tap 42
+tap 3
+expect in=1
+wait 1500
+said page 5 of 5
+
+# ---- the list. Nothing thrown: no KEEP in it. Shift and the press is no NUDGE
+cc 49 127
+cc 3 127
+expect ov=11
+expect osel=0
+said LOAD
+wait 400
+cc 3 0
+cc 49 0
+wait 50
+nosaid
+expect ov=11
+tap 51
+expect ov=0
+
+# ---- knobs touched: pictures. CREATURE is on page 4
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+expect page=0
+wait 1500
+note 0 127
+wait 50
+drewbig SHAPE
+shot bk-shape
+cc 71 60
+wait 50
+shot bk-shape-far
+note 0 0
+wait 1500
+cc 14 1
+cc 14 1
+cc 14 1
+note 0 127
+wait 50
+drewbig CREATURE
+shot bk-creature
+cc 71 100
+cc 71 100
+wait 50
+said Creature: none
+drewbig NONE
+shot bk-creature-none
+cc 71 60
+wait 50
+shot bk-creature-last
+note 0 0
+wait 1500
+
+# ---- ON HIT, for every note: a die that shakes, a die, an arrow; and knob 1's light
+cc 14 1
+expect page=4
+note 0 127
+cc 71 6
+wait 50
+said On hit: nudge
+drewbig NUDGE
+rgb cc 71 F2D22E
+shot bk-onhit-nudge
+cc 71 6
+wait 50
+said On hit: dice
+rgb cc 71 F07A28
+shot bk-onhit-dice
+cc 71 6
+wait 50
+said On hit: undo
+rgb cc 71 2A7FFF
+shot bk-onhit-undo
+cc 71 122
+cc 71 122
+cc 71 122
+cc 71 122
+cc 71 122
+cc 71 122
+wait 50
+said On hit: off
+drewbig OFF
+rgb cc 71 000000
+shot bk-onhit-off
+note 0 0
+wait 1500
+
+# ---- a step held, and a pad of each row: on the step, and off it again
+hold 5 400
+said Step 5
+pad 2 100
+wait 60
+pad 2 0
+expect nn=1
+pad 10 100
+pad 10 0
+pad 18 100
+pad 18 0
+pad 26 100
+pad 26 0
+wait 20
+expect nn=4
+led note 69 120         # .. white, in all four rows, while the step is held
+led note 77 120
+led note 85 120
+led note 93 120
+rgb note 78 301321
+pad 10 100
+pad 10 0
+pad 18 100
+pad 18 0
+pad 26 100
+pad 26 0
+wait 20
+expect nn=1
+rgb note 77 301321
+led note 69 120
+
+# ---- .. and knob 1: what the step does as it plays
+note 0 127
+wait 50
+said On hit: off
+cc 71 6                 # (the knob had been turned further down than OFF: the first of these takes that up)
+cc 71 6
+wait 50
+said Step 5, nudges
+rgb cc 71 F2D22E
+cc 71 6
+wait 50
+said Step 5, throws the dice
+cc 71 6
+wait 50
+said Step 5, takes back the last throw or nudge
+cc 71 122
+cc 71 122
+wait 50
+said Step 5, throws the dice
+expect nl=1
+rgb cc 71 F07A28
+shot bk-step
+note 0 0
+note 20 0
+wait 200
+expect nn=1
+rgb cc 71 000000        # the step let go: every note's own is still off
+hold 5 400              # held again, it says what it does first
+said Step 5, throws the dice. D3
+note 20 0
+wait 1500
+nosaid
+dot 13 58 1
+shot bk-locked          # a mark at the slider: steps lock it
+
+# ---- played: it throws, the die turns, and nothing is said
+tap 85
+said Playing
+wait 650
+shot bk-throw
+wait 600
+shot bk-thrown
+nosaid
+note 9 127              # the wheel touched: what is heard, the thrown
+said Dice 809. 
+note 9 0
+cc 14 127               # and its knobs show and say what is heard, and go on from there
+cc 14 127
+note 0 127
+wait 20
+said Motion: bounce
+cc 71 6
+cc 71 6
+wait 20
+said Motion: launch
+note 0 0
+note 2 127              # SPEED says how long one movement takes, of the MOTION heard
+wait 20
+said Speed: 1 bar
+drewbig SPEED
+note 2 0
+cc 14 1
+cc 14 1
+expect page=4
+cc 49 127               # and now its list has KEEP THIS SOUND, first
+cc 3 127
+cc 3 0
+cc 49 0
+wait 50
+expect ov=11
+said Keep this sound
+shot bk-keep
+tap 3
+wait 50
+expect ov=0
+said is your own sound now
+tap 85
+wait 3000
+cc 14 127
+cc 14 1
+wait 50
+said page 5 of 5. Dice
+
+# ---- Shift + a pad of a column: that tank in front, silent, and there until a pad is struck
+wait 4000
+expect voices=0
+peak -1
+cc 49 127
+pad 11 100
+wait 50
+pad 11 0
+cc 49 0
+said Tank 3, D#3
+expect voices=0
+expect bk=3
+wait 300
+peak 0
+shot bk-front
+cc 49 127
+pad 32 100              # .. from any row
+pad 32 0
+cc 49 0
+said Tank 8
+expect bk=8
+pad 1 100
+pad 1 0
+expect bk=0
+tap 51                  # out: the wheel pressed at the chain goes in, and is no NUDGE
+expect in=0
+
+# ---- its layout is in the list of layouts, for it alone
+cc 49 127
+step 8
+cc 49 0
+expect ov=14
+expect osel=4
+said Eight tanks, a column each
+dot 38 32 1             # .. its picture: a pad that shakes is a pad, not a note outside the scale
+dot 30 25 1
+shot bk-layouts
+tap 51

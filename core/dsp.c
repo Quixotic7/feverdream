@@ -74,7 +74,7 @@ typedef struct {
     int fx;                                             /* the kind (SFX_*), kept inside what there is */
     long t;                                             /* frames since the note began */
     double life;                                        /* played out with the LOOP effect: frames it has left; 0: it ends where its sound does */
-    double gb[2];                                       /* STRETCH: where each of its two grains began reading */
+    double gb[2], gx[2];                                /* STRETCH: where each of its two grains began reading; how far the bend has moved it since (794) */
     float gph, glen;                                    /* .. how far through the first grain is (the second is half a grain on), and a grain's frames */
     float pun, punc;                                    /* PUNCH: how much louder it is now, and what is left of that a frame later */
     float shc, shr, shv, shq;                           /* 8-BIT: its clock, the clock's step, the frame it holds, and how many levels a side */
@@ -161,6 +161,7 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     lfo = lwave == 0 ? sinf(2 * PI * s->lfo_ph) : lwave == 1 ? 4 * fabsf(s->lfo_ph - 0.5f) - 1
           : lwave == 2 ? (s->lfo_ph < 0.5f ? 1.0f : -1.0f) : s->sh;
     s->lfo = lfo;
+    const float bm0 = exp2f(md_st[0] / 12), bmd = (exp2f(md_st[1] / 12) - bm0) / (float)n;     /* the bend, from this stretch's first frame to its last (1 and 0 with none: 794) */
     for (k = 0; k <= NSV; k++) {                        /* (and the one fading out) */
         syn_voice *v = &s->v[k];
         float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod, spread, gl1 = 1, gr1 = 1, gl2 = 1, gr2 = 1;
@@ -202,10 +203,11 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             gl1 = cosf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f, gr1 = sinf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f;
             gl2 = gr1, gr2 = gl1;
         }
-        for (i = 0; i < n; i++) {
+        float bm = bm0;
+        for (i = 0; i < n; i++, bm += bmd) {
             float f, dt, x, v1, v2, v3, o1, o2, xr = 0;
             v->freq += (v->target - v->freq) * glide;
-            f = v->freq * pitchmod;
+            f = v->freq * pitchmod * bm;
             dt = f / FD_SR;
             v->ph1 += dt;
             if (v->ph1 >= 1) v->ph1 -= 1;
@@ -378,7 +380,11 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH;
+void bk_bind(void *state, int t);
+void bk_unbind(void *state);
+void bk_forget(void);
+void bk_fresh(void);
 void ev_bind(void *state, int t);
 void ev_unbind(void *state);
 void ev_forget(void);
@@ -405,7 +411,7 @@ static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
 static float XPG[FD_NT][FD_NSLOT];                      /* its share of the last hit (a layer's, docs/M0-AUDIT.md 82): how loud it is heard */
 static in_at *xp(int t, int s);
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 /* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
  * pulses of any width but a half and STRUM's soft pick leave one, as the real things' would before it (review A6):
@@ -425,6 +431,7 @@ static float out_trim(int engine)
     case EN_EVIL: return 0.923f;        /* -0.7 dB: six notes were -5.9 */
     case EN_QUARTET: return 1.585f;     /* +4.0 dB: one voice for all its keys, it was -19.3 */
     case EN_STRUM: return 3.126f;       /* +9.9 dB: six notes were -16.4, the quietest instrument by far (docs/M0-AUDIT.md 173) */
+    case EN_BRACKISH: return 0.841f;    /* -1.5 dB: six notes were -5.0 */
     default: return 1.0f;
     }
 }
@@ -471,6 +478,8 @@ static in_at *inst(int t)
             st_unbind(q->st);                           /* (its picture no longer reads it) */
         if (q->cls == &E_EVIL)
             ev_unbind(q->st);
+        if (q->cls == &E_BRACKISH)
+            bk_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -493,6 +502,8 @@ static in_at *inst(int t)
         st_bind(q->st, t);                              /* .. and a STRUM's: its pressure and its edited shapes (docs/DEVICES-PLAN.md 5.4) */
     if (c == &E_EVIL && q->st)
         ev_bind(q->st, t);                              /* .. and an EVIL GENIUS's: its own shapes, its picture (docs/DEVICES-PLAN.md 5.5) */
+    if (c == &E_BRACKISH && q->st)
+        bk_bind(q->st, t);                              /* .. and a BRACKISH's: its seed, its tanks' notes, its pressure (docs/M0-AUDIT.md 751) */
     return q;
 }
 int d_plan(void)
@@ -534,7 +545,7 @@ int d_waiting(void)                                     /* 1: an instrument's me
 static fd_inctx ctx_of(int t)
 {
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0 };
+    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
@@ -770,9 +781,11 @@ static void smp_render(int t, float *l, float *r, int n)
 {
     smp_t *s = &SMP[t];
     const int kit = P.t[t].type == TY_KIT;
+    const double bm0 = kit ? 1 : pow(2.0, (double)md_st[0] / 12.0), bmd = kit ? 0 : (pow(2.0, (double)md_st[1] / 12.0) - bm0) / (double)n;      /* the bend, a sampler's (794): 1 and 0 with none */
     int k, i;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
+        double bm = bm0;
         const sample_t *sm;
         const float *sr;
         double adv, gstep = 0;                          /* how far its reading place goes a frame over this stretch; under STRETCH, how far a grain's does */
@@ -841,9 +854,11 @@ static void smp_render(int t, float *l, float *r, int n)
             if (v->fx == SFX_STRETCH)                   /* the reading place goes slower; the grains read at the sound's own speed */
                 gstep = adv, adv /= 1.0 + (double)(v->p[SM_FXA] * v->p[SM_FXA]) * 7.0;
         }
-        for (i = 0; i < n; i++) {
+        const double adv1 = adv;
+        for (i = 0; i < n; i++, bm += bmd) {
             const int ip = (int)v->pos;
             float x, y = 0;
+            adv = adv1 * bm;
             v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
             if (ip < v->start || ip >= v->end - 1 || (v->life > 0 && (v->life -= 1) <= 0)) {
                 v->on = 0;
@@ -864,8 +879,9 @@ static void smp_render(int t, float *l, float *r, int n)
                     if (ph >= 1)
                         ph -= 1;
                     if (ph < 1.0f / v->glen)            /* a grain begins: from the reading place as it is now */
-                        v->gb[gi] = v->pos;
-                    rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep;
+                        v->gb[gi] = v->pos, v->gx[gi] = 0;
+                    v->gx[gi] += (v->rev ? -gstep : gstep) * (bm - 1);
+                    rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep + v->gx[gi];
                     rd = rd < 0 ? 0 : rd > sm->n - 2 ? sm->n - 2 : rd, ir = (int)rd;
                     x += rd4(sm->d, sm->n, ir, (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
                     if (sr)
@@ -1213,6 +1229,7 @@ typedef struct {
     int fmode;                                          /* the mode the block before played in, or -1: FREE takes over where another left off */
     double fcyc;                                        /* FREE: the turn of the clip that has had its head */
     double ws, wlen, wrate, wloop, wt0;
+    float level;                                        /* LEVEL as the last block left it */
 } lp_t;
 static lp_t LP[FD_NT];
 static float WHANN[WG];
@@ -1364,16 +1381,17 @@ float d_loop_pos(int t)
 static void lp_render(int t, float *l, float *r, int n)
 {
     lp_t *z = &LP[t];
-    const float *v = P.t[t].synth;
-    const float level = v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f;
     const fd_clip *c = z->armed && z->c >= 0 ? &P.t[t].clip[z->c] : 0;
+    const float *v = m_au_vals(&P.t[t], z->armed ? z->c : -1);     /* (the clip's own: 574) */
+    const float lev0 = z->h[0].on || z->h[1].on || z->w[0].on || z->w[1].on || !c ? z->level : v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f, lev1 = c ? v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f : z->level, levs = (lev1 - lev0) / (float)(n > 0 ? n : 1);     /* from the last block's to this one's, so one clip
+                                                                                                                    after another at another LEVEL is no click */
     const int slot = c ? c->au - 1 : -1;
     const sample_t *sm = slot >= 0 && slot < FD_NPAD ? &SAM[t][slot] : 0;
     int i, k;
     if (sm && sm->d && sm->n > 16 && c->len > 0) {
         const int mode = (int)(v[LP_MODE] + 0.5f) % LM_N, rev = v[LP_REV] > 0.5f;
         z->wg = v[LP_FOR] < 0.5f ? WG_DRUMS : WG;
-        const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > 1 ? 1 : c->ae;
+        const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > FD_AE_MAX ? FD_AE_MAX : c->ae;     /* (past 1: silence after the sound, 565) */
         const double s = a * sm->n, e = b * sm->n, len = e - s > 8 ? e - s : 8;
         const double loop = (double)c->len * FD_SPEED_TICKS[c->speed & 7];
         const double t1 = z->end, t0 = t1 - z->n * z->tpf > 0 ? t1 - z->n * z->tpf : 0;
@@ -1463,7 +1481,7 @@ static void lp_render(int t, float *l, float *r, int n)
                     if (++g->age >= g->len)
                         g->on = 0;
                 }
-                y *= level;
+                y *= lev0 + levs * (float)i;
                 l[i] += y, r[i] += y;
             }
         }
@@ -1517,13 +1535,14 @@ static void lp_render(int t, float *l, float *r, int n)
                     break;
                 }
             }
-            y *= h->g * level * edge;
+            y *= h->g * (lev0 + levs * (float)i) * edge;
             l[i] += y, r[i] += y;
             h->pos += h->inc, h->left -= h->inc;
             if (h->left <= LP_DOWN * h->inc && h->dg >= 0)      /* its piece is nearly played: down before the next one's sound is reached */
                 h->dg = -1.0f / LP_DOWN;
         }
     }
+    z->level = lev1;
 }
 
 /* ------------------------------------------------------------------ the calls */
@@ -1636,7 +1655,7 @@ static fd_inctx xp_ctx(int t, int s)
 {
     static float G[FD_NSYNV];                           /* (its values where the track's modulators have them now: good for the one call) */
     const fd_slot *sl = &P.t[t].slot[s];
-    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0 };
+    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G, sl->x, sizeof G);
     if (md_mod(t, sl->id, G, FD_NSYNV))
@@ -1996,7 +2015,9 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             {
                 const fd_noteon on = { pitch, vel, slide, lm, lv, lw };
                 const fd_inctx x = ctx_of(t);
+                md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
                 q->cls->note_on(q->st, &x, &on);
+                md_bend_for(-1);
             }
         }
     } else if (tr->type == TY_KIT) {
@@ -2131,14 +2152,44 @@ void d_trigless(int t, const fd_clip *c, int step)
  * has moved, or a new step begins (so a note played by hand is no more than a step behind): a synth's voices by its
  * own lock call, a kit's sampler voices one by one. A STEP lane off its steps gives the value back: once, the
  * device's own again */
-static struct { uint8_t n, any; int16_t step; uint32_t inst[FD_NLM]; uint8_t par[FD_NLM], act[FD_NLM]; float v[FD_NLM]; } LNS[FD_NT];
+#define NLT (FD_NLM + 2 * FD_NAL)                         /* a clip's lanes, the timeline's under them, and the timeline's let go (516) */
+static struct { uint8_t n, any; int16_t step; uint32_t inst[NLT]; uint8_t par[NLT], act[NLT], tl[NLT]; float v[NLT]; } LNS[FD_NT];
+static fd_lock TLK[FD_NT][FD_NAL];                      /* the timeline's lanes of its devices this block (d_lanes_tl), as locks */
+static uint8_t TLN[FD_NT];
+void d_lanes_tl(int t, const fd_lock *k, int n)
+{
+    t &= FD_NT - 1, n = n < 0 ? 0 : n > FD_NAL ? FD_NAL : n;
+    memcpy(TLK[t], k, sizeof(fd_lock) * (size_t)n), TLN[t] = (uint8_t)n;
+}
 void d_lanes(int t, const fd_clip *c, int step, float frac)
 {
-    fd_lock ek[FD_NLM];
-    uint8_t rel[FD_NLM], send[FD_NLM];
+    fd_lock ek[NLT];
+    uint8_t rel[NLT], send[NLT], fromtl[NLT];
     const fd_track *tr = &P.t[t &= FD_NT - 1];
-    const int n = c && c->nlm ? m_lanes_at(c, step, frac, ek, rel) : 0;
+    int n = c && c->nlm ? m_lanes_at(c, step, frac, ek, rel) : 0;
     int i, j, any = 0;
+    memset(fromtl, 0, sizeof fromtl);
+    for (i = 0; i < TLN[t]; i++) {                      /* the timeline's lanes, under the clip's own lanes of the same values (answer 9, 516) */
+        for (j = 0; j < n && !(ek[j].inst == TLK[t][i].inst && ek[j].param == TLK[t][i].param); j++)
+            ;
+        if (j < n && !rel[j])
+            continue;
+        if (j == n && n < NLT)
+            n++;
+        if (j < n)
+            ek[j] = TLK[t][i], rel[j] = 0, fromtl[j] = 1;
+    }
+    for (i = j = 0; i < n; i++)                         /* (a value that works on its own steps only, in a lane of an older file: 751) */
+        if (!m_own_steps(&P, t, ek[i].inst, ek[i].param))
+            ek[j] = ek[i], rel[j] = rel[i], fromtl[j] = fromtl[i], j++;
+    n = j;
+    for (i = 0; i < LNS[t].n; i++)                      /* a timeline's lane no longer held: let go, the device's own value again, unless a clip's lane holds it */
+        if (LNS[t].tl[i] && LNS[t].act[i]) {
+            for (j = 0; j < n && !(ek[j].inst == LNS[t].inst[i] && ek[j].param == LNS[t].par[i]); j++)
+                ;
+            if (j == n && n < NLT)
+                ek[n].inst = LNS[t].inst[i], ek[n].param = LNS[t].par[i], ek[n].step = (uint16_t)step, ek[n].v = LNS[t].v[i], rel[n] = 1, fromtl[n] = 1, n++;
+        }
     if (!n && !LNS[t].any)
         return;
     x_lanes(t, ek, rel, n);
@@ -2198,7 +2249,7 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
     }
     LNS[t].n = (uint8_t)n, LNS[t].any = n > 0, LNS[t].step = (int16_t)step;
     for (i = 0; i < n; i++)
-        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = !rel[i], LNS[t].v[i] = ek[i].v;
+        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = !rel[i], LNS[t].v[i] = ek[i].v, LNS[t].tl[i] = fromtl[i];
 }
 
 float d_live(int t, int id)
@@ -2367,6 +2418,11 @@ static int mix_held(int t, float *mx)
     return hm & ((1 << MX_NP) - 1);
 }
 
+static float *g_stems;                                  /* the stems of a render (d_stems): only a page's second engine, which makes a file, asks for them */
+static int g_stemn, g_stemat;
+void d_stems(float *buf, int frames) { g_stems = buf, g_stemn = frames, g_stemat = 0; }
+float *d_stem(int k, int side) { return g_stems && g_stemat < g_stemn ? g_stems + (k * 2 + side) * g_stemn + g_stemat : 0; }
+
 void d_render(float *l, float *r, int n)
 {
     float tl[MAXN], tr[MAXN];
@@ -2460,7 +2516,9 @@ void d_render(float *l, float *r, int n)
             if (q->cls == &E_QUARTET)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
+                md_bend_for(t);
                 g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                md_bend_for(-1);
                 {
                     const float tg = out_trim(k->engine);
                     if (tg != 1.0f)
@@ -2475,7 +2533,7 @@ void d_render(float *l, float *r, int n)
         } else if (k->type == TY_AUDIO)
             lp_render(t, tl, tr, n);
         else
-            smp_render(t, tl, tr, n);
+            md_bend_for(t), smp_render(t, tl, tr, n), md_bend_for(-1);
         if (k->type == TY_KIT)
             g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
         g_voices += xp_render(t, n);                    /* .. and its pads' instruments from outside (on another kind of track: their states given back) */
@@ -2512,6 +2570,8 @@ void d_render(float *l, float *r, int n)
             for (dd = 0; dd <= FD_NT; dd++) {           /* to each place it goes: the master, and the tracks it feeds, each route at its own level */
                 float *const ol = dd ? IN[dd - 1][0] : l, *const orr = dd ? IN[dd - 1][1] : r, to = want >> dd & 1 ? 1.0f : 0.0f;
                 float gg = g_rg[t][dd];
+                float *const sl = dd ? 0 : d_stem(t, 0), *const sr = dd ? 0 : d_stem(t, 1);
+                const float g1 = gg;
                 if (!(g_live[t] >> dd & 1))
                     continue;
                 if (gg == to)
@@ -2523,6 +2583,14 @@ void d_render(float *l, float *r, int n)
                         gg = gg < 0 ? 0 : gg > 1 ? 1 : gg;
                         ol[i] += tl[i] * gg, orr[i] += tr[i] * gg;
                     }
+                if (sl) {                               /* the track's stem: what it gave the master, the route's fade as it was */
+                    float sg = g1;
+                    for (i = 0; i < n && g_stemat + i < g_stemn; i++) {
+                        if (g1 != to)
+                            sg += to > sg ? 1.0f / ROUTE_FADE : -1.0f / ROUTE_FADE, sg = sg < 0 ? 0 : sg > 1 ? 1 : sg;
+                        sl[i] = tl[i] * sg, sr[i] = tr[i] * sg;
+                    }
+                }
                 g_rg[t][dd] = gg;
                 if (dd)
                     g_fed[dd - 1] = 1;
@@ -2538,6 +2606,8 @@ void d_render(float *l, float *r, int n)
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
     x_mix(l, r, n);
+    if (g_stems)
+        g_stemat += n;
     {
         const fd_rec *q = rc_get();                     /* a recording made from a track: that track as it left its fader */
         if (q->src > RS_TRACK && q->src <= RS_LAST && q->state != RC_IDLE && q->state != RC_DONE)
@@ -2553,7 +2623,7 @@ void d_render(float *l, float *r, int n)
             l[i] += s, r[i] += s;
         }                                    /* the recorder: the mix as it stands before the master's level, and the input */
     {
-        const float mg = (P.master * 1.25f) * (P.master * 1.25f);
+        const float mg = (x_master_now() * 1.25f) * (x_master_now() * 1.25f);     /* (the master's clip may lock its level, docs/M0-AUDIT.md 230) */
         float pk = 0, lo = 1.0f;
         for (i = 0; i < n; i++) {
             float a = l[i] * mg, b = r[i] * mg;
@@ -2699,6 +2769,7 @@ void d_fresh(void)
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);
     g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
+    bk_fresh();                                         /* (a BRACKISH of the project before may have the same id as this one's: 755) */
 }
 void d_init(void)
 {
@@ -2708,7 +2779,7 @@ void d_init(void)
     {
         int t;
         el_forget();                                    /* first: it frees what the states it knew still hold */
-        wv_forget(), st_forget(), ev_forget();
+        wv_forget(), st_forget(), ev_forget(), bk_forget();
         for (t = 0; t < FD_NT; t++) {                   /* not on the thread that makes the sound: an instrument's state is simply freed */
             int sl;
             free(PLT[t].st);
@@ -2716,7 +2787,7 @@ void d_init(void)
                 free(XPT[t][sl].st);
         }
         memset(PLT, 0, sizeof PLT), memset(XPT, 0, sizeof XPT), memset(XPN, 0, sizeof XPN);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();
@@ -2947,8 +3018,8 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
         return 0;
     if (frames > (long)(ssnd_n / (uint32_t)(ch * bps)))
         frames = (long)(ssnd_n / (uint32_t)(ch * bps));
-    if (frames > (long)rate * 60)
-        frames = (long)rate * 60;
+    if (frames > (long)rate * (keep2 ? FD_SND_SECS : FD_SND_SECS_AU))      /* (an audio track's, folded to one, may be longer: 593) */
+        frames = (long)rate * (keep2 ? FD_SND_SECS : FD_SND_SECS_AU);
     if (frames < 2 || fseek(f, ssnd, SEEK_SET) != 0)
         return 0;
     raw = malloc((size_t)frames * (size_t)(ch * bps));
@@ -2984,7 +3055,7 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
     return frames >= 2;
 }
 
-/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept. Or
+/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept, an audio track's four (593). Or
  * an AIFF file (above) */
 int d_sample_load(int t, int slot, const char *path)
 {
@@ -3031,8 +3102,8 @@ int d_sample_load(int t, int slot, const char *path)
             uint8_t *raw;
             long i;
             int c, keep2;
-            if (frames > (long)rate * 60)
-                frames = (long)rate * 60;
+            if (frames > (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS))
+                frames = (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS);
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));
@@ -3173,6 +3244,7 @@ int d_sample_settle(int t, int slot, const float *lent, float *copy)
 
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }
 int d_sample_frames(int t, int slot) { return SAM[t][slot].n; }
+int d_sample_own(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].own != 0; }
 long d_sample_bytes(void)
 {
     long n = 0;
@@ -3239,6 +3311,24 @@ float d_sample_peak_in(int t, int slot, int i, int n, float from, float to)
     if (!PKC[e].have[i] || ((PKC[e].tick + (uint32_t)i) & 15u) == 0)
         PKC[e].pk[i] = peak_col(s, i, n, from, to), PKC[e].have[i] = 1;
     return PKC[e].pk[i];
+}
+/* A clip's picture in the arranger (docs/M0-AUDIT.md 551) is asked for once and kept by the page: read past the four kept above, so it puts none
+ * of them out */
+float d_sample_peak_once(int t, int slot, int i, int n)
+{
+    const sample_t *s = &SAM[t][slot];
+    return s->d && n > 0 && i >= 0 && i < n ? peak_col(s, i, n, 0, 1) : 0;
+}
+/* a sound is another when its memory or its length is: a new one is always made while the one before it still stands */
+uint32_t d_sounds_mark(int t)
+{
+    uint32_t h = 2166136261u;
+    int i;
+    for (i = 0; i < 16; i++) {
+        const uint64_t a = (uint64_t)(uintptr_t)SAM[t][i].d;
+        h = (h ^ (uint32_t)a) * 16777619u, h = (h ^ (uint32_t)(a >> 32)) * 16777619u, h = (h ^ (uint32_t)SAM[t][i].n) * 16777619u;
+    }
+    return h;
 }
 static float peak_col(const sample_t *s, int i, int n, float from, float to)
 {

@@ -1,0 +1,24 @@
+# A MIDI effect made outside the engine, on the Move (docs/M0-AUDIT.md 806): it is in the list after the engine's own,
+# goes before the instrument, and its values are turned, said and shown as any device's.
+# (build/devices/notedelay.so in the data folder's devices: Makefile, test)
+speech 1
+tap 42
+cc 14 127
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 40
+said NOTE DELAY
+shot x0-list
+tap 3
+said NOTE DELAY ADDED
+expect mfx=16000
+wait 1300
+shot x1-belt
+tap 3
+wait 400
+shot x2-page
+cc 71 12
+said Delay Time: 1/4
+shot x3-time
+state end

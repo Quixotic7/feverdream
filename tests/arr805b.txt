@@ -1,0 +1,70 @@
+# RENDER with no audio track in the song: NEW TRACK, made with it in one step; with every track taken, said (docs/M0-AUDIT.md 805)
+speech 1
+page type 1 2
+page type 2 0
+page type 3 4
+page type 4 4
+page type 5 4
+page type 6 4
+page type 7 4
+page type 8 4
+page arr 1 1 1 4 BEAT A
+page arr 2 1 1 4 SUB 1
+page loop 1 1
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+said To a new audio track, track 3. It plays once, 2 seconds. Press to start
+drewbig NEW TRACK
+cc 3 127
+cc 3 0
+wait 1000
+tap 51
+wait 50
+said Not rendered. Nothing changed
+wait 1700
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+said To a new audio track, track 3     # (the one made for it is gone too)
+cc 3 127
+cc 3 0
+wait 2400
+said Rendered bar 1 to Audio
+itemlen 3 0 16
+drewbig 3 AUDIO
+tap 56
+said Undo render, 3 audio
+itemlen 3 0 0
+wait 1700
+page type 3 0
+page type 4 0
+page type 5 0
+page type 6 0
+page type 7 0
+page type 8 0
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+said There is no audio track to render to
+drewbig NO AUDIO TRACK

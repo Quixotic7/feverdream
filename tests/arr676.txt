@@ -1,0 +1,46 @@
+# A lane's hold carried across Undo or Record: its next change is a step of undo of its own (docs/M0-AUDIT.md 676)
+speech 1
+include tests/arrsong.inc
+page point 2 0 32 0.8
+page point 2 0 96 0.35
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 3 127
+cc 3 0
+wait 40
+said Level, track 2, 2 points
+note 22 100             # step 7 held, knob 1
+wait 350
+cc 71 10
+points 2 2
+note 22 0
+note 26 100             # step 11: a point, undone while it is held, and turned again
+wait 350
+cc 71 10
+points 2 3
+tap 56
+points 2 2
+cc 71 10
+points 2 3
+note 26 0
+tap 56
+points 2 2              # (the point alone, not what was before it)
+note 26 100             # .. and Record pressed meanwhile
+wait 350
+cc 71 10
+points 2 3
+tap 86
+note 27 100             # (a ramp from it)
+points 2 4
+note 27 0
+note 26 0
+tap 56
+points 2 3
+tap 56
+points 2 2

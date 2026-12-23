@@ -1,0 +1,45 @@
+# Each effect's own icon in the page list's chain (docs/mockups/move-screen 28; docs/M0-AUDIT.md 216): FM TONE with
+# DELAY, REVERB and CASSETTE, as pictures 46 and 47
+speech 1
+tap 42                  # track 2, a synth: FM TONE from the list of instruments
+cc 49 127
+step 7
+cc 49 0
+cc 14 4
+tap 3
+said FM TONE IN ITS PLACE
+wait 1300
+cc 14 1                 # three effects
+tap 3
+cc 14 7
+tap 3
+said DELAY ADDED
+wait 1300
+cc 14 1
+tap 3
+cc 14 8
+tap 3
+said REVERB ADDED
+wait 1300
+cc 14 1
+tap 3
+cc 14 19
+tap 3
+said CASSETTE ADDED
+wait 1300
+cc 14 125               # back to FM TONE, page 5
+said F M Tone
+wait 1300
+tap 3
+cc 14 4
+wait 800
+cc 52 127
+wait 310
+said Pages. F M Tone, page 5 of 17, Play
+shot fi46-icons
+pad 29 100              # REVERB marked: its box filled, its icon dark
+pad 29 0
+said Reverb, page 1 of 2, Space
+shot fi47-marked
+tap 51
+cc 52 0

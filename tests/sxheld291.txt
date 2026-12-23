@@ -1,0 +1,27 @@
+# A held step on a return is said, as a track's held step is (BETA-18-REVIEW B3, docs/M0-AUDIT.md 291)
+speech 1
+step 2                  # track 1's step 2 held: said (as ever)
+hold 2 600
+said Step 2:
+note 17 0
+cc 49 127               # among the returns: return A's step 3 on, then held: said, as a track's
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+step 3
+said Step 3 on
+hold 3 600
+said Step 3: ON
+note 18 0
+hold 5 600              # an empty step held: said too
+said Step 5: EMPTY
+note 20 0
+hold 3 600              # a lock on it while held: said with its locks when held again
+cc 71 5
+cc 71 5
+state lk
+note 18 0
+said Lock
+hold 3 600
+said Step 3: ON, 1 LOCK
+note 18 0

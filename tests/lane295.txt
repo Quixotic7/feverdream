@@ -1,0 +1,94 @@
+# Among the returns, nothing reads the hidden track's state (BETA-18-REVIEW B6, B7, B8, C7, docs/M0-AUDIT.md 295): track 1's wheel
+# on its MACROS, its macro 1 named TONE SWEEP; a return's held step takes a lock; a held return button draws no track's popup; a
+# value held by a return's macro names the return's macro
+speech 1
+cc 14 127               # track 1: the wheel back to its MACROS; macro 1 named TONE SWEEP
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+said Macros
+wait 1300
+tap 3
+tap 3
+said Name of macro 1
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+tap 119
+pad 12 100
+pad 12 0
+pad 23 100
+pad 23 0
+pad 22 100
+pad 22 0
+pad 29 100
+pad 29 0
+pad 5 100
+pad 5 0
+pad 11 100
+pad 11 0
+pad 15 100
+pad 15 0
+pad 29 100
+pad 29 0
+pad 29 100
+pad 29 0
+pad 24 100
+pad 24 0
+tap 52
+said TONE SWEEP
+wait 1300
+cc 49 127               # among the returns: return A's step 3 on and held, a knob: a lock (B6)
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+step 3
+hold 3 600
+cc 71 5
+cc 71 5
+cc 71 5
+note 18 0
+said Lock
+nosaid Macros take no step locks
+expect nl=1
+cc 42 127               # return B's button held: no track's popup (B7)
+wait 500
+nodrewbig SYNTH
+nodrewbig 2
+cc 42 0
+tap 43                  # return A's DELAY TIME mapped to return A's macro 1; Back; the knob held by it names return A's macro 1 (B8)
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 7
+tap 3
+said Mapping MACRO 1
+cc 71 30
+cc 71 30
+tap 51
+note 0 127
+said held by macro 1
+nosaid Tone Sweep
+note 0 0
+cc 71 5
+cc 71 5
+said Macro 1 holds that value
+nosaid Tone Sweep
+cc 14 127               # C7: track 1 a kit under LANES; return A's step held, its TRIG page, a knob touched: the banner is the value's own,
+cc 14 127               # not the LANES "STEP n …" label of the hidden kit
+step 7
+hold 7 600
+tap 3
+note 2 127
+wait 50
+drew CHANCE
+nodrew STEP 7 CHANCE
+note 2 0
+note 22 0

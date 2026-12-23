@@ -1,0 +1,81 @@
+# On the Move a return's effect added, replaced, switched or taken out is one step of undo, and Undo there never reaches a track's
+# step (E1, found in docs/M0-AUDIT.md 284; docs/M0-AUDIT.md 301)
+speech 1
+tap 42                  # track 2 given a CRUSH: the track's last step
+cc 14 1
+tap 3
+cc 14 1
+tap 3
+said CRUSH ADDED
+expect fx=1
+wait 1300
+cc 49 127               # among the returns: return A's DELAY replaced by the next kind (its options list, REPLACE)
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+tap 3
+cc 14 1
+tap 3
+said REVERB IN ITS PLACE
+expect ret=26/26
+tap 56                  # undo: return A's DELAY back, the track's CRUSH stays
+said UNDO EFFECT
+expect ret=25/26
+expect fx=1
+wait 1300
+cc 49 127               # switched off from its options list (TURN OFF), undone
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+tap 3
+said DELAY OFF
+tap 56
+said UNDO EFFECT
+expect fx=1
+wait 1300
+cc 119 127              # taken out (Delete + a press), undone: back
+tap 3
+cc 119 0
+said REMOVED
+expect sxn=0/1/0
+tap 56
+said UNDO EFFECT
+expect sxn=1/1/0
+expect fx=1
+tap 56                  # the next undo is the track's: its CRUSH goes
+said UNDO EFFECT
+expect fx=0
+expect sxn=1/1/0
+cc 60 127               # return A's DELAY copied; pasted on return B from its options list (PASTE, the eleventh row); undone
+tap 3
+cc 60 0
+said copied
+tap 42
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said pasted on Return B
+expect sxn=1/2/0
+tap 56
+said UNDO
+expect sxn=1/1/0

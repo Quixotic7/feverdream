@@ -1,0 +1,58 @@
+# Among the returns: a modulator an undo took away leaves the wheel working; a modulator deleted leaves the mark on its neighbour;
+# Copy let go on a return's page in Session Mode pastes the next step once (BETA-18-REVIEW C5, C13, docs/M0-AUDIT.md 303)
+speech 1
+cc 49 127               # C5: return A's modulator added, its pages entered, undone: the wheel goes on
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said MODULATOR
+tap 3
+said added
+tap 3
+said modulator 1 of 1
+tap 56
+said UNDO MODULATOR
+cc 14 127
+said Mix
+tap 3
+said Mix
+tap 51
+tap 51
+cc 14 1                 # C13 a: two LFOs; the second (the last) deleted: the mark on the + after the modulators, not on MACROS
+cc 14 1
+tap 3
+said MODULATOR
+tap 3
+said LFO 1 added
+cc 14 1
+tap 3
+said MODULATOR
+tap 3
+said LFO 2 added
+cc 119 127
+tap 3
+cc 119 0
+said REMOVED
+tap 3
+said MODULATOR
+tap 51
+cc 49 127               # C13 c: Session Mode, the mixer's RETURN A page: a step copied, Copy let go: the next step pastes once
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 50
+cc 14 6
+wait 1300
+said Return A
+step 2
+cc 60 127
+step 2
+said Step 2 copied
+cc 60 0
+step 9
+said Step 9 pasted

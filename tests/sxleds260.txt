@@ -1,0 +1,39 @@
+# A strip's step lights by the track's own step_led, in the strip's colour; and what has no meaning among the returns
+# says so, in the owner's words (docs/M0-AUDIT.md 260): Plus/Minus with no step held (no pads: no octave), Sampling and
+# Grab. Track 1 behind is untouched: its octave, its clip, Sampling off
+speech 1
+cc 49 127               # among the returns: return A
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+said Return A
+rgb note 16 0C1015      # an empty step in the loop: A's colour, dim
+step 1                  # on: white
+led note 16 120
+cc 14 2                 # (to its MIX)
+said Mix, 4 of 4
+hold 3 400              # step 3 held, empty: held in A's colour; a lock makes it a ghost step, A's colour
+rgb note 18 3D526C
+cc 71 5
+note 18 0
+rgb note 18 3D526C
+tap 55                  # Plus, no step held: no octave on a return
+said NO OCTAVE UP ON A RETURN
+tap 118                 # Sampling: none on a return
+said NO SAMPLING ON A RETURN
+expect samp=0
+cc 49 127               # Shift + Sampling: no Grab
+tap 118
+cc 49 0
+said NO GRAB ON A RETURN
+tap 41                  # the master: its own words
+tap 54
+said NO OCTAVE DOWN ON THE MASTER
+expect oct=1            # track 1's octave: as it was
+expect bh=0/0/16/1/0
+cc 49 127               # on track 1: its clip as it was
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+expect nn=0
+expect oct=1

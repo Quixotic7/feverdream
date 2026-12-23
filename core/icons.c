@@ -680,12 +680,20 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         const int cw = w / 8 < 2 ? 2 : w / 8, rh = h / 4 < 2 ? 2 : h / 4;
         int r, c;
         (void)ri;
+        if (m_pad_bend(&P.t[track & (FD_NT - 1)])) {    /* PAD BEND: the left column an arrow up, an arrow down, the middle marked (793) */
+            const int mx = x + (cw - 1) / 2, b = y + 4 * rh - 2, a = cw > 4 ? 4 : 2;
+            g_vl(s, mx, y, 4 * rh - 1, 1);
+            for (r = 0; r < a; r++)
+                g_set(s, mx - r, y + r, 1), g_set(s, mx + r, y + r, 1), g_set(s, mx - r, b - r, 1), g_set(s, mx + r, b - r, 1);
+            g_hl(s, mx - a / 2, y + 2 * rh - 1, a + 1, 1);
+        }
         for (r = 0; r < 4; r++)
             for (c = 0; c < 8; c++) {
                 const int xx = x + c * cw, yy = y + (3 - r) * rh, p = c_pad_pitch(track, r * 8 + c);
                 if (p < 0)
                     continue;
-                if (((p - m_t_root(&P.t[track & (FD_NT - 1)])) % 12 + 12) % 12 == 0) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                if (r && c_tanks(track)) g_rect(s, xx, yy, cw - 1, rh - 1, 1);     /* (BRACKISH's rows of shaking, feeding and dropping: no notes of a scale, 760) */
+                else if (((p - m_t_root(&P.t[track & (FD_NT - 1)])) % 12 + 12) % 12 == 0) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
                 else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p) && cw > 4 && rh > 4) g_rect(s, xx, yy, cw - 1, rh - 1, 1);
                 else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p)) g_fill(s, xx, yy + (rh - 1) / 2, cw - 1, 1, 1);
                 else g_set(s, xx + (cw - 1) / 2, yy + (rh - 1) / 2, 1);

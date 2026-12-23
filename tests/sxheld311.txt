@@ -1,0 +1,17 @@
+# A return's held step is said wherever its steps are shown: on Session Mode's return page and inside its effect's page, as a track's
+# held step is (BETA-18-REVIEW-2 S1, docs/M0-AUDIT.md 311)
+speech 1
+tap 50                  # Session Mode, the mixer's page 6: return A's steps are its clip's
+cc 14 6
+said Return A
+hold 2 600              # step 2 held on its page: said
+said Step 2: EMPTY
+note 17 0
+tap 3                   # into its chain, then its DELAY's page
+tap 3
+said Delay, MAIN
+step 2
+said Step 2 on
+hold 2 600              # held inside the DELAY's page: said with its facts, not the page's name
+said Step 2: ON
+note 17 0

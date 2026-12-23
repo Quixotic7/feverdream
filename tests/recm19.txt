@@ -1,0 +1,89 @@
+# RECORD, the record settings, on Shift + Record (docs/BETA19-SPEC.md 6, docs/M0-AUDIT.md 537): a list built and drawn as the settings list
+# is: KNOBS INTO (the project's REC_LANES), REC QUANT and COUNT IN (the settings' own values). The wheel chooses a row, its click changes it,
+# knob 1 turns it; Back, or Shift + Record again, closes it. The press does not toggle Record.
+speech 1
+cc 49 127               # Shift + Record: RECORD opens, Record stays off
+tap 86
+cc 49 0
+said Record settings
+wait 300
+shot recm0-open
+expect ov=33
+expect rec=0
+drewbig CLIPS
+tap 3                   # the wheel's click: the next value
+said Knob moves recorded into the arrangement's lanes
+expect rlanes=1
+drewbig LANES
+cc 71 122                # knob 1 to the left, six clicks: back to CLIPS
+said Knob moves recorded into the clips
+expect rlanes=0
+cc 14 1                 # the wheel: SONG (624)
+said Song: off
+tap 3
+said Song: write what the session plays
+drewbig WRITE
+tap 3
+said Song: off
+cc 14 1                 # REC QUANT
+said Record quantize: off
+wait 300
+tap 3
+said Record quantize: on
+expect recq=1
+cc 14 1                 # COUNT IN
+said Count in: off
+tap 3
+said Count in: 1 bar. With Record on, Play is counted in
+expect count=1
+cc 14 1                 # TRACKS, the last row (599)
+said Every track plays the arrangement
+cc 14 1                 # (the wheel stays)
+expect osel=4
+cc 49 127               # Shift + Record again: closed
+tap 86
+cc 49 0
+expect ov=0
+expect rec=0
+cc 49 127               # the settings list shows the same values: they are its own rows
+step 2
+cc 49 0
+expect ov=1
+cc 14 4
+wait 300
+drewbig ON
+tap 51                  # Back closes it
+expect ov=0
+# COUNT IN at 1: Play from a stop with Record on, an empty chosen slot: counted in, then a new clip
+tap 42                  # track 2
+tap 86
+said Record on
+tap 85
+said Count in, 1 bar. Recording a new clip in slot 1. It grows a bar at a time. Record again to end it.
+expect toast=REC NEW/CLIP 1
+expect play=0
+expect rnew=0
+wait 2300
+expect play=1
+expect pclip=0
+tap 85
+said Stopped
+expect rnew=-1
+# Back closes RECORD; the values put back as they were
+cc 49 127
+tap 86
+cc 49 0
+expect ov=33
+tap 51
+expect ov=0
+cc 49 127
+tap 86
+cc 49 0
+cc 14 2
+tap 3
+expect recq=0
+cc 14 1
+tap 3
+tap 3
+expect count=0
+tap 51

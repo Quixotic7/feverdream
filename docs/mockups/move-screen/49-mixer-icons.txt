@@ -1,0 +1,63 @@
+Mixer icons for the chain of the Capture page list in Session Mode and the mixer (NOTES.md, part 29).
+Each is 9 dots wide and 7 high; # is a lit dot. It stands 2 dots in and 2 down inside its 13 by 11 box.
+
+TRACK: a fader and a knob.
+..#...##.
+..#..#..#
+.###.#..#
+..#...##.
+..#......
+..#......
+..#......
+
+LEVEL: meter bars.
+......##.
+......##.
+...##.##.
+...##.##.
+##.##.##.
+##.##.##.
+##.##.##.
+
+PAN: a dial.
+..#####..
+.#.....#.
+#.....#.#
+#....#..#
+#...#...#
+.#.....#.
+..#####..
+
+SEND A: an arrow out, one dot.
+....#....
+.....#...
+######...
+.....#...
+....#....
+.........
+#........
+
+SEND B: an arrow out, two dots.
+....#....
+.....#...
+######...
+.....#...
+....#....
+.........
+#.#......
+
+MASTER: bars under a ceiling.
+#########
+.........
+..#...#..
+#.#...#.#
+#.#.#.#.#
+#.#.#.#.#
+#.#.#.#.#
+
+CLIP's pad glyph: 7 by 5 dots, 3 in and 2 down inside its 13 by 9 box (a whole box, no folded corner).
+###.###
+###.###
+.......
+###.###
+###.###

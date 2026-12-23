@@ -17,13 +17,15 @@
 #include "multi.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
 #include "elasti.h"
 #include "waves.h"
 #include "view.h"
 
 #define EXPORT FD_EXPORT
 #define TS 20                   /* numbers a track in w_state */
-static float g_state[16 + FD_NT * TS + 4 + FD_NT];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; the FM-1's row and link (core/fm1.h); two spare; then a count a track of the MIDI it has heard from outside) */
+#define SXS 8                   /* numbers a strip in w_state: return A, return B, the master (part 36, docs/M0-AUDIT.md 237) */
+static float g_state[16 + FD_NT * TS + 4 + FD_NT + 3 * SXS];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; the FM-1's row and link (core/fm1.h); the tracks' sounds, six bits each (551); then a count a track of the MIDI it has heard from outside) */
 static char w_txt[2048];
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
@@ -31,6 +33,14 @@ EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 /* a step of a clip, on or off for one pitch */
 
 /* the transport and every track, as numbers the page reads back */
+/* a track's recording slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365), on the number that holds its mute and arm: 4 a slot of it is being
+ * recorded into (a new clip, or one that was there), 8 its end waits for the bar line, and 16 times the slot and 1 */
+static int rec_bits(int t)
+{
+    int waits = 0;
+    const int c = q_rec_slot(t, &waits);
+    return c < 0 ? 0 : 4 + 8 * waits + 16 * (c + 1);
+}
 EXPORT float *w_state(void)
 {
     float *s = g_state;
@@ -41,20 +51,46 @@ EXPORT float *w_state(void)
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
     s[16 + FD_NT * TS] = d_limit();
     s[16 + FD_NT * TS + 1] = (float)((fd_host_fm1 ? 1 : 0) + 2 * (fd_fm1_link & 3));   /* the FM-1 control surface: its Setup row, and the host's link to it */
+    {   /* the two spare: how often each track's sounds have become others, six bits a track, tracks 1 to 4 on the first, 5 to 8 on the second: a page that
+         * keeps an audio clip's peaks (w_peaks) asks again when its track's six bits are others (551). An audio track's alone */
+        static uint32_t mark[FD_NT];
+        static uint8_t cnt[FD_NT];
+        uint32_t w[2] = { 0, 0 };
+        for (t = 0; t < FD_NT; t++) {
+            const uint32_t m = P.t[t].type == TY_AUDIO ? d_sounds_mark(t) : 0;
+            if (m != mark[t])
+                mark[t] = m, cnt[t] = (uint8_t)((cnt[t] + 1) & 63);
+            w[t / 4] |= (uint32_t)cnt[t] << (t % 4 * 6);
+        }
+        s[16 + FD_NT * TS + 2] = (float)w[0], s[16 + FD_NT * TS + 3] = (float)w[1];
+    }
     for (t = 0; t < FD_NT; t++)
         s[16 + FD_NT * TS + 4 + t] = (float)Q.heard[t];
+    for (t = 0; t < 3; t++) {                           /* the strips: their clip playing and the one waiting, the step, the meter, which clips hold
+                                                           something (a bit a clip), the level, the pan and the mute (237) */
+        float *o = s + 16 + FD_NT * TS + 4 + FD_NT + t * SXS;
+        int used = 0;
+        for (c = 0; c < FD_NC; c++)
+            used |= (P.sclip[t][c].used && !m_clip_empty(&P.sclip[t][c])) << c;
+        o[0] = (float)Q.sx[t].clip, o[1] = (float)Q.sx[t].queued, o[2] = (float)Q.sxcur[t], o[3] = t < 2 ? x_ret_meter(t) : d_meter(FD_NT), o[4] = (float)used;
+        o[5] = t < 2 ? P.rlv[t] : P.master, o[6] = t < 2 ? P.rpn[t] : 0.5f, o[7] = t < 2 ? (float)(P.rmute >> t & 1) : 0;
+    }
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
+    /* (.. and 1048576 times the low three bits of how many Record passes had notes that found no room for a clip of their own: q_rec_lost, 617) */
+    /* (.. and why the last of those was, q_rec_lost_why, 0 to 2, on number 15, bits 12 and 13, over the twelve notes of the key: read after the count, as it is written before it, so a
+     * count that has gone up never comes with an older reason; two lost between two looks: the last one's is enough. 3 is not used: 691) */
     /* .. and what the host knows of its jacks: 16 it knows its way out, 32 that is its own speaker; 64 it knows its way in, 128 that is its own microphone */
-    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N) + 32768 * (P.agrid % 5) + 262144 * (P.azoom & 3)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
+    s[8] = (float)((P.afol != 0) + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N) + 32768 * (P.agrid % 5) + 262144 * (P.azoom & 3) + 1048576 * (q_rec_lost() & 7)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
+    s[15] += (float)(4096 * (q_rec_lost_why() & 3));
     for (t = 0; t < FD_NT; t++) {
         float *o = s + 16 + t * TS;
         int used = 0;
         for (c = 0; c < FD_NC; c++)
             used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
         o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
-        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
+        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1) + rec_bits(t)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
         o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = (float)(P.t[t].solo + 2 * (int)(d_missing(t) >> 16)),
         o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
     }
@@ -63,6 +99,14 @@ EXPORT float *w_state(void)
 
 
 
+/* notes being recorded onto the timeline (REC_TL; docs/M0-AUDIT.md 721), four numbers: the track, -1 none; the sixteenth it begins at; how long it is so far in
+ * sixteenths, the bars begun; 1 waiting for its bar, 2 recording. A page in the browser reads it (S.rtl); a page linked to a host is sent it after everything else */
+EXPORT const float *w_rtl(void)
+{
+    static float m[4];
+    q_rtl_now(m);
+    return m;
+}
 /* every kind of device there is, as JSON (registry.c): with it a client words and draws its devices' values itself */
 static char *g_cat;
 static size_t g_ncat;
@@ -128,9 +172,9 @@ EXPORT float *w_live(int t, int c)
         g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;
     }
     {   /* the recorder, whatever is chosen: its state (rec.c: 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away),
-         * the track and clip it records into, the seconds so far, the input's level, what it records from */
+         * the track and clip it records into (onto the timeline: -1 less the sixteenth it begins at, 593), the seconds so far, the input's level, what it records from */
         const fd_rec *q = rc_get();
-        g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)q->c, g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
+        g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)(q->c < 0 && q->state != RC_IDLE ? -1 - q->at : q->c), g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
     }
     {   /* what moves a note's values (docs/M0-AUDIT.md 80): the random sources of the track's instrument (a kit's chosen pad's) as its newest note found
          * them, four of them; then how hard the track's newest note was struck, its pitch wheel (a half: at rest), its mod wheel and its pressure */
@@ -139,7 +183,7 @@ EXPORT float *w_live(int t, int c)
         for (i = 0; i < FD_NRND; i++)
             g_live[12 + i] = rl[i];
         for (i = 0; i < XS_N; i++)
-            g_live[16 + i] = md_expr(t, i);
+            g_live[16 + i] = md_hand(t, i);
     }
     {   /* a kit's chosen pad's layers as they are played (docs/M0-AUDIT.md 82): how hard the pad was last struck (0..1; 0 not yet), which layer CYCLE
          * sounds next (-1: none), then for each of its eight layers how many times it has sounded, counted round in a byte: a layer's light moves
@@ -220,6 +264,29 @@ EXPORT uint8_t *w_wave(int t, int c)
     return g_wave;
 }
 
+/* Any audio clip's sound as 128 peaks, for the arranger (docs/ARRANGER-FEEDBACK-SPEC.md 4, docs/M0-AUDIT.md 551): clip c of track t, one of the
+ * session's or the timeline's own. The columns from first on, n of them, into out (its 128); the sound's frames given back, 0 where the clip has
+ * none (no audio track, an empty clip, a sound missing: its columns 0). Asked for a part at a time by a host whose sound is made on the thread
+ * that answers: a long sound's columns are read from memory far apart (160) */
+int w_peaks_part(int t, int c, int first, int n, uint8_t *out)
+{
+    const int au = t >= 0 && t < FD_NT && c >= 0 && c < FD_NCA && P.t[t].type == TY_AUDIO ? P.t[t].clip[c].au : 0;
+    const int fr = au ? d_sample_frames(t, au - 1) : 0;
+    int i;
+    for (i = first < 0 ? 0 : first; i < first + n && i < 128; i++) {
+        const float pk = fr > 0 ? d_sample_peak_once(t, au - 1, i, 128) : 0;
+        out[i] = (uint8_t)(pk >= 1 ? 255 : pk * 255.0f);
+    }
+    return fr;
+}
+static uint8_t g_peaks[4 + 128];
+EXPORT uint8_t *w_peaks(int t, int c)                  /* whole: the frames (four bytes, least significant first), then the 128, as w_wave's */
+{
+    const int n = w_peaks_part(t, c, 0, 128, g_peaks + 4);
+    g_peaks[0] = (uint8_t)n, g_peaks[1] = (uint8_t)(n >> 8), g_peaks[2] = (uint8_t)(n >> 16), g_peaks[3] = (uint8_t)(n >> 24);
+    return g_peaks;
+}
+
 #define WVP_CYC 128
 #define WVP_STACK 12
 #define WVP_PT 64
@@ -241,11 +308,11 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
     c = c < 0 ? 0 : c & 0xff;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NCA ? FD_NCA - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (188 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
+    if (cap < 4 + (int)sizeof(float) * (212 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
-    F(w_state(), 188);                                  /* (16, eight tracks of 20, the master's limiter and three spare, the MIDI heard a track) */
+    F(w_state(), 212);                                  /* (16, eight tracks of 20, the master's limiter and three spare, the MIDI heard a track; then 8 a strip: their clips over the link too, 240) */
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
     F(w_live(t, c), 36);
@@ -290,14 +357,17 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 /* After w_tele, the effects' pictures a page linked to a host has on its screen (WIDTH, SCOPE, SPECTRUM, UTILITY, EQ 8:
  * without them those panels stood still on the Move's page). A count, then each: its slot, how many numbers, the
  * numbers, as x_fx_view gives them to the page's own engine. One that does not fit is sent with none. */
+EXPORT const uint32_t *w_snow(int s);
+const uint8_t *w_modview(int t);
 int w_tele_fx(int t, int nfx, const int *slot, const int *n, uint8_t *out, int cap)
 {
     int32_t h[2];
     int at = 4, i, got = 0;
+    const int strip = t >= FD_PT_STRIP(0) && t <= FD_PT_STRIP(2);      /* a strip chosen in the page: its places' pictures, and after them its locked values (w_snow; 240) */
     if (cap < 4)
         return 0;
     for (i = 0; i < nfx; i++) {
-        const float *v = slot[i] >= 0 && slot[i] < FD_NINS ? x_fx_view(t, slot[i], n[i]) : 0;
+        const float *v = (slot[i] >= 0 && slot[i] < FD_NINS) || slot[i] == BK_SLOT || slot[i] == BK_SLOT_ALL ? x_fx_view(t, slot[i], n[i]) : 0;
         int k = v ? (int)v[0] : 0;
         if (at + 8 > cap)
             break;
@@ -311,6 +381,10 @@ int w_tele_fx(int t, int nfx, const int *slot, const int *n, uint8_t *out, int c
     }
     h[0] = got;
     memcpy(out, h, 4);
+    if (strip && at + 4 * FD_NOWV <= cap)
+        memcpy(out + at, w_snow(t - FD_PT_STRIP(0)), 4 * FD_NOWV), at += 4 * FD_NOWV;
+    if (strip && at + FD_NMOD * FD_MOVIEW + FD_NRND <= cap)      /* .. and what its modulators and its random sources are doing (248) */
+        memcpy(out + at, w_modview(FD_NT + t - FD_PT_STRIP(0)), FD_NMOD * FD_MOVIEW + FD_NRND), at += FD_NMOD * FD_MOVIEW + FD_NRND;
     return at;
 }
 
@@ -399,6 +473,12 @@ EXPORT const float *w_tumble(int t) { return q_tumble(t & (FD_NT - 1)); }
  * read so far, how many are read from the disk as they play, how many are missing, its lowest and its highest key that
  * plays; then the keys that sound now, sixteen to a number; then the keys that play anything, the same way */
 /* what is played on a track's devices (core.h, d_now_view): FD_NOWV words */
+EXPORT const uint32_t *w_snow(int s)                    /* a strip's effects' values as its clip's locks play them, as w_now a track's (239) */
+{
+    static uint32_t m[FD_NOWV];
+    x_snow(s, m, FD_NOWV);
+    return m;
+}
 EXPORT const uint32_t *w_now(int t)
 {
     static uint32_t m[FD_NOWV];
@@ -431,10 +511,12 @@ EXPORT const uint8_t *w_zview(int t)
 /* what each of a track's modulators is doing (core.h, mods_view): FD_NMOD of FD_MOVIEW bytes */
 EXPORT const uint8_t *w_modview(int t)
 {
-    static uint8_t m[FD_NMOD * FD_MOVIEW];
+    static uint8_t m[FD_NMOD * FD_MOVIEW + FD_NRND];
     int i;
     for (i = 0; i < FD_NMOD; i++)
-        mods_view(t & (FD_NT - 1), i, m + i * FD_MOVIEW);
+        mods_view(t >= FD_NT && t < FD_NT + 3 ? t : t & (FD_NT - 1), i, m + i * FD_MOVIEW);     /* (FD_NT + s: a strip's, 248) */
+    for (i = 0; i < FD_NRND; i++)                       /* .. then, a strip's, its random sources now, 0..255 (248) */
+        m[FD_NMOD * FD_MOVIEW + i] = (uint8_t)(t >= FD_NT && t < FD_NT + 3 ? (int)(md_far_rnd(t, i) * 255.0f + 0.5f) : 0);
     return m;
 }
 /* ELASTICAT's picture (elasti.h, el_view): where it reads its sound, the stretch it plays, its slices and its grains */

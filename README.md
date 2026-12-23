@@ -3,9 +3,10 @@
 A standalone groovebox for Ableton Move: eight tracks of synths, samplers, kits, MIDI, effect buses and audio loops,
 played the way Move is played. It runs in place of Move's own software.
 
-**Status: phase 1 runs.** The frame of the instrument is built and plays; its two sound devices, a basic
-subtractive synth and a basic sampler and kit, are **temporary**. See [Phase 1](#phase-1) for what is in and what
-is not.
+**Status: beta 29**, released in December 2026 as a pre-release on GitHub. It plays on the Move and in a browser,
+with its own instruments, effects, MIDI effects and sequencers, devices from outside, projects, presets and kits,
+and an optional FM-1 as a second control surface. What each beta brought is in its tag (`git tag -n99 beta-29`)
+and on the site's install page.
 
 **It also runs in a browser**, as a workstation laid out like Ableton Live, on the same core: `make serve`, then
 open http://localhost:7730/. That version is being designed first; see [docs/WEB.md](docs/WEB.md).
@@ -14,7 +15,7 @@ open http://localhost:7730/. That version is being designed first; see [docs/WEB
 |---|---|
 | [docs/WEB.md](docs/WEB.md) | the browser version: running it, how it is built, what is there and what is not |
 | [docs/DESIGN.md](docs/DESIGN.md) | how it is played: every control, the screen, the LEDs, each feature |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built, and in what order |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built: the original plan, and in its section 0 how the code differs from it |
 | `design/feverdream.movedesign.json` | the same design as layouts; open it in [Ableton Move Designer](https://quixotic7.github.io/abletonmovedesigner/) (Import) |
 
 | [The site](https://quixotic7.github.io/feverdream/) (`site/`) | what Fever Dream is, how to download and install the newest beta, every beta in short, and the manual with every device |
@@ -53,7 +54,7 @@ python3 design/tools/mock.py
 This needs Python 3 with Pillow. The board is written by hand in that script for now, so edits made to it in the
 Designer are overwritten the next time the script runs.
 
-## Phase 1
+## On the Move
 
 ```bash
 make test                    # the simulator on this machine: every script in tests/, screens into build/shots
@@ -68,32 +69,30 @@ module from that commit and puts `feverdream-module.tar.gz` on the Releases page
 (`.github/workflows/release.yml`).
 
 While it runs, Move's own software is stopped. **Shift + Step 2, then Exit to Move** leaves; the power button
-opens the same menu. The project is kept in `/data/UserData/feverdream/project.json` and saved three seconds after
-any change. WAV files in `/data/UserData/feverdream/samples/` and in Move's own Samples folder can be loaded into
+opens the same menu. Projects are kept in `/data/UserData/feverdream/projects/<name>/project.json`, each saved
+three seconds after any change. WAV files in `/data/UserData/feverdream/samples/` and in Move's own Samples folder can be loaded into
 the sampler: enter it, turn the wheel left to its sample, press.
 
-Built: eight tracks in two banks, the chain with its belt, device pages and touch views, the step sequencer with
-held-step editing, locks, the TRIG page, conditions and step functions, Loop Mode with speeds and feel, Session
-Mode with clips and scenes, mute and solo, copy and delete, undo, the words for every view, and a project that
-saves itself.
+The Move also serves the page at `http://move.local:7730/`, which can then use the Move as its
+engine.
 
 | Layer | Files |
 |---|---|
+| Commands: every change to the project | `core/cmd.def`, `core/cmd.c` |
 | Model, undo | `core/model.c` |
-| Devices and their parameter tables | `core/devices.c` |
-| Temporary synth, sampler, mixer | `core/dsp.c` |
-| Clock, launcher, step sequencer | `core/seq.c` |
-| Gestures, modes, actions | `core/ctl.c` |
-| Screen, lights, words | `core/ui.c`, `core/leds.c`, `core/say.c` |
-| Project file | `core/store.c` |
+| Devices and their parameter tables | `core/devices.c`, `core/registry.c` |
+| Sampler, kit, loops, track mixer; effects, returns, master | `core/dsp.c`, `core/fx.c` |
+| Instruments | `core/synths.c`, `core/tone.c`, `core/june.c`, `core/quartet.c`, `core/waves.c`, `core/strum.c`, `core/evil.c`, `core/brackish.c`, `core/elasti.c`, `core/multi.c` |
+| Clock, launcher, sequencers, MIDI effects | `core/seq.c`, `core/tumble.c`, `core/midifx.c` |
+| Gestures, modes on the Move | `core/ctl.c` |
+| Screen, lights, words | `core/ui.c`, `core/leds.c`, `core/say.c`; the FM-1's screens in `core/fm1.c` |
+| Project files, sounds | `core/store.c`, `core/sounds.c` |
 | Move host, desk simulator | `plat/move/`, `plat/sim/` |
+| The server for pages, the FM-1 link | `plat/net/`, `plat/fm1/` |
+| The page | `web/` ([docs/WEB.md](docs/WEB.md)); its program's source is the parts in `web/js/main/`, which `make web` joins into `web/js/main.js`: edit a part, never `main.js` |
 
-Not in phase 1, and dark on the unit until they are: Projects (one project for now), Workflow Settings, Groove,
-Full Velocity, Repeat / Arp, Tools, Capture, Sampling, macros and the map row, MIDI effects and audio effects,
-sends and the master chain, the Chords, Progression and Perform layouts, views, the browser beyond samples, the
-web interface. The voice is written and tested as words but not yet wired to Schwung's screen reader on the unit:
-its lines go to the host's log. Audio and control share one lock for now, where `docs/ARCHITECTURE.md` asks for
-lock-free queues.
+The words for every view are spoken by Schwung's screen reader (`plat/move/voice.c`). Audio and control share one
+lock for now, where `docs/ARCHITECTURE.md` asks for lock-free queues (its section 0).
 
 ## Licence
 

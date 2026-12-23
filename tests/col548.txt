@@ -1,0 +1,22 @@
+# A track's colour (docs/ARRANGER-FEEDBACK-SPEC.md 2; docs/M0-AUDIT.md 548): set by a page, every light of the track's follows
+# it, the palette's and the exact ones; let go, they are its number's again.
+tap 43                  # track 1: orange
+rgb note 16 130801      # an empty step inside the loop
+led cc 42 8             # track 2's button: amber
+page colour 2 4         # track 2 turquoise
+led cc 42 15
+led cc 43 120
+tap 42                  # chosen: its steps and its pads in turquoise
+rgb note 16 02110E
+tap 43
+page colour 2 0         # the same colour as track 1's
+led cc 42 3
+page colour 2 -1        # its default again
+led cc 42 8
+tap 42
+rgb note 16 130D00
+tap 43
+page colour 1 7         # track 1, a kit, purple: its pads' exact colours
+rgb note 16 0E0713
+page colour 1 -1
+rgb note 16 130801

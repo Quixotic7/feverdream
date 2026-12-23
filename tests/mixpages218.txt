@@ -1,0 +1,98 @@
+# The mixer's pages on a held Capture (docs/mockups/move-screen 29; docs/M0-AUDIT.md 218): Session Mode and the mixer
+speech 1
+tap 50                  # Session Mode, on LEVEL
+expect mode=session
+cc 14 2
+said LEVEL
+wait 1200
+cc 52 127               # held: the list, and nothing captured
+wait 310
+expect ov=32
+said Mixer pages. Level, page 2
+shot mx50-level
+rgb note 92 282828      # the top row: the eight pages, LEVEL marked
+rgb note 93 FFFFFF
+rgb note 99 282828
+rgb note 84 000000      # the second row is dark: CLIP is not in the list (docs/M0-AUDIT.md 225)
+rgb note 85 000000
+pad 1 100               # the fourth row is dark: a pad does nothing, and launches no clip
+pad 1 0
+nosaid
+pad 27 100              # PAN
+pad 27 0
+said Pan, page 3
+drew MIXER
+pad 17 100              # CLIP's old place does nothing
+pad 17 0
+nosaid
+cc 14 127               # the wheel: LEVEL, TRACK, and no further
+cc 14 127
+said Track, page 1
+cc 14 127
+nosaid
+pad 30 100              # RETURN A: its own pages on the third row
+pad 30 0
+said Return A, Delay, page 6
+shot mx52-return-a
+drew MIX                 # rows 0 to 4: the marked box of the strip's chain, MIX (220, 227)
+nodrew MIXER
+pad 19 100              # the second row: the strip's chain, MACROS, SEQ, DELAY, MIX last (227, 241, 243, 248)
+pad 19 0
+said Return A, Delay, 3 of 4
+drew DELAY
+pad 9 100               # the third row: its pages
+pad 9 0
+said Return A, Delay, page 1 of 1, Main
+cc 52 0                 # let go: there, in its pages
+expect ov=0
+said Return A, Delay, MAIN, page 1 of 1
+tap 51                  # (out of its pages and its chain)
+tap 51
+wait 1200
+cc 52 127               # Back cancels
+wait 310
+pad 32 100
+pad 32 0
+said Master, page 8
+tap 51
+cc 52 0
+wait 1200
+cc 52 127               # pinned: a pad goes at once, and the list stays; a second click closes it
+wait 310
+tap 3
+said Pages pinned
+cc 52 0
+pad 26 100
+pad 26 0
+expect ov=32
+tap 3
+expect ov=0
+wait 1200
+cc 52 127               # a quick click captures, as it does here today, as it is let go
+cc 52 0
+said Nothing was played to capture
+tap 50                  # the mixer (Shift + step 12), on its own LEVEL
+cc 49 127
+step 12
+cc 49 0
+expect mixer=1
+cc 52 127
+wait 310
+expect ov=32
+said Mixer pages.
+pad 28 100
+pad 28 0
+cc 52 0
+expect ov=0
+expect mixer=1
+# opened from the CLIP page: TRACK marked (docs/M0-AUDIT.md 225)
+tap 51                  # (Back: the mixer was opened from Session Mode, so back to its clips, 226)
+expect mode=session
+cc 14 120
+wait 1300
+cc 52 127
+wait 310
+said Mixer pages. Track, page 1
+shot mx53-from-clip
+tap 51
+cc 52 0

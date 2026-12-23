@@ -10,13 +10,13 @@
 #include "ctl.h"
 
 #define NSAY 6
-static char g_q[NSAY][160];
+static char g_q[NSAY][200];                            /* (long enough for EVIL GENIUS's OWN page, which says whose the steps are: docs/M0-AUDIT.md 201) */
 static uint8_t g_always[NSAY];                          /* said whatever the setting is now: the setting's own change */
 static int g_n;
 
 void say(const char *fmt, ...)
 {
-    char b[160], *colon;
+    char b[200], *colon;
     va_list ap;
     int force = 0, i, key;
     va_start(ap, fmt);
@@ -52,7 +52,7 @@ int say_open(void) { return P.speech == SP_ON || (P.speech == SP_JOG && C.touch[
 
 void say_view(void)
 {
-    char b[160];
+    char b[200];
     ui_words(b, sizeof b);
     say("%s", b);
 }

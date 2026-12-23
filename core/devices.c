@@ -5,6 +5,7 @@
  * and touch views, the encoders, the locks, the words and the project file are all read from these. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core.h"
@@ -15,6 +16,7 @@
 #include "waves.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
 #include "elasti_fx.h"
 #include "device.h"
 
@@ -35,7 +37,7 @@ static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", 
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH", "NOTCH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1 BAR", "2 BAR" };      /* (on to two bars, as the other delays go: docs/mockups/fx/NOTES.md) */
-const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS" };
+const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS", "BRACKISH" };
 const char *const FD_ZT_NAME[ZT_N] = { "STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE" };
 const char *const FD_ZF_NAME[ZF_N] = { "LOW", "HIGH", "ROOT", "VEL LOW", "VEL HIGH", "GROUP", "WHEN", "LOOP", "TUNE", "LEVEL", "PAN", "START", "END", "LOOP START", "LOOP END" };
 const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "PULSE GATE", "DELAY", "REVERB", "LOFI",
@@ -589,6 +591,11 @@ static const fd_page ST_PAGE[] = {
     { "OWN TUNING", 6, { ST_OWN0, ST_OWN0 + 1, ST_OWN0 + 2, ST_OWN0 + 3, ST_OWN0 + 4, ST_OWN0 + 5 } },
 };
 static const fd_dev STRUM_DEV = { "STRUM", "Strum", ST_PAR, ST_NP, ST_PAGE, 4, 1 };     /* (its front item: the strings, ringing, and the chord) */
+/* BRACKISH (docs/M0-AUDIT.md 750, 751): eight tanks of water. Its values, their words and its pages are the approved mockup's,
+ * in brackish_tab.h */
+#define BK_TAB_VALUES
+#include "brackish_tab.h"
+static const fd_dev BRACKISH_DEV = { "BRACKISH", "Brackish", BK_PAR, BK_NP, BK_PAGE, 5, 0 };
 /* EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): a whole SID chip a voice, with three PAL modulators. Its lists are evil.h's */
 static const char *const EV_OFFONW[] = { "OFF", "ON" };
 static const char *const EV_CHIPW[] = { "6581", "8580" };
@@ -729,19 +736,24 @@ static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 
 static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 
 static const char *const SCALE_SRC[SS_N] = { "GLOBAL", "NONE", "TRACK" };
-static const fd_param PAD_PAR[PD_NP] = {
-    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME },
-    { PD_ROOT, "Key", "KEY", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, 0, FD_NOTE_NAME },
-    { PD_SCALE, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, 0, FD_SCALE_NAME },
-    { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 },
-    { PD_SRC, "Scale From", "SCALE OF", K_CHOICE, 0, SS_N - 1, 0, 0, 0, PIC_MODE, 0, SCALE_SRC },
-};
+#define PAD_PARS(lo, hi) { \
+    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME }, \
+    { PD_ROOT, "Key", "KEY", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, 0, FD_NOTE_NAME }, \
+    { PD_SCALE, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, 0, FD_SCALE_NAME }, \
+    { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 }, \
+    { PD_SRC, "Scale From", "SCALE OF", K_CHOICE, 0, SS_N - 1, 0, 0, 0, PIC_MODE, 0, SCALE_SRC }, \
+    { PD_BEND, "Pad bend", "PAD BEND", K_TOGGLE, 0, 1, 0, 0, 0, PIC_LAYOUT, 0, 0 }, \
+    { PD_RANGE, "Bend range", "BEND RANGE", K_INT, lo, hi, 2, 0, U_WAYS, PIC_TUNE, 0, 0 }, \
+}
+/* (the last two are the pad layouts' list's, not the pads' page's: docs/M0-AUDIT.md 793. A JUNE's range is its own BEND, 0 to 12) */
+static const fd_param PAD_PAR[PD_NP] = PAD_PARS(1, FD_BEND_TOP), PADJ_PAR[PD_NP] = PAD_PARS(0, 12);
 static const fd_param KITPAD_PAR[1] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LK_N - 1, 0, 0, 0, PIC_KITLAY, 0, KITLAY },
 };
 static const fd_page PAD_PAGE[] = { { "LAYOUT", 5, { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC } } };
 static const fd_page KITPAD_PAGE[] = { { "LAYOUT", 1, { PD_LAYOUT } } };
 static const fd_dev PAD_DEV = { "PADS", "Pads", PAD_PAR, PD_NP, PAD_PAGE, 1, 0 };
+static const fd_dev PADJ_DEV = { "PADS", "Pads", PADJ_PAR, PD_NP, PAD_PAGE, 1, 0 };
 static const fd_dev KITPAD_DEV = { "PADS", "Pads", KITPAD_PAR, 1, KITPAD_PAGE, 1, 0 };
 
 static const fd_param SEQ_PAR[SQ_NP] = {
@@ -763,6 +775,11 @@ static const fd_page SEQ_PAGE[] = {
     { "CLIP", 4, { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR } },
 };
 static const fd_dev SEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const fd_page SXSEQ_PAGE[] = {                  /* a strip's SEQ (243): its step's values, as a track's TRIG page has them less the note's own; its clip's */
+    { "TRIG", 6, { TG_LENGTH, TG_MICRO, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT } },
+    { "CLIP", 3, { CL_SPEED, CL_LEN, CL_DIR } },
+};
+static const fd_dev SXSEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SXSEQ_PAGE, 2, 0 };
 static const char *const TB_GRIDW[] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };      /* TUMBLE's GRID: a strike sounds at once, or on the next line of that note value */
 /* TUMBLE's shape: how many walls, how fast it turns and which way, how hard things fall, how much a wall gives back */
 static const fd_param TUM_PAR[TB_NP] = {
@@ -803,6 +820,7 @@ static const fd_param MIX_PAR[MX_NP] = {
     { MX_S1, "Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, PF_LOCK, 0 },
     { MX_S2, "Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, PF_LOCK, 0 },
 };
+const fd_param M_BEND_LANE = { MX_BEND, "Bend", "BEND", K_CONT, -100, 100, 0.5f, CV_BI, U_PCT, PIC_LPITCH, PF_LOCK, 0 };     /* a clip's lane BEND: no value of the mixer's, only ever a lock on it (796) */
 static const fd_page MIX_PAGE[] = { { "MIX", 4, { MX_LEVEL, MX_PAN, MX_S1, MX_S2 } } };
 static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 
@@ -878,7 +896,7 @@ static const fd_param TREM_PAR[3] = {
 static const fd_param CHOI_PAR[7] = {
     { 0, "Chorus Rate", "RATE", K_CONT, 0.05f, 6, 0.3f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
     { 1, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 2, "Chorus Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 2, "Chorus Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
     { 3, "Voices", "VOICE", K_INT, 1, 3, 2, 0, U_NONE, PIC_OSCMIX, L, 0 },
     { 4, "Feedback", "FDBK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, L, 0 },
     { 5, "Tone", "TONE", K_CONT, 400, 18000, CH_TONE_8K, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
@@ -924,20 +942,32 @@ static const fd_param DELAYI_PAR[5] = {
     { 1, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Delay Tone", "TONE", K_CONT, 300, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 3, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
-    { 4, "Delay Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 4, "Delay Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },      /* DRY/WET (233): 12.5 is the old MIX 50, its level and balance */
 };
-/* (the insert's own two after the review of the effects: LOCUT takes the lows off what goes into the room, nothing at
- * 20 Hz; MOD moves the tail slowly) */
-static const fd_param REVERBI_PAR[7] = {
-    { 0, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 1, "Reverb Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
-    { 2, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
-    { 3, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, L, 0 },
-    { 4, "Reverb Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
-    { 5, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
-    { 6, "Modulation", "MOD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
+/* REVERB (docs/M0-AUDIT.md 780). MODE picks the room; DECAY is the time the middle takes to fall by 60 dB, and BASS and
+ * DAMP say how long the lows last against it and how much sooner the highs go. LOCUT and HICUT are for what goes in.
+ * EARLY is the balance of the first reflections and the tail behind them, DIFFUSE how smooth both are; DUCK holds the
+ * room down while the sound plays, RELEASE how soon it comes back. In CLASSIC only the first seven do anything */
+static const char *const RVMODE[] = { "HALL", "ROOM", "PLATE", "CHAMBER", "STUDIO", "CLOUD", "CLASSIC" };
+static const fd_param REVERBI_PAR[RVB_NP] = {
+    { RVB_SIZE, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_DECAY, "Reverb Decay", "DECAY", K_CONT, 200, 12000, 0.5857f, CV_EXP, U_MS, PIC_AD, L, 0 },          /* 2.2 s */
+    { RVB_DAMP, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
+    { RVB_PRE, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.11f, CV_LIN, U_MS, PIC_BAR, L, 0 },
+    { RVB_WET, "Reverb Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.14f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { RVB_LOCUT, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0.5617f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },             /* 180 Hz */
+    { RVB_MOD, "Modulation", "MOD", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
+    { RVB_MODE, "Reverb Mode", "MODE", K_CHOICE, 0, RVM_N - 1, 0, 0, 0, PIC_MODE, L, RVMODE },
+    { RVB_HICUT, "High Cut", "HICUT", K_CONT, 1000, 20000, 0.7334f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },         /* 9 kHz */
+    { RVB_BASS, "Bass Decay", "BASS", K_CONT, 40, 160, 0.4534f, CV_EXP, U_PCT, PIC_BAR, L, 0 },                /* 75 % */
+    { RVB_EARLY, "Early Reflections", "EARLY", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_DIFFUSE, "Diffusion", "DIFFUSE", K_CONT, 0, 100, 0.75f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_WIDTH, "Reverb Width", "WIDTH", K_CONT, 0, 200, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { RVB_DUCK, "Reverb Duck", "DUCK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_RELEASE, "Duck Release", "RELEASE", K_CONT, 50, 1500, 0.4f, CV_EXP, U_MS, PIC_AR, L, 0 },
 };
-static const fd_page REVERBI_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };
+static const fd_page REVERBI_PAGE[] = { { "SPACE", 8, { RVB_MODE, RVB_DECAY, RVB_SIZE, RVB_PRE, RVB_LOCUT, RVB_HICUT, RVB_MOD, RVB_WET } },
+                                        { "TAIL", 7, { RVB_DAMP, RVB_BASS, RVB_EARLY, RVB_DIFFUSE, RVB_WIDTH, RVB_DUCK, RVB_RELEASE } } };
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 10, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -1199,7 +1229,7 @@ static const fd_dev INS_DEV[IN_N] = {
     { "CHORUS", "Chorus", CHOI_PAR, 7, CHOI_PAGE, 1, 0 },
     { "PULSE GATE", "Pulse gate", GATE_PAR, 7, GATE_PAGE, 1, 0 },
     { "DELAY", "Delay", DELAYI_PAR, 5, FX_PAGE, 1, 0 },
-    { "REVERB", "Reverb", REVERBI_PAR, 7, REVERBI_PAGE, 1, 0 },
+    { "REVERB", "Reverb", REVERBI_PAR, RVB_NP, REVERBI_PAGE, 2, 0 },
     { "LOFI", "Lo-fi", LOFI_PAR, 8, LOFI_PAGE, 1, 0 },
     [IN_UTIL] = { "UTILITY", "Utility", UTIL_PAR, 14, UTIL_PAGE, 2, 0 },
     [IN_WIDTH] = { "WIDTH", "Width", WIDTH_PAR, 5, WIDTH_PAGE, 1, 0 },
@@ -1230,6 +1260,21 @@ static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 7, CHORUS_PAGE, 1, 0 };
 static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1, 0 };
+/* a strip's MIX (docs/mockups/move-screen 34): a return's level and pan, the master's level, DRIVE and GLUE. Their ids are
+ * their own: 0 the level, 1 a return's pan or the master's DRIVE, 2 the master's GLUE */
+static const fd_param RMIX_PAR[2] = {
+    { 0, "Return Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_MIXLEVEL, 0, 0 },
+    { 1, "Return Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, 0, 0 },
+};
+static const fd_param MMIX_PAR[3] = {
+    { 0, "Master Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_MIXLEVEL, 0, 0 },
+    { 1, "Master Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+    { 2, "Master Glue", "GLUE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+};
+static const fd_page RMIX_PAGE[] = { { "MIX", 2, { 0, 1 } } };
+static const fd_page MMIX_PAGE[] = { { "MIX", 3, { 0, 1, 2 } } };
+static const fd_dev RMIX_DEV = { "MIX", "Mix", RMIX_PAR, 2, RMIX_PAGE, 1, 0 };
+static const fd_dev MMIX_DEV = { "MIX", "Mix", MMIX_PAR, 3, MMIX_PAGE, 1, 0 };
 #undef L
 
 /* ------------------------------------------------------------------ the registry (core.h)
@@ -1475,7 +1520,6 @@ static const fd_dev MFX_DEV[MZ_N] = {
     { "GRIII", "Gree", MZ_GR_PAR, 13, MZ_GR_PAGE, 2, 1 },        /* (spoken "gree": the owner, 11.15) */
     { "HARMONOSCOPE", "Harmonoscope", MZ_HS_PAR, 5, MZ_HS_PAGE, 1, 1 },
 };
-const fd_dev *dev_mfx(int kind) { return &MFX_DEV[kind > MZ_NONE && kind < MZ_N ? kind : 0]; }
 
 /* ------------------------------------------------------------------ modulators (docs/DEVICES-PLAN.md 1.2, 3)
  * A track's numbers that move by themselves: an LFO, a random line, an envelope run by the track's notes. They make
@@ -1554,6 +1598,7 @@ static const fd_devtype TYPES[] = {
     { DT_WAVES, 1, CAT_INSTRUMENT, &WAVES_DEV, 1, 0, 0, 1, 2, 6, 1, EN_WAVES, "waves", 0, 0, 0 },        /* fd-bench on the Move: 134 us with eight keys as it comes, 301 us (10.4 % of a block) at its worst; six voices, 16 readers */
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
+    { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 3, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (on the Move 5.0% of a block as it comes, 7.5% at its worst) */
     { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0, 0, 0 },          /* (its cost is a guess: not yet measured on the Move) */
     { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0, 0, 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0, 0, 0 },
@@ -1571,7 +1616,7 @@ static const fd_devtype TYPES[] = {
     { DT_CHORUS_INS, 2, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 2, 0, 1, IN_CHORUS, "chorusfx", 0, 0, 0 },
     { DT_GATE, 2, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0, 0, 0 },
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0, 0, 0 },
-    { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },
+    { DT_REVERB_INS, 2, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },       /* (on the Move HALL 4.1% of a block, CLASSIC 3.5%: dearer than its class, which stays, or a song with many opens with some off: 780) */
     { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0, 0, 0 },
     { DT_UTIL, 1, CAT_FX, &INS_DEV[IN_UTIL], 0, 0, 1, 1, 1, 0, 1, IN_UTIL, "utility", 0, 0, 0 },          /* (docs/DEVICES-PLAN.md 10) */
     { DT_WIDTH, 1, CAT_FX, &INS_DEV[IN_WIDTH], 0, 0, 1, 1, 1, 0, 1, IN_WIDTH, "widthfx", 0, 0, 0 },
@@ -1631,8 +1676,8 @@ static const fd_devtype TYPES[] = {
 
 /* ------------------------------------------------------------------ kinds from outside (core.h, device.h)
  * A registered device gets a row like the ones above, made from its own description: its values become a table of
- * the engine's kind, with one page holding them all. An effect's number in a track's chain is IN_N and up; its type
- * number is 1000 and up. Both are this run's only: what lasts is its uid. */
+ * the engine's kind, with one page holding them all. An effect's number in a track's chain is IN_N and up, a MIDI
+ * effect's in its zone MZ_N and up; its type number is 1000 and up. All are this run's only: what lasts is its uid. */
 _Static_assert((int)FD_V_CONT == (int)K_CONT && (int)FD_V_TOGGLE == (int)K_TOGGLE && (int)FD_C_LIN == (int)CV_LIN && (int)FD_C_GAIN == (int)CV_GAIN && (int)FD_U_NONE == (int)U_NONE && (int)FD_U_SEMI == (int)U_SEMI, "device.h and core.h number a value's kind, curve and unit alike");
 static fd_devtype EXT[FD_NEXT];
 static fd_dev EXTDEV[FD_NEXT];
@@ -1642,6 +1687,7 @@ static fd_page EXTPAGE[FD_NEXT][EXT_NPAGE];             /* eight to a page, as t
 static char EXTUID[FD_NEXT][32];
 static const struct fd_fxclass *EXTFX[FD_NEXT];
 static const struct fd_inclass *EXTIN[FD_NEXT];
+static const struct fd_miclass *EXTMI[FD_NEXT];
 static uint32_t EXTVER[FD_NEXT], EXTFLAGS[FD_NEXT];
 _Static_assert(FD_NINSTV <= FD_NSYNV && FD_NINSTV <= 256 && FD_INSP <= FD_NINSTV && FD_NINSTV % 8 == 0, "an instrument's values fit a track's room for them, and an id is a byte");
 static int g_next;
@@ -1655,9 +1701,12 @@ static int refuse(char *why, int cap, const char *text)
 int r_register(const fd_devdesc *d, char *why, int cap)
 {
     const int k = g_next;
+    const fd_miclass *mi;
+    uint32_t size;
     int i, j;
     if (!d || d->api != FD_DEVICE_API)
         return refuse(why, cap, "it was made for another draft of the device interface");
+    mi = d->flags & FD_DEV_MIDI ? d->mi : 0;            /* (a description from before MIDI effects ends at its flags) */
     if (k >= FD_NEXT)
         return refuse(why, cap, "no room: too many devices from outside are loaded");
     if (!d->uid || !d->uid[0] || strlen(d->uid) > 31 || !d->name || !d->name[0] || strlen(d->name) > 12 || !d->say)
@@ -1667,15 +1716,23 @@ int r_register(const fd_devdesc *d, char *why, int cap)
             return refuse(why, cap, "its uid may hold small letters, digits, dots and dashes only");
     if (r_type_uid(d->uid))
         return refuse(why, cap, "a device of that uid is loaded already");
-    if (!d->in == !d->fx)
-        return refuse(why, cap, "it must be an effect or an instrument, and not both");
+    if ((d->flags & FD_DEV_MIDI) && (!mi || d->fx || d->in))
+        return refuse(why, cap, "a MIDI effect gives its own calls (mi), and is not an effect or an instrument too");
+    if (!mi && !d->in == !d->fx)
+        return refuse(why, cap, "it must be an effect, an instrument or a MIDI effect, and only one of them");
+    if (mi && (!mi->run || mi->state_size < 1 || mi->state_size > 32u * 1024 * 1024))
+        return refuse(why, cap, "a MIDI effect needs a run call and a state of 1 byte to 32 megabytes");
+    if (mi && !mi->reset && mi->state_size > 65536)
+        return refuse(why, cap, "a MIDI effect with a state of more than 64 kilobytes needs a reset call");
+    if (mi && (mi->takes & ~(uint32_t)(FD_TAKE_BEND | FD_TAKE_PRESS | FD_TAKE_CC | FD_TAKE_CLOCK)))
+        return refuse(why, cap, "it asks to be given something this draft does not know");
     if (d->fx && (!d->fx->process || d->fx->state_size < 1 || d->fx->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
     if (d->in && (!d->in->note_on || !d->in->note_off || !d->in->all_off || !d->in->render || d->in->state_size < 1 || d->in->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
     if (d->nval > (d->in ? FD_NINSTV : FD_NVAL) || (d->nval && !d->val))
         return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
-    if ((d->flags & ~(uint32_t)FD_DEV_PAD) || ((d->flags & FD_DEV_PAD) && !d->in))
+    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS | FD_DEV_MIDI)) || ((d->flags & (FD_DEV_PAD | FD_DEV_PRESS)) && !d->in))
         return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
@@ -1704,17 +1761,20 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         for (i = 0; i < EXT_NPAGE; i++)
             EXTPAGE[k][i].name = PAGE[i];
     }
-    if (pool_of(d->in ? d->in->state_size : d->fx->state_size) < 0)    /* where its state will come from (pool.c): no room for another size, it cannot have one */
+    size = mi ? mi->state_size : d->in ? d->in->state_size : d->fx->state_size;
+    if (pool_of(size) < 0)    /* where its state will come from (pool.c): no room for another size, it cannot have one */
         return refuse(why, cap, "no room: too many sizes of state are in use already");
     EXTDEV[k].name = d->name, EXTDEV[k].say = d->say, EXTDEV[k].par = EXTPAR[k], EXTDEV[k].npar = d->nval, EXTDEV[k].page = EXTPAGE[k], EXTDEV[k].npage = d->nval ? (d->nval + 7) / 8 : 1, EXTDEV[k].front = 0;
     snprintf(EXTUID[k], sizeof EXTUID[k], "%s", d->uid);
-    EXTFX[k] = d->fx, EXTIN[k] = d->in;
+    EXTFX[k] = d->fx, EXTIN[k] = d->in, EXTMI[k] = mi;
     EXTVER[k] = d->version ? d->version : 1, EXTFLAGS[k] = d->flags;
     memset(&EXT[k], 0, sizeof EXT[k]);
     EXT[k].type = (uint16_t)(1000 + k), EXT[k].version = 1, EXT[k].dev = &EXTDEV[k];
     EXT[k].cost = (uint8_t)(d->cost < 1 ? 1 : d->cost > 3 ? 3 : d->cost), EXT[k].lock = 1, EXT[k].panel = "";
     if (d->in)                                          /* an instrument: notes in, sound out; the number a synth track knows it by */
         EXT[k].category = CAT_INSTRUMENT, EXT[k].ev_in = 1, EXT[k].audio_out = 1, EXT[k].voices = 8, EXT[k].kind = (int8_t)(EN_N + k);
+    else if (mi)                                        /* a MIDI effect: notes in and out. A light one counts for nothing, as the engine's own; the others a class less than an effect */
+        EXT[k].category = CAT_MIDI, EXT[k].ev_in = EXT[k].ev_out = 1, EXT[k].cost--, EXT[k].kind = (int8_t)(MZ_N + k);
     else
         EXT[k].category = CAT_FX, EXT[k].audio_in = EXT[k].audio_out = 1, EXT[k].kind = (int8_t)(IN_N + k);
     g_next++;
@@ -1733,6 +1793,9 @@ uint32_t r_ver(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTV
 int r_padable(int engine) { return engine >= EN_N && engine < EN_N + g_next && EXTIN[engine - EN_N] && (EXTFLAGS[engine - EN_N] & FD_DEV_PAD); }
 const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_N + g_next ? EXTFX[kind - IN_N] : 0; }
 const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }
+const struct fd_miclass *r_miclass(int kind) { return kind >= MZ_N && kind < MZ_N + g_next ? EXTMI[kind - MZ_N] : 0; }
+const fd_dev *dev_mfx(int kind) { return r_miclass(kind) ? &EXTDEV[kind - MZ_N] : &MFX_DEV[kind > MZ_NONE && kind < MZ_N ? kind : 0]; }
+int r_mfxs(void) { return MZ_N + g_next; }              /* one past the last number a MIDI effect may have; not every number past the engine's own is one */
 int r_engines(void) { return EN_N + g_next; }           /* one past the last number an instrument may have; not every number past the engine's own is one */
 
 int r_type_n(void) { tn_setup(), el_setup(); return NTYPES + g_next; }
@@ -1758,8 +1821,19 @@ int r_retired(int kind) { return kind == IN_TREM || kind == IN_ECF + 0 || kind =
 /* The effects' factory presets: ECHO's CAT DELAY (docs/mockups/fx/NOTES.md), the retired CAT DELAY as it came, which
  * is ECHO at OFFSET 0, STEREO, WOBBLE 0 to the bit: TIME 1/4, FEEDBACK 30 %, TONE 100 % (18 kHz), MIX 50 %, FREEZE off.
  * Values by id, as the device keeps them */
-static const struct { int kind; const char *name; int n; struct { uint8_t id; float v; } v[10]; } FXPRE[] = {
+static const struct { int kind; const char *name; int n; struct { uint8_t id; float v; } v[RVB_NP]; } FXPRE[] = {
     { IN_ECF + 5, "CAT DELAY", 8, { { 0, 8 }, { 1, 0.5f }, { 2, 38 / 127.0f }, { 3, 0 }, { 4, 1 }, { 5, 0 }, { 6, 0.5f }, { 7, 0 } } },
+    /* REVERB's (docs/M0-AUDIT.md 780): DRY/WET as a track wants it; on a return the return's own stays (core/cmd.c) */
+    { IN_REVERB, "JUST ENOUGH", RVB_NP, { { 0, 0.5f }, { 1, 0.5857f }, { 2, 0.5f }, { 3, 0.11f }, { 4, 0.14f }, { 5, 0.5617f }, { 6, 0.3f }, { 7, 0 }, { 8, 0.7335f }, { 9, 0.4534f }, { 10, 0.5f }, { 11, 0.75f }, { 12, 0.5f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "DRUM GLUE", RVB_NP, { { 0, 0.4f }, { 1, 0.2238f }, { 2, 0.45f }, { 3, 0.02f }, { 4, 0.16f }, { 5, 0.613f }, { 6, 0.1f }, { 7, 1 }, { 8, 0.6726f }, { 9, 0.4037f }, { 10, 0.6f }, { 11, 0.85f }, { 12, 0.45f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "SNARE HEAVEN", RVB_NP, { { 0, 0.55f }, { 1, 0.5079f }, { 2, 0.35f }, { 3, 0.14f }, { 4, 0.2f }, { 5, 0.7087f }, { 6, 0.2f }, { 7, 2 }, { 8, 0.8004f }, { 9, 0.2925f }, { 10, 0.5f }, { 11, 0.9f }, { 12, 0.55f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "SMALL WOODEN ROOM", RVB_NP, { { 0, 0.2f }, { 1, 0.1693f }, { 2, 0.65f }, { 3, 0.01f }, { 4, 0.2f }, { 5, 0.458f }, { 6, 0.05f }, { 7, 1 }, { 8, 0.5691f }, { 9, 0.661f }, { 10, 0.75f }, { 11, 0.6f }, { 12, 0.4f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "BERLIN CONCRETE", RVB_NP, { { 0, 0.85f }, { 1, 0.6772f }, { 2, 0.6f }, { 3, 0.175f }, { 4, 0.2f }, { 5, 0.5151f }, { 6, 0.15f }, { 7, 3 }, { 8, 0.5372f }, { 9, 0.7925f }, { 10, 0.6f }, { 11, 0.55f }, { 12, 0.6f }, { 13, 0.35f }, { 14, 0.5268f } } },
+    { IN_REVERB, "RHODES AT MIDNIGHT", RVB_NP, { { 0, 0.6f }, { 1, 0.6069f }, { 2, 0.6f }, { 3, 0.15f }, { 4, 0.22f }, { 5, 0.5886f }, { 6, 0.55f }, { 7, 2 }, { 8, 0.5981f }, { 9, 0.5f }, { 10, 0.5f }, { 11, 0.85f }, { 12, 0.6f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "DIGITAL 1987", RVB_NP, { { 0, 0.6f }, { 1, 0.5079f }, { 2, 0.15f }, { 3, 0.225f }, { 4, 0.2f }, { 5, 0.6456f }, { 6, 0.7f }, { 7, 4 }, { 8, 0.8809f }, { 9, 0.4037f }, { 10, 0.45f }, { 11, 0.5f }, { 12, 0.7f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "JAPANESE AMBIENT", RVB_NP, { { 0, 0.7f }, { 1, 0.8684f }, { 2, 0.55f }, { 3, 0.3f }, { 4, 0.3f }, { 5, 0.613f }, { 6, 0.5f }, { 7, 5 }, { 8, 0.6496f }, { 9, 0.4037f }, { 10, 0.3f }, { 11, 0.9f }, { 12, 0.65f }, { 13, 0.2f }, { 14, 0.677f } } },
+    { IN_REVERB, "TOMORROW'S HARVEST", RVB_NP, { { 0, 0.8f }, { 1, 0.7604f }, { 2, 0.8f }, { 3, 0.2f }, { 4, 0.3f }, { 5, 0.5316f }, { 6, 0.9f }, { 7, 0 }, { 8, 0.4456f }, { 9, 0.7297f }, { 10, 0.35f }, { 11, 0.85f }, { 12, 0.55f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "CATHEDRAL OF GLASS", RVB_NP, { { 0, 1 }, { 1, 0.901f }, { 2, 0.2f }, { 3, 0.275f }, { 4, 0.26f }, { 5, 0.6557f }, { 6, 0.35f }, { 7, 0 }, { 8, 0.904f }, { 9, 0.2925f }, { 10, 0.4f }, { 11, 0.9f }, { 12, 0.65f }, { 13, 0 }, { 14, 0.4001f } } },
 };
 #define NFXPRE ((int)(sizeof FXPRE / sizeof FXPRE[0]))
 static int fxpre_at(int kind, int i)                    /* the i'th of the kind's, in the table; -1: none */
@@ -1786,7 +1860,7 @@ int dev_fx_preset(int kind, int i, float *out, int cap)
         return 0;
     dev_defaults(dev_insert(kind), out, cap);           /* (what it does not say: as a new one has it) */
     for (k = 0; k < FXPRE[j].n; k++)
-        if (FXPRE[j].v[k].id < cap)
+        if (FXPRE[j].v[k].id < cap)                     /* (every one there now was written with DRY/WET, not the MIX before it: 233, 780) */
             out[FXPRE[j].v[k].id] = FXPRE[j].v[k].v;
     return 1;
 }
@@ -1794,6 +1868,8 @@ int dev_fx_preset(int kind, int i, float *out, int cap)
 const fd_devtype *r_type_mfx(int kind)
 {
     int i;
+    if (kind >= MZ_N)
+        return r_miclass(kind) ? &EXT[kind - MZ_N] : 0;
     for (i = 0; i < NTYPES; i++)
         if (TYPES[i].category == CAT_MIDI && TYPES[i].kind == kind)
             return &TYPES[i];
@@ -1821,7 +1897,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
-const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : engine == EN_BRACKISH ? DT_BRACKISH : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -1831,16 +1907,17 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : &SYN_DEV; }
+const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : engine == EN_BRACKISH ? &BRACKISH_DEV : &SYN_DEV; }
 const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : kind >= IN_ECF && kind < IN_UTIL ? &ECF_DEV[kind - IN_ECF] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }
 
+const fd_dev *dev_pads_keys(int track) { return P.t[track].type == TY_SYNTH && P.t[track].engine == EN_JUNE ? &PADJ_DEV : &PAD_DEV; }     /* the pads of a track with notes: the list's greyed cards on a kit are of these too (793) */
 const fd_dev *dev_of(int track, int dv)
 {
     const int ty = P.t[track].type;
     switch (dv) {
-    case DV_PADS: return ty == TY_KIT ? &KITPAD_DEV : &PAD_DEV;
+    case DV_PADS: return ty == TY_KIT ? &KITPAD_DEV : dev_pads_keys(track);
     case DV_SEQ: return &SEQ_DEV;
     case DV_SOUND:
         if (ty == TY_SYNTH)
@@ -1855,7 +1932,10 @@ const fd_dev *dev_of(int track, int dv)
     case DV_MIX: return &MIX_DEV;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4: return dev_insert(P.t[track].ins[DV_INS_SLOT(dv)]);
     case DV_RETA: case DV_RETB: return dev_insert(P.ret_ins[DV_RET_BUS(dv)]);      /* a chain's kind of effect on a return: the project's, whatever the track */
-    default: return DV_MFX_SLOT(dv) >= 0 ? dev_mfx(P.t[track].mfx[DV_MFX_SLOT(dv)]) : DV_MOD_SLOT(dv) >= 0 ? dev_mod(P.t[track].mod[DV_MOD_SLOT(dv)]) : dev_fx(dv);
+    case DV_SMIX0: case DV_SMIX0 + 1: return &RMIX_DEV;                     /* a return's MIX, the master's (docs/M0-AUDIT.md 227) */
+    case DV_SMIX0 + 2: return &MMIX_DEV;
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2: return &SXSEQ_DEV;     /* a strip's SEQ (243) */
+    default: return DV_SFX_S(dv) >= 0 ? dev_insert(P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)]) : DV_MFX_SLOT(dv) >= 0 ? dev_mfx(P.t[track].mfx[DV_MFX_SLOT(dv)]) : DV_MOD_SLOT(dv) >= 0 ? dev_mod(P.t[track].mod[DV_MOD_SLOT(dv)]) : DV_SMOD_S(dv) >= 0 ? dev_mod(P.sxm[DV_SMOD_S(dv)].mod[DV_SMOD_I(dv)]) : dev_fx(dv);
     }
 }
 
@@ -1876,7 +1956,8 @@ float dev_get(int track, int dv, int id)
     const fd_clip *c = &t->clip[t->clip_sel];
     switch (dv) {
     case DV_PADS:
-        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? (float)m_t_root(t) : id == PD_SCALE ? (float)(t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale) : id == PD_SRC ? (float)(t->ssrc % SS_N) : (float)t->oct;
+        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? (float)m_t_root(t) : id == PD_SCALE ? (float)(t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale) : id == PD_SRC ? (float)(t->ssrc % SS_N)
+               : id == PD_BEND ? (float)(t->bend != 0) : id == PD_RANGE ? (float)m_bend_range(t) : (float)t->oct;
     case DV_SEQ:
         switch (id) {
         case TG_MICRO: return 0;
@@ -1893,7 +1974,9 @@ float dev_get(int track, int dv, int id)
         default: return c->dir;
         }
     case DV_SOUND:
-        if (t->type == TY_SYNTH || t->type == TY_AUDIO)
+        if (t->type == TY_AUDIO)                        /* the chosen clip's own (574) */
+            return id >= 0 && id < LP_NP ? m_au_vals(t, t->clip_sel)[id] : 0;
+        if (t->type == TY_SYNTH)
             return t->synth[id % FD_NSYNV];
         if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT)
             return t->slot[slot_of(t)].x[id % FD_NSYNV];
@@ -1904,15 +1987,59 @@ float dev_get(int track, int dv, int id)
         return t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)];
     case DV_RETA: case DV_RETB:
         return P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)];
+    case DV_SMIX0: case DV_SMIX0 + 1:
+        return id == 0 ? P.rlv[dv - DV_SMIX0] : P.rpn[dv - DV_SMIX0];
+    case DV_SMIX0 + 2:
+        return id == 0 ? P.master : id == 1 ? P.fx[FX_MS_DRIVE] : P.fx[FX_MS_GLUE];
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2: {       /* a strip's SEQ (243): its chosen clip's; a step's values as a new step has them (a held step's: ctl.c) */
+        const fd_clip *sc = &P.sclip[dv - DV_SSEQ0][P.ssel[dv - DV_SSEQ0] % FD_NCA];
+        return id == CL_SPEED ? sc->speed : id == CL_LEN ? sc->len : id == CL_DIR ? sc->dir : id == TG_LENGTH ? FD_SUB : id == TG_CHANCE ? 100 : id == TG_AMOUNT ? 1 : 0;
+    }
     default:
+        if (DV_SFX_S(dv) >= 0)
+            return P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)][id & (FD_INSP - 1)];
         if (DV_MFX_SLOT(dv) >= 0)
             return t->mfxp[DV_MFX_SLOT(dv)][id & (FD_INSP - 1)];
         if (DV_MOD_SLOT(dv) >= 0)
             return t->modp[DV_MOD_SLOT(dv)][id & (FD_INSP - 1)];
+        if (DV_SMOD_S(dv) >= 0)                         /* a strip's modulator (248) */
+            return P.sxm[DV_SMOD_S(dv)].modp[DV_SMOD_I(dv)][id & (FD_INSP - 1)];
         return P.fx[id % FX_NP];
     }
 }
 
+/* SCOPE's values as they are set, a track's or a strip's (q its row; t a track, or FD_PT_STRIP and s the place: 234):
+ * SHAPE, ART, PALETTE and FOLLOWS as many as its KIND has; FEVER DREAM's SCENE put to NEXT counted */
+static float scope_set(float *q, int id, float v, int t, int s)
+{
+    if (id == SC_SHAPE) {                               /* SCOPE's SHAPE: as many as its KIND has */
+        const int top = fd_sc_shapes((int)lroundf(q[SC_KIND])) - 1;
+        v = v > (float)top ? (float)top : v;
+        if (top > 2 && (int)lroundf(v) == 1)            /* FEVER DREAM's SCENE put to NEXT: it leaves for another, each time it is put there */
+            x_scope_next(t, s);
+    }
+    if (id == SC_KIND && (int)lroundf(v) != (int)lroundf(q[SC_KIND]) && q[SC_SHAPE] > 2)
+        q[SC_SHAPE] = 0;                                /* (out of FEVER DREAM with a scene chosen, or ZOETROPE with a loop: the new kind's first shape, which in those two is AUTO) */
+    if (id == SC_ART || id == SC_PAL || id == SC_FOLLOWS) {     /* ART, PALETTE and FOLLOWS: as many as its KIND has (169, 170) */
+        const int kd = (int)lroundf(q[SC_KIND]), top = (id == SC_ART ? fd_sc_arts(kd) : id == SC_PAL ? fd_sc_pals(kd) : fd_sc_follows(kd)) - 1;
+        v = v > (float)top ? (float)top : v;
+    }
+    if (id == SC_KIND) {                                /* (into a kind with fewer of them: its first) */
+        if (q[SC_ART] > (float)(fd_sc_arts((int)lroundf(v)) - 1)) q[SC_ART] = 0;
+        if (q[SC_PAL] > (float)(fd_sc_pals((int)lroundf(v)) - 1)) q[SC_PAL] = 0;
+        if (q[SC_FOLLOWS] > (float)(fd_sc_follows((int)lroundf(v)) - 1)) q[SC_FOLLOWS] = 0;
+    }
+    return v;
+}
+/* REVERB's values as they are set (its row q). A room comes with a length of its own: MODE turned while DECAY still stands
+ * at the last room's gives the next room's; a DECAY that was set by hand is left alone */
+static void reverb_set(float *q, int id, float v)
+{
+    static const float START[RVM_N] = { 0.5857f, 0.2879f, 0.5367f, 0.4664f, 0.3674f, 0.8503f, -1 };       /* 2.2, 0.65, 1.8, 1.35, 0.9, 6.5 seconds; CLASSIC has none */
+    const int was = (int)lroundf(q[RVB_MODE]), to = (int)lroundf(v);
+    if (id == RVB_MODE && was != to && was >= 0 && was < RVM_CLASSIC && to >= 0 && to < RVM_CLASSIC && fabsf(q[RVB_DECAY] - START[was]) < 0.0007f)
+        q[RVB_DECAY] = START[to];
+}
 void dev_set(int track, int dv, int id, float v)
 {
     fd_track *t = &P.t[track];
@@ -1930,6 +2057,10 @@ void dev_set(int track, int dv, int id, float v)
         else if (id == PD_SCALE && t->ssrc == SS_TRACK) t->sscale = (uint8_t)((i % FD_NSCALE + FD_NSCALE) % FD_NSCALE);
         else if (id == PD_ROOT) P.root = (uint8_t)i;
         else if (id == PD_SCALE) P.scale = (uint8_t)i;
+        else if (id == PD_BEND) t->bend = i != 0;
+        else if (id == PD_RANGE && t->type == TY_SYNTH && t->engine == EN_JUNE) t->synth[JU_BEND] = (float)(i < 0 ? 0 : i > 12 ? 12 : i);     /* (one value in two places: 793) */
+        else if (id == PD_RANGE)                        /* 1 to 12, then 24: what lies between is the next place in the way it is turned */
+            t->brange = (uint8_t)(i < 1 ? 1 : i <= 12 ? i : i < FD_BEND_TOP && t->brange > 12 ? 12 : FD_BEND_TOP);
         else t->oct = (int8_t)i;
         break;
     case DV_SEQ:
@@ -1944,7 +2075,7 @@ void dev_set(int track, int dv, int id, float v)
         case CL_SPEED: c->speed = (uint8_t)i, c->used = 1; break;
         case CL_FEEL: c->feel = (uint8_t)i, c->used = 1; break;
         case CL_LEN:
-            c->len = (uint16_t)(i > (FD_NPAGE - c->la) * 16 ? (FD_NPAGE - c->la) * 16 : i);
+            c->len = (uint16_t)(i > FD_NS - m_clip_start(c) ? FD_NS - m_clip_start(c) : i);
             c->used = 1;
             m_clip_fit(c);
             break;
@@ -1953,7 +2084,18 @@ void dev_set(int track, int dv, int id, float v)
         }
         break;
     case DV_SOUND:
-        if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % FD_NSYNV] = v;
+        if (t->type == TY_AUDIO) {                      /* into the chosen clip, which from now on has values of its own (574); with no clip there, the track's */
+            fd_clip *q = &t->clip[t->clip_sel % FD_NCA];
+            if (id < 0 || id >= LP_NP)
+                break;
+            if (!q->used)
+                t->synth[id] = v;
+            else {
+                if (!q->lpon)
+                    memcpy(q->lp, t->synth, sizeof q->lp), q->lpon = 1;
+                q->lp[id] = v;
+            }
+        } else if (t->type == TY_SYNTH) t->synth[id % FD_NSYNV] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_DRUM) t->slot[slot_of(t)].d[id % DR_NP] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT) t->slot[slot_of(t)].x[id % FD_NSYNV] = v;
         else t->slot[slot_of(t)].p[id % SM_NP] = v;
@@ -1964,32 +2106,42 @@ void dev_set(int track, int dv, int id, float v)
         else t->send[(id - MX_S1) & 1] = v;
         break;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_SHAPE) {      /* SCOPE's SHAPE: as many as its KIND has */
-            const int top = fd_sc_shapes((int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND])) - 1;
-            v = v > (float)top ? (float)top : v;
-            if (top > 2 && (int)lroundf(v) == 1)        /* FEVER DREAM's SCENE put to NEXT: it leaves for another, each time it is put there */
-                x_scope_next(track, DV_INS_SLOT(dv));
-        }
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND && (int)lroundf(v) != (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]) && t->insp[DV_INS_SLOT(dv)][SC_SHAPE] > 2)
-            t->insp[DV_INS_SLOT(dv)][SC_SHAPE] = 0;     /* (out of FEVER DREAM with a scene chosen, or ZOETROPE with a loop: the new kind's first shape, which in those two is AUTO) */
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && (id == SC_ART || id == SC_PAL || id == SC_FOLLOWS)) {       /* ART, PALETTE and FOLLOWS: as many as its KIND has (169, 170) */
-            const int kd = (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]), top = (id == SC_ART ? fd_sc_arts(kd) : id == SC_PAL ? fd_sc_pals(kd) : fd_sc_follows(kd)) - 1;
-            v = v > (float)top ? (float)top : v;
-        }
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND) {      /* (into a kind with fewer of them: its first) */
-            float *q = t->insp[DV_INS_SLOT(dv)];
-            if (q[SC_ART] > (float)(fd_sc_arts((int)lroundf(v)) - 1)) q[SC_ART] = 0;
-            if (q[SC_PAL] > (float)(fd_sc_pals((int)lroundf(v)) - 1)) q[SC_PAL] = 0;
-            if (q[SC_FOLLOWS] > (float)(fd_sc_follows((int)lroundf(v)) - 1)) q[SC_FOLLOWS] = 0;
-        }
+        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE)
+            v = scope_set(t->insp[DV_INS_SLOT(dv)], id, v, track, DV_INS_SLOT(dv));
+        else if (t->ins[DV_INS_SLOT(dv)] == IN_REVERB)
+            reverb_set(t->insp[DV_INS_SLOT(dv)], id, v);
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;
         break;
     case DV_RETA: case DV_RETB:
+        if (P.ret_ins[DV_RET_BUS(dv)] == IN_SCOPE)      /* (a strip's SCOPE as a track's: 234) */
+            v = scope_set(P.retp[DV_RET_BUS(dv)], id, v, FD_PT_STRIP(DV_RET_BUS(dv)), 0);
+        else if (P.ret_ins[DV_RET_BUS(dv)] == IN_REVERB)
+            reverb_set(P.retp[DV_RET_BUS(dv)], id, v);
         P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)] = v;
         break;
+    case DV_SMIX0: case DV_SMIX0 + 1:
+        if (id == 0) P.rlv[dv - DV_SMIX0] = v;
+        else P.rpn[dv - DV_SMIX0] = v;
+        break;
+    case DV_SMIX0 + 2:
+        if (id == 0) P.master = v;
+        else if (id == 1) P.fx[FX_MS_DRIVE] = v;
+        else P.fx[FX_MS_GLUE] = v;
+        break;
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2:     /* (a strip's SEQ is set by its commands, SSTEP and SCLIP: a step of undo each) */
+        break;
     default:
+        if (DV_SFX_S(dv) >= 0) {
+            if (P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)] == IN_SCOPE)
+                v = scope_set(P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)], id, v, FD_PT_STRIP(DV_SFX_S(dv)), DV_SFX_I(dv));
+            else if (P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)] == IN_REVERB)
+                reverb_set(P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)], id, v);
+            P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)][id & (FD_INSP - 1)] = v;
+            break;
+        }
         if (DV_MFX_SLOT(dv) >= 0) t->mfxp[DV_MFX_SLOT(dv)][id & (FD_INSP - 1)] = v;
         else if (DV_MOD_SLOT(dv) >= 0) t->modp[DV_MOD_SLOT(dv)][id & (FD_INSP - 1)] = v;
+        else if (DV_SMOD_S(dv) >= 0) P.sxm[DV_SMOD_S(dv)].modp[DV_SMOD_I(dv)][id & (FD_INSP - 1)] = v;
         else P.fx[id % FX_NP] = v;
         break;
     }
@@ -2010,6 +2162,8 @@ float par_norm(const fd_param *p, float v)
 {
     if (p->kind == K_CONT)
         return v;
+    if (p->unit == U_WAYS && p->max > 12)               /* (BEND RANGE: 1 to 12, then 24, thirteen places evenly: 793) */
+        return ((v > 12 ? 13 : v) - 1) / 12;
     return p->max > p->min ? (v - p->min) / (p->max - p->min) : 0;
 }
 
@@ -2063,6 +2217,76 @@ static const char *ev_say(const fd_param *p, int i)
     return 0;
 }
 
+/* BRACKISH's lists, said as words and not spelt: "Creature: goldfish", "Speed: one half". A part of a beat ("1/16") is said as it is written */
+static const char *bk_say(const fd_param *p, int i)
+{
+    static const char *const *const LIST[] = { BK_MATERIAL_W, BK_LIQUID_W, BK_MOTION_W, BK_STONES_W, BK_CREATURE_W, BK_NOTES_W, BK_GRID_W, BK_ONHIT_W };
+    static const char *const SPEED[] = { "one quarter", "one half", "one times", "two times", "four times" };
+    static char b[16];
+    size_t k;
+    if (p->choices == BK_SPEED_W)
+        return SPEED[i];
+    for (k = 0; k < sizeof LIST / sizeof LIST[0]; k++)
+        if (p->choices == LIST[k]) {
+            const char *w = p->choices[i];
+            int j;
+            if (*w >= '0' && *w <= '9')
+                return 0;
+            for (j = 0; w[j] && j < (int)sizeof b - 1; j++)
+                b[j] = w[j] >= 'A' && w[j] <= 'Z' ? (char)(w[j] + 32) : w[j];
+            b[j] = 0;
+            return b;
+        }
+    return 0;
+}
+/* .. and its values that slide and yet say words, as the mockup's (tests/brackish/values.js), number for number */
+static int half_up(double x) { return (int)floor(x + 0.5); }
+static void bk_text(const fd_param *p, float v, char *num, char *spoken)
+{
+    static const char *const SHAPE[5] = { "TUBE", "BOWL", "BELL", "DISH", "SLAB" }, *const SHAPE_SAY[5] = { "tube", "bowl", "bell", "dish", "slab" };
+    const char *w = "", *s = "";
+    char a[24];
+    int n;
+    switch (p->unit) {
+    case U_BSHAPE: {
+        const double at = (double)v * 4;
+        const int i = half_up(at) < 0 ? 0 : half_up(at) > 4 ? 4 : half_up(at), d = half_up((at - i) * 100), off = d > -6 && d < 6;
+        snprintf(num, 16, "%s%s", SHAPE[i], off ? "" : d > 0 ? "+" : "-");
+        snprintf(spoken, 64, "%s: %s%s", p->name, SHAPE_SAY[i], off ? "" : d > 0 ? ", a little more" : ", a little less");
+        return;
+    }
+    case U_BHARD:
+        w = v < 0.2f ? "FINGER" : v < 0.5f ? "MALLET" : v < 0.8f ? "STICK" : "NAIL", s = v < 0.2f ? "finger" : v < 0.5f ? "mallet" : v < 0.8f ? "stick" : "nail";
+        break;
+    case U_BHEAT:
+        w = v < 0.03f ? "FROZEN" : v < 0.3f ? "ICY" : v < 0.44f ? "COLD" : v < 0.56f ? "ROOM" : v < 0.75f ? "WARM" : v < 0.93f ? "HOT" : "BOILING";
+        s = v < 0.03f ? "frozen" : v < 0.3f ? "icy" : v < 0.44f ? "cold" : v < 0.56f ? "room" : v < 0.75f ? "warm" : v < 0.93f ? "hot" : "boiling";
+        break;
+    case U_BEAR:
+    case U_BTILT:
+        n = half_up(fabs((double)v - 0.5) * 200);
+        if (p->unit == U_BEAR ? v >= 0.44f && v <= 0.56f : fabsf(v - 0.5f) < 0.02f) {
+            w = p->unit == U_BEAR ? "MIDDLE" : "LEVEL", s = p->unit == U_BEAR ? "middle" : "level";
+            break;
+        }
+        snprintf(num, 16, "%c%d", v < 0.5f ? 'L' : 'R', n);
+        snprintf(spoken, 64, "%s: %s %d", p->name, v < 0.5f ? "left" : "right", n);
+        return;
+    default:                                            /* U_BRIP: how many tanks a strike runs on, up the scale or down */
+        n = (int)lroundf(v);
+        if (!n) {
+            w = "OFF", s = "off";
+            break;
+        }
+        snprintf(num, 16, "%s %d", n > 0 ? "UP" : "DOWN", abs(n));
+        snprintf(a, sizeof a, "%s %d tank%s", n > 0 ? "up" : "down", abs(n), abs(n) == 1 ? "" : "s");
+        snprintf(spoken, 64, "%s: %s", p->name, a);
+        return;
+    }
+    snprintf(num, 16, "%s", w);
+    snprintf(spoken, 64, "%s: %s", p->name, s);
+}
+
 void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
 {
     const float r = par_real(p, v);
@@ -2079,6 +2303,8 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
             snprintf(spoken, 64, "%s: %s", p->name, FD_SPEED_SAY[i & 7]);
         else if (i >= 0 && i <= (int)p->max && ev_say(p, i))
             snprintf(spoken, 64, "%s: %s", p->name, ev_say(p, i));
+        else if (i >= 0 && i <= (int)p->max && bk_say(p, i))
+            snprintf(spoken, 64, "%s: %s", p->name, bk_say(p, i));
         else
             snprintf(spoken, 64, "%s: %s", p->name, num);
         return;
@@ -2170,6 +2396,10 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         snprintf(num, 16, "%+.0f", r), strcpy(unit, "ST");
         snprintf(spoken, 64, "%s: %.0f semitones", p->name, r);
         break;
+    case U_WAYS:                                        /* (it goes both ways: no plus) */
+        snprintf(num, 16, "%d", i), strcpy(unit, "ST");
+        snprintf(spoken, 64, i == 1 ? "%s: %d semitone" : "%s: %d semitones", p->name, i);
+        break;
     case U_CENT:
         snprintf(num, 16, "%.0f", r), strcpy(unit, "CT");
         snprintf(spoken, 64, "%s: %.0f cents", p->name, r);
@@ -2201,6 +2431,13 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         if (r < 9.95f && num[strlen(num) - 1] == '0')
             num[strlen(num) - 2] = 0;
         snprintf(spoken, 64, "%s: times %s", p->name, num + 1);
+        break;
+    case U_BOCT:
+        snprintf(num, 16, i ? "%+d" : "%d", i);
+        snprintf(spoken, 64, "%s: %d", p->name, i);
+        break;
+    case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP:
+        bk_text(p, v, num, spoken);
         break;
     case U_X:
         snprintf(num, 16, "%d", i), strcpy(unit, "X");

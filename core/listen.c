@@ -19,7 +19,7 @@
 static int16_t g_ring[LR * 2];
 static volatile uint32_t g_w, g_r;      /* frames ever written, frames ever read */
 static volatile int g_on, g_mute;
-static volatile int g_keep;             /* the player asked for the Move's own sound back (settings, SOUND): a listening page no longer quiets it, until no page listens */
+static volatile int g_keep = 1;         /* the host keeps its own sound, whatever page listens: at every launch, and when the player asks for it (settings, SOUND OUT). Until LISTEN is clicked in a page (docs/M0-AUDIT.md 213) */
 static volatile uint32_t g_tapped, g_dropped;
 static int32_t g_gain = 32768;          /* the audio thread's: what of the block the host itself plays, of 32768 */
 
@@ -58,10 +58,12 @@ void fd_listen_set(int listeners, int mute)
     if (listeners > 0 && !was)                          /* the first listener: nothing old is heard (nothing is being written now) */
         __atomic_store_n(&g_r, __atomic_load_n(&g_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     __atomic_store_n(&g_mute, listeners > 0 && mute, __ATOMIC_RELEASE);
-    if (listeners <= 0)
-        __atomic_store_n(&g_keep, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_on, listeners > 0, __ATOMIC_RELEASE);
 }
+static volatile int g_drops;              /* times the player took the sound back from the pages (settings, SOUND OUT): each stops them listening */
+void fd_listen_drop(void) { __atomic_add_fetch(&g_drops, 1, __ATOMIC_RELEASE); }
+int fd_listen_drops(void) { return __atomic_load_n(&g_drops, __ATOMIC_ACQUIRE); }
+void fd_listen_click(void) { __atomic_store_n(&g_keep, 0, __ATOMIC_RELEASE); }     /* LISTEN was clicked in a page: only that lets a page quiet the host */
 
 int fd_listen_read(int16_t *dst, int frames)
 {
@@ -76,7 +78,7 @@ int fd_listen_read(int16_t *dst, int frames)
     return 1;
 }
 
-/* What keeps the host's own sound quiet now (the settings' SOUND row): 0 nothing; 1 its test mode, at fd_host_test_vol
+/* What keeps the host's own sound quiet now (the settings' SOUND OUT row): 0 nothing; 1 its test mode, at fd_host_test_vol
  * percent; 2 a page that listens and wants it quiet. The test mode is the host's (plat/move): it gives the two hooks */
 int (*fd_host_test_vol)(void);
 void (*fd_host_test_off)(void);
@@ -96,5 +98,5 @@ void fd_sound_free(void)                                /* both let go: the test
 void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute)
 {
     *tapped = __atomic_load_n(&g_tapped, __ATOMIC_RELAXED), *dropped = __atomic_load_n(&g_dropped, __ATOMIC_RELAXED);
-    *on = __atomic_load_n(&g_on, __ATOMIC_RELAXED), *mute = __atomic_load_n(&g_mute, __ATOMIC_RELAXED);
+    *on = __atomic_load_n(&g_on, __ATOMIC_RELAXED), *mute = __atomic_load_n(&g_mute, __ATOMIC_RELAXED) && !__atomic_load_n(&g_keep, __ATOMIC_RELAXED);
 }

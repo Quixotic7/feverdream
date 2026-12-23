@@ -1,0 +1,88 @@
+# Round 10 (docs/mockups/move-screen 30 to 33; docs/M0-AUDIT.md 226)
+speech 1
+# 31: Shift + step 12 in Session Mode opens the pad mixer; Back closes it back to the clips
+tap 50
+expect mode=session
+cc 49 127
+step 12
+cc 49 0
+said Mixer
+expect mixer=1
+expect mode=note
+rgb note 87 96EB28      # the pads are faders (stopped: levels)
+tap 51
+expect mixer=0
+expect mode=session
+cc 49 127               # .. and Shift + step 12 again closes it the same way
+step 12
+cc 49 0
+expect mixer=1
+cc 49 127
+step 12
+cc 49 0
+said Mixer off
+expect mode=session
+tap 50
+expect mode=note
+# 30: the TRACK page, its line, its words
+tap 41                  # track 3
+cc 49 127
+step 12
+cc 49 0
+cc 14 127
+wait 1300
+shot r10-track
+note 1 127              # the pan knob: "Track 3, pan", then its value
+wait 20
+note 1 0
+said Track 3, pan, centre
+wait 1300
+shot r10-pan
+pad 13 100              # a pad in column 5: the target is track 5
+press 13 127
+wait 50
+pad 13 0
+said Track 5, pan
+expect trk=5
+tap 51
+# 33: WHEEL, ONE DEVICE as shipped; ALL DEVICES, inside a device the wheel goes on to the next device's pages
+tap 42                  # track 2, a synth: SUB's five pages
+wait 1200
+tap 3                   # into SUB, page 1
+cc 14 10                # past its last page: it stays (ONE DEVICE)
+wait 100
+said page 5 of 5
+cc 14 1
+nosaid
+cc 49 127               # the settings: WHEEL, tenth row
+step 2
+cc 49 0
+cc 14 9
+said Wheel: one device
+shot r10-wheel-one
+tap 3
+said Wheel: all devices
+wait 300
+shot r10-wheel-all
+tap 51
+cc 14 1                 # on from SUB's last page: MIX's first, past the + for an effect
+said Mix
+expect dev=3
+expect page=0
+cc 14 127               # and back: SUB's last
+said page 5 of 5
+cc 14 124               # to SUB's first page
+said MAIN, page 1 of 5
+cc 14 127               # back past it: the last page of SEQ, the device before
+said Sequencer, CLIP, page 2 of 2
+cc 14 127
+said Sequencer, TRIG, page 1 of 2
+cc 14 127               # the start of the chain: it stops there (MACROS is not inside a device)
+nosaid
+cc 49 127               # WHEEL back to ONE DEVICE (a setting is kept from one test to the next)
+step 2
+cc 49 0
+cc 14 9
+tap 3
+said Wheel: one device
+tap 51

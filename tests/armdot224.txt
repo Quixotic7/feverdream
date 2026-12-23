@@ -1,0 +1,21 @@
+# A record-armed track's dot over its number on the mixer's pages (the owner's notes on the mixer, round 9, item 4;
+# docs/M0-AUDIT.md 224): 3 by 3 in rows 52 to 54, the columns ending at row 51
+speech 1
+cc 49 127               # the mixer, LEVEL; track 1 chosen, so armed
+step 12
+cc 49 0
+wait 1300
+step 4                  # track 2 armed as well (S2)
+said Track 2 armed
+step 8                  # track 4, a sampler: armed too
+said Track 4 armed
+wait 400
+shot ad0-level
+cc 14 1                 # PAN: the same rows
+wait 1300
+shot ad1-pan
+tap 51
+tap 50                  # Session Mode's mixer pages: the same
+cc 14 2
+wait 1300
+shot ad2-session

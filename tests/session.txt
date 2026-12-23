@@ -53,11 +53,13 @@ tap 63
 expect pclip=-1
 tap 85
 expect play=0
-note 18 100             # step 3 is track 2's: a double click opens it in Note Mode
-note 18 0
+cc 49 127               # Shift + a double click on track 2's clip opens it in Note Mode (docs/mockups/move-screen 20)
+pad 26 100
+pad 26 0
 wait 50
-note 18 100
-note 18 0
+pad 26 100
+pad 26 0
+cc 49 0
 expect mode=note
 expect trk=2
 # a step function: REPEAT on step 1 holds the playhead

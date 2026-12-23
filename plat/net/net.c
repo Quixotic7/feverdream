@@ -5,7 +5,8 @@
  * RFC 6455 (which needs SHA-1 and base64, both below). Every connection has a growing buffer in and a queue out;
  * nothing here blocks. A request is answered and its connection closed, except the one that becomes a WebSocket.
  *
- * Limits, all refused rather than trusted: a request header of 8 KB, a message of 24 MB (a minute of sound is ten),
+ * Limits, all refused rather than trusted: a request header of 8 KB, a message of NET_MSG_MAX (four minutes of sound; a longer one is let go as it comes, and
+ * said, and the link stays: 725),
  * twelve connections, paths with ".." or a backslash. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -15,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -27,19 +29,31 @@
 #define MAXC 12
 #define HDR_MAX 8192
 #define POST_MAX (64u * 1024 * 1024 + 4096)                /* the most a POST may carry: a sound file */
-#define MSG_MAX (24u * 1024u * 1024u)
+#define MSG_MAX NET_MSG_MAX
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
 
 typedef struct {
     int fd, ws, dying;                  /* dying: close once the queue out is empty */
+    int64_t seen;                       /* when anything last came or went on it, in ms (599) */
     char cors[80];                      /* the page elsewhere that this answer may be read by: one on this very computer, asking for a library (http) */
     uint8_t *in, *out, *msg;            /* bytes read and not yet used; bytes to write; a message being put together */
     size_t nin, cin, nout, cout, sent, nmsg, cmsg;
+    uint64_t skip;                      /* a message too long, being let go: the bytes of its frame still to come (725) */
+    int dropping, dfin;                 /* .. its frames are let go until its last; this frame is its last */
+    uint8_t dmask[4], dhead[64];        /* .. the frame's mask, and the message's first bytes, to answer it by */
+    size_t dn, dat;                     /* .. how many of those; where in the frame the next byte is */
 } conn;
 
+#define IDLE_MS 15000                  /* a place that is no page's link, and says nothing for so long, is given to the next who asks */
 static conn C[MAXC];
+static int64_t now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 static int g_listen = -1;
 static char g_www[512];
 static net_cb g_cb;
@@ -101,6 +115,16 @@ static int grow(uint8_t **p, size_t *cap, size_t need)
     *p = q, *cap = c;
     return 1;
 }
+static int grow_to(uint8_t **p, size_t *cap, size_t need)     /* exactly so much, for one long frame: twice a sound is no room to waste */
+{
+    uint8_t *q;
+    if (need <= *cap)
+        return 1;
+    if (!(q = realloc(*p, need)))
+        return 0;
+    *p = q, *cap = need;
+    return 1;
+}
 static void drop(int i)
 {
     conn *c = &C[i];
@@ -151,6 +175,48 @@ static const char *type_of(const char *path)
 }
 
 /* a header's value, or 0; the header block is ended with a 0 */
+static const char *header(const char *req, const char *name);
+/* May the page that sent this ask for things to be done? A browser names the page a request comes from (Origin): one this host served (its own name in
+ * Host), or one of the computer the browser runs on. None named: no browser's page (a program, a test). Any other page is turned away: a POST
+ * since 88, the socket since 569. *o, *on: the page's name, its length (0, 0: none named) */
+/* Is the name the request asks this host by one that a page elsewhere could not have had pointed here? A web page can have its own name answer with the Move's address, and is
+ * then, to a browser, the Move's own page (docs/M0-AUDIT.md 597). An address, localhost, a name with no dot in it and the endings kept for home networks are nobody's
+ * to point; any other name is turned away, for everything. No Host: no browser */
+static int host_ok(const char *req)
+{
+    static const char *const END[] = { ".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".fritz.box" };
+    const char *h = header(req, "Host");
+    size_t n, i;
+    if (!h)
+        return 1;
+    n = strcspn(h, "\r\n ");
+    if (n && h[0] == '[')                               /* an address of the long kind */
+        return 1;
+    for (i = 0; i < n && h[i] != ':'; i++)
+        ;
+    n = i;
+    if (n && h[n - 1] == '.')
+        n--;
+    if (strspn(h, "0123456789.") >= n || !memchr(h, '.', n))
+        return 1;
+    for (i = 0; i < sizeof END / sizeof END[0]; i++)
+        if (n > strlen(END[i]) && !strncasecmp(h + n - strlen(END[i]), END[i], strlen(END[i])))
+            return 1;
+    return 0;
+}
+static int page_ok(const char *req, const char **o, size_t *on)
+{
+    const char *h = header(req, "Host"), *p;
+    const size_t hl = h ? strcspn(h, "\r\n ") : 0;
+    size_t n;
+    *o = header(req, "Origin"), *on = *o ? strcspn(*o, "\r\n ") : 0;
+    if (!*o)
+        return 1;
+    if ((!strncmp(*o, "http://localhost", 16) || !strncmp(*o, "http://127.0.0.1", 16)) && (*on == 16 || (*o)[16] == ':'))
+        return 1;
+    n = !strncmp(*o, "http://", 7) ? 7 : !strncmp(*o, "https://", 8) ? 8 : 0, p = *o + n;
+    return n && h && hl && *on == hl + n && !strncasecmp(p, h, hl);
+}
 static const char *header(const char *req, const char *name)
 {
     const size_t n = strlen(name);
@@ -182,16 +248,27 @@ static void http(int i)
         return;
     }
     end[2] = 0;                                         /* the header block as one string */
+    if (!host_ok(req)) {
+        static const char SAY[] = "This is not a name Feverdream answers to. Open it as move.local, or by the Move's number on your network.\n";
+        reply(c, "403 Forbidden", "text/plain", SAY, sizeof SAY - 1);
+        return;
+    }
     if (!strncmp(req, "POST ", 5)) {
         /* POST (docs/M0-AUDIT.md 88): something written into the person's own sample library. The whole body is
          * waited for; then only a page this host served, or one of the computer its browser runs on, is heard: a
          * browser sends a page's origin with every POST, and any other page's is turned away before anything is done. */
-        const char *cl = header(req, "Content-Length"), *o = header(req, "Origin"), *h = header(req, "Host");
-        const size_t len = cl ? (size_t)strtoul(cl, 0, 10) : 0, hn = (size_t)(end + 4 - req), on = o ? strcspn(o, "\r\n ") : 0, hl = h ? strcspn(h, "\r\n ") : 0;
+        const char *cl = header(req, "Content-Length"), *o;
+        size_t on;
+        const int from_ok = page_ok(req, &o, &on);
+        const size_t len = cl ? (size_t)strtoul(cl, 0, 10) : 0, hn = (size_t)(end + 4 - req);
         char out[200] = "";
         int st = 0;
         if (len > POST_MAX) {
             reply(c, "413 Payload Too Large", "text/plain", "too large\n", 10);
+            return;
+        }
+        if (o && !from_ok) {                            /* (before its body is waited for: nobody else's sixty megabytes are kept, 599) */
+            reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
             return;
         }
         if (c->nin < hn + len) {                        /* more of it is to come */
@@ -200,9 +277,7 @@ static void http(int i)
         }
         c->cors[0] = 0;
         if (o) {
-            const int local = (!strncmp(o, "http://localhost", 16) || !strncmp(o, "http://127.0.0.1", 16)) && (on == 16 || o[16] == ':');
-            const int own = h && on == hl + 7 && !strncmp(o, "http://", 7) && !strncmp(o + 7, h, hl);
-            if ((!local && !own) || on >= sizeof c->cors) {
+            if (!from_ok || on >= sizeof c->cors) {
                 reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
                 return;
             }
@@ -225,7 +300,13 @@ static void http(int i)
         char cat[128], acc[32], h[256];
         uint8_t dig[20];
         const size_t kn = strcspn(key, "\r\n ");
+        const char *o;
+        size_t on;
         int hn;
+        if (!page_ok(req, &o, &on)) {                   /* a page of somewhere else, open in a browser on this network: the socket takes orders, so it is not opened (569) */
+            reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
+            return;
+        }
         if (kn > 64) {
             drop(i);
             return;
@@ -293,12 +374,41 @@ static void http(int i)
     }
 }
 
+/* the bytes of a message too long, let go as they come; its first kept. 1: its last frame is over */
+static int letgo(conn *c)
+{
+    const size_t n = c->nin < c->skip ? c->nin : (size_t)c->skip;
+    size_t k;
+    for (k = 0; k < n && c->dn < sizeof c->dhead; k++)
+        c->dhead[c->dn++] = c->in[k] ^ c->dmask[(c->dat + k) & 3];
+    c->dat += n, c->skip -= n, c->nin -= n;
+    memmove(c->in, c->in + n, c->nin);
+    return !c->skip && c->dfin;
+}
 /* whole frames out of the buffer: data frames are joined into messages and handed up; a ping is answered */
 static void frames(int i)
 {
     conn *c = &C[i];
     for (;;) {
-        const uint8_t *p = c->in;
+        const uint8_t *p;
+        if (c->skip) {                                  /* (a message too long, as it comes: 725) */
+            if (!letgo(c))
+                return;
+            c->dropping = 0;
+            if (g_cb.toobig)
+                g_cb.toobig(i, c->dhead, (int)c->dn);
+            if (c->fd < 0)
+                return;
+            if (c->cin > 1024 * 1024 && c->nin < 65536) {      /* (what a long message left is given back) */
+                free(c->in), c->in = 0, c->cin = 0;
+                if (!grow(&c->in, &c->cin, c->nin + 65536 + 1)) {
+                    drop(i);
+                    return;
+                }
+            }
+            continue;
+        }
+        p = c->in;
         uint64_t len;
         size_t hdr = 2, k;
         int fin, op;
@@ -321,13 +431,42 @@ static void frames(int i)
                 len = len << 8 | p[k];
             hdr = 10;
         }
-        if (len > MSG_MAX || c->nmsg + len > MSG_MAX) {
+        if (c->nin < hdr + 4)
+            return;
+        memcpy(mask, p + hdr, 4);
+        if ((op == 0x0 || op == 0x1 || op == 0x2) && (c->dropping || len > MSG_MAX || c->nmsg + len > MSG_MAX)) {
+            if (!c->dropping) {                         /* a message too long: what came of it is kept as its first bytes, the rest let go as it comes, and it is said (725) */
+                c->dn = c->nmsg < sizeof c->dhead ? c->nmsg : sizeof c->dhead;
+                memcpy(c->dhead, c->msg, c->dn);
+                c->nmsg = 0, c->dropping = 1;
+            }
+            memcpy(c->dmask, mask, 4);
+            c->skip = len, c->dfin = fin != 0, c->dat = 0;
+            c->nin -= hdr + 4;
+            memmove(c->in, c->in + hdr + 4, c->nin);
+            if (!len) {                                 /* (an empty last frame: said at once) */
+                c->skip = 0;
+                if (fin) {
+                    c->dropping = 0;
+                    if (g_cb.toobig)
+                        g_cb.toobig(i, c->dhead, (int)c->dn);
+                    if (c->fd < 0)
+                        return;
+                }
+            }
+            continue;
+        }
+        if (len > MSG_MAX) {                            /* (a ping or a close that long: nobody's) */
             drop(i);
             return;
         }
-        if (c->nin < hdr + 4 + len)
+        if (c->nin < hdr + 4 + len) {
+            if (len > 65536 && !grow_to(&c->in, &c->cin, hdr + 4 + len + 65536 + 1)) {
+                drop(i);
+                return;
+            }
             return;
-        memcpy(mask, p + hdr, 4);
+        }
         hdr += 4;
         if (op == 0x8) {                                /* close */
             drop(i);
@@ -341,6 +480,23 @@ static void frames(int i)
                 queue(c, h, 2), queue(c, body, (size_t)len);
             }
         } else if (op == 0x0 || op == 0x1 || op == 0x2) {
+            if (fin && !c->nmsg) {                      /* a message of one frame, the page's way: handed up where it lies, not copied (a sound of four minutes is 85 MB) */
+                uint8_t *const q = c->in + hdr;
+                for (k = 0; k < len; k++)
+                    q[k] ^= mask[k & 3];
+                if (g_cb.message)
+                    g_cb.message(i, q, (int)len);
+                if (c->fd < 0)
+                    return;
+                c->nin -= hdr + (size_t)len;
+                memmove(c->in, c->in + hdr + len, c->nin);
+                if (c->cin > 1024 * 1024 && c->nin < 65536) {
+                    uint8_t *small = malloc(c->nin + 65536 + 1);
+                    if (small)
+                        memcpy(small, c->in, c->nin), free(c->in), c->in = small, c->cin = c->nin + 65536 + 1;
+                }
+                continue;
+            }
             if (!grow(&c->msg, &c->cmsg, c->nmsg + (size_t)len + 1)) {
                 drop(i);
                 return;
@@ -426,8 +582,12 @@ void net_poll(int timeout_ms)
 {
     struct pollfd pf[MAXC + 1];
     int map[MAXC + 1], n = 0, i;
+    const int64_t t0 = now_ms();
     if (g_listen < 0)
         return;
+    for (i = 0; i < MAXC; i++)
+        if (C[i].fd >= 0 && !C[i].ws && t0 - C[i].seen > IDLE_MS)
+            drop(i);
     pf[n].fd = g_listen, pf[n].events = POLLIN, map[n++] = -1;
     for (i = 0; i < MAXC; i++)
         if (C[i].fd >= 0) {
@@ -441,6 +601,14 @@ void net_poll(int timeout_ms)
             int one = 1;
             for (i = 0; i < MAXC && C[i].fd >= 0; i++)
                 ;
+            if (i == MAXC) {                            /* every place taken: the one that has been quiet longest, if it is no page's link and has been for a second (599) */
+                int k, old = -1;
+                for (k = 0; k < MAXC; k++)
+                    if (!C[k].ws && t0 - C[k].seen > 1000 && (old < 0 || C[k].seen < C[old].seen))
+                        old = k;
+                if (old >= 0)
+                    drop(old), i = old;
+            }
             if (i == MAXC)
                 close(fd);
             else {
@@ -450,7 +618,7 @@ void net_poll(int timeout_ms)
                 setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
                 memset(&C[i], 0, sizeof C[i]);
-                C[i].fd = fd;
+                C[i].fd = fd, C[i].seen = t0;
             }
         }
     }
@@ -470,7 +638,11 @@ void net_poll(int timeout_ms)
                 drop(i);
                 continue;
             }
+            if (c->dying)
+                c->nin = 0;                             /* (answered already, its answer still going: what it goes on sending is read and let go, 599) */
             r = recv(c->fd, c->in + c->nin, 65536, 0);
+            if (r > 0)
+                c->seen = t0;
             if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
                 drop(i);
                 continue;

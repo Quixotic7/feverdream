@@ -14,7 +14,7 @@ wait 1300
 cc 49 127               # Shift + a press: the synth's sheet, its presets and then its chains
 tap 3
 cc 49 0
-expect ovn=10                # (MACROS and MACRO MAP since devices group 4)
+expect ovn=11                # (MACROS and MACRO MAP since devices group 4; SAVE FX RACK under SAVE RACK with an effect there, 281)
 cc 14 3
 said Save rack: the instrument with this track's devices and macros
 wait 400

@@ -1,0 +1,87 @@
+# The arranger on the Move, stage 2: playing and the loop (docs/mockups/arranger-move, M0-AUDIT 621)
+speech 1
+include tests/arrsong.inc
+tap 50                  # Session Mode, ARRANGE, in
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127               # track 2's row
+cc 42 0
+wait 20
+note 24 100             # step 9 clicked: the playhead there, at the release
+wait 30
+expect apos=0
+note 24 0
+wait 20
+said Bar 9
+expect apos=128
+expect play=0
+note 24 100             # .. its double click: there, and plays
+wait 20
+said Playing, bar 9
+expect play=1
+note 24 0
+shot arr-fromhere
+tap 85
+note 24 100             # (the playhead back on bar 9)
+note 24 0
+wait 400
+note 24 100             # step 9 held and step 12 pressed: the loop, bars 9 to 12, on
+wait 100
+note 27 100
+wait 20
+said Loop, bars 9 to 12
+note 27 0
+note 24 0
+wait 20
+nosaid Bar 9            # (neither let go is a click)
+expect apos=128
+shot arr-loop
+led note 24 126         # the playhead green on its first step,
+led note 25 118         # .. inside the loop light grey,
+led note 27 120         # .. its last step white
+led cc 58 124           # Loop lit: the loop is on
+tap 58                  # Loop's click: off, its bars kept
+said Loop off
+led cc 58 16
+led note 27 124
+shot arr-loopoff
+tap 58                  # .. and on again with the same bars
+said Loop, bars 9 to 12
+page loop 5 8
+note 4 127              # knob 5: LOOP FROM
+wait 20
+said Loop from, bar 5
+shot arr-card-loopfrom
+note 4 0
+note 5 127              # knob 6: LOOP LEN
+wait 20
+said Loop length, 8 bars
+shot arr-card-looplen
+cc 76 120               # turned all the way down: off
+wait 20
+said Loop off
+shot arr-card-loopoff
+cc 76 3                 # up again: three bars from where it was
+wait 20
+said 3 bars
+expect apos=128
+note 5 0
+note 4 127
+cc 75 1                 # knob 5 a click: the loop a bar later
+wait 20
+said Bar 6
+note 4 0
+wait 1100
+tap 85                  # a step clicked while playing: the jump (at once, until the engine's waiting jump comes)
+wait 100
+note 18 100
+note 18 0
+wait 20
+said Bar 3
+tap 85
+cc 49 127               # Shift + Play: from the loop's start, as today
+tap 85
+cc 49 0
+said From the loop's start, bar 6
+tap 85

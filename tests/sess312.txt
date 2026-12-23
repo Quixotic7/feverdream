@@ -1,0 +1,20 @@
+# Session Mode among the returns: Left and Right move among the returns and the master, as among the tracks; the hidden track stays
+# (BETA-18-REVIEW-2 S3, docs/M0-AUDIT.md 312)
+speech 1
+cc 49 127               # among the returns, then Session Mode: their clips on the columns
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 50
+expect mode=session
+cc 63 127               # Right: return B, said as a track is
+cc 63 0
+said Return B.
+nosaid Track
+cc 63 127
+cc 63 0
+said Master.
+cc 62 127               # Left: return B again
+cc 62 0
+said Return B.
+nosaid Track

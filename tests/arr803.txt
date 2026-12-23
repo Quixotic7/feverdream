@@ -1,0 +1,120 @@
+# A step held with the wheel: bars put in there or cut out, on every row (docs/mockups/arranger-move-tools 1, docs/M0-AUDIT.md 803). While it is held the timeline
+# is shown as it would be, on the screen and in the lights; let go, it is done, one step of undo; Back calls it off
+speech 1
+include tests/arrsong.inc
+page loop 9 4
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 1100
+note 24 100             # the ninth step: bar 9
+wait 200
+nodrewbig BARS
+wait 150
+said Bars, at bar 9
+drewbig BARS
+drewbig BAR 9
+dot 64 10 1             # a dashed line there, three dots of five
+dot 64 13 0
+cc 14 1
+said Add 1 bar
+cc 14 1
+cc 14 1
+said Add 3 bars
+drewbig ADD 3 BARS
+dot 70 30 0             # the place they take, empty; what comes after is moved already
+dot 88 30 1
+led note 88 119         # its pads grey (bars 9 and 10), its steps white
+led note 25 120
+led note 26 120
+led note 27 120         # (bar 12: the loop's first, moved)
+itemlen 2 64 128        # (nothing done yet)
+note 24 0
+wait 20
+said Added 3 bars at bar 9
+drewbig ADDED 3 BARS
+itemlen 2 64 64
+itemlen 2 176 64
+itemlen 3 176 96
+itemlen 9 176 128       # (return A's WASH too)
+expect loop=0
+tap 56                  # one step; the loop goes back with it
+said Undo add bars, bar 9
+itemlen 2 64 128
+itemlen 3 128 96
+wait 1700
+led note 24 120         # (the loop on bars 9 to 12 again: its ends white)
+led note 27 120
+led note 28 119
+note 24 100             # to the left: cut
+wait 350
+cc 14 124
+said Cut 4 bars, bars 9 to 12
+drewbig CUT 4 BARS
+led note 88 127         # red, dark red where nothing is
+led note 72 65
+led note 25 127
+dot 66 62 1             # hatched
+dot 67 62 0
+note 24 0
+wait 20
+said Cut 4 bars at bar 9
+drewbig CUT 4 BARS
+itemlen 2 64 64
+itemlen 3 128 32
+tap 56
+said Undo cut bars, bar 9
+itemlen 2 64 128
+itemlen 3 128 96
+wait 1700
+note 24 100             # the wheel turned before the hold is over: at once; Back: called off
+wait 60
+cc 14 2
+drewbig ADD 2 BARS
+tap 51
+said Not changed
+drewbig NOT CHANGED
+note 24 0
+wait 20
+itemlen 2 64 128
+wait 1700
+note 24 100             # back to none: nothing done
+wait 350
+cc 14 2
+cc 14 126
+said No bars
+note 24 0
+wait 20
+nodrewbig ADDED
+itemlen 2 64 128
+note 20 100             # two steps are the loop, as ever
+note 26 100
+note 26 0
+note 20 0
+wait 20
+said Loop, bars 5 to 11
+note 24 100             # a click: the playhead, as ever
+note 24 0
+wait 400
+drew 9.1
+cc 49 127               # the song's list on ADD BARS and on CUT BARS: the lights show what it would do over the loop
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 3
+said Add bars, 7
+wait 50
+led note 86 119
+led note 21 120
+cc 14 1
+wait 50
+led note 86 127
+led note 21 127
+tap 51
+wait 50
+led note 86 33532416

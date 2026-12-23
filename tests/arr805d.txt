@@ -1,0 +1,47 @@
+# RENDER to a new track, while a page changes the tracks: what the page did stays, and what is said is true (docs/M0-AUDIT.md 805, its review)
+speech 1
+page type 1 2
+page type 2 0
+page type 3 4
+page type 4 4
+page type 5 4
+page type 6 4
+page type 7 4
+page type 8 4
+page arr 1 1 1 4 BEAT A
+page arr 2 1 1 4 SUB 1
+page loop 1 1
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+wait 50
+said To a new audio track, track 3
+page type 3 0           # the empty track taken: the next one is offered, and no press has to come first
+wait 50
+said To a new audio track, track 4
+cc 3 127
+cc 3 0
+wait 600
+page type 5 0           # another track changed while it plays, then Back: that stays, and so does the one made
+wait 200
+tap 51
+wait 100
+said Not rendered. Track 4 stays, empty
+page track 5
+wait 50
+expect type=0
+page track 4
+wait 50
+expect type=3
+page track 3
+wait 50
+expect type=0

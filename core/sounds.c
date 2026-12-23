@@ -121,6 +121,30 @@ int so_copy_wavs(const char *fromdir, const char *todir)
     closedir(d);
     return n;
 }
+/* .. only those a project's text names */
+int so_copy_named(const char *fromdir, const char *todir, const char *text)
+{
+    DIR *d = text ? opendir(fromdir) : 0;
+    struct dirent *e;
+    int n = 0;
+    if (!d)
+        return 0;
+    while ((e = readdir(d))) {
+        char from[500], to[500], ref[80];
+        struct stat st;
+        if (!plain(e->d_name))
+            continue;
+        snprintf(ref, sizeof ref, "proj:%.63s", e->d_name);
+        if (!strstr(text, ref))
+            continue;
+        snprintf(from, sizeof from, "%.400s/%.63s", fromdir, e->d_name);
+        snprintf(to, sizeof to, "%.400s/%.63s", todir, e->d_name);
+        if (stat(to, &st) != 0 && copy_file(from, to))
+            n++;
+    }
+    closedir(d);
+    return n;
+}
 /* .. and a kit put into a project brings them: into the open project's sounds/ */
 int so_copy_in(const char *fromdir)
 {
@@ -188,19 +212,32 @@ int fd_host_keep2(const char *name, const float *pcm, const float *pcmr, int fra
 }
 
 /* The files in sounds/ that none of those names is: deleted. Returns how many. Only files are looked at, and only in
- * that one folder: nothing the project merely points at is ever touched. */
+ * that one folder: nothing the project merely points at is ever touched. A sound the project's safety copy names
+ * (project.json.opened, proj:NAME) is kept too, so that the copy opens with its sounds (docs/M0-AUDIT.md 607) */
 int fd_host_clean(char (*names)[64], int n)
 {
-    char dir[440], path[720];
+    char dir[440], path[720], *kept = 0;
     struct dirent *e;
     DIR *d;
+    FILE *f;
     int gone = 0, i;
     if (!g_pdir[0])
         return 0;
+    snprintf(path, sizeof path, "%s/project.json.opened", g_pdir);
+    if ((f = fopen(path, "rb"))) {
+        long sz;
+        fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
+        if (sz > 0 && sz < (64L << 20) && (kept = malloc((size_t)sz + 1)))
+            kept[fread(kept, 1, (size_t)sz, f)] = 0;
+        fclose(f);
+    }
     snprintf(dir, sizeof dir, "%s/sounds", g_pdir);
-    if (!(d = opendir(dir)))
+    if (!(d = opendir(dir))) {
+        free(kept);
         return 0;
+    }
     while ((e = readdir(d))) {
+        char ref[80];
         if (!plain(e->d_name))
             continue;
         for (i = 0; i < n; i++)
@@ -208,11 +245,15 @@ int fd_host_clean(char (*names)[64], int n)
                 break;
         if (i < n)
             continue;
+        snprintf(ref, sizeof ref, "proj:%.63s\"", e->d_name);       /* (the whole name, to its closing quote) */
+        if (kept && strstr(kept, ref))
+            continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
         if (unlink(path) == 0)
             gone++;
     }
     closedir(d);
+    free(kept);
     return gone;
 }
 

@@ -1,0 +1,117 @@
+# MACROS on the belt (docs/mockups/move-screen part 15 and its answers; docs/M0-AUDIT.md 203): the first box of every
+# track that is not empty; its page of eight named slots; Shift and the wheel its second eight; a press NAME and COUNT;
+# no step locks; a loaded rack puts the wheel on it if a macro holds a value.
+speech 1
+tap 42                  # track 2, a synth: the wheel to the left end
+cc 14 100
+wait 50
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+said Macros
+wait 1300
+cc 14 1                 # off it and back, for the belt
+said Sequencer
+cc 14 127
+said Macros
+wait 300
+shot sd0-belt
+wait 1300
+drew BASS
+drew MACROS
+drew MACRO 1
+drew MACRO 8
+nodrew 1                # (one page: no icon and no number)
+shot sd1-page
+cc 72 20                # knob 2: macro 2 moves, and is marked
+said Macro 2
+wait 1300
+shot sd2-marked
+hold 1 300              # a step held: no locks for a macro, and the step is not set by it
+cc 72 20
+said Macros take no step locks
+note 16 0
+wait 100
+expect nn=0
+wait 1300
+tap 3                   # a press: NAME, and COUNT
+said MACROS              # (the list is headed so on every kind of track: docs/M0-AUDIT.md 206)
+wait 300
+drew MACROS
+shot sd6-list
+cc 14 1
+tap 3
+said Count: 10 macros
+tap 51
+wait 1300
+drew 1                  # two pages now
+cc 49 127               # Shift and the wheel: the second
+cc 14 1
+said Macros 9 to 10 of 10
+cc 49 0
+wait 100
+drew 2
+drew MACRO 9
+shot sd3-page-two
+wait 700
+shot sd4-after
+cc 49 127
+cc 14 127
+cc 49 0
+said Macros 1 to 8 of 10
+wait 1300
+cc 14 3                 # the sound: its list, MACRO MAP: CUTOFF follows macro 2
+wait 1300
+cc 49 127
+tap 3
+cc 49 0
+cc 14 7
+tap 3
+said Mapping
+cc 71 30
+said follows MACRO 2
+wait 1300
+tap 51
+tap 51
+wait 1300
+cc 49 127               # SAVE RACK
+tap 3
+cc 49 0
+cc 14 3
+said Save rack
+tap 3
+said RACK SAVED RACK 1
+wait 1300
+drew SUB                # (with that macro's value held, the MACROS page shows it solid)
+cc 49 127               # LOAD RACK: the wheel is on MACROS, since a macro holds a value
+tap 3
+cc 49 0
+cc 14 2
+tap 3
+said RACK 1
+wait 700
+tap 3
+said RACK LOADED RACK 1
+wait 1300
+drew MACROS
+shot sd5-rack
+cc 14 3
+wait 1300
+cc 49 127               # the row MACROS in a list comes here
+tap 3
+cc 49 0
+cc 14 6
+said Macros: the track's macros on the knobs
+tap 3
+said Macros 1 to 8 of 10
+wait 300
+drew MACROS
+cc 14 127               # an audio track has them too; an empty one has not
+tap 43                  # track 1, a kit
+wait 1300
+cc 49 127
+tap 43                  # Shift and a track's button: the other bank, track 5
+cc 49 0
+wait 1300
+state five

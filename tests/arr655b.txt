@@ -1,0 +1,26 @@
+# The review of the Move's arranger, 6: Loop held, let go under a list (docs/M0-AUDIT.md 655). Read from the project itself
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 1100
+cc 58 127               # Loop held, the same: the steps are the ruler again
+wait 350
+cc 49 127
+tap 86
+cc 49 0
+cc 58 0
+tap 51
+wait 20
+led cc 58 16
+note 18 100
+note 18 0
+said Bar 3
+expect apos=32

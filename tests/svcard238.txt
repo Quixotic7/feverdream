@@ -1,0 +1,38 @@
+# A step held among the returns and a knob turned: the lock moves, and the knob's card shows it as on a track (docs/M0-AUDIT.md 238)
+speech 1
+cc 49 127               # Shift + Note/Session, track button 1: return A; into its DELAY's pages
+tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
+cc 49 0
+tap 43
+tap 3
+tap 3
+said Delay, MAIN
+hold 3 100              # step 3 held past the hold time, knob 2 (FEEDBACK) touched, then turned a click at a time
+wait 500
+note 1 127
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said Delay Feedback: 47%  # (a track's knob step, 258)
+wait 100
+drew 47%                # the card: the lock's value, not the DELAY's own 45%
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said Delay Feedback: 50%
+wait 100
+drew 50%
+note 1 0
+note 18 0
+hold 3 100              # held again: the card shows the lock, 50
+wait 500
+note 1 127
+wait 100
+drew 50%
+note 1 0
+note 18 0

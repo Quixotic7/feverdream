@@ -588,7 +588,7 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     const float *b = x->v;
     const int t = z->track ? (z->track - 1) & (FD_NT - 1) : -1;
     const float rate = x->rate > 0 ? x->rate : FD_SR;
-    const float bend = t >= 0 ? (md_expr(t, XS_BEND) * 2 - 1) * 2 : 0, press = t >= 0 ? md_expr(t, XS_PRESS) : 0;
+    const float press = t >= 0 ? md_expr(t, XS_PRESS) : 0;
     const float level = clamp01(b[ST_LEVEL]), lvl1 = level * level * 0.75f, bm1 = clamp01(b[ST_BODYMIX]);
     const int amp = ival(b, ST_AMP, 0, 1);
     const float drive1 = 1 + clamp01(b[ST_DRIVE]) * clamp01(b[ST_DRIVE]) * 30;
@@ -619,6 +619,7 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         z->ahz[0] = 1 - expf(-2 * PI * 90 / rate), z->ahz[1] = 1 - expf(-2 * PI * 3800 / rate);
     while (off < n) {
         const int m = n - off < CH ? n - off : CH;
+        const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(off + m) / (float)n;     /* where it is as these end: by the track's BEND RANGE (794) */
         float bus[CH], dl[CH], dr[CH];
         memset(bus, 0, sizeof(float) * (size_t)m), memset(dl, 0, sizeof(float) * (size_t)m), memset(dr, 0, sizeof(float) * (size_t)m);
         for (s = 0; s < ST_NS; s++) {

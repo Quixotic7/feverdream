@@ -1,0 +1,112 @@
+# Round 3 of the Move's screen (docs/mockups/move-screen parts 13 and 14; docs/M0-AUDIT.md 201, 202): the sign that a
+# screen has the steps; a value a macro holds names its macro, touched and turned.
+speech 1
+tap 42                  # track 2, a synth: an ARP before it
+cc 14 127
+tap 3
+cc 14 6
+said ARP
+tap 3
+said ARP ADDED
+wait 1300
+tap 3
+wait 700
+drew ARP                # (its first page: the header; the steps are the clip's)
+shot sa0-arp-page
+cc 14 127               # its front: the steps are the ARP's, and it says so
+said The steps are ARP's
+wait 1500
+drew ARP
+shot sa1-arp-front
+hold 3 200              # a step of it held: the sign beside the title
+wait 100
+drew STEP 3
+shot sa2-arp-held
+note 18 0
+tap 51
+wait 1300
+cc 14 1                 # PULSE GATE after the sound: its page has the steps
+cc 14 1
+cc 14 1
+tap 3
+cc 14 6
+said PULSE GATE
+tap 3
+said PULSE GATE ADDED
+wait 1300
+tap 3
+said The steps are Pulse gate's
+wait 300
+drew PULSE GATE
+shot sa3-pulse-gate
+tap 51
+said Pulse gate
+nosaid The steps are
+wait 1300
+tap 41                  # track 3: CHORALROOT, GRIII on track 4, and RAKE, which leaves the steps alone, on track 3 after
+cc 14 127
+tap 3
+cc 14 11
+tap 3
+said CHORALROOT ADDED
+wait 1300
+tap 3
+cc 14 127
+said The steps are Choral Root's
+wait 1500
+drew CHORALROOT
+shot sa4-choralroot
+tap 51
+tap 40
+cc 14 127
+tap 3
+cc 14 13
+tap 3
+said GRIII ADDED
+wait 1300
+tap 3
+cc 14 127
+said The steps are Gree's
+wait 1500
+drew GRIII
+shot sa5-griii
+tap 51
+tap 43                  # track 1, a kit: RAKE
+cc 14 127
+tap 3
+cc 14 12
+tap 3
+said RAKE ADDED
+wait 1300
+tap 3
+cc 14 127
+said Shift and the wheel turn pages
+nosaid The steps are
+wait 1500
+nodrew RAKE
+tap 51
+tap 41                  # track 3: QUARTET, its ARP SEQ page, MODE at REC
+wait 1300
+cc 14 1
+cc 14 1
+cc 49 127
+step 7
+cc 49 0
+cc 14 8
+tap 3
+said QUARTET IN ITS PLACE
+wait 1300
+tap 3
+cc 14 8
+wait 700
+drew ARP SEQ
+shot sa6-quartet-arp
+cc 72 12
+said Mode: REC
+wait 1500
+note 9 127
+said The steps are Quartet's
+note 9 0
+shot sa7-quartet-rec
+tap 51
+wait 1300

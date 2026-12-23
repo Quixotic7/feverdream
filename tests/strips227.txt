@@ -1,0 +1,81 @@
+# The returns and the master as strips, the mixer's pages 6, 7 and 8 (docs/mockups/move-screen 34 A and B; docs/M0-AUDIT.md 227)
+speech 1
+tap 50                  # Session Mode, the wheel to RETURN A
+cc 14 6
+said Return A. Delay, Mix
+wait 1300
+shot sx56-return-a
+note 0 127              # knob 1 is its level
+wait 20
+note 0 0
+said Return A level, 64 percent
+tap 3                   # into its chain, on its first effect (SEQ before it: 243)
+said Delay, 3 of 4
+cc 14 1                 # the +
+said Add an effect
+tap 3                   # the list of effects: EQ
+expect ov=5
+cc 14 4
+tap 3
+said EQ ADDED
+expect ov=0
+cc 14 127
+said Delay, 3 of 5
+wait 300
+shot sx57-delay
+tap 3                   # into DELAY's pages: its knobs
+said Delay
+note 1 127
+wait 20
+note 1 0
+said Feedback
+tap 51                  # Back: the chain
+said Delay, 3 of 5
+tap 51                  # Back: the page
+said Return A. Delay, Equaliser, Mix
+cc 14 1                 # RETURN B, then the MASTER
+cc 14 1
+said Master. Mix
+tap 3
+tap 3                   # the +: DRIVE on the master (its first box while it holds none: 241)
+cc 14 0
+tap 3
+said DRIVE ADDED
+wait 1200
+shot sx58-master
+tap 51                  # out of the chain: the page
+cc 14 127               # back to RETURN A, which holds DELAY and EQ
+cc 14 127
+said Return A. Delay, Equaliser, Mix
+wait 1300
+cc 52 127               # a held Capture: the second row of pads is its chain, the third the marked effect's pages
+wait 310
+expect ov=32
+pad 19 100              # DELAY, after MACROS and SEQ (MIX last: 241, 243, 248)
+pad 19 0
+said Return A, Delay, 3 of 5
+rgb note 86 FFFFFF      # (pad 19 lit white, the chain's others dim)
+pad 9 100               # its first page
+pad 9 0
+said Return A, Delay, page 1 of 1, Main
+shot sx-capture
+cc 52 0                 # let go: in DELAY's pages
+expect ov=0
+said Return A, Delay, MAIN, page 1 of 1
+note 1 127              # the knobs are DELAY's
+wait 20
+note 1 0
+said Feedback
+tap 51
+tap 51
+cc 14 1                 # the MASTER again, its chain: DRIVE taken out with Delete
+cc 14 1
+wait 1300
+tap 3                   # (in on DRIVE, its first box: 241)
+cc 119 127              # Delete held and a press: taken out
+tap 3
+cc 119 0
+said DRIVE REMOVED
+tap 51
+tap 51
+tap 50

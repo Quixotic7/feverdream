@@ -1,0 +1,33 @@
+# Shift + Play plays from the top (docs/M0-AUDIT.md 567): the arrangement from bar 1, or from the loop's start while the loop is on; from a stop and
+# while it plays; a plain Play goes on from where it stopped. No track is taken off its arrangement.
+speech 1
+step 1
+page lay 1 64           # track 1's clip on the timeline, four bars
+tap 85                  # Play
+wait 2600
+tap 85                  # stopped in bar 2
+wait 200
+expect apos=21
+cc 49 127               # Shift + Play, from a stop
+tap 85
+cc 49 0
+said From the start
+wait 300
+expect play=1
+expect apos=2           # (the third sixteenth: from bar 1)
+expect afol=7ff
+wait 2500
+cc 49 127               # .. and while it plays
+tap 85
+cc 49 0
+wait 300
+expect apos=2
+page loop 3 1           # the loop on: bar 3
+cc 49 127
+tap 85
+cc 49 0
+said From the loop's start, bar 3
+wait 300
+expect apos=34
+expect pclip=0          # part way into the item: it plays
+tap 85

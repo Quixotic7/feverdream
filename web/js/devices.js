@@ -11,7 +11,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19, U_BSHAPE = 20, U_BHARD = 21, U_BHEAT = 22, U_BEAR = 23, U_BTILT = 24, U_BRIP = 25, U_BOCT = 26, U_WAYS = 27;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -37,6 +37,17 @@ function fixed(n, d = 0) {
   return (n < 0 && r > 0 ? "-" : "") + (r / m).toFixed(d);
 }
 const signed = (n, digits = 0) => (n < 0 ? "-" : "+") + fixed(Math.abs(n), digits);
+// BRACKISH's values that slide and yet say words (core/devices.c, bk_text). v is taken as the engine keeps it, in 32 bits
+const FR = Math.fround, below = (v, steps) => { for (const [to, w] of steps) if (v < FR(to)) return w; return ""; };
+function brackishWord(u, v) {
+  v = FR(v);
+  if (u === U_BSHAPE) { const p = v * 4, i = Math.max(0, Math.min(4, Math.round(p))), d = Math.round((p - i) * 100); return ["TUBE", "BOWL", "BELL", "DISH", "SLAB"][i] + (d > -6 && d < 6 ? "" : d > 0 ? "+" : "-"); }
+  if (u === U_BHARD) return below(v, [[0.2, "FINGER"], [0.5, "MALLET"], [0.8, "STICK"], [9, "NAIL"]]);
+  if (u === U_BHEAT) return below(v, [[0.03, "FROZEN"], [0.3, "ICY"], [0.44, "COLD"], [0.56, "ROOM"], [0.75, "WARM"], [0.93, "HOT"], [9, "BOILING"]]);
+  if (u === U_BRIP) { const n = Math.round(v); return n ? (n > 0 ? "UP " : "DOWN ") + Math.abs(n) : "OFF"; }
+  if (u === U_BEAR ? v >= FR(0.44) && v <= FR(0.56) : Math.abs(FR(v - 0.5)) < FR(0.02)) return u === U_BEAR ? "MIDDLE" : "LEVEL";
+  return (v < 0.5 ? "L" : "R") + Math.round(Math.abs(v - 0.5) * 200);
+}
 // A value in words: what is shown beside a knob, as core/devices.c's par_text words it for the Move's screen.
 export function words(cat, q, v) {
   const r = real(q, v), i = Math.round(v);
@@ -52,6 +63,9 @@ export function words(cat, q, v) {
     case U_DB: return r < 0.0001 ? "-INF DB" : signed(20 * Math.log10(r), 1) + " DB";
     case U_PAN: { const pv = Math.round(r); return pv === 0 ? "C" : (pv < 0 ? "L" : "R") + Math.abs(pv); }
     case U_SEMI: { const f = Math.fround(r); return signed(r, q.kind === K_CONT && Math.abs(f - Math.round(f)) >= Math.fround(0.005) ? 2 : 0) + " ST"; }     // a turned one to a hundredth (QUARTET's FREQ)
+    case U_BOCT: return i ? signed(i) : "0";
+    case U_WAYS: return i + " ST";                      // (it goes both ways: no plus)
+    case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP: return brackishWord(q.unit, v);
     case U_CENT: return fixed(r) + " CT";
     case U_PCT: return fixed(r) + " %";
     case U_STEPS: return i + " STEPS";

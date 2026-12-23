@@ -246,13 +246,12 @@ static void *audio_main(void *arg)
         spi_pump();
         memset(g_map + OFF_OUT_MIDI, 0, MIDI_OUT_MAX * 4);
         t = now_us();
-        if (last && t - last > 2902u + 400u)            /* a block is 2902 us */
-            late++, g_late_blk = g_nblk, g_late_gap = (unsigned)(t - last);
+        if (last && t - last > 2902u + 400u)            /* a block is 2902 us. Counted at once: the lock meter reads it a second at a time (core/app.c) */
+            late++, g_late++, g_late_blk = g_nblk, g_late_gap = (unsigned)(t - last);
         last = t;
         if (t - report > 10000000u) {
             if (late)
                 logf_("audio: %d late transfer(s) in the last 10 s", late);
-            g_late += late;
             late = 0, report = t;
         }
         {
@@ -425,6 +424,13 @@ static void test_poll(uint32_t ms, int late)
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
         }
+        if ((f = fopen("/dev/shm/fd-lock.tmp", "w"))) {   /* the lock meter (docs/M0-AUDIT.md 482), a file of its own: fd-state's readers split it into one map */
+            char lk[128], lkmax[128];
+            fd_lock_lines(lk, sizeof lk, lkmax, sizeof lkmax);
+            fprintf(f, "%s\n%s\n", lk, lkmax);
+            fclose(f);
+            rename("/dev/shm/fd-lock.tmp", "/dev/shm/fd-lock");
+        }
     }
 }
 
@@ -447,17 +453,40 @@ static void power_off(void)
         sleep(1);
 }
 
+/* The battery as Move last wrote it in the system's log, "PowerState{ .. batteryCharge: 98, .. }": the surface says it
+ * only when it changes, a percent every few minutes, and Move, which ran until a moment ago, writes it as it starts
+ * (docs/M0-AUDIT.md 713). -1: no such line. The same line has the cable, isPsuConnected and chargingState: *cable is 0
+ * none, 1 plugged in, 2 charging (801) */
+static int battery_noted(int *cable)
+{
+    static const char *const LOG[2] = { "/var/log/messages", "/var/log/messages.0" }, KEY[] = "batteryCharge: ";
+    char line[600];
+    int i, v = -1;
+    for (i = 0; i < 2 && v < 0; i++) {
+        FILE *f = fopen(LOG[i], "r");
+        while (f && fgets(line, sizeof line, f)) {
+            const char *p = strstr(line, "PowerState{") ? strstr(line, KEY) : NULL;
+            if (p && p[sizeof KEY - 1] >= '0' && p[sizeof KEY - 1] <= '9')
+                v = atoi(p + sizeof KEY - 1), *cable = !strstr(line, "isPsuConnected: true") ? 0 : strstr(line, "chargingState: charging,") ? 2 : 1;
+        }
+        if (f)
+            fclose(f);
+    }
+    return v > 100 ? -1 : v;
+}
+
 static void fm1_log(const char *line) { logf_("fm1: %s", line); }
 
 int main(int argc, char **argv)
 {
     char *slash;
-    char words[160];
+    char words[200];
     pthread_t audio;
     struct sigaction sa;
     sigset_t ss;
     uint64_t t0, next;
     uint32_t last_frame = 0;
+    int power_seen = -1;
     uint8_t packed[DISPLAY_SIZE];
     int rc, how = 0;
     (void)argc;
@@ -497,6 +526,13 @@ int main(int argc, char **argv)
         fd_jack(0, v < 0 ? -1 : v != 0);
         logf_("jacks: the way out is %s (from Schwung's note of it); the way in is not known until a plug moves", v < 0 ? "not known" : v ? "a jack" : "the Move's own speaker");
     }
+    {
+        int cable = 0;
+        const int b = battery_noted(&cable);
+        fd_battery_was(b), fd_power_was(cable);
+        if (b < 0) logf_("battery: not known until the surface says");
+        else logf_("battery: %d%%, %s (from Move's own note of it)", b, cable == 2 ? "charging" : cable ? "plugged in" : "no cable");
+    }
     fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
         logf_("rt: memory not locked (%s)", strerror(errno));
@@ -514,7 +550,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page, fm1pipe_page_in, fm1pipe_page_out };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page, fm1pipe_page_in, fm1pipe_page_out, fd_proj_file, fd_proj_file_done };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         {   /* LIGHTHOUSE's films are with the page's (docs/M0-AUDIT.md 169): the Move's own small copies beside them */
@@ -553,6 +589,7 @@ int main(int argc, char **argv)
     while (!g_stop) {
         const uint64_t t = now_us();
         const uint32_t ms = (uint32_t)((t - t0) / 1000u);
+        fd_lock_late((unsigned)g_late);                 /* (the lock meter's late blocks: the audio thread's own count) */
         if ((how = fd_ui_step(ms)))
             break;
         fm1link_poll(ms);                               /* (never blocks: its sockets are non-blocking) */
@@ -565,6 +602,10 @@ int main(int argc, char **argv)
                 voice_say(words, k == 2);
             }
             voice_tick();
+        }
+        if (fd_power_bits() != power_seen) {            /* the surface's word of its cable, as it came (801) */
+            power_seen = fd_power_bits();
+            logf_("power: bits %02x, battery %d%%, %s", power_seen, fd_battery(), fd_power() == 2 ? "charging" : fd_power() ? "plugged in" : "no cable");
         }
         if (ms - last_frame >= 33u) {
             last_frame = ms;

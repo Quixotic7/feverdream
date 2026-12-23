@@ -1,0 +1,86 @@
+# A clip held and moved stays in the arranger's own view (docs/mockups/arranger-move-tools 0, docs/M0-AUDIT.md 802): filled where it would be, in dots where it was, its
+# place and its row over it; the view goes along once it is two steps from the edge, a step a click; Back gives the clip and the view back
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 1100
+pad 19 100              # SUB 1, bars 5 to 12
+wait 200
+nodrewbig BAR 5         # (nothing shows before the hold window)
+wait 150
+drewbig BAR 5
+drewbig T2
+drewbig CHORDS
+dot 32 30 1             # filled, and its left side stays: its kind is cut out one dot in
+dot 33 30 0
+dot 60 26 1
+dot 40 0 0              # (no strip: it is not done)
+cc 14 1
+cc 14 1
+drewbig BAR 7
+dot 48 30 1             # there, eight dots a bar
+dot 32 24 1             # where it was, in dots
+dot 33 24 0
+dot 0 50 0              # the view stands: RISE at bar 3
+dot 16 50 1
+led note 87 120         # its pads
+led note 86 0
+cc 14 1                 # two steps from the edge: from here the view goes along, a step a click
+dot 48 24 1
+dot 8 50 1
+dot 16 50 1
+cc 14 4
+said Sub 1, bar 12
+drewbig BAR 12
+dot 48 30 1             # .. the clip stands, the song passes by
+led note 87 120
+led note 86 0
+tap 54                  # a row on: its row over it, the whole line on that row, and what it would cover shown covered
+said Sub 1, track 3, bar 12
+drewbig T3
+dot 3 43 1
+dot 3 30 0
+pad 19 0                # let go: there, and the view stays exactly where it is
+wait 20
+itemlen 3 176 128
+nodrewbig BAR 12
+dot 48 43 1
+tap 56                  # .. and undone: the strip says so, the clip blinks where it is again, the view goes there only if none of it is to be seen
+said Undo move, Sub 1
+drewbig UNDO MOVE
+wait 1700
+cc 14 127               # (whole pads again, then bar 1)
+cc 14 120
+pad 19 100              # Back: called off, the view as it was
+wait 350
+cc 14 9
+drewbig BAR 14
+tap 51
+said Not moved
+drewbig NOT MOVED
+dot 32 24 1
+dot 16 50 1
+itemlen 2 64 128
+pad 19 0
+wait 1700
+pad 19 100              # a second pad: how long it would be, in the same place, the clip that long
+wait 350
+pad 24 100
+pad 24 0
+said Sub 1, 12 bars
+drewbig 12 BARS
+drewbig T2
+dot 120 25 1
+cc 14 1                 # moved then: its place again
+drewbig BAR 6
+tap 51
+pad 19 0
+wait 20
+itemlen 2 64 128

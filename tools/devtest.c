@@ -118,7 +118,7 @@ static void go(void)
 static void delay_at(int t, int time, float fb, float mix)
 {
     const int at = C(FC_INSERT_ADD, t, -1, -1, IN_DELAY, 0, 0);
-    val(t, at, 0, (float)time, -1), val(t, at, 1, fb, -1), val(t, at, 3, 0, -1), val(t, at, 4, mix, -1);
+    val(t, at, 0, (float)time, -1), val(t, at, 1, fb, -1), val(t, at, 3, 0, -1), val(t, at, 4, m_dw_of_mix(IN_DELAY, mix), -1);     /* (mix as the old MIX: its DRY/WET with the same balance, 233) */
 }
 
 /* a device described inside this program, to try what the engine says to descriptions that will not do, and a large one */
@@ -157,6 +157,14 @@ static int TB(int op, int t, int b, const char *text)    /* a kit or a preset lo
 static int g_loaded;
 static char g_log[600];
 static void logline(const char *s) { snprintf(g_log + strlen(g_log), sizeof g_log - strlen(g_log), "%s; ", s); }
+
+/* an instrument from outside that reads how hard the pads are pressed (docs/M0-AUDIT.md 594) */
+static float g_presst[4];
+static int g_pressn;
+static void pr_on(void *st, const fd_inctx *x, const fd_noteon *n) { (void)x, (void)n, *(int *)st = 1; }
+static void pr_off(void *st, const fd_inctx *x, int pitch) { (void)x, (void)pitch, *(int *)st = 0; }
+static void pr_all(void *st) { *(int *)st = 0; }
+static int pr_render(void *st, const fd_inctx *x, float *l, float *r, int n) { (void)l, (void)r, (void)n; g_presst[0] = x->press, g_pressn++; return *(int *)st; }
 
 int main(void)
 {
@@ -219,8 +227,8 @@ int main(void)
 
     /* ---- two of a kind are two */
     fresh();
-    delay_at(0, 4, 0, 1);                               /* an eighth: 11025 */
-    delay_at(0, 6, 0, 1);                               /* a quarter: 22050 */
+    delay_at(0, 4, 0, 0.8f);                            /* an eighth: 11025 (MIX 80: DRY/WET 50, the strike and each echo alike: 233) */
+    delay_at(0, 6, 0, 0.8f);                            /* a quarter: 22050 */
     go();
     rec(1.9);
     n = onsets(0, nout, pk * 0.2f, 3000, on, 16);
@@ -306,7 +314,7 @@ int main(void)
         snprintf(d, sizeof d, "track 3 holds %s and %s; the delay's TIME %g, FEEDBACK %.2f, MIX %.2f; the reverb's PREDELAY %.2f", FD_INSERT_NAME[b.t[2].ins[0]], FD_INSERT_NAME[b.t[2].ins[1]],
                  (double)b.t[2].insp[0][0], (double)b.t[2].insp[0][1], (double)b.t[2].insp[0][4], (double)b.t[2].insp[1][3]);
         ok("a delay and a reverb in a chain are saved and opened with all five of their values", i && na == nb && !memcmp(ta, tb, na) && b.t[2].ins[0] == IN_DELAY && b.t[2].ins[1] == IN_REVERB
-           && b.t[2].insp[0][0] == 3 && fabsf(b.t[2].insp[0][4] - 0.42f) < 1e-4f && fabsf(b.t[2].insp[1][3] - 0.77f) < 1e-4f && b.t[2].id_ins[0] == a.t[2].id_ins[0], d);
+           && b.t[2].insp[0][0] == 3 && fabsf(b.t[2].insp[0][4] - m_dw_of_mix(IN_DELAY, 0.42f)) < 1e-4f && fabsf(b.t[2].insp[1][3] - 0.77f) < 1e-4f && b.t[2].id_ins[0] == a.t[2].id_ins[0], d);
         free(ta), free(tb);
     }
 
@@ -431,7 +439,7 @@ int main(void)
         float lo, hi, open_lo = 9, open_hi = -9;
         int at;
         snprintf(d, sizeof d, "%d loaded: %s", g_loaded, g_log);
-        ok("the example devices are loaded from their libraries, and WOBBLE is a kind of effect like any other", g_loaded == 3 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
+        ok("the example devices are loaded from their libraries, and WOBBLE is a kind of effect like any other", g_loaded == 4 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
            && r_type_ins(w->kind) == w && r_type(w->type) == w && strstr(w_catalog(), "\"uid\":\"feverdream.wobble\"") && strstr(w_catalog(), "\"choices\":[\"1 BAR\""), d);
         if (w) {
             fresh();
@@ -498,7 +506,7 @@ int main(void)
     }
     {
         char why[5][160];
-        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0, 1, 0 };
+        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0, 1, 0, 0 };
         fd_devdesc bad = good;
         int r[5], kind, before;
         bad.api = 99, r[0] = r_register(&bad, why[0], 160);
@@ -598,11 +606,11 @@ int main(void)
         ok("the C++ example instrument is loaded, with its forty values on five pages, its version, and a place on a pad", m && m->category == CAT_INSTRUMENT && m->dev->npar == 40 && m->dev->npage == 5
            && r_ver(m) == 1 && r_padable(m->kind) && !r_padable(r_type_uid("feverdream.ping")->kind) && strstr(w_catalog(), "\"uid\":\"feverdream.modal\",\"dver\":1,\"pad\":1"), d);
         if (m) {
-            fd_devdesc wd = { FD_DEVICE_API, "test.wide", "WIDE", "Every value", 1, 128, wide, 0, r_inclass(m->kind), 3, FD_DEV_PAD };
+            fd_devdesc wd = { FD_DEVICE_API, "test.wide", "WIDE", "Every value", 1, 128, wide, 0, r_inclass(m->kind), 3, FD_DEV_PAD, 0 };
             fd_devdesc bad = wd;
             const fd_devtype *w;
             bad.uid = "test.wider", bad.nval = 129, r[0] = r_register(&bad, why[0], 160);        /* (nval is a byte: 129 is a real count) */
-            bad = wd, bad.uid = "test.flagged", bad.flags = 2, r[1] = r_register(&bad, why[1], 160);
+            bad = wd, bad.uid = "test.flagged", bad.flags = 8, r[1] = r_register(&bad, why[1], 160);
             bad = wd, bad.uid = "test.padfx", bad.in = 0, bad.fx = &BIG, bad.nval = 1, bad.val = BIGV, r[2] = r_register(&bad, why[2], 160);
             r[3] = r_register(&wd, why[3], 160);
             w = r_type_uid("test.wide");
@@ -725,10 +733,10 @@ int main(void)
         ok("a preset for a device that is not installed is refused, and says which", r4 == -1000 && strstr(g_why, "nobody.elsewhere") && P.t[1].engine == r_type_uid("feverdream.ping")->kind, d);
         r5 = T(FC_PRESET_LOAD, 2, -1, DELP);
         r6 = T(FC_PRESET_LOAD, 2, 0, REVP);
-        snprintf(d, sizeof d, "an effect's preset was added at place %d (DELAY, TIME %g, MIX %.2f); a return's went into the reverb the project's return holds (SIZE %.2f, DECAY %.2f): %d", r5 + 1, (double)P.t[2].insp[0][0],
-                 (double)P.t[2].insp[0][4], (double)P.fx[FX_RV_SIZE], (double)P.fx[FX_RV_DECAY], r6);
-        ok("an effect's preset is added to a chain, and a return's goes into the return that holds it", r5 == 0 && P.t[2].ins[0] == IN_DELAY && P.t[2].insp[0][0] == 2 && fabsf(P.t[2].insp[0][4] - 0.9f) < 1e-4f && r6 == 1
-           && fabsf(P.fx[FX_RV_SIZE] - 0.91f) < 1e-4f && m_insert_n(&P.t[2]) == 1, d);
+        snprintf(d, sizeof d, "an effect's preset was added at place %d (DELAY, TIME %g, MIX %.2f); a return's went into the chain's reverb return B holds (SIZE %.2f, DECAY %.2f): %d", r5 + 1, (double)P.t[2].insp[0][0],
+                 (double)P.t[2].insp[0][4], (double)P.retp[1][0], (double)P.retp[1][1], r6);
+        ok("an effect's preset is added to a chain, and a return's goes into the return that holds it", r5 == 0 && P.t[2].ins[0] == IN_DELAY && P.t[2].insp[0][0] == 2 && fabsf(P.t[2].insp[0][4] - m_dw_of_mix(IN_DELAY, 0.9f)) < 1e-4f && r6 == 1     /* (a preset from before DRY/WET: its MIX 90 as DRY/WET, 233) */
+           && fabsf(P.retp[1][0] - 0.91f) < 1e-4f && fabsf(P.retp[1][1] - 0.88f) < 1e-4f && P.retp[1][4] == 1 && m_insert_n(&P.t[2]) == 1, d);
         r7 = T(FC_PRESET_LOAD, 0, -1, SUBP);
         snprintf(d, sizeof d, "%s", g_why);
         r1 = T(FC_PRESET_LOAD, 1, -1, "{\"feverdream-kit\":1}");
@@ -856,7 +864,7 @@ int main(void)
     {
         const fd_devtype *dl = r_type(DT_DELAY_INS), *rv = r_type(DT_REVERB_INS);
         snprintf(d, sizeof d, "DELAY has %d values and the panel \"%s\"; REVERB has %d and \"%s\"; a place has room for %d", dl ? dl->dev->npar : 0, dl ? dl->panel : "", rv ? rv->dev->npar : 0, rv ? rv->panel : "", FD_INSP);
-        ok("the delay and the reverb are kinds of effect in the registry", dl && rv && dl->dev->npar == 5 && rv->dev->npar == 7 && dl->kind == IN_DELAY && rv->kind == IN_REVERB && FD_INSP >= 16, d);
+        ok("the delay and the reverb are kinds of effect in the registry", dl && rv && dl->dev->npar == 5 && rv->dev->npar == RVB_NP && dl->kind == IN_DELAY && rv->kind == IN_REVERB && FD_INSP >= 16, d);
     }
 
     {   /* a kit's pads as things to move about, and its second bank (docs/M0-AUDIT.md 50) */
@@ -911,6 +919,21 @@ int main(void)
         nout = 0, C(FC_PAD, 0, -1, 56, 100, 0, 0), rec(0.4), cleared = peak(0, nout), C(FC_PAD, 0, -1, 56, 0, 0, 0);
         snprintf(d, sizeof d, "pad 21 cleared: empty, no device (the kit lists %d again), and note 56 sounds %.4f; a pad on a synth track: %s", listed2, cleared, C(FC_PAD_CLEAR, 1, -1, 0, 0, 0, 0) == -1000 ? "refused" : "TAKEN");
         ok("a pad cleared holds nothing and plays nothing", m_pad_empty(&P.t[0].slot[20]) && listed2 == listed0 && cleared == 0 && C(FC_PAD_SWAP, 1, -1, 0, 1, 0, 0) == -1000, d);
+    }
+    {   /* ---- the pads' pressure, to an instrument from outside (594) */
+        static const fd_inclass IN = { 0, sizeof(int), pr_on, pr_off, pr_all, pr_render, 0, 0, 0 };
+        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS, 0 }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 8, 0 };
+        char why[160] = "";
+        const int a = r_register(&D1, why, sizeof why), b = r_register(&D2, why, sizeof why);
+        const fd_devtype *y = r_type_uid("test.press");
+        float p0, p1, p2;
+        w_init(), w_new();
+        C(FC_ENGINE, 1, -1, y ? y->kind : 0, 0, 0, 0);
+        w_render(128), p0 = g_presst[0];
+        C(FC_EXPR, 1, -1, XS_PRESS, 0, 0, 0.75f), w_render(128), p1 = g_presst[0];
+        C(FC_EXPR, 2, -1, XS_PRESS, 0, 0, 0.25f), w_render(128), p2 = g_presst[0];
+        snprintf(d, sizeof d, "at rest %.2f, pressed %.2f, another track pressed %.2f; %d stretches; one that asks for what is not known: %s", p0, p1, p2, g_pressn, why);
+        ok("an instrument from outside is handed its own track's pressure, every stretch", a && !b && p0 == 0 && fabsf(p1 - 0.75f) < 0.01f && p2 == p1 && g_pressn >= 3, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

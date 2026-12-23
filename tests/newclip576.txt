@@ -1,0 +1,43 @@
+# Shift + Step 14, a new clip, while it plays (docs/M0-AUDIT.md 576): recorded into from the next bar on, a bar longer for every bar, until Record or
+# Play. With the clock stopped it is chosen, and Record and Play then record into it the same way.
+speech 1
+step 1                  # track 1: a step in its clip 1
+tap 85
+wait 500
+cc 49 127
+step 14
+cc 49 0
+said Recording a new clip in slot 2 from the next bar
+expect rec=1
+wait 1800               # its first bar
+expect pclip=1
+expect clip=1
+wait 6100               # .. and more: still recording
+expect rnew=1
+expect pclip=1
+tap 86
+said Recording ends at the bar
+wait 2100
+said Clip 2 recorded, 4 bars.
+expect rec=0
+cc 49 127               # another, ended by Play
+step 14
+cc 49 0
+said Recording a new clip in slot 3
+wait 4300
+tap 85
+said Clip 3 recorded
+expect play=0
+cc 49 127               # with the clock stopped: chosen only
+step 14
+cc 49 0
+expect clip=3
+expect rec=0
+tap 86                  # Record, then Play: it grows
+tap 85
+wait 6300
+expect rnew=3
+tap 86
+wait 2100
+said Clip 4 recorded, 4 bars.
+tap 85

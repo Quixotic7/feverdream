@@ -1,0 +1,79 @@
+# The COLOUR row of a track's list (docs/ARRANGER-FEEDBACK-SPEC.md 2; docs/M0-AUDIT.md 549): Shift + Step 3, then a click; the last row.
+# Knob 1 changes it, a colour in six clicks; the wheel's click gives the next, and round; every pad lit in it while it is chosen.
+speech 1
+tap 42                  # track 2, a synth: amber
+cc 49 127
+step 3                  # the track's settings
+cc 49 0
+expect tset=1
+tap 3                   # a click: its list
+expect ov=21
+expect ovn=8            # NAME, COPY TO, CLEAR, REMOVE, PRESETS, LOAD RACK, SAVE RACK, COLOUR
+cc 14 6
+said Save rack: the whole track
+led note 68 0           # the pads dark on any other row
+cc 14 1
+said Colour: amber
+rgb note 68 7F5500      # every pad, at half
+rgb note 99 7F5500
+wait 300
+drewbig AMBER
+shot c0-colour
+cc 71 6                 # knob 1: six clicks, a colour
+said Track 2 is now yellow
+rgb note 68 7F730F
+cc 71 12
+said Track 2 is now turquoise
+rgb note 68 0F6E5F
+led cc 42 120
+shot c1-colour
+cc 71 60                # to the list's end, and no further
+said Track 2 is now purple
+tap 3                   # the wheel's click: the next, round to the first; the list stays
+said Track 2 is now orange
+expect ov=21
+rgb note 68 7F370A
+wait 300
+shot c2-colour
+tap 51                  # Back: out of the list
+wait 300
+rgb note 16 130801      # its empty steps in orange
+tap 56                  # one undo: the run was one step
+wait 300
+rgb note 16 130D00
+said UNDO TRACK COLOUR
+tap 3                   # two visits to the list are two steps of undo (599)
+cc 14 7
+said Colour: amber
+cc 71 6
+said Track 2 is now yellow
+tap 51
+tap 3
+cc 14 7
+cc 71 6
+said Track 2 is now chartreuse
+tap 51
+tap 56
+said UNDO TRACK COLOUR
+tap 3
+cc 14 7
+said Colour: yellow
+tap 51
+tap 56
+said UNDO TRACK COLOUR
+tap 3
+cc 14 7
+said Colour: amber
+cc 71 6                 # undone with the list open: the next colour is a step of its own
+said Track 2 is now yellow
+tap 56
+said UNDO TRACK COLOUR
+cc 71 12
+said Track 2 is now chartreuse
+tap 56
+said UNDO TRACK COLOUR
+wait 300
+tap 51
+tap 3
+cc 14 7
+said Colour: amber
