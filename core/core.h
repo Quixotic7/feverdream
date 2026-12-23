@@ -1686,6 +1686,7 @@ void fd_listen_click(void);                             /* .. LISTEN was clicked
 extern int (*fd_host_test_vol)(void);                   /* the host's test mode, if it has one: its output in percent (100: off) */
 extern void (*fd_host_test_off)(void);                  /* .. and turning it off: full output, the hook closed (the control thread) */
 int fd_battery(void);                                   /* the battery, 0..100 percent; -1 not known (713) */
+int fd_power(void);                                     /* its cable: 0 none, or not known; 1 plugged in; 2 charging (801) */
 int fd_sound_held(void);                                /* what keeps the host's own sound quiet: 0 nothing, 1 its test mode, 2 a page that listens */
 void fd_sound_free(void);                               /* let both go (the settings' SOUND OUT row) */
 int fd_listen_read(int16_t *dst, int frames);           /* .. that many frames of it, or 0 when fewer wait */

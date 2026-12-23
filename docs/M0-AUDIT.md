@@ -20155,3 +20155,15 @@ The owner, 22 December: "Why does a release take so long on Github? initially it
 - **A tag asks first** whether a run of this same workflow on this same commit has passed. If so only the build is made and published: it is made anew, since it says which beta it is. If not, or if the asking fails, the checks are run.
 So: `gh workflow run release.yml --ref engine-rework` before the tag, as always, and the tag's own run is the build alone.
 Tried here: the parts of 1, 5, 6 and 28 have each of the 56 checks once; a check that always fails, and one that fails every other time, stop a part; one that failed once and then passed twice does not.
+
+## 801. BATTERY says whether the Move is charging (beta 29)
+
+713 left it out: the surface's report of its battery has other bits, and which means what was not known.
+- **What is known now**, from reports written down with what the battery did: 00 while it ran down (75, 74, 73 percent, a Move on its battery), 21 while it charged, 22 at 100 percent with the cable in. So bit 5 (20) is the cable, and bit 0 (01) with it
+  charging. 02, 06 and 10 have been seen without bit 5 and are not understood: then nothing is said of a cable, rather than something wrong. Bit 3 is the power button, as before.
+- **Before the first report** the host knows it from the line it already reads, where Move writes `isPsuConnected` and `chargingState` beside `batteryCharge` (`battery_noted`).
+- **On the screen**, between BATTERY and its number: a bolt while it charges, a plug while the cable is in and it does not. **In words**: `Battery: 97 percent, charging`, `Battery: 100 percent, plugged in`. With that row the chosen one, a cable that goes in or
+  out is said as it happens.
+- The host's log has the bits as they came, once a change (`power: bits 21, battery 96%, charging`), so that a cable put in and taken out settles the rest.
+Not checked on a Move: a cable put in and taken out while this runs.
+Test: `cable801`. The simulator's `power` takes `cable 0..2`, the host's word.

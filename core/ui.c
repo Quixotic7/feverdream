@@ -1173,6 +1173,18 @@ static void draw_mod(gfx *s, int which)                 /* Copy, Delete, Mute: a
  * own small wave once the pad holds it), the rows above and below words only, nothing inverted. A turn slides the
  * rows a place under the picture in a tenth of a second. A chosen name too long for its nine letters stands a second,
  * runs along to its end, stands a second, and starts again. */
+/* The battery's row, between its name and its number: a bolt while it charges, a plug while the cable is in and it does not (801) */
+static void draw_cable(gfx *s, int x, int y)
+{
+    static const uint8_t P[2][14] = { { 0x66, 0x66, 0x66, 0xFF, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0x18, 0x18, 0x18, 0x0C, 0x06 },
+                                      { 0x06, 0x0C, 0x0C, 0x18, 0x38, 0x30, 0x7E, 0x0C, 0x1C, 0x18, 0x30, 0x30, 0x60, 0x40 } };
+    const int how = fd_power();
+    int i, j;
+    for (i = 0; how && i < 14; i++)
+        for (j = 0; j < 8; j++)
+            if (P[how - 1][i] >> (7 - j) & 1)
+                g_set(s, x + j, y + i, 1);
+}
 static void draw_browse(gfx *s)
 {
     char b[48], up[48];
@@ -1197,6 +1209,7 @@ static void draw_browse(gfx *s)
             g_text(s, x, y + 4, b, 1, 1);
             if (k2 == 1 && x + g_textw(b, 1) + 3 <= GW - 1 - g_textw(val, 2)) g_text(s, GW - 1 - g_textw(val, 2), y, val, 1, 2);     /* (SOUND OUT's BROWSER has no room beside its name: small) */
             else g_text(s, GW - g_textw(val, 1), y + 4, val, 1, 1);
+            if (c_ov_battery(k)) draw_cable(s, 67, y);
             continue;
         }
         c_ov_item(k, b, sizeof b);

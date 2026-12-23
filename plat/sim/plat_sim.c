@@ -130,9 +130,10 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "wait")) run((uint32_t)atoi(a));
         else if (!strcmp(cmd, "note")) { midi(atoi(b) ? 0x90 : 0x80, atoi(a), atoi(b)); run(2); }
-        else if (!strcmp(cmd, "power")) {               /* power BITS PERCENT: the surface's report of its power button and battery; power was PERCENT: the host's word before one (713) */
+        else if (!strcmp(cmd, "power")) {               /* power BITS PERCENT: the surface's report of its power button and battery; power was PERCENT, and power cable 0..2: the host's word before one (713, 801) */
             const uint8_t R[4][4] = { { 0x04, 0xF0, 0x00, 0x21 }, { 0x04, 0x1D, 0x01, 0x01 }, { 0x04, 0x3A, (uint8_t)atoi(a), (uint8_t)atoi(b) }, { 0x06, 0x00, 0xF7, 0x00 } };
             if (!strcmp(a, "was")) fd_battery_was(atoi(b));
+            else if (!strcmp(a, "cable")) fd_power_was(atoi(b));
             else for (int i = 0; i < 4; i++) fd_midi_in(R[i]);
             run(2);
         }

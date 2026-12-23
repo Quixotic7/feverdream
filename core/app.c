@@ -547,14 +547,24 @@ int fd_leds_take(uint8_t out[][4], int max)
  * bit 3 of <bits> is the button held. Every report must be answered with F0 00 21 1D 01 01 39 02 F7, as Move's own
  * software does, or the surface goes quiet (movy-host's finding, by way of EvilGenius for Move). A press opens
  * Setup, where Exit to Move is. <battery> is the battery in percent, sent as it changes, so not at a launch: until the
- * first one the host says what it was (fd_battery_was). What the other bits say of the power is not known for certain */
+ * first one the host says what it was (fd_battery_was). The other bits are the cable's (docs/M0-AUDIT.md 801). Seen in
+ * reports: 00 while the battery ran down, 21 while it charged, 22 plugged in and full. So bit 5 is the cable, and bit 0
+ * with it charging. 02, 06 and 10 were seen too and are not understood: with no bit 5 nothing is said of a cable */
 void c_power(void);
-static int g_battery = -1, g_battery_told;
+void c_power_cable(void);
+static int g_battery = -1, g_battery_told, g_power, g_power_bits = -1;
 int fd_battery(void) { return __atomic_load_n(&g_battery, __ATOMIC_RELAXED); }
 void fd_battery_was(int percent)
 {
     if (!g_battery_told && percent >= 0 && percent <= 100)
         __atomic_store_n(&g_battery, percent, __ATOMIC_RELAXED);
+}
+int fd_power(void) { return __atomic_load_n(&g_power, __ATOMIC_RELAXED); }
+int fd_power_bits(void) { return __atomic_load_n(&g_power_bits, __ATOMIC_RELAXED); }
+void fd_power_was(int how)
+{
+    if (fd_power_bits() < 0 && how >= 0 && how <= 2)
+        __atomic_store_n(&g_power, how, __ATOMIC_RELAXED);
 }
 static void power_feed(const uint8_t p[4])
 {
@@ -583,6 +593,12 @@ static void power_feed(const uint8_t p[4])
     status = cmd[1];
     if (cmd[2] <= 100)
         g_battery_told = 1, __atomic_store_n(&g_battery, cmd[2], __ATOMIC_RELAXED);
+    __atomic_store_n(&g_power_bits, cmd[1] & ~0x08, __ATOMIC_RELAXED);
+    i = !(cmd[1] & 0x20) ? 0 : cmd[1] & 0x01 ? 2 : 1;
+    if (i != fd_power()) {
+        __atomic_store_n(&g_power, i, __ATOMIC_RELAXED);
+        c_power_cable();
+    }
 }
 
 /* What the controls asked of the projects (core/ctl.c, C.proj_ask; docs/M0-AUDIT.md 45). A project is a folder. To open

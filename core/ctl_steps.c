@@ -879,7 +879,7 @@ static void setup_say2(int row, int changed)
     else if (row == ST_BATTERY) {                       /* (713) */
         const int b = fd_battery();
         if (b < 0) say("Battery: not known yet. The Move says it when it changes");
-        else say("Battery: %d percent", b);
+        else say("Battery: %d percent%s", b, fd_power() == 2 ? ", charging" : fd_power() ? ", plugged in" : "");
     } else if (row == ST_METRO) say("Metronome level: %s", C.set_metro == 0 ? "quiet" : C.set_metro == 2 ? "loud" : "normal");
     else if (row == ST_RECQ) say(C.set_recq ? "Record quantize: on. Notes recorded go on their steps exactly" : "Record quantize: off. Notes recorded stay where they were played");
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");

@@ -455,8 +455,9 @@ static void power_off(void)
 
 /* The battery as Move last wrote it in the system's log, "PowerState{ .. batteryCharge: 98, .. }": the surface says it
  * only when it changes, a percent every few minutes, and Move, which ran until a moment ago, writes it as it starts
- * (docs/M0-AUDIT.md 713). -1: no such line */
-static int battery_noted(void)
+ * (docs/M0-AUDIT.md 713). -1: no such line. The same line has the cable, isPsuConnected and chargingState: *cable is 0
+ * none, 1 plugged in, 2 charging (801) */
+static int battery_noted(int *cable)
 {
     static const char *const LOG[2] = { "/var/log/messages", "/var/log/messages.0" }, KEY[] = "batteryCharge: ";
     char line[600];
@@ -466,7 +467,7 @@ static int battery_noted(void)
         while (f && fgets(line, sizeof line, f)) {
             const char *p = strstr(line, "PowerState{") ? strstr(line, KEY) : NULL;
             if (p && p[sizeof KEY - 1] >= '0' && p[sizeof KEY - 1] <= '9')
-                v = atoi(p + sizeof KEY - 1);
+                v = atoi(p + sizeof KEY - 1), *cable = !strstr(line, "isPsuConnected: true") ? 0 : strstr(line, "chargingState: charging,") ? 2 : 1;
         }
         if (f)
             fclose(f);
@@ -485,6 +486,7 @@ int main(int argc, char **argv)
     sigset_t ss;
     uint64_t t0, next;
     uint32_t last_frame = 0;
+    int power_seen = -1;
     uint8_t packed[DISPLAY_SIZE];
     int rc, how = 0;
     (void)argc;
@@ -525,10 +527,11 @@ int main(int argc, char **argv)
         logf_("jacks: the way out is %s (from Schwung's note of it); the way in is not known until a plug moves", v < 0 ? "not known" : v ? "a jack" : "the Move's own speaker");
     }
     {
-        const int b = battery_noted();
-        fd_battery_was(b);
+        int cable = 0;
+        const int b = battery_noted(&cable);
+        fd_battery_was(b), fd_power_was(cable);
         if (b < 0) logf_("battery: not known until the surface says");
-        else logf_("battery: %d%% (from Move's own note of it)", b);
+        else logf_("battery: %d%%, %s (from Move's own note of it)", b, cable == 2 ? "charging" : cable ? "plugged in" : "no cable");
     }
     fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
@@ -599,6 +602,10 @@ int main(int argc, char **argv)
                 voice_say(words, k == 2);
             }
             voice_tick();
+        }
+        if (fd_power_bits() != power_seen) {            /* the surface's word of its cable, as it came (801) */
+            power_seen = fd_power_bits();
+            logf_("power: bits %02x, battery %d%%, %s", power_seen, fd_battery(), fd_power() == 2 ? "charging" : fd_power() ? "plugged in" : "no cable");
         }
         if (ms - last_frame >= 33u) {
             last_frame = ms;

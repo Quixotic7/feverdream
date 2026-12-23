@@ -522,6 +522,7 @@ static const char *lay_words(int t, int lay)
          : lay == LY_OCT4 ? "Four octaves in key: a row an octave of the scale"
          : "Isomorphic, in key: only the notes of the scale";
 }
+int c_ov_battery(int row) { return C.ov == OV_SETUP && row == ST_BATTERY && fd_battery() >= 0; }
 /* What a click on a list's row does: the cursor at its left is drawn from this (docs/M0-AUDIT.md 89) */
 int c_ov_cur(int row)
 {

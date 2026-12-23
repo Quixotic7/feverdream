@@ -444,6 +444,7 @@ int c_name_at(char ch);                         /* that character's place among 
 #define NAME_NCH 38                             /* how many letters the wheel has for a name: A to Z, 0 to 9, a dash, a space */
 int c_laning(int t);                            /* 1: a kit under the LANES sequencer */
 int c_step_semis(int t, const fd_clip *c, int s, int pad);    /* a kit: how far off its pitch that pad plays on that step */
+int c_ov_battery(int row);                      /* 1: the settings' BATTERY, its percentage known: the cable is drawn beside it (801) */
 int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */
 int c_lay_at(int row);
 int c_more_pack(void);                          /* the host's further settings as one number for the settings file */
