@@ -5361,7 +5361,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_tracktype", T, 1, 0); out.sampler = await till(() => sm().type === 1 && !!strip1()) && pbOf(T).why === "";
     send("w_tracktype", T, 2, 0); out.kit = await till(() => sm().type === 2) && pbOf(T).why === "Not on a kit" && !strip1(); send("w_tracktype", T, 3, 0); out.audio = await till(() => sm().type === 3) && pbOf(T).why === "Not on audio" && !strip1();
     // ---- the phone's SOUND page
-    send("w_tracktype", T, 0, 1); send("w_set", T, 0, 5, 0); await till(() => sm().type === 0 && !pbOf(T).on); select(T, C); keysLet(); const foldWas = ui.fold;
+    send("w_tracktype", T, 0, 1); send("w_set", T, 0, 5, 0); await till(() => sm().type === 0 && tr(T).type === 0 && !pbOf(T).on); select(T, C);      // (the model and the lights each say the type, a moment apart: both)
+    keysLet(); const foldWas = ui.fold;
     try {
       for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
       fit(); ui.ptab = 2; ui.fold = {}; frame1(); frame1(); const a = rowsOf(); out.phone = PHONE && !strip1() && a.length >= 1 && a.every((r) => r.length === 8);
