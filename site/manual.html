@@ -175,6 +175,56 @@
       <h2 class="sub">Session Mode</h2>
       <p>The pads are the clips: each column a track, each row a scene. A pad launches its clip. A track button launches the scene beside it on all eight tracks. <kbd>Plus</kbd> and <kbd>Minus</kbd> move through the scenes; <kbd>Shift</kbd> + a pad chooses a clip without launching it.</p>
 
+      <h2 class="sub" id="arranger">The arranger</h2>
+      <div class="grid gpic">
+        <div>
+          <p>The whole song on the pads: the same timeline the page shows in ARRANGE. Each row of pads is a track, and time runs from left to right. The sixteen steps under the pads are the ruler.</p>
+          <p>To get there from anywhere, hold <kbd>Shift</kbd> and double click <kbd>Session</kbd>. The same again takes you back. In Session Mode it is also on the wheel: turn to ARRANGE and press.</p>
+          <p>A pad blinks blue where the song is now. A row in light grey is a track that plays its session clips instead of the song: click its track button, and once more, to bring it back.</p>
+        </div>
+        <div><div class="well"><img class="scr" src="img/move-arr.png" width="512" height="256" alt="The Move's screen in the arranger: four tracks as rows of named clips, the loop as a bar along the top, and the playhead as a line down through them."></div></div>
+      </div>
+      <div class="scroll-x mt12"><table>
+        <tr><th>Press</th><th>Does</th></tr>
+        <tr><td>The wheel</td><td>Moves along the song. <kbd>Left</kbd> and <kbd>Right</kbd> go a screen at a time; with Shift, to the start or the end.</td></tr>
+        <tr><td>Shift + the wheel, or knob 8</td><td>Zoom, from 8 bars a pad down to a 32nd. What you move lands on the steps you see.</td></tr>
+        <tr><td>Plus / Minus</td><td>Tracks 1 to 4, tracks 5 to 8, then the returns and the master.</td></tr>
+        <tr><td>Loop, held</td><td>The whole song on the screen and the steps. Press a step to go to that part.</td></tr>
+        <tr><td>Back</td><td>Lets go of one thing at a time: what you hold, what is chosen, the automation. Then it leaves.</td></tr>
+      </table></div>
+      <div class="grid g2">
+        <div class="panel"><div class="name">Play and loop</div><ul>
+          <li>Click a step: the song goes there. While it plays, the jump waits for the launch quantize.</li>
+          <li>Double click a step: play from there.</li>
+          <li>Hold a step and press a later one: a loop over both and all between.</li>
+          <li><kbd>Loop</kbd> turns the loop off and on. Knobs 5 and 6 move it and change its length.</li></ul></div>
+        <div class="panel"><div class="name">Record</div><ul>
+          <li>Over an empty place, <kbd>Record</kbd> grows a new clip from the next bar. Record again ends it at its bar.</li>
+          <li>Over a clip, the notes go into it. A linked clip becomes its own first, so its twins stay as they were.</li>
+          <li>To write what you launch in Session Mode onto the song: <kbd>Shift</kbd> + <kbd>Record</kbd>, SONG, WRITE.</li></ul></div>
+        <div class="panel"><div class="name">Clips</div><div class="well mid mb12"><img src="img/move-arr-clip.png" width="256" height="128" alt="The Move's screen while a clip is moved: its name SUB 1, the clip with a dotted outline where it was, and its new place, BAR 9."></div><ul>
+          <li>Press a clip to choose it. Double click it for its notes.</li>
+          <li>Hold a clip and turn the wheel: it moves. It lands when you let go.</li>
+          <li>Hold a clip and press a later pad: it ends there. Press a step: it is cut there.</li>
+          <li>Hold an empty pad, pick a clip with the wheel, let go: it is laid. NEW CLIP is last in that list.</li>
+          <li><kbd>Copy</kbd> or <kbd>Delete</kbd> held + a clip copies it, or cuts it out. An empty pad then takes it.</li></ul></div>
+        <div class="panel"><div class="name">Automation</div><div class="well mid mb12"><img src="img/move-arr-lane.png" width="256" height="128" alt="The Move's screen with the lane LEVEL: a line with three points on it, falling and rising again."></div><ul>
+          <li>With nothing chosen, press the wheel: the chosen track's lanes, one at a time. The wheel goes from LEVEL to the next.</li>
+          <li>Hold a step and turn knob 1: a point there.</li>
+          <li>Hold a step and press a later one: a ramp between them. Knob 2 bends it.</li>
+          <li>Or draw on the pads: the row is the height, and how hard you press the height inside it.</li>
+          <li><kbd>Delete</kbd> held + a step takes its points out.</li></ul></div>
+      </div>
+      <p class="mt12"><kbd>Shift</kbd> + a press of the wheel opens a list. With a clip chosen it is the clip's: DUPLICATE, SPLIT, MAKE IT ITS OWN and RENAME among others. With nothing chosen it is the song's:</p>
+      <dl class="ctl">
+        <dt>TAKE LOOP</dt><dd>Chooses every clip that starts in the loop, on all tracks, to move or copy together.</dd>
+        <dt>ALL BACK</dt><dd>Every track plays the song again.</dd>
+        <dt>ADD BARS</dt><dd>Empty bars at the loop's start, as many as the loop is long. Everything after moves later, on every track.</dd>
+        <dt>CUT BARS</dt><dd>Takes the loop's bars out of the song. Everything after moves earlier.</dd>
+        <dt>TIME</dt><dd>Places and lengths in bars and beats, or in minutes and seconds.</dd>
+      </dl>
+      <p class="dim mt12">A clip you lay is linked: change its notes and every place it stands changes with it. MAKE IT ITS OWN sets one free, and its corner is then folded on the screen.</p>
+
       <h2 class="sub">The Shift map</h2>
       <p>Hold <kbd>Shift</kbd> and press a step. Each step has one job, the one its printed icon stands for. Pick a step.</p>
       <div class="shift" id="shift" role="tablist" aria-label="Shift and a step"></div>
@@ -187,8 +237,8 @@
           <p>At rest the screen is a picture of what is chosen. Touch a knob, and its name and value fill the screen, with its own moving icon. The knob's light shows the value too.</p>
           <p>Devices draw there as they do in the page: SCOPE's pictures play on the Move's screen in dots.</p>
         </div>
-        <div><div class="well"><img src="img/move-screen.png" width="512" height="256" alt="The Move's screen: SCOPE drawing a spiral in dots, under the device's name."></div>
-          <div class="well mt12"><img src="img/move-card.png" width="512" height="256" alt="The Move's screen with a knob touched: the name PALETTE, the value NEGATIVE, a picture and a bar."></div></div>
+        <div><div class="well"><img class="scr" src="img/move-screen.png" width="512" height="256" alt="The Move's screen: SCOPE drawing a spiral in dots, under the device's name."></div>
+          <div class="well mt12"><img class="scr" src="img/move-card.png" width="512" height="256" alt="The Move's screen with a knob touched: the name PALETTE, the value NEGATIVE, a picture and a bar."></div></div>
       </div>
 
       <h2 class="sub">Leaving</h2>
