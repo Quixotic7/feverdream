@@ -118,11 +118,11 @@ void fd_host_sounds(void)
 /* ------------------------------------------------------------------ devices from outside, in the page's engine
  * (docs/M0-AUDIT.md 26). In a browser a device from outside is a WebAssembly module of its own, with its own memory:
  * it cannot be linked into this one. So this engine holds a stand-in for each: an effect whose whole state is a
- * handle, and whose call asks the page to run the real one. The page supplies four calls (web/js/extdev.js); they are
+ * handle, and whose call asks the page to run the real one. The page supplies these calls (web/js/extdev.js); they are
  * the only things this module takes from outside. The page reads a device's description out of the device's module
  * and hands it here as text, w_ext_add, and from then on the device is registered like any other (devices.c).
  *
- * Built for anything but a browser (the checks' tools, the desk host) there is no page: the four calls are not there
+ * Built for anything but a browser (the checks' tools, the desk host) there is no page: the calls are not there
  * and w_ext_add refuses. Those hosts load a device as a native library instead (core/load.c). */
 #ifdef __EMSCRIPTEN__
 #define IMPORT(name) __attribute__((import_module("env"), import_name(#name)))
@@ -135,6 +135,8 @@ IMPORT(fd_ext_meter) float fd_ext_meter(int dev, int handle);
  * lockw: FD_NINSTV bits, a value each, and lockv what each is locked at (device.h, fd_noteon); x: its context, x->v its values */
 IMPORT(fd_ext_note) void fd_ext_note(int dev, int handle, int op, int pitch, int vel, int slide, const uint32_t *lockw, const float *lockv, const fd_inctx *x);
 IMPORT(fd_ext_render) int fd_ext_render(int dev, int handle, const fd_inctx *x, float *l, float *r, int n);
+/* a MIDI effect's (docs/M0-AUDIT.md 806): a stretch of time, as device.h's run; nin -1: its reset, and the rest is nothing */
+IMPORT(fd_ext_midi) int fd_ext_midi(int dev, int handle, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap);
 
 typedef struct { int handle; } ext_t;                   /* all zeros: no state made yet */
 static void ext_run(int dev, void *state, const float *v, const fd_fxctx *x, float *l, float *r, int n)
@@ -161,6 +163,18 @@ static void ext_off(int dev, void *state, const fd_inctx *x, int pitch) { const 
 static void ext_alloff(int dev, void *state) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 2, 0, 0, 0, 0, 0, 0); }
 static void ext_lockw(int dev, void *state, const uint32_t *bits, const float *lockv) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 3, 0, 0, 0, bits, lockv, 0); }
 static int ext_render(int dev, void *state, const fd_inctx *x, float *l, float *r, int n) { const ext_t *z = state; return z->handle ? fd_ext_render(dev, z->handle, x, l, r, n) : 0; }
+static int ext_midi(int dev, void *state, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
+{
+    ext_t *z = state;
+    int i, n = 0;
+    if (z->handle || (z->handle = fd_ext_new(dev)))
+        return fd_ext_midi(dev, z->handle, x, in, nin, out, cap);
+    for (i = 0; i < nin && n < cap; i++)                /* the page could not make one: everything passes */
+        if (in[i].st < 0xF0)
+            out[n++] = in[i];
+    return n;
+}
+static void ext_mreset(int dev, void *state) { const ext_t *z = state; if (z->handle) fd_ext_midi(dev, z->handle, 0, 0, -1, 0, 0); }
 /* a call is handed only its state, so each stand-in has calls of its own that know which device they stand for */
 #define ONE(i) static void run##i(void *s, const float *v, const fd_fxctx *x, float *l, float *r, int n) { ext_run(i, s, v, x, l, r, n); } \
                static float meter##i(const void *s) { return ext_meter(i, s); } \
@@ -168,9 +182,11 @@ static int ext_render(int dev, void *state, const fd_inctx *x, float *l, float *
                static void off##i(void *s, const fd_inctx *x, int pitch) { ext_off(i, s, x, pitch); } \
                static void alloff##i(void *s) { ext_alloff(i, s); } \
                static int render##i(void *s, const fd_inctx *x, float *l, float *r, int n) { return ext_render(i, s, x, l, r, n); } \
-               static void lockw##i(void *s, const uint32_t *b, const float *lv) { ext_lockw(i, s, b, lv); }
+               static void lockw##i(void *s, const uint32_t *b, const float *lv) { ext_lockw(i, s, b, lv); } \
+               static int midi##i(void *s, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap) { return ext_midi(i, s, x, in, nin, out, cap); } \
+               static void mreset##i(void *s) { ext_mreset(i, s); }
 ONE(0) ONE(1) ONE(2) ONE(3) ONE(4) ONE(5) ONE(6) ONE(7) ONE(8) ONE(9) ONE(10) ONE(11) ONE(12) ONE(13) ONE(14) ONE(15) ONE(16) ONE(17) ONE(18) ONE(19) ONE(20) ONE(21) ONE(22) ONE(23)
-#define TWO(i) { run##i, meter##i, on##i, off##i, alloff##i, render##i, lockw##i }
+#define TWO(i) { run##i, meter##i, on##i, off##i, alloff##i, render##i, lockw##i, midi##i, mreset##i }
 static const struct {
     void (*run)(void *, const float *, const fd_fxctx *, float *, float *, int);
     float (*meter)(const void *);
@@ -179,12 +195,15 @@ static const struct {
     void (*alloff)(void *);
     int (*render)(void *, const fd_inctx *, float *, float *, int);
     void (*lockw)(void *, const uint32_t *, const float *);
+    int (*midi)(void *, const fd_mictx *, const fd_midiev *, int, fd_midiev *, int);
+    void (*mreset)(void *);
 } CALLS[FD_NEXT] = {
     TWO(0), TWO(1), TWO(2), TWO(3), TWO(4), TWO(5), TWO(6), TWO(7), TWO(8), TWO(9), TWO(10), TWO(11), TWO(12), TWO(13), TWO(14), TWO(15), TWO(16), TWO(17), TWO(18), TWO(19),
     TWO(20), TWO(21), TWO(22), TWO(23) };
 #define XNV FD_NINSTV                                   /* the most values a device from outside has: an instrument's */
 static fd_fxclass XCLS[FD_NEXT];
 static fd_inclass XIN[FD_NEXT];
+static fd_miclass XMI[FD_NEXT];
 static fd_devdesc XDESC[FD_NEXT];
 static fd_valdesc XVAL[FD_NEXT][XNV];
 static const char *XCHOICE[FD_NEXT][XNV][32];
@@ -201,6 +220,11 @@ static void ext_drop_in(const fd_inclass *c, void *state)
     if (c >= XIN && c < XIN + FD_NEXT && ((ext_t *)state)->handle)
         fd_ext_free((int)(c - XIN), ((ext_t *)state)->handle);
 }
+static void ext_drop_mi(const fd_miclass *c, void *state)
+{
+    if (c >= XMI && c < XMI + FD_NEXT && ((ext_t *)state)->handle)
+        fd_ext_free((int)(c - XMI), ((ext_t *)state)->handle);
+}
 /* the next field of a line, ended where its tab was; the line moves on past it */
 static char *field(char **at)
 {
@@ -213,15 +237,17 @@ static char *field(char **at)
     return s;
 }
 /* A device from outside, described as text: a line "uid TAB name TAB say TAB cost TAB meter TAB what TAB version TAB
- * flags" (what: 0 an effect, 1 an instrument; version and flags as device.h's fd_devdesc has them), then a line a value,
+ * flags TAB lock TAB takes" (what: 0 an effect, 1 an instrument, 2 a MIDI effect; version and flags as device.h's fd_devdesc
+ * has them, takes as its fd_miclass), then a line a value,
  * "id TAB name TAB label TAB kind TAB min TAB max TAB def TAB curve TAB unit TAB choice|choice|..". Returns the number
- * the page is to know it by in the four calls, or -1, and then w_ext_why says why. */
+ * the page is to know it by in those calls, or -1, and then w_ext_why says why. */
 EXPORT int w_ext_add(const char *text)
 {
     const int k = g_next_ext;
     fd_devdesc *d = &XDESC[k < FD_NEXT ? k : 0];
     char *line, *next;
-    int nv = 0, meter, instrument, lock;
+    int nv = 0, meter, what, lock;
+    uint32_t takes;
     g_extwhy[0] = 0;
     if (k >= FD_NEXT || !text || strlen(text) >= sizeof XTEXT[0]) {
         snprintf(g_extwhy, sizeof g_extwhy, "no room for another device from outside, or its description is too long");
@@ -234,8 +260,8 @@ EXPORT int w_ext_add(const char *text)
     memset(d, 0, sizeof *d);
     d->api = FD_DEVICE_API;
     d->uid = field(&line), d->name = field(&line), d->say = field(&line), d->cost = (uint8_t)atoi(field(&line)), meter = atoi(field(&line));
-    instrument = atoi(field(&line));
-    d->version = (uint32_t)strtoul(field(&line), 0, 10), d->flags = (uint32_t)strtoul(field(&line), 0, 10), lock = atoi(field(&line));
+    what = atoi(field(&line));
+    d->version = (uint32_t)strtoul(field(&line), 0, 10), d->flags = (uint32_t)strtoul(field(&line), 0, 10), lock = atoi(field(&line)), takes = (uint32_t)strtoul(field(&line), 0, 10);
     for (line = next; line && *line && nv < XNV; line = next) {
         fd_valdesc *q = &XVAL[k][nv];
         char *ch;
@@ -265,10 +291,11 @@ EXPORT int w_ext_add(const char *text)
     XIN[k].type = 0, XIN[k].state_size = sizeof(ext_t), XIN[k].note_on = CALLS[k].on, XIN[k].note_off = CALLS[k].off, XIN[k].all_off = CALLS[k].alloff, XIN[k].render = CALLS[k].render;
     XIN[k].lockw = lock ? CALLS[k].lockw : 0;           /* (it takes a step's locks with no note: by its lock call or its lockw, the page knows which) */
     d->nval = (uint8_t)nv, d->val = XVAL[k];
-    if (instrument) d->in = &XIN[k]; else d->fx = &XCLS[k];
+    XMI[k].state_size = sizeof(ext_t), XMI[k].takes = takes, XMI[k].run = CALLS[k].midi, XMI[k].reset = CALLS[k].mreset;
+    if (what == 2) d->mi = &XMI[k]; else if (what) d->in = &XIN[k]; else d->fx = &XCLS[k];
     if (!r_register(d, g_extwhy, sizeof g_extwhy))
         return -1;
-    x_drop_hook = ext_drop, d_drop_hook = ext_drop_in;
+    x_drop_hook = ext_drop, d_drop_hook = ext_drop_in, z_drop_hook = ext_drop_mi;
     w_catalog_reset();
     return g_next_ext++;
 }

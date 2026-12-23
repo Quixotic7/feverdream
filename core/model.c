@@ -540,7 +540,7 @@ void m_insert_move(fd_track *t, int from, int to)
  * The same as the effects' chain, a zone of FD_NMFX packed from the front, its places switched off in moff */
 void m_mfx_set(fd_track *t, int slot, int kind)
 {
-    kind = kind <= MZ_NONE || kind >= MZ_N || !r_type_mfx(kind) ? MZ_NONE : kind;
+    kind = kind <= MZ_NONE || !r_type_mfx(kind) ? MZ_NONE : kind;      /* (one of the engine's own, or one from outside) */
     slot = slot < 0 ? 0 : slot >= FD_NMFX ? FD_NMFX - 1 : slot;
     if (kind != t->mfx[slot])
         t->id_mfx[slot] = 0;                            /* another kind is another device */
@@ -581,7 +581,7 @@ int m_mfx_add(fd_track *t, int at, int kind)
     int n, i;
     m_mfx_pack(t);
     n = m_mfx_n(t);
-    if (n >= FD_NMFX || kind <= MZ_NONE || kind >= MZ_N || !r_type_mfx(kind))
+    if (n >= FD_NMFX || kind <= MZ_NONE || !r_type_mfx(kind))
         return -1;
     at = at < 0 || at > n ? n : at;
     for (i = n; i > at; i--)

@@ -14,6 +14,8 @@
 #include "device.h"
 
 static float g_x[FD_NT][XS_N];                          /* what the hand is doing on each track, 0..1; the pitch wheel rests at a half */
+static float g_out[FD_NT][XS_N], g_out11[FD_NT];        /* .. and what the track hears of it past its MIDI effects, where one from outside is at work (md_out, 806) */
+static uint8_t g_outs[FD_NT];
 static float g_roll[FD_NT][FD_NSLOT][FD_NRND];           /* each device's random sources as its newest note found them */
 static float g_froll[FD_NT + 3][FD_NRND];               /* the track's random sources as its newest note found them, for the devices no note carries (review B6); FD_NT + s a strip's, by its newest on step (248) */
 static uint8_t g_pre[FD_NT][FD_NSLOT];                   /* its sources were given numbers for a note that has yet to sound (md_late) */
@@ -47,11 +49,16 @@ void md_bend_go(int t, float to, float ms, int how)
         g_b[t].left = (int)((ms > 0 ? ms : how == BEND_FREE ? SPRING_MS : WHEEL_MS) * 0.001f * (float)FD_SR);
 }
 int md_bend_hand(int t) { return t >= 0 && t < FD_NT && g_b[t].hand; }
+/* What track t hears of its bend, wheel, pressure and controller 11 is this from now, said by its MIDI effects (core/midifx.c); on 0: the hand's again */
+void md_out(int t, int on, float bend, float wheel, float press, float cc11)
+{
+    g_outs[t] = on != 0;
+    g_out[t][XS_BEND] = bend, g_out[t][XS_WHEEL] = wheel, g_out[t][XS_PRESS] = press, g_out11[t] = cc11;
+}
 void md_bend_run(int n)
 {
     int t;
     for (t = 0; t < FD_NT; t++) {
-        const fd_track *k = &P.t[t];
         float now = g_x[t][XS_BEND], to = g_b[t].to, lane, by;
         if (!g_b[t].hand)
             to = x_bend_held(t, &lane) ? (lane < 0 ? 0 : lane > 1 ? 1 : lane) : 0.5f;
@@ -64,8 +71,15 @@ void md_bend_run(int n)
         }
         g_b[t].left = g_b[t].left > n ? g_b[t].left - n : 0;
         g_b[t].since += g_b[t].since < FD_SR ? n : 0;
+    }
+}
+void md_bend_out(void)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++) {
+        const fd_track *k = &P.t[t];
         g_b[t].from = g_b[t].st;
-        g_b[t].st = m_bends(k) ? (2 * g_x[t][XS_BEND] - 1) * (float)m_bend_range(k) : 0;
+        g_b[t].st = m_bends(k) ? (2 * md_expr(t, XS_BEND) - 1) * (float)m_bend_range(k) : 0;
     }
 }
 void md_bend_for(int t)
@@ -77,6 +91,7 @@ void md_init(void)
 {
     int t;
     memset(g_b, 0, sizeof g_b), memset(md_st, 0, sizeof md_st);
+    memset(g_outs, 0, sizeof g_outs);
     memset(g_x, 0, sizeof g_x), memset(g_roll, 0, sizeof g_roll), memset(g_pre, 0, sizeof g_pre), memset(g_froll, 0, sizeof g_froll);
     for (t = 0; t < FD_NT; t++)
         g_x[t][XS_BEND] = 0.5f;
@@ -86,7 +101,8 @@ void md_init(void)
 }
 
 static float g_cc11[FD_NT];
-float md_cc11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
+float md_cc11(int t) { return t < 0 || t >= FD_NT ? 0 : g_outs[t] ? g_out11[t] : g_cc11[t]; }
+float md_hand11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
 void md_cc11_set(int t, float v) { if (t >= 0 && t < FD_NT) g_cc11[t] = v < 0 ? 0 : v > 1 ? 1 : v; }
 void md_expr_set(int t, int src, float v)
 {
@@ -98,7 +114,8 @@ void md_expr_set(int t, int src, float v)
     } else if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
-float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
+float md_expr(int t, int src) { return t < 0 || t >= FD_NT || src < 0 || src >= XS_N ? 0 : g_outs[t] && src != XS_VEL ? g_out[t][src] : g_x[t][src]; }
+float md_hand(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
 float md_far_rnd(int t, int src) { return t >= 0 && t < FD_NT + 3 && src >= 0 && src < FD_NRND ? g_froll[t][src] : 0; }
 void md_strip_roll(int s)                               /* a strip's on step: its random sources given new numbers, where any is mapped (part 37; 248) */
 {
@@ -179,7 +196,7 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
         const fd_map *m = &k->map[i];
         if (m->inst != inst || m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= np || m->param >= (w ? FD_NINSTV : 32))
             continue;
-        add[m->param] += m->a * (m->src == XS_BEND ? 2 * g_x[t][XS_BEND] - 1 : g_x[t][m->src]);
+        add[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : md_expr(t, m->src));
         if (m->param < 32)
             mask |= 1u << m->param;
         if (w)

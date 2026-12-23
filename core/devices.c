@@ -1520,7 +1520,6 @@ static const fd_dev MFX_DEV[MZ_N] = {
     { "GRIII", "Gree", MZ_GR_PAR, 13, MZ_GR_PAGE, 2, 1 },        /* (spoken "gree": the owner, 11.15) */
     { "HARMONOSCOPE", "Harmonoscope", MZ_HS_PAR, 5, MZ_HS_PAGE, 1, 1 },
 };
-const fd_dev *dev_mfx(int kind) { return &MFX_DEV[kind > MZ_NONE && kind < MZ_N ? kind : 0]; }
 
 /* ------------------------------------------------------------------ modulators (docs/DEVICES-PLAN.md 1.2, 3)
  * A track's numbers that move by themselves: an LFO, a random line, an envelope run by the track's notes. They make
@@ -1677,8 +1676,8 @@ static const fd_devtype TYPES[] = {
 
 /* ------------------------------------------------------------------ kinds from outside (core.h, device.h)
  * A registered device gets a row like the ones above, made from its own description: its values become a table of
- * the engine's kind, with one page holding them all. An effect's number in a track's chain is IN_N and up; its type
- * number is 1000 and up. Both are this run's only: what lasts is its uid. */
+ * the engine's kind, with one page holding them all. An effect's number in a track's chain is IN_N and up, a MIDI
+ * effect's in its zone MZ_N and up; its type number is 1000 and up. All are this run's only: what lasts is its uid. */
 _Static_assert((int)FD_V_CONT == (int)K_CONT && (int)FD_V_TOGGLE == (int)K_TOGGLE && (int)FD_C_LIN == (int)CV_LIN && (int)FD_C_GAIN == (int)CV_GAIN && (int)FD_U_NONE == (int)U_NONE && (int)FD_U_SEMI == (int)U_SEMI, "device.h and core.h number a value's kind, curve and unit alike");
 static fd_devtype EXT[FD_NEXT];
 static fd_dev EXTDEV[FD_NEXT];
@@ -1688,6 +1687,7 @@ static fd_page EXTPAGE[FD_NEXT][EXT_NPAGE];             /* eight to a page, as t
 static char EXTUID[FD_NEXT][32];
 static const struct fd_fxclass *EXTFX[FD_NEXT];
 static const struct fd_inclass *EXTIN[FD_NEXT];
+static const struct fd_miclass *EXTMI[FD_NEXT];
 static uint32_t EXTVER[FD_NEXT], EXTFLAGS[FD_NEXT];
 _Static_assert(FD_NINSTV <= FD_NSYNV && FD_NINSTV <= 256 && FD_INSP <= FD_NINSTV && FD_NINSTV % 8 == 0, "an instrument's values fit a track's room for them, and an id is a byte");
 static int g_next;
@@ -1701,9 +1701,12 @@ static int refuse(char *why, int cap, const char *text)
 int r_register(const fd_devdesc *d, char *why, int cap)
 {
     const int k = g_next;
+    const fd_miclass *mi;
+    uint32_t size;
     int i, j;
     if (!d || d->api != FD_DEVICE_API)
         return refuse(why, cap, "it was made for another draft of the device interface");
+    mi = d->flags & FD_DEV_MIDI ? d->mi : 0;            /* (a description from before MIDI effects ends at its flags) */
     if (k >= FD_NEXT)
         return refuse(why, cap, "no room: too many devices from outside are loaded");
     if (!d->uid || !d->uid[0] || strlen(d->uid) > 31 || !d->name || !d->name[0] || strlen(d->name) > 12 || !d->say)
@@ -1713,15 +1716,23 @@ int r_register(const fd_devdesc *d, char *why, int cap)
             return refuse(why, cap, "its uid may hold small letters, digits, dots and dashes only");
     if (r_type_uid(d->uid))
         return refuse(why, cap, "a device of that uid is loaded already");
-    if (!d->in == !d->fx)
-        return refuse(why, cap, "it must be an effect or an instrument, and not both");
+    if ((d->flags & FD_DEV_MIDI) && (!mi || d->fx || d->in))
+        return refuse(why, cap, "a MIDI effect gives its own calls (mi), and is not an effect or an instrument too");
+    if (!mi && !d->in == !d->fx)
+        return refuse(why, cap, "it must be an effect, an instrument or a MIDI effect, and only one of them");
+    if (mi && (!mi->run || mi->state_size < 1 || mi->state_size > 32u * 1024 * 1024))
+        return refuse(why, cap, "a MIDI effect needs a run call and a state of 1 byte to 32 megabytes");
+    if (mi && !mi->reset && mi->state_size > 65536)
+        return refuse(why, cap, "a MIDI effect with a state of more than 64 kilobytes needs a reset call");
+    if (mi && (mi->takes & ~(uint32_t)(FD_TAKE_BEND | FD_TAKE_PRESS | FD_TAKE_CC | FD_TAKE_CLOCK)))
+        return refuse(why, cap, "it asks to be given something this draft does not know");
     if (d->fx && (!d->fx->process || d->fx->state_size < 1 || d->fx->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
     if (d->in && (!d->in->note_on || !d->in->note_off || !d->in->all_off || !d->in->render || d->in->state_size < 1 || d->in->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
     if (d->nval > (d->in ? FD_NINSTV : FD_NVAL) || (d->nval && !d->val))
         return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
-    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS)) || (d->flags && !d->in))
+    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS | FD_DEV_MIDI)) || ((d->flags & (FD_DEV_PAD | FD_DEV_PRESS)) && !d->in))
         return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
@@ -1750,17 +1761,20 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         for (i = 0; i < EXT_NPAGE; i++)
             EXTPAGE[k][i].name = PAGE[i];
     }
-    if (pool_of(d->in ? d->in->state_size : d->fx->state_size) < 0)    /* where its state will come from (pool.c): no room for another size, it cannot have one */
+    size = mi ? mi->state_size : d->in ? d->in->state_size : d->fx->state_size;
+    if (pool_of(size) < 0)    /* where its state will come from (pool.c): no room for another size, it cannot have one */
         return refuse(why, cap, "no room: too many sizes of state are in use already");
     EXTDEV[k].name = d->name, EXTDEV[k].say = d->say, EXTDEV[k].par = EXTPAR[k], EXTDEV[k].npar = d->nval, EXTDEV[k].page = EXTPAGE[k], EXTDEV[k].npage = d->nval ? (d->nval + 7) / 8 : 1, EXTDEV[k].front = 0;
     snprintf(EXTUID[k], sizeof EXTUID[k], "%s", d->uid);
-    EXTFX[k] = d->fx, EXTIN[k] = d->in;
+    EXTFX[k] = d->fx, EXTIN[k] = d->in, EXTMI[k] = mi;
     EXTVER[k] = d->version ? d->version : 1, EXTFLAGS[k] = d->flags;
     memset(&EXT[k], 0, sizeof EXT[k]);
     EXT[k].type = (uint16_t)(1000 + k), EXT[k].version = 1, EXT[k].dev = &EXTDEV[k];
     EXT[k].cost = (uint8_t)(d->cost < 1 ? 1 : d->cost > 3 ? 3 : d->cost), EXT[k].lock = 1, EXT[k].panel = "";
     if (d->in)                                          /* an instrument: notes in, sound out; the number a synth track knows it by */
         EXT[k].category = CAT_INSTRUMENT, EXT[k].ev_in = 1, EXT[k].audio_out = 1, EXT[k].voices = 8, EXT[k].kind = (int8_t)(EN_N + k);
+    else if (mi)                                        /* a MIDI effect: notes in and out. A light one counts for nothing, as the engine's own; the others a class less than an effect */
+        EXT[k].category = CAT_MIDI, EXT[k].ev_in = EXT[k].ev_out = 1, EXT[k].cost--, EXT[k].kind = (int8_t)(MZ_N + k);
     else
         EXT[k].category = CAT_FX, EXT[k].audio_in = EXT[k].audio_out = 1, EXT[k].kind = (int8_t)(IN_N + k);
     g_next++;
@@ -1779,6 +1793,9 @@ uint32_t r_ver(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTV
 int r_padable(int engine) { return engine >= EN_N && engine < EN_N + g_next && EXTIN[engine - EN_N] && (EXTFLAGS[engine - EN_N] & FD_DEV_PAD); }
 const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_N + g_next ? EXTFX[kind - IN_N] : 0; }
 const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }
+const struct fd_miclass *r_miclass(int kind) { return kind >= MZ_N && kind < MZ_N + g_next ? EXTMI[kind - MZ_N] : 0; }
+const fd_dev *dev_mfx(int kind) { return r_miclass(kind) ? &EXTDEV[kind - MZ_N] : &MFX_DEV[kind > MZ_NONE && kind < MZ_N ? kind : 0]; }
+int r_mfxs(void) { return MZ_N + g_next; }              /* one past the last number a MIDI effect may have; not every number past the engine's own is one */
 int r_engines(void) { return EN_N + g_next; }           /* one past the last number an instrument may have; not every number past the engine's own is one */
 
 int r_type_n(void) { tn_setup(), el_setup(); return NTYPES + g_next; }
@@ -1851,6 +1868,8 @@ int dev_fx_preset(int kind, int i, float *out, int cap)
 const fd_devtype *r_type_mfx(int kind)
 {
     int i;
+    if (kind >= MZ_N)
+        return r_miclass(kind) ? &EXT[kind - MZ_N] : 0;
     for (i = 0; i < NTYPES; i++)
         if (TYPES[i].category == CAT_MIDI && TYPES[i].kind == kind)
             return &TYPES[i];

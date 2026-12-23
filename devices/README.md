@@ -11,7 +11,7 @@ for another draft is not loaded. What works today:
 
 | | |
 |---|---|
-| Kinds of device | Effects (up to 16 values) and instruments (up to 128). An instrument goes on a synth track, beside SUB, FM and PLUCK, with one sound of its own; a person's saved presets work with it as with any synth. An instrument that says so (`FD_DEV_PAD`) may also be a kit pad's sound, one of it a pad, or a layer of a pad. |
+| Kinds of device | Effects (up to 16 values), instruments (up to 128) and, from the beta after 28 on, MIDI effects (up to 16). An instrument goes on a synth track, beside SUB, FM and PLUCK, with one sound of its own; a person's saved presets work with it as with any synth. An instrument that says so (`FD_DEV_PAD`) may also be a kit pad's sound, one of it a pad, or a layer of a pad. A MIDI effect stands before a track's instrument, in its four MIDI effect places. |
 | Languages | C, or C++17 with no exceptions, no RTTI and nothing of the C++ library (below). |
 | Where it runs | Everywhere, from the one source. On the Move and the desk host it is a native library. In the page's own engine (a browser with no Move behind it) it is a WebAssembly module. |
 | Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
@@ -19,10 +19,11 @@ for another draft is not loaded. What works today:
 
 ## Writing one
 
-There are three examples. [wobble/wobble.c](wobble/wobble.c) is an effect in sixty lines: a filter whose cutoff
+There are four examples. [wobble/wobble.c](wobble/wobble.c) is an effect in sixty lines: a filter whose cutoff
 swings in time with the clock. [ping/ping.c](ping/ping.c) is an instrument in ninety: a struck tone, eight notes
 at once. [modal/modal.cpp](modal/modal.cpp) is an instrument in C++ with forty values that may also be a kit pad's
-sound: six modes of a struck body, a bend, noise and a click. An effect has three parts.
+sound: six modes of a struck body, a bend, noise and a click. [notedelay/notedelay.c](notedelay/notedelay.c) is a MIDI
+effect in seventy: each note again after a while, softer. An effect has three parts.
 
 1. **Its state**, a plain struct. All zeros must be a fresh one: the engine clears the memory and never calls a
    constructor. It may be large (a delay line); the engine takes that memory on a thread that may take the time.
@@ -31,7 +32,7 @@ sound: six modes of a struck body, a bend, noise and a click. An effect has thre
    by the thread that makes the sound, so it takes no lock, takes no memory and reads no file.
 3. **Its description**, `fd_devdesc`: a `uid` that a project file will call it by (`yourname.thing`: small
    letters, digits, dots and dashes), a name of at most twelve capitals, its values, its own `version` and its
-   `flags`. A value has an id (its place in the row: 0 to 15 for an effect, 0 to 127 for an instrument; kept in
+   `flags`. A value has an id (its place in the row: 0 to 15 for an effect or a MIDI effect, 0 to 127 for an instrument; kept in
    project files, so never renumber), a name that is spoken, a label of at most ten capitals, a kind, what its
    range means, and what it starts at. The values are shown eight to a page, in the order the description gives
    them: an instrument of 128 values has sixteen pages.
@@ -51,6 +52,40 @@ pads are pressed now, 0 to 1 (pressure that comes in by MIDI as well), from the 
 Feverdream does not give it, and what is read there means nothing: a device that cannot do without it puts
 `FD_DEV_PRESS` in its `flags`, and an earlier Feverdream then does not load it. It, and the values it points at, are good for that
 call only.
+
+**A MIDI effect** is given a track's notes before its instrument hears them, and what it gives back goes on: to the next
+MIDI effect, the instrument, and out as MIDI where the track's notes go out. It has no sound in or out. Its `flags` hold
+`FD_DEV_MIDI`, its calls are in `mi`, at the end of its description, and `fx` and `in` are 0. See `notedelay.c`. Two calls:
+
+- `run`, once a stretch of 32 frames (0.7 ms; read `n`) for as long as it is switched on, whether or not anything came.
+  `in` is what came in that stretch, oldest first, as MIDI writes it with the channel always 0; what it writes to `out` is
+  heard at once, `cap` messages at most. A message has no time of its own inside the stretch. A note for later stays in the
+  device's state until the stretch it is due in: `beats` is the clock, in quarter notes, `bpm` and `rate` are there too.
+  When the song starts `beats` goes back to 0, so a wait is best counted by a clock of its own (`notedelay.c` does that).
+- `reset`, when its notes have been ended for it (stopped, switched off, swapped, another project): let go of what is held
+  or waits. Without one its state is cleared instead, which a state of more than 64 kilobytes may not ask for.
+
+What it is given, and what it may give back:
+
+| Message | Given | It gives it back |
+|---|---|---|
+| `90` a note, `80` its end | Always | To the instrument and out. The end of every note it began is its own to give, once for each time it began it |
+| `E0` the pitch bend, `D0` pressure | If `takes` has `FD_TAKE_BEND`, `FD_TAKE_PRESS`. One value a track, not one a note; the pressure is the hardest pad's | The same |
+| `B0` a controller, 0 to 119 | If `takes` has `FD_TAKE_CC`: those that come in by MIDI, the mod wheel (1) and expression (11) too | 1 and 11 to the instrument, every one out |
+| `FA` play, `F8` a clock pulse, 24 a quarter note while it plays, `FC` stop | If `takes` has `FD_TAKE_CLOCK` | Never |
+
+What it did not ask for goes past it unchanged; what it asked for goes on only if it gives it back. Anything else it
+writes is dropped. `tag` says where a note came from: a step, a hand, another track. A note made from another is given that
+one's `tag`: what the step locks on the instrument then comes with it, and a note another track sent here is played here
+and goes no further, as without the device. 0 is for a note the device made up itself. (Notes with 0 do not go to a track
+that would send them round to this one again.) A kit's sounds and an instrument from outside do not bend
+today, so a bend from a MIDI effect moves only the engine's own instruments, and what is behind the MIDI out.
+
+It is never told of a pitch twice without its end between. A value may be turned, or locked on a step, while a note is held:
+an end has to follow its own beginning, so keep with each note what was done to it (`notedelay.c` keeps how long it waits),
+and keep room for its end before its beginning is taken on. On a track it is one state, kept when the device is moved.
+Until its memory has come notes pass it: a few milliseconds, or some more where a song opens with many of them. It is counted as its author's `cost` says, a
+class less than an effect of the same word: a light one costs the track nothing.
 
 **On a kit's pad.** An instrument whose `flags` hold `FD_DEV_PAD` is offered for a pad as well as for a synth track:
 in the page, the pad's swap button lists it beside DRUM SAMPLER and DRUM SYNTH. On a pad it is a state of its own a
@@ -81,7 +116,8 @@ holds nothing of the C++ runtime: `new`, `delete`, a static with a constructor, 
 header-only maths that does not allocate are all fine. The Move's build needs the image `make move` builds, which
 has the C++ front end (`docker/Dockerfile`); `FD_MOVE_IMAGE` names another.
 
-In the page, FILE > LOAD A DEVICE takes the `.wasm`; it joins the list of effects until the page is closed. A
+In the page, FILE > LOAD A DEVICE takes the `.wasm`; it joins its list (the instruments, the effects or the MIDI effects)
+until the page is closed. A
 device whose folder is in `devices/` is also built by `make web` and loaded by the page when it starts. So is one
 sent to us already built: its `.wasm` in `devices/prebuilt/`, with its sha256 beside it, loaded only while the two
 agree (`devices/prebuilt/README.md`).
@@ -107,6 +143,12 @@ it names every value left out (past a limit: notes, locks, trigs, arrangement it
 exist; a key the engine does not read), every one changed on the way in (clamped to what it can be), and every device
 the file names that is not loaded, and exits 1 if there is any (2: not a project). `--devices` loads a folder of
 libraries first, as the Move does. `fd-check --empty` writes the empty project as this version saves it.
+
+## Added to draft 1
+
+- MIDI effects (`FD_DEV_MIDI`, `fd_miclass`), from the beta after 28 on. What was built before loads as it did, with no
+  new build. An earlier Feverdream does not load a MIDI effect, and its log says so. Built again against this header, a
+  device whose description names every field may be told by the compiler that `mi` is missing at the end: a 0 there.
 
 ## What changed from draft 0
 

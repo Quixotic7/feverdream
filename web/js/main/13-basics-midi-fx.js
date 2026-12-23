@@ -586,6 +586,7 @@ const mfxOf = (t) => model && model.tracks[t] ? model.tracks[t].devices.filter((
 const mfxKinds = () => CAT ? CAT.types.filter((y) => y.cat === "midi").sort((a, b) => byName(a.name, b.name)) : [];      // the kinds there are, by name, each with its number for MIDI_FX
 const chosenMfx = () => seldev.startsWith("mfx") && !showMaster ? +seldev.slice(3) : -1;
 const MFX_HELP = new Proxy({}, { get: (_, k) => helpText("mfx:" + String(k)) });     // the MIDI effects' help: web/js/help.js
+const MFX_OUTSIDE = "A MIDI effect made outside Fever Dream. It changes the notes before the instrument gets them";      // (one with no help of its own: core/device.h)
 const MFX_W = { monitor: 146, transpose: 96, scale: 112, chance: 96, mono: 96, harmonize: 122, arp: 370, repeat: 176, chord: 130, randomnote: 150, select: 94, choralroot: 402, rake: 196, griii: 250, harmonoscope: 262 };
 const mfxSlot = (dv) => dv - 18;
 const iv = (p) => p ? val(p) : 0;

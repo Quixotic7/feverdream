@@ -61,7 +61,7 @@ function engine() {
 
 { // the module needs nothing from outside: the audio thread gives it nothing
   const takes = WebAssembly.Module.imports(wasm).map((i) => i.module + "." + i.name).sort().join(" ");
-  ok("the module takes nothing from outside but the six calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new env.fd_ext_note env.fd_ext_render", takes);
+  ok("the module takes nothing from outside but the seven calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_midi env.fd_ext_new env.fd_ext_note env.fd_ext_render", takes);
 }
 { // the arrange view's GRID and zoom are the project's (the owner, audit 183): the page reads them from the state's eighth number
   const x = engine(), bits = () => { const v = x.state()[8] | 0; return [(v >> 15) & 7, (v >> 18) & 3]; }, b0 = bits();
@@ -892,6 +892,47 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     && Math.abs(bd.p[38] - 0.25) < 1e-4 && Math.abs(again - hit) < hit * 0.05 && again2 < 0.0005, "opened: the pad holds " + (bd ? bd.uid : "?") + " with BASE " + (bd ? bd.p[38] : "?") + "; the first hit at " + again.toFixed(4) + " (" + hit.toFixed(4) + " before), the second at " + again2.toFixed(5));
   for (let i = 0; i < 50; i++) { x.w_padsrc(kt, pad, 2, y.kind); x.rec(2); x.w_padsrc(kt, pad, 0, 0); x.rec(2); }
   ok("put on a pad and taken off fifty times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
+}
+// ---------------------------------------------------------------- a MIDI effect from outside, in the page's own engine (docs/M0-AUDIT.md 806): NOTE DELAY
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/notedelay.wasm")), want = readFileSync(join(here, "../tests/fixtures/notedelay.txt"), "utf8");
+  const d = openDevice(bytes).descs[0], other = openDevice(readFileSync(join(here, "devices/wobble.wasm"))).descs[0];
+  ok("a MIDI effect's module describes itself, and one that is none is not read as one", d.isMidi && d.uid === "feverdream.notedelay" && d.vals.length === 3 && d.vals[0].choices.join(" ") === "1/16 1/8 1/4" && d.takes === 1 && d.run > 0 && d.reset === 0 && d.size > 1000
+    && !d.isInstrument && !d.process && !other.isMidi && other.run === 0, d.name + " (" + d.uid + "), " + d.vals.length + " values, a state of " + d.size + " bytes, asks for " + d.takes);
+  const mk = (devices) => {
+    const e = startEngine(wasm, devices), x = { ...e.x }, tx = sender(x);
+    for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+    x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+    x.model = () => JSON.parse(x.text());
+    x.at = 0; x.ev = [];
+    x.rec = (blocks) => { for (let b = 0; b < blocks; b++) { x.w_render(128); const n = x.w_midioutn(), q = n ? new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5) : []; for (let i = 0; i < n; i++) x.ev.push([x.at + q[i * 5], q[i * 5 + 1], q[i * 5 + 2], q[i * 5 + 3]]); x.at += 128; } };
+    x.val = (t, at, id, v) => tx("PARAM_SET", { t, c: -1, dv: -1, pad: -1, a: id, b: -1, d: find(x.model().tracks[t].devices, "midi", at).id, v });
+    x.cat = () => catalogFrom(x.str(x.w_catalog()));
+    return { e, x };
+  };
+  const { e, x } = mk([{ name: "NOTE DELAY", bytes }]), cat = x.cat(), y = cat.types.find((q) => q.name === "NOTE DELAY");
+  ok("loaded beside the engine it is a kind of MIDI effect, with its uid and its values", e.loaded.length === 1 && !e.refused.length && !!y && y.cat === "midi" && y.uid === "feverdream.notedelay" && y.params.length === 3 && y.kind > 15, "kind " + (y ? y.kind : "?"));
+  x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_route(5, 35, 1, 1);      // the second track's notes out as MIDI (core.h, FD_PORT and PT_MIDI_OUT)
+  [[0, 1], [3, 2], [6, 3], [10, 1], [14, 4]].forEach(([s, len], i) => { x.w_toggle(1, 0, s, 48 + 3 * i); x.w_note(1, 0, s, 48 + 3 * i, 60 + 10 * i, len); });
+  x.w_mfx(1, 1, -1, y.kind); x.val(1, 0, 0, 0); x.val(1, 0, 1, 0.5);
+  x.rec(344 * 2); x.ev.length = 0; x.at = 0; x.w_launch(1, 0); x.rec(700);
+  const got = x.ev.map((q) => q[0] + " " + q[1].toString(16) + " " + q[2] + " " + q[3] + "\n").join("");
+  ok("a bar through it puts out the same messages at the same frames as the native library does (tests/fixtures/notedelay.txt)", got === want && got.length > 100, x.ev.length + " messages; the first that differs: " + (got.split("\n").find((l, i) => l !== want.split("\n")[i]) || "none"));
+  x.w_play(0); x.rec(344); x.ev.length = 0;
+  x.w_midiin(1, 0xef, 0, 96, ""); x.rec(20);
+  const bend = x.ev.filter((q) => q[1] === 0xe0).pop();
+  x.val(1, 0, 2, 0.5); x.w_midiin(1, 0xef, 0, 127, ""); x.rec(20);
+  const half = x.ev.filter((q) => q[1] === 0xe0).pop();
+  ok("the pitch bend crosses to it and back, and goes out as MIDI", !!bend && (bend[3] << 7 | bend[2]) === 12288 && !!half && (half[3] << 7 | half[2]) === 8192 + 4032, "sent 12288, out " + (bend ? bend[3] << 7 | bend[2] : "nothing") + "; at BEND 50%, sent 16256, out " + (half ? half[3] << 7 | half[2] : "nothing"));
+  const live = e.live(), text = x.text(), bare = mk([]).x, again = mk([{ name: "NOTE DELAY", bytes }]).x;
+  bare.w_load(new Uint8Array(Buffer.from(text, "latin1"))); again.w_load(new Uint8Array(Buffer.from(text, "latin1")));
+  const dv = find(again.model().tracks[1].devices, "midi", 0), aside = find(bare.model().tracks[1].devices, "midi", 0);      // (kept aside: after everything that is loaded)
+  ok("a project keeps it by its uid: without the device it is kept aside, with it it is in its place", live === 1 && text.includes('"uid":"feverdream.notedelay"') && bare.last.ok && !!aside && aside.uid === "feverdream.notedelay" && Math.abs(aside.p[2] - 0.5) < 1e-3
+    && bare.model().tracks[1].devices.indexOf(bare.model().tracks[1].devices.find((q) => q.role === "mix")) < bare.model().tracks[1].devices.findIndex((q) => q.role === "midi") && again.last.ok && !!dv && dv.uid === "feverdream.notedelay" && Math.abs(dv.p[2] - 0.5) < 1e-3, live + " state of it existed");
+  for (let i = 0; i < 300; i++) { x.w_mfx(1, 0, 0, 0); x.rec(1); x.w_mfx(1, 1, -1, y.kind); x.rec(1); }
+  x.w_mfx(1, 0, 0, 0); x.rec(1);
+  ok("three hundred of it put in and taken out leave no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");

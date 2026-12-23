@@ -1067,7 +1067,9 @@ void ov_open(int ov)
     case OV_FXOPT: C.ov_n = fxopt_n() + 2; break;
     case OV_MFX: {                                      /* the MIDI effects there are (docs/DEVICES-PLAN.md 1.1) */
         int k;
-        for (C.ov_n = 0, k = MZ_NONE + 1; k < MZ_N; k++) {
+        for (C.ov_n = 0, k = MZ_NONE + 1; k < r_mfxs() && C.ov_n < 48; k++) {
+            if (!r_type_mfx(k))
+                continue;                               /* (past the engine's own: only those from outside that are MIDI effects) */
             if (C.fx_at >= 0 && T()->mfx[C.fx_at & (FD_NMFX - 1)] == k)
                 C.ov_sel = C.ov_n;                      /* replacing: the list opens on the one that is there */
             C.fx_kind[C.ov_n++] = (uint8_t)k;

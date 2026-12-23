@@ -5322,10 +5322,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (tr->type == TY_AUDIO)
             return refuse(r, "An audio track has no notes for a MIDI effect");
         if ((k->a == 0 && d > 0) || k->a == 1) {
-            if (d <= MZ_NONE || d >= MZ_N)
+            if (d <= MZ_NONE || !r_type_mfx(d))
                 return refuse(r, "No such MIDI effect");
             if ((k->a == 1 || b < 0 || b >= n) && n >= FD_NMFX)
                 return refuse(r, "That track has four MIDI effects, which is all it holds");
+            if (!room(cls(r_type_mfx(d)) - (k->a == 0 && b >= 0 && b < n ? cls(r_type_mfx(tr->mfx[b])) : 0)))      /* (the engine's own cost nothing; one from outside may: 806) */
+                return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         }
         if ((k->a >= 2 || (k->a == 0 && d <= 0)) && (b < 0 || b >= n))
             return refuse(r, "No MIDI effect there");
@@ -5347,6 +5349,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             m_mfx_move(tr, b, d);
             break;
         case 3:
+            if (d && (tr->moff >> b & 1) && !room(cls(r_type_mfx(tr->mfx[b]))))
+                return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
             tr->moff = (uint8_t)(d ? tr->moff & ~(1u << b) : tr->moff | (1u << b));
             break;
         case 4:

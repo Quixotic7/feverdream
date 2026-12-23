@@ -170,7 +170,7 @@ int c_bend_rgb(int pad, int rgb[3])
     int i, a;
     if (pad % 8 || !c_bend_col(C.trk))
         return 0;
-    d = (md_expr(C.trk, XS_BEND) - 0.5f) * 2;
+    d = (md_hand(C.trk, XS_BEND) - 0.5f) * 2;
     if (fabsf(d) < 0.02f)
         f = r == 1 || r == 2 ? 1 : 0;
     else if ((d > 0) != (r >= 2))

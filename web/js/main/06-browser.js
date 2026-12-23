@@ -444,7 +444,7 @@ function browserItems(cat) {
     } });
     PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
   }
-  if (cat === "MIDI FX") mfxKinds().forEach((k) => list.push({ label: k.name, kind: "midi effect", tag: k.name === "MONITOR" ? "TOOL" : "NOTES", tip: helpFlat(MFX_HELP[k.panel]), load: (t, at = -1) => mfxAdd(t, k.kind, k.name, at) }));
+  if (cat === "MIDI FX") mfxKinds().forEach((k) => list.push({ label: k.name, kind: "midi effect", tag: k.name === "MONITOR" ? "TOOL" : "NOTES", tip: helpFlat(MFX_HELP[k.panel]) || MFX_OUTSIDE, load: (t, at = -1) => mfxAdd(t, k.kind, k.name, at) }));
   if (cat === "AUDIO FX") effectKinds().forEach(([label, k]) => list.push({ label, kind: "effect", fxk: k, tag: FX_TAG[label] || "OTHER", load: (t, at = -1) => {
     if (tr(t).ins.indexOf(0) < 0) return say(nm(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
     send("w_insadd", t, at, k); say("ADDED " + label + " TO " + nm(t));

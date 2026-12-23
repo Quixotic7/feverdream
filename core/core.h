@@ -997,6 +997,7 @@ typedef struct fd_mfxops {
 int z_active(int t);
 void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, int own, unsigned fars, int out);
 void z_off(int t, int pitch, unsigned fars);
+void z_off_far(int t, int pitch);                       /* a note another track sent here ends */
 void z_slid(int t, int pitch, unsigned fars);  /* a note slid away from, ended after the slide began (its voice has bent on) */
 void z_hush(int t);                                     /* its notes out of the zone end, everywhere they went, and its devices begin again */
 void z_reset(void);                                     /* every track's */
@@ -1010,8 +1011,21 @@ void z_reset(void);                                     /* every track's */
 int z_monitor(int t, int slot, uint8_t *out);           /* 0: no MONITOR there */
 void z_monitor_clear(int t, int slot);
 void z_blob_init(int kind, int16_t *b);                 /* a new MIDI effect's numbers beside its values (FD_MBLOB) */
-void z_tick(int64_t from, int64_t to);
-void z_tick_one(int t, int64_t from, int64_t to);       /* .. of one track alone (a bake after the MIDI effects) */
+void z_tick(int64_t from, int64_t to, int n);           /* n: the frames of it */
+/* MIDI effects from outside (docs/M0-AUDIT.md 806). z_plan: every one in the project given its state, one no longer there gives its back; 1: one waits for
+ * its memory. z_cc: a controller from outside but for 1 and 11 (the hand's: mod.c), 1: a device of the track takes them. z_bake: track t's play on states of
+ * their own meanwhile */
+struct fd_miclass;
+int z_plan(void);
+int z_waiting(void);
+int z_states(void);
+int z_cc(int t, int num, int val);
+void z_bake(int t, int on);
+extern void (*z_drop_hook)(const struct fd_miclass *c, void *state);
+int q_ctl_out(int t, int st, int d1, int d2, int must); /* a bend, a pressure or a controller out as MIDI on the track's channel (seq.c). 0: no room for it now */
+int q_ctl_at(int t, int ch, int st, int d1, int d2, int must);  /* .. on channel ch, 1 to 16; any other is none */
+double q_beats(void);                                   /* the clock in quarter notes, as x_clock is told it */
+void z_tick_one(int t, int64_t from, int64_t to, int n);       /* .. of one track alone (a bake after the MIDI effects) */
 void q_route(int t, int *own, unsigned *fars, int *out);      /* where what a track's MIDI effects play by themselves goes (seq.c) */
 int64_t q_grid0(void);                                  /* the tick the clock's lines count from: where Play began, or 0 stopped */                  /* each stretch of the clock: the MIDI effects that play by themselves (seq.c) */
 /* what a MIDI effect that plays by itself is doing, for a page or the Move (FD_ZVIEW bytes): an arp's step, its keys
@@ -1094,6 +1108,9 @@ const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effec
 struct fd_inclass;
 const struct fd_inclass *r_inclass(int engine);         /* the calls of an instrument from outside, by its engine's number; 0: none there */
 int r_engines(void);
+struct fd_miclass;
+const struct fd_miclass *r_miclass(int kind);           /* the calls of a MIDI effect from outside, by its kind; 0: none there, or one of the engine's own */
+int r_mfxs(void);
 int r_is_engine(int e);                                /* 1: that number is an instrument a synth track can hold */
 extern void (*d_drop_hook)(const struct fd_inclass *c, void *state);    /* 0, or: told of an instrument's state about to be let go */
 /* every library in that folder loaded and its devices registered (load.c; hosts that can load one). Returns how many
@@ -1439,7 +1456,13 @@ void md_expr_set(int t, int src, float v);              /* XS_BEND (0.5: at rest
 enum { BEND_FREE, BEND_WHEEL, BEND_PAD };
 void md_bend_go(int t, float to, float ms, int how);
 int md_bend_hand(int t);                                /* a hand is on it */
-void md_bend_run(int n);                                /* every track's, n frames on: before they are rendered */
+void md_bend_run(int n);                                /* every track's, n frames on: before its MIDI effects are given it */
+void md_bend_out(void);                                 /* .. and what its instruments hear of it: after them, before they are rendered */
+/* The hand's bend, wheel, pressure and controller 11 are what a track hears (md_expr, md_cc11), unless a MIDI effect from outside is at work on it
+ * (docs/M0-AUDIT.md 806): then what comes out past its MIDI effects is, and the hand's own is md_hand's and md_hand11's: what a recording writes and a pad shows */
+void md_out(int t, int on, float bend, float wheel, float press, float cc11);
+float md_hand(int t, int src);
+float md_hand11(int t);
 void md_bend_for(int t);                                /* md_st is track t's from now; -1: no track's */
 extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */
 int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */

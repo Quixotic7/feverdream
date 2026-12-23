@@ -233,7 +233,7 @@ function mfxRemove(t, at) {
   if (t === sel.t) { if (seldev === "mfx" + at) seldev = ""; if (bigKey.startsWith("mfx")) bigShut(); }
   say("TOOK " + y.name + " OUT OF " + trackName(t) + ". UNDO BRINGS IT BACK.");
 }
-const mfxAddMenu = (t, x, y) => openMenu(x, y, "ADD A MIDI EFFECT", mfxKinds().map((k) => ({ label: k.name, tip: helpSummary("mfx:" + k.panel) || k.name, pick: () => mfxAdd(t, k.kind, k.name) })));
+const mfxAddMenu = (t, x, y) => openMenu(x, y, "ADD A MIDI EFFECT", mfxKinds().map((k) => ({ label: k.name, tip: helpSummary("mfx:" + k.panel) || MFX_OUTSIDE, pick: () => mfxAdd(t, k.kind, k.name) })));
 const setSeq = (t, type) => {
   const T = model && model.tracks[t], was = T ? T.seq | 0 : -1;
   send("w_seqtype", t, type);

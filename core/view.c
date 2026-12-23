@@ -183,7 +183,7 @@ EXPORT float *w_live(int t, int c)
         for (i = 0; i < FD_NRND; i++)
             g_live[12 + i] = rl[i];
         for (i = 0; i < XS_N; i++)
-            g_live[16 + i] = md_expr(t, i);
+            g_live[16 + i] = md_hand(t, i);
     }
     {   /* a kit's chosen pad's layers as they are played (docs/M0-AUDIT.md 82): how hard the pad was last struck (0..1; 0 not yet), which layer CYCLE
          * sounds next (-1: none), then for each of its eight layers how many times it has sounded, counted round in a byte: a layer's light moves

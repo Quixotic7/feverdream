@@ -37,15 +37,16 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test bend-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test bend-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
-test: sim build/devices/ping.so
+test: sim build/devices/ping.so build/devices/notedelay.so
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
 	    case $$t in *tone102*) mkdir -p build/data/presets/FM_TONE && cp tests/fixtures/fizz/*.fizzsnd build/data/presets/FM_TONE/;; esac; \
 	    case $$t in *bend793c*) mkdir -p build/data/devices && cp build/devices/ping.so build/data/devices/;; esac; \
+	    case $$t in *extmidi806*) mkdir -p build/data/devices && cp build/devices/notedelay.so build/data/devices/;; esac; \
 	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
@@ -467,13 +468,13 @@ move-check:
 	node web/move-check.mjs; s=$$?; scripts/deploy.sh --status || true; exit $$s
 
 # an example of a device made outside the engine, as a library for this machine (devices/README.md)
-build/devices/wobble.so build/devices/ping.so: core/device.h $(wildcard devices/*/*.c)
+build/devices/wobble.so build/devices/ping.so build/devices/notedelay.so: core/device.h $(wildcard devices/*/*.c)
 	@mkdir -p build/devices
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/$(basename $(notdir $@))/$(basename $(notdir $@)).c -lm
 # .. and one in C++ (devices/build.sh says how it is built: no exceptions, no RTTI, no C++ library)
 build/devices/modal.so: core/device.h devices/build.sh $(wildcard devices/modal/*.cpp)
 	@devices/build.sh modal >/dev/null
-build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/modal.so
+build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/notedelay.so build/devices/modal.so
 	@touch $@
 build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
 	@mkdir -p build/tools
@@ -488,6 +489,12 @@ check-test: build/tools/fd-check build/devices/all sim
 # devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)
 dev-test: build/tools/fd-devtest
 	@build/tools/fd-devtest
+# MIDI effects made outside the engine (docs/M0-AUDIT.md 806)
+build/tools/fd-miditest: tools/miditest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/miditest.c $(ENGINE_SRC) core/load.c -lm
+extmidi-test: build/tools/fd-miditest
+	@build/tools/fd-miditest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
@@ -504,4 +511,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test bend-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test bend-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test

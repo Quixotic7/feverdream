@@ -356,7 +356,7 @@ void pad_press(int pad, int v)
             top = g_press[k];
     {                                                   /* (a pad sends its pressure many times a second: a change that small is not sent. Others
                                                          * set the track's pressure too, a keyboard's or a recording's: what it is now is asked) */
-        const int now = (int)(md_expr(t, XS_PRESS) * 127.0f + 0.5f);
+        const int now = (int)(md_hand(t, XS_PRESS) * 127.0f + 0.5f);
         if ((top == was[t] || (top && abs(top - was[t]) < 2)) && abs(top - now) < 2 && (top || !now))
             return;
     }

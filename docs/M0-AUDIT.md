@@ -20213,3 +20213,25 @@ Test: `arr804`.
 - Out loud, once, unlike the page's, which renders silently: that takes a second copy of the engine, which the Move has no room for.
 Not checked on a Move: the memory for a long loop taken there while the song plays.
 Test: `arr805`, `arr805b`, `arr805c`, `arr805d`; `rec-test` (frame for frame what was heard, called off four ways, refused).
+
+## 806. MIDI effects made outside the engine (beta 29)
+
+Asked for by a tester who makes devices: a third kind, MIDI effects, from the devices folder, into the place before the instrument.
+- **The interface** (`core/device.h`): `FD_DEV_MIDI`, and at the very end of the description `mi`, two calls: `run`, once a stretch, is handed the messages that came and writes the ones that go on; `reset`. `FD_DEVICE_API` stays 1: `mi` is read only where the flag
+  is, so a library built before loads as it did, and a Fever Dream before this refuses the new kind by its flag. Up to 16 values, with all an effect's have: knobs, locks, macros, modulators, presets, words, the project file.
+- **What it is given** (`takes`): notes always; the bend, pressure, controllers and the clock if it asks. What it does not ask for goes past it. What is left past the last place is what the track hears, its instrument, its mappings and its meters; a recorded
+  bend is still the hand's. One bend and one pressure a track, as everywhere here: no MPE.
+- **Out as MIDI:** its notes as any; bend, pressure and controllers only where a device from outside put them out itself. A hand's bend with no such device still stays in. Stopped, switched off or taken out, the bend goes to rest and the pressure to 0 out there.
+- **In the engine** (`core/midifx.c`): a queue of 256 a place, 96 of it for anything but the ends of notes. Runs in `z_tick`, after the stretch's notes have begun and before its sound is made: no delay added. Its notes are its own, as an arp's are, 64 at most, and
+  the engine ends them when the track is hushed. `tag` carries clip and step, so that a step's locks on the instrument reach it through such a device; or that a hand played it; or that another track sent it, and then it goes no further, as without a device. Its state is by the device's id, from the pool: it moves with the device, and goes when the device does.
+- **The order of a stretch:** where such a device is in the song, the hand's bend is read before the MIDI effects run and what they left of it after them (`md_bend_run`, `md_bend_out`). With none the order is as it was, to the frame.
+- **From its review:** NOTE DELAY held a note's end back by TIME as it was at the end, not at the beginning, and could leave a note on. Two tracks that play each other with a device on each went round for ever: a note without a tag does not go to a track whose
+  devices would send it back, however many devices it passes (`AW_MADE`), and what CHORALROOT strikes again as another track's note ends is that track's (`z_off_far`). A flood of one pitch could push out another note's end. A bend's way back to rest that found the MIDI out's queue full is said again until it is out, on the channel it was bent on. Thirty-two devices got their memory one at a time.
+- **Baked after the MIDI effects,** a device runs on a state of its own, begun afresh: what it had learned as it played is as it was.
+- **In the page:** a WebAssembly module like the others, one call more (`fd_ext_midi`). The plain panel, in the MIDI effects' pink; in the browser's list, the + and by its name. Controllers other than 1 and 11 go from the page to the engine only where a track holds
+  such a device. A message goes to a MIDI port with as many bytes as its kind has: pressure with three was refused by the port.
+- **NOTE DELAY** (`devices/notedelay`) is the example: TIME, VELOCITY, BEND.
+- Known, and older than this: with no such device at all, two tracks that play each other can leave a note on, where one pitch is held on both and let go in the order it was pressed (TRANSPOSE on both).
+Limits: clock is told, never given back; kits and instruments from outside do not bend; a message has no place inside its 32 frames.
+Test: `make extmidi-test` (`tools/miditest.c`): refusals, delays, nothing left on after seven kinds of change, bend, pressure and controllers in and out, chains, tracks that play each other, moves, bake, a flood, TIME turned under held notes, a song with none of it, and four thousand blocks of a device that answers nonsense. `web/test.mjs` holds the
+page's engine to `tests/fixtures/notedelay.txt`, message for message and frame for frame as the native library.

@@ -974,8 +974,11 @@ function onMidi(e) {
     if (S.seq[sel.t] === 2) dropNote(sel.t, d1);
     send("w_midiin", chosen, e.data[0], d1, d2, src);
   } else if (st === 0x80 || (st === 0x90 && d2 === 0)) { handUp(sel.t, d1); send("w_midiin", chosen, 0x80 | (e.data[0] & 15), d1, 0, src); }
-  else if (st === 0xe0 || st === 0xd0 || st === 0xa0 || (st === 0xb0 && (d1 === 1 || d1 === 11))) send("w_midiin", chosen, e.data[0], d1, d2 || 0, src);     // the pitch wheel, pressure, the mod wheel, expression: what the expression mapper follows
+  else if (st === 0xe0 || st === 0xd0 || st === 0xa0 || (st === 0xb0 && (d1 === 1 || d1 === 11 || (d1 < 120 && ccHeard())))) send("w_midiin", chosen, e.data[0], d1, d2 || 0, src);     // the pitch wheel, pressure, the mod wheel, expression: what the expression mapper follows. Any other controller only where a MIDI effect from outside may ask for it (806)
 }
+const ccHeard = () => !!model && model.tracks.some((T) => T.devices.some((d) => d.role === "midi" && d.uid));
+// a message as a port takes it: only as many bytes as its kind has (pressure has two, a clock one), or the port refuses it
+const midiBytes = (st, d1, d2) => st >= 0xf0 ? [st] : (st & 0xe0) === 0xc0 ? [st, d1] : [st, d1, d2];
 // the outputs a track's notes go to: its MIDI To's device, or every one ("" or the clock); the Move's own socket is none of this page's
 function outsFor(t) {
   if (!midi) return [];
@@ -989,7 +992,7 @@ function midiSend(q, at) {
   if (!midi || !ac) return;
   let base = performance.now();
   try { const ts = ac.getOutputTimestamp(); base = ts.performanceTime + (at - ts.contextTime) * 1000; } catch { base += (at - ac.currentTime) * 1000 + (ac.outputLatency || 0) * 1000; }
-  for (let i = 0; i + 4 < q.length + 1; i += 5) for (const out of outsFor(q[i + 4] === 255 ? -1 : q[i + 4])) { try { out.send([q[i + 1], q[i + 2], q[i + 3]], Math.max(performance.now(), base + q[i] / 44.1)); } catch {} }
+  for (let i = 0; i + 4 < q.length + 1; i += 5) for (const out of outsFor(q[i + 4] === 255 ? -1 : q[i + 4])) { try { out.send(midiBytes(q[i + 1], q[i + 2], q[i + 3]), Math.max(performance.now(), base + q[i] / 44.1)); } catch {} }
 }
 // Notes the Move's engine sends to a device of this computer: each held a fixed 30 ms, so the network's wobble does not
 // show as uneven timing (the synth sounds that much after the Move)
@@ -997,7 +1000,7 @@ const MIDI_HOLD = 30;
 function midiPage(b) {
   if (!midi) return;
   const at = performance.now() + MIDI_HOLD;
-  for (let i = 0; i + 3 < b.length; i += 4) for (const out of outsFor(b[i])) { try { out.send([b[i + 1], b[i + 2], b[i + 3]], at); } catch {} }
+  for (let i = 0; i + 3 < b.length; i += 4) for (const out of outsFor(b[i])) { try { out.send(midiBytes(b[i + 1], b[i + 2], b[i + 3]), at); } catch {} }
 }
 const midiOuts = () => (midi ? [...midi.outputs.values()].length : 0);
 async function midiOn(quiet = false) {
@@ -1167,7 +1170,7 @@ function fileMenu(x) {
     { sep: true },
     { label: "EXPORT YOUR PRESETS AND KITS" + (library.presets.length + library.kits.length ? "  " + (library.presets.length + library.kits.length) : ""), tip: "Every preset and kit you saved, as one zip file: for another browser or computer, or to keep", pick: exportLibrary },
     { label: "TAKE IN PRESETS AND KITS", tip: "A file exported from here, or one preset's own file; also a FIZZ sound (.fizzsnd) or a FIZZ library (.fizzlib), whose sounds become FM TONE presets. What it holds joins your presets and kits", pick: () => libPicker.click() },
-    { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins the list of effects until the page is closed. Load only what you trust", pick: () => devPicker.click() },
+    { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins its list (the instruments, the effects or the MIDI effects) until the page is closed. Load only what you trust", pick: () => devPicker.click() },
     { sep: true },
     { label: "PROJECT COLOUR  " + PROJ_COL[projCol()], tip: "A colour for this project, kept with it. The Move lights its pads in it while its list of projects is on the one", pick: () => setTimeout(() => colourMenu(x), 0) },
     { sep: true },

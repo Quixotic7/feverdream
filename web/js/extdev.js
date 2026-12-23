@@ -5,7 +5,7 @@
 //
 // On the Move a device from outside is a native library. In a browser it is the same source built as a WebAssembly
 // module of its own, with its own memory. The engine (fd.wasm) cannot call into another module by itself, so it
-// takes four calls from here, and they are all it takes from outside:
+// takes these calls from here, and they are all it takes from outside:
 //   fd_ext_new(dev)                  a fresh state for one more of that device, made in the device's own memory
 //   fd_ext_free(dev, handle)         that state let go
 //   fd_ext_fx(dev, handle, ..)       a stretch of sound: copied into the device's memory, run, copied back
@@ -13,7 +13,9 @@
 // and, for an instrument,
 //   fd_ext_note(dev, handle, ..)     a note begins, ends, or all end; or a step's locks with no note
 //   fd_ext_render(dev, handle, ..)   a stretch of its sound, added to what is there
-// Each is handed the context as the engine has it (core/device.h, fd_fxctx and fd_inctx), and what is in it is copied
+// and, for a MIDI effect (docs/M0-AUDIT.md 806),
+//   fd_ext_midi(dev, handle, ..)     a stretch of time: the messages that came copied across, what it answers copied back; or its reset
+// Each is handed the context as the engine has it (core/device.h, fd_fxctx, fd_inctx and fd_mictx), and what is in it is copied
 // across as it is: the rate the engine runs at, the tempo, the clock, every value and every lock.
 // The device describes itself exactly as it does to the Move (core/device.h, fd_devdesc). The description is read
 // here, out of the device's memory, and handed to the engine as text (plat/web/web.c, w_ext_add).
@@ -29,6 +31,8 @@ const NEEDS = ["memory", "fd_device", "malloc", "free", "__indirect_function_tab
 const API = 1;                                          // core/device.h, FD_DEVICE_API
 const NINSTV = 128;                                     // core/device.h, FD_NINSTV: the most values an instrument has
 const PAD = 1;                                          // core/device.h, FD_DEV_PAD: an instrument that may be a kit pad's sound
+const MIDI = 4;                                         // core/device.h, FD_DEV_MIDI: a MIDI effect, its calls at the description's end
+const MIN = 1024, MOUT = 256;                           // the most messages a MIDI effect is given, and may give, in a stretch (core/midifx.c: 776 and 256)
 
 // SHA-256 of bytes, as 64 hex digits (FIPS 180-4). Here, not crypto.subtle: that is only in a secure page, and the
 // page is also served over plain http (from the Move, from a desk host on the network).
@@ -86,6 +90,9 @@ export function openDevice(bytes) {
     const d = { api, uid: str(v.getUint32(p + 4, true)), name: str(v.getUint32(p + 8, true)), say: str(v.getUint32(p + 12, true)), cost: v.getUint8(p + 16), vals: [], isInstrument: !!ins, size: 0, process: 0, meter: 0,
       on: 0, off: 0, allOff: 0, render: 0, lock: 0, lockw: 0, version: later ? v.getUint32(p + 32, true) || 1 : 1, flags: later ? v.getUint32(p + 36, true) : 0 };
     d.pad = !!(d.flags & PAD);
+    d.isMidi = !!(d.flags & MIDI); d.kinds = !!fx + !!ins; d.run = d.reset = d.takes = 0;
+    const mi = d.isMidi ? v.getUint32(p + 40, true) : 0;      // (read only where the flag says it is there)
+    if (mi) { d.size = v.getUint32(mi, true); d.takes = v.getUint32(mi + 4, true); d.run = v.getUint32(mi + 8, true); d.reset = v.getUint32(mi + 12, true); }      // fd_miclass
     for (let j = 0; j < nval && val; j++) {             // fd_valdesc: 36 bytes each
       const q = val + j * 36, kind = v.getUint8(q + 12), max = v.getFloat32(q + 20, true), cp = v.getUint32(q + 32, true), choices = [];
       for (let k = 0; kind === 2 && cp && k <= max && k < 32; k++) choices.push(str(v.getUint32(cp + k * 4, true)));
@@ -101,10 +108,10 @@ export function openDevice(bytes) {
 }
 // a description as the text the engine takes: a line for the device, then a line a value; fields parted by tabs
 const clean = (s) => String(s).replace(/[\t\n|]/g, " ");
-export const describe = (d) => [clean(d.uid), clean(d.name), clean(d.say), d.cost, d.meter ? 1 : 0, d.isInstrument ? 1 : 0, d.version >>> 0, d.flags >>> 0, d.lock || d.lockw ? 1 : 0].join("\t") + "\n"
+export const describe = (d) => [clean(d.uid), clean(d.name), clean(d.say), d.cost, d.meter ? 1 : 0, d.isMidi ? 2 : d.isInstrument ? 1 : 0, d.version >>> 0, d.flags >>> 0, d.lock || d.lockw ? 1 : 0, d.takes >>> 0].join("\t") + "\n"
   + d.vals.map((q) => [q.id, clean(q.name), clean(q.label), q.kind, q.min, q.max, q.def, q.curve, q.unit, q.choices.map(clean).join("|")].join("\t")).join("\n");
 
-// The engine started, with the four calls it needs, and each device module in `devices` (bytes, or modules) opened
+// The engine started, with the calls it needs, and each device module in `devices` (bytes, or modules) opened
 // and registered. Returns { x: the engine's calls, add(bytes): another device later, loaded: [{ uid, name }],
 // refused: [words] }. log is told each line of what happened.
 export function startEngine(wasmModule, devices = [], log = () => {}) {
@@ -184,6 +191,26 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
       for (let i = 0; i < n; i++) { EF[el + i] += G[dl + i]; EF[er + i] += G[dr + i]; }      // added to what is there
       return live;
     },
+    // a MIDI effect's stretch of time (fd_miclass.run; nin -1: its reset): its values, its context (fd_mictx: rate, bpm, beats, v, n, playing) and
+    // the messages (fd_midiev: 8 bytes each) copied in, run, its answer copied back
+    fd_ext_midi: (dev, h, xP, inP, nin, outP, cap) => {
+      const d = devs[dev];
+      if (!d || !d.run) return 0;
+      if (nin < 0) {                                    // (with no reset of its own its state is cleared)
+        if (d.reset) d.reset(h); else new Uint8Array(d.ex.memory.buffer, h, d.size).fill(0);
+        return 0;
+      }
+      ev(); dv(d);
+      const F = d.F, I = d.I, c = d.ctx >> 2, e = xP >> 2, vP = EI[e + 4] >> 2, dvv = d.v >> 2, di = d.ev >> 2, ei = inP >> 2, n = Math.min(nin, MIN);
+      F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; I[c + 4] = d.v; I[c + 5] = EI[e + 5]; I[c + 6] = EI[e + 6];
+      for (let i = 0; i < 16; i++) F[dvv + i] = EF[vP + i];
+      for (let i = 0; i < n * 2; i++) I[di + i] = EI[ei + i];
+      const got = d.run(h, d.ctx, d.ev, n, d.ev + MIN * 8, Math.min(cap, MOUT)) | 0, m = Math.max(0, Math.min(got, cap, MOUT));
+      dv(d); ev();
+      const J = d.I, dO = (d.ev >> 2) + MIN * 2, eO = outP >> 2;
+      for (let i = 0; i < m * 2; i++) EI[eO + i] = J[dO + i];
+      return m;
+    },
   };
   x = new WebAssembly.Instance(wasmModule, { env }).exports;
   x._initialize();
@@ -197,8 +224,12 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
     for (const d of dev.descs) {
       let why = "";
       if (d.api !== API) why = "it was made for another draft of the device interface";
+      else if (d.isMidi && (d.kinds || !d.takes && !d.size && !d.run)) why = "a MIDI effect gives its own calls (mi), and is not an effect or an instrument too";
+      else if (d.isMidi && !d.run) why = "a MIDI effect needs a run call and a state of 1 byte to 32 megabytes";
+      else if (d.isMidi && !d.reset && d.size > 65536) why = "a MIDI effect with a state of more than 64 kilobytes needs a reset call";
+      else if (d.isMidi) ;
       else if (d.isInstrument ? !(d.on && d.off && d.allOff && d.render) : !d.process) why = "it has not the calls an " + (d.isInstrument ? "instrument" : "effect") + " needs";
-      else if (d.size < 1 || d.size > 32 * 1024 * 1024) why = "its state must be 1 byte to 32 megabytes";
+      if (!why && (d.size < 1 || d.size > 32 * 1024 * 1024)) why = "its state must be 1 byte to 32 megabytes";
       if (!why) {
         const text = describe(d), p = x.w_blob(text.length + 1), b = new Uint8Array(x.memory.buffer, p, text.length + 1);
         for (let i = 0; i < text.length; i++) b[i] = text.charCodeAt(i) & 127;
@@ -210,7 +241,7 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
           const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(2048), fn = (i) => (i ? table.get(i) : null);
           new Uint8Array(dev.ex.memory.buffer, mem, 2048).fill(0);
           devs[k] = { ex: dev.ex, size: d.size, process: fn(d.process), meter: fn(d.meter), on: fn(d.on), off: fn(d.off), allOff: fn(d.allOff), render: fn(d.render), lock1: fn(d.lock), lockw: fn(d.lockw),
-            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1584, F: null, D: null, I: null };
+            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1584, run: fn(d.run), reset: fn(d.reset), ev: d.isMidi ? dev.ex.malloc((MIN + MOUT) * 8) : 0, F: null, D: null, I: null };
           out.loaded.push({ uid: d.uid, name: d.name }); made++;
           log(from + ": " + d.name + " (" + d.uid + ") is loaded");
         }

@@ -224,6 +224,8 @@ static void mo_hush(int t)
     if (ch >= 1 && ch <= 16 && mo_put(t, 0xB0 | (ch - 1), 123, 0, 1))
         memset(MOC[ch - 1], 0, sizeof MOC[ch - 1]);
 }
+int q_ctl_at(int t, int ch, int st, int d1, int d2, int must) { return ch < 1 || ch > 16 ? 1 : mo_put(t, st | (ch - 1), d1, d2, must); }
+int q_ctl_out(int t, int st, int d1, int d2, int must) { return q_ctl_at(t, P.t[t].mo, st, d1, d2, must); }
 int q_midi_out_take(fd_mev *out, int max)
 {
     const int n = nmo < max ? nmo : max < 0 ? 0 : max;
@@ -286,7 +288,7 @@ void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own
     d_note_off(t, pitch);
     for (u = 0; u < FD_NT; u++)
         if (fars >> u & 1) {
-            z_off(u, pitch, 0);
+            z_off_far(u, pitch);
             rec_let(u, pitch);
         }
     if (out)                                            /* (only a note that went out ends out there) */
@@ -300,6 +302,7 @@ void q_route(int t, int *own, unsigned *fars, int *out)
 }
 /* where the clock's lines are counted from: where Play began, or, stopped, the clock's own beginning */
 int64_t q_grid0(void) { return Q.playing ? g_origin : 0; }
+double q_beats(void) { return (double)(Q.tick - g_origin) / (FD_STEP * 4.0); }
 /* a note ends: on its own track, on the track its notes are sent to as well, and out as MIDI if they go out */
 #define FD_NSLID 64
 static void note_off(int t, int pitch) { z_off(t, pitch, evs_of(t)); }
@@ -1671,8 +1674,13 @@ void q_process(float *l, float *r, int frames)
             for (t = 0; t < 3; t++)                     /* (a strip's: its level, a return's pan and mute, 515) */
                 x_smix_arr(t, on && fol(FD_NT + t) && P.stl[t].napt ? m_apt_all(&P.stl[t], ap, av) & ~mix_touched(FD_NT + t) : 0, av);
         }
-        z_tick(Q.tick, t1);                             /* the MIDI effects that play by themselves: an arp, a repeat, a late note (docs/DEVICES-PLAN.md 1.1) */
-        md_bend_run(n);                                 /* the pitch wheels, before what hears them (794) */
+        const int ext = z_states() > 0;
+        if (ext)
+            md_bend_run(n);                             /* the pitch wheels, before the devices from outside that are told of them (806) */
+        z_tick(Q.tick, t1, n);                          /* the MIDI effects that play by themselves: an arp, a repeat, a late note (docs/DEVICES-PLAN.md 1.1), and those from outside (806) */
+        if (!ext)
+            md_bend_run(n);                             /* .. and where there is none, before what hears them (794) */
+        md_bend_out();
         mods_tick(n);                                   /* the modulators, once the stretch's notes have begun (1.2) */
         d_render(l + done, r + done, n);
         Q.tick = t1;
@@ -1708,6 +1716,7 @@ int q_bake_fx(int t, int ci, int bars, fd_bk *out, int cap)
     memcpy(keep, E, sizeof E[0] * (size_t)ne), ne = 0;
     q_tumble_keep(t, 0);
     z_hush(t);
+    z_bake(t, 1);
     g_fx.on = 1, g_fx.t = t, g_fx.n = 0, g_fx.cap = cap, g_fx.out = out, g_fx.at = 0;
     for (p = 0; p < 128; p++)
         g_fx.on_i[p] = -1;
@@ -1724,11 +1733,12 @@ int q_bake_fx(int t, int ci, int bars, fd_bk *out, int cap)
         seq_of(t)->advance(t, t1, CHUNK);
         fire(t1);
         g_fx.at = t1;                                   /* (what an effect plays by itself, in this stretch: its notes are due by its end) */
-        z_tick_one(t, tick, t1);
+        z_tick_one(t, tick, t1, CHUNK);
         tick = t1;
     }
     g_fx.at = end;                                      /* what still sounds ends at the end */
     z_hush(t);
+    z_bake(t, 0);
     for (p = 0; p < 128; p++)
         if (g_fx.on_i[p] >= 0)
             out[g_fx.on_i[p]].len = (int)(end - g_fx.on_at[p]);
@@ -2492,7 +2502,7 @@ static void bend_rec(int t, int64_t t1)
 {
     const fd_play *p = &Q.tr[t];
     const int s = X[t].cur, ok = rec_ok(t) && m_bends(&P.t[t]) && seq_of(t) == &Q_STEP && s >= 0 && s < FD_NS;
-    const float now = md_expr(t, XS_BEND);              /* (where it is as this stretch begins) */
+    const float now = md_hand(t, XS_BEND);              /* (where it is as this stretch begins; the hand's: a MIDI effect changes it on the way out, 806) */
     fd_clip *c;
     float f = 0, v;                                     /* f: how far the playhead is into its step as this stretch ends, as the lanes have it */
     int i;
@@ -2596,6 +2606,12 @@ void q_midi_in(int chosen, int st, int d1, int d2, const char *src)
             if (hears(t, chosen, src, ch))
                 md_cc11_set(t, (float)(d2 & 127) / 127.0f);
         }
+        return;
+    }
+    if (kind == 0xB0 && xs < 0) {                       /* any other controller: heard only by a MIDI effect from outside that asks for them (806) */
+        for (t = 0; t < FD_NT; t++)
+            if (hears(t, chosen, src, ch) && z_cc(t, d1 & 127, d2 & 127))
+                Q.heard[t]++;
         return;
     }
     if (kind != 0x90 && kind != 0x80 && xs < 0)

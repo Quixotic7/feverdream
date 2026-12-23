@@ -439,7 +439,7 @@ int main(void)
         float lo, hi, open_lo = 9, open_hi = -9;
         int at;
         snprintf(d, sizeof d, "%d loaded: %s", g_loaded, g_log);
-        ok("the example devices are loaded from their libraries, and WOBBLE is a kind of effect like any other", g_loaded == 3 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
+        ok("the example devices are loaded from their libraries, and WOBBLE is a kind of effect like any other", g_loaded == 4 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
            && r_type_ins(w->kind) == w && r_type(w->type) == w && strstr(w_catalog(), "\"uid\":\"feverdream.wobble\"") && strstr(w_catalog(), "\"choices\":[\"1 BAR\""), d);
         if (w) {
             fresh();
@@ -506,7 +506,7 @@ int main(void)
     }
     {
         char why[5][160];
-        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0, 1, 0 };
+        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0, 1, 0, 0 };
         fd_devdesc bad = good;
         int r[5], kind, before;
         bad.api = 99, r[0] = r_register(&bad, why[0], 160);
@@ -606,11 +606,11 @@ int main(void)
         ok("the C++ example instrument is loaded, with its forty values on five pages, its version, and a place on a pad", m && m->category == CAT_INSTRUMENT && m->dev->npar == 40 && m->dev->npage == 5
            && r_ver(m) == 1 && r_padable(m->kind) && !r_padable(r_type_uid("feverdream.ping")->kind) && strstr(w_catalog(), "\"uid\":\"feverdream.modal\",\"dver\":1,\"pad\":1"), d);
         if (m) {
-            fd_devdesc wd = { FD_DEVICE_API, "test.wide", "WIDE", "Every value", 1, 128, wide, 0, r_inclass(m->kind), 3, FD_DEV_PAD };
+            fd_devdesc wd = { FD_DEVICE_API, "test.wide", "WIDE", "Every value", 1, 128, wide, 0, r_inclass(m->kind), 3, FD_DEV_PAD, 0 };
             fd_devdesc bad = wd;
             const fd_devtype *w;
             bad.uid = "test.wider", bad.nval = 129, r[0] = r_register(&bad, why[0], 160);        /* (nval is a byte: 129 is a real count) */
-            bad = wd, bad.uid = "test.flagged", bad.flags = 4, r[1] = r_register(&bad, why[1], 160);
+            bad = wd, bad.uid = "test.flagged", bad.flags = 8, r[1] = r_register(&bad, why[1], 160);
             bad = wd, bad.uid = "test.padfx", bad.in = 0, bad.fx = &BIG, bad.nval = 1, bad.val = BIGV, r[2] = r_register(&bad, why[2], 160);
             r[3] = r_register(&wd, why[3], 160);
             w = r_type_uid("test.wide");
@@ -922,7 +922,7 @@ int main(void)
     }
     {   /* ---- the pads' pressure, to an instrument from outside (594) */
         static const fd_inclass IN = { 0, sizeof(int), pr_on, pr_off, pr_all, pr_render, 0, 0, 0 };
-        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 4 };
+        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS, 0 }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 8, 0 };
         char why[160] = "";
         const int a = r_register(&D1, why, sizeof why), b = r_register(&D2, why, sizeof why);
         const fd_devtype *y = r_type_uid("test.press");

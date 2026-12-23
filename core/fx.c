@@ -1633,7 +1633,7 @@ void x_settle(void)
     int i;
     for (i = 0; i < NPLACE + FD_NT + 2; i++) {
         plan();
-        if (!(g_waiting | d_plan()))
+        if (!(g_waiting | d_plan() | z_plan()))
             break;
         pool_provide();
     }
@@ -1714,13 +1714,13 @@ void x_init(void)
 }
 
 float x_gain(void) { return g_gain; }
-int x_waiting(void) { return g_waiting; }               /* 1: some effect's state has not come yet, and it lets the sound pass meanwhile */
+int x_waiting(void) { return g_waiting | z_waiting(); }              /* 1: some effect's state has not come yet, and it lets the sound pass meanwhile */
 int x_states(void)                                      /* how many effects hold state now */
 {
     int i, n = 0;
     for (i = 0; i < NPLACE; i++)
         n += INST[i].id != 0;
-    return n;
+    return n + z_states();                              /* (and MIDI effects from outside: 806) */
 }
 void x_clock(double beats) { g_beats = beats; }
 double x_beats(void) { return g_beats; }
@@ -2607,7 +2607,7 @@ const float *x_eq8_view(int t, int s, int npts)
     return v;
 }
 
-void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); plan(); g_kat += g_kn, g_kn = (uint64_t)n; }     /* (the keys: this stretch begins where the last ended) */
+void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); plan(); if (z_waiting()) z_plan(); g_kat += g_kn, g_kn = (uint64_t)n; }     /* (the keys: this stretch begins where the last ended) */
 
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n)
 {

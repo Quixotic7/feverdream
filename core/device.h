@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
  * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-/* The device interface, draft 1: effects and instruments, the engine's own and those made outside it (docs/M0-AUDIT.md 22;
- * devices/README.md).
+/* The device interface, draft 1: effects, instruments and MIDI effects, the engine's own and those made outside it
+ * (docs/M0-AUDIT.md 22, 806; devices/README.md).
  *
  * This is what a kind of effect is to the engine, and all it is: a block of state of a known size, and a few calls
  * that are handed that state. An effect so written knows nothing of tracks, projects, files or threads, and the
@@ -12,7 +12,8 @@
  * It is a draft, and stays one until the first device written outside the engine runs on it; after that it is kept
  * stable and FD_DEVICE_API says when it changes. Draft 1 (FD_DEVICE_API 1) over draft 0: an instrument from outside
  * may have up to FD_NINSTV values and may be a kit pad's sound (FD_DEV_PAD); a device says its own version
- * (fd_devdesc.version), which a project keeps beside its uid; a device may be written in C++ (devices/build.sh).
+ * (fd_devdesc.version), which a project keeps beside its uid; a device may be written in C++ (devices/build.sh). Added to
+ * draft 1 at its ends, so that what was built before still loads: MIDI effects (FD_DEV_MIDI, fd_miclass).
  *
  * The rules a kind of effect keeps:
  *   - Its state is plain memory. All zeros is a fresh one: the engine makes one by clearing it, and never calls a
@@ -108,6 +109,46 @@ typedef struct fd_inclass {
     void (*lockw)(void *state, const uint32_t *bits, const float *lockv);
 } fd_inclass;
 
+/* ------------------------------------------------------------------ MIDI effects (docs/M0-AUDIT.md 806)
+ * A kind of MIDI effect stands between a track's notes and its instrument: it is given them, and what it gives back goes
+ * on, to the next MIDI effect, the instrument and out as MIDI. It makes no sound. The same rules hold: all zeros is a
+ * fresh one; the calls are made by the thread that makes the sound and take no lock, no memory and no file. */
+typedef struct {
+    uint8_t st, d1, d2;         /* a MIDI message as MIDI writes it, its channel always 0: 0x90 a note begins (d2 1..127), 0x80 it ends, 0xE0 the bend (d1 the
+                                   low seven bits, d2 the high: 8192 at rest), 0xD0 pressure (d1), 0xB0 a controller (d1 its number, 0..119, d2 its value);
+                                   0xFA play, 0xF8 a clock pulse, 24 a quarter note while it plays, 0xFC stop */
+    uint8_t slide;              /* a note: it slides from the one sounding, with no new attack, where the instrument can */
+    int32_t tag;                /* where a note came from, in the engine's own numbers: a step, a hand, another track. A note made from another is given that
+                                   one's tag: what the step locks on the instrument then comes with it, and another track's note goes no further than it would have.
+                                   0: from none, the device made it up itself */
+} fd_midiev;
+
+typedef struct {
+    float rate;                 /* frames a second */
+    float bpm;
+    double beats;               /* the clock at this call's start, in quarter notes: since play began; stopped, it runs on by itself */
+    const float *v;             /* its values, by id: FD_NVAL of them */
+    int n;                      /* how many frames of time this call stands for: a stretch is short (32 today), read it */
+    int playing;                /* the song runs */
+} fd_mictx;
+
+enum {                          /* fd_miclass.takes: what it is given besides notes */
+    FD_TAKE_BEND = 1, FD_TAKE_PRESS = 2,        /* the track's pitch bend; how hard its pads are pressed, the hardest of them */
+    FD_TAKE_CC = 4,             /* controllers that come in by MIDI, the mod wheel (1) and expression (11) among them */
+    FD_TAKE_CLOCK = 8           /* 0xF8, 0xFA, 0xFC. Only told: they never go on */
+};
+
+typedef struct fd_miclass {
+    uint32_t state_size;
+    uint32_t takes;             /* FD_TAKE_*. What it does not ask for goes past it unchanged; what it asks for goes on only if it gives it back */
+    /* a stretch of time, whether or not anything came: `in`, the nin messages that came in it, oldest first. What it puts out it writes to `out`, in order,
+     * cap at the most, and returns how many. Every note it begins is its own to end, once for each time it began it */
+    int (*run)(void *state, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap);
+    /* its notes have been ended for it (stopped, switched off, the song changed): what it holds or waits to play is let go. 0: its state is cleared,
+     * which a state of more than 64 kilobytes may not ask for */
+    void (*reset)(void *state);
+} fd_miclass;
+
 /* ------------------------------------------------------------------ a device describes itself (docs/M0-AUDIT.md 25)
  * A device made outside the engine is a library that gives one thing: fd_device(i), its devices by number, 0 past the
  * last. Each is described here: what a project calls it, its name, its values and how each is shown, and its calls.
@@ -118,7 +159,7 @@ enum { FD_C_LIN, FD_C_EXP, FD_C_BI, FD_C_GAIN };                /* how 0..1 is l
 enum { FD_U_NONE, FD_U_HZ, FD_U_MS, FD_U_DB, FD_U_PCT, FD_U_SEMI };    /* what is written after it */
 
 typedef struct {
-    uint8_t id;                 /* its place in the row of values: 0..FD_NVAL-1 for an effect, 0..FD_NINSTV-1 for an instrument. It is what a project file keeps: never renumber */
+    uint8_t id;                 /* its place in the row of values: 0..FD_NVAL-1 for an effect or a MIDI effect, 0..FD_NINSTV-1 for an instrument. It is what a project file keeps: never renumber */
     const char *name;           /* "Wobble Rate": what is said */
     const char *label;          /* "RATE": at most ten capitals */
     uint8_t kind;               /* FD_V_* */
@@ -130,8 +171,9 @@ typedef struct {
 
 enum {                          /* fd_devdesc.flags */
     FD_DEV_PAD = 1,             /* an instrument that may also be a kit pad's sound, one of it a pad */
-    FD_DEV_PRESS = 2            /* an instrument that reads fd_inctx's press: a Feverdream too old to give it does not load the device, where without this flag it would
+    FD_DEV_PRESS = 2,           /* an instrument that reads fd_inctx's press: a Feverdream too old to give it does not load the device, where without this flag it would
                                    load it and hand it a number that means nothing. Not needed to be given it */
+    FD_DEV_MIDI = 4             /* a MIDI effect: `mi`, at the end of its description, is there; fx and in are 0. A Feverdream before these does not load it */
 };
 
 typedef struct fd_devdesc {
@@ -140,13 +182,14 @@ typedef struct fd_devdesc {
     const char *name;           /* "WOBBLE": at most twelve capitals */
     const char *say;            /* "Wobble filter" */
     uint8_t cost;               /* its author's word for it: 1 light, 2 medium, 3 heavy */
-    uint8_t nval;               /* how many values: at most FD_NVAL for an effect, FD_NINSTV for an instrument */
+    uint8_t nval;               /* how many values: at most FD_NVAL for an effect or a MIDI effect, FD_NINSTV for an instrument */
     const fd_valdesc *val;
     const fd_fxclass *fx;       /* an effect's calls; or .. */
     const fd_inclass *in;       /* .. an instrument's */
     uint32_t version;           /* its own version, 1 and up (0 is taken as 1): a project keeps it beside the uid ("ver"), so a later
                                    build of the device knows which of its versions wrote the values it is reading */
     uint32_t flags;             /* FD_DEV_*: 0 none */
+    const fd_miclass *mi;       /* a MIDI effect's calls. Read only where flags holds FD_DEV_MIDI: a device built before it has nothing here */
 } fd_devdesc;
 
 /* A library written in C++ gives it as extern "C" (devices/build.sh builds it with no exceptions and no RTTI; its calls
