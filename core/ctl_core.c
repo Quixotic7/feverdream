@@ -754,7 +754,7 @@ void toast(const char *a, const char *b)
         return;
     snprintf(C.toast[0], sizeof C.toast[0], "%s", a);
     snprintf(C.toast[1], sizeof C.toast[1], "%s", b ? b : "");
-    C.toast_until = C.now + 1000u;
+    C.toast_until = C.now + (c_arr() ? 1500u : 1000u), C.toast_cut = 0;      /* (in the arranger a strip over the clips, which is smaller and in nobody's way: 802) */
 }
 
 void msg(const char *a, const char *b)            /* a message, shown and said */

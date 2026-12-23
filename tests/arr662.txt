@@ -35,11 +35,11 @@ pad 19 100              # moved on, a pad before it: it starts there and still e
 wait 350
 cc 14 4
 said Sub 1, bar 9
-pad 18 100
-pad 18 0
+pad 17 100              # (the view has gone along, two bars: the first pad is bar 3, 802)
+pad 17 0
 said Sub 1 starts at bar 3
-pad 23 100              # .. and its other end in the same hold
-pad 23 0
+pad 22 100              # .. and its other end in the same hold
+pad 22 0
 said Sub 1, 12 bars
 pad 19 0
 wait 20
@@ -47,6 +47,7 @@ itemlen 2 32 192
 tap 56
 itemlen 2 64 128
 wait 1100
+cc 14 127               # (back to bar 1)
 pad 19 100              # Back calls off all of it
 wait 350
 cc 14 2

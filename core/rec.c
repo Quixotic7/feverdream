@@ -78,7 +78,7 @@ int rc_cut(void)
     R.end = -1;
     return 1;
 }
-int rc_tl(int t) { return rc_tl_on() && R.t == t; }
+int rc_tl(int t) { return rc_tl_on() && R.t == t && !R.rn; }      /* (what a render's own track holds there is heard, and rendered) */
 int rc_tl_go(void) { return R.c < 0 && R.state == RC_WAIT && R.go; }
 void rc_tl_began(void)
 {
@@ -86,6 +86,30 @@ void rc_tl_began(void)
         return;
     R.go = 0, R.state = RC_ON, R.start = Q.tick, R.at = Q.apos;
     q_arr_resync(R.t);                                  /* (its items are silent from here) */
+}
+
+/* A render (805; docs/mockups/arranger-move-tools/NOTES.md 3): the recording just begun is of the loop, once, from its start to its end, n sixteenths; nothing less is kept.
+ * was: the clock ran before it, and goes on after it, round the loop; else it stops at the loop's end and the playhead goes back where it stood */
+static int g_rendered, g_rnat, g_rnn;
+void rc_render(int rn, int n, int was, int back)
+{
+    R.rn = rn, R.ln = n, R.was = was, R.back = back;
+    fd_bars_name(R.at, R.at + n - 1, R.name, (int)sizeof R.name);
+}
+int rc_rendered(int *at, int *n)
+{
+    if (at) *at = g_rnat;
+    if (n) *n = g_rnn;
+    return g_rendered;
+}
+void rc_render_over(int laid)
+{
+    if (laid)
+        g_rnat = R.at, g_rnn = R.ln, g_rendered++;
+    if (laid && R.was)
+        return;
+    q_play(0);
+    q_arr_seek16(R.back);
 }
 
 /* A recording into a kit's pad (docs/M0-AUDIT.md 98) keeps no bars: it begins as it is asked for and ends as it is told */
@@ -105,6 +129,10 @@ int rc_stop(void)
     }
     if (R.state != RC_ON && R.state != RC_END)
         return 0;
+    if (R.rn) {                                         /* (a render ends at the loop's end, or is none) */
+        R.end = -1;
+        return 2;
+    }
     if (R.c < 0 && Q.playing) {
         int at;
         R.end = q_arr_bar(&at), R.state = RC_END;
@@ -165,8 +193,10 @@ static void land(int64_t at)
     g_landing = 0;
     if (R.state == RC_ON || R.state == RC_END)          /* it was refused: nothing is left recording for ever */
         rc_drop();
-    if (R.c < 0 && at >= 0)
+    if (R.c < 0 && at >= 0 && !R.rn)
         q_arr_landed(R.t);                              /* (what it made lies behind the playhead) */
+    if (R.rn)
+        rc_render_over(!R.dead);
 }
 
 /* Before each stretch of frames is made (seq.c): t1 is the tick the stretch ends at, at how far into the block it
@@ -194,7 +224,7 @@ void rc_step(int64_t t1, int at)
         case RC_ON:
         case RC_END:
             w = q_arr_wrap(t1);                         /* the loop's end ends it, and it is heard as the loop comes round */
-            if (R.n + 64 > R.cap || !Q.playing)
+            if (R.n + 64 > R.cap || !Q.playing || (R.rn && ((int)P.loop_a != R.at || (int)P.loop_n != R.ln)))      /* (the loop changed under a render, on a page: it is none) */
                 land(-1);
             else if (w >= 0 && w > R.start && (R.state == RC_ON || w <= R.end))
                 land(w);

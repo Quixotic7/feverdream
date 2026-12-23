@@ -32,9 +32,10 @@ led note 86 0           # (.. and not where it was)
 pad 19 0                # let go: moved, one step of undo
 wait 20
 tap 56
-said UNDO
+said Undo move, Sub 1
 shot arr-undo-move
 wait 1100
+cc 14 127               # (the view had gone along with it, two bars: back to bar 1, 802)
 pad 19 100              # held, a later pad: its end there
 wait 350
 pad 24 100
@@ -107,6 +108,7 @@ pad 16 0
 said Pasted, bar 15
 tap 56
 wait 1100
+cc 14 120               # (the view went to the clip that came back whole, bar 17: back to bar 1, 802)
 cc 41 127               # track 3: an empty pad held, the wheel: its clips; let go: laid
 cc 41 0
 wait 20
@@ -155,7 +157,7 @@ said Clip, Sub 2
 shot arr-card-clip
 note 3 0
 tap 56
-said UNDO
+said Undo start, Sub 2
 wait 1100
 pad 21 100              # (SUB 2 chosen again: the undo took it back from under the choice)
 pad 21 0
@@ -216,7 +218,7 @@ step 15
 cc 49 0
 said Sub 2 duplicated after itself
 tap 56
-said UNDO
+said Undo duplicate, Sub 2
 cc 49 127               # Shift + a dark step: its job and where it is
 step 8
 cc 49 0

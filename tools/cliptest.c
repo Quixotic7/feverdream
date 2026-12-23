@@ -2092,7 +2092,7 @@ static void test_bars(void)
     u0 = u_depth();
     cut = C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
     bars_keep(t1, c1);
-    la = item_of(1, 32, &l2, &o2);
+    la = item_of(1, 0, &l2, &o2);
     own1 = item_of(2, 16, &lo, &pos);
     sx = P.stl[0].na;
     v16 = lane_at(1, lv, 16), v32 = lane_at(1, lv, 31), v40 = lane_at(1, lv, 32), v72 = lane_at(1, lv, 40);
@@ -2104,18 +2104,26 @@ static void test_bars(void)
     C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
     bars_keep(t0, c0);
     refused = C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0) == -1000 && bars_same(t0, c0);
-    snprintf(why, sizeof why, "rows %d; track 2: the item joined up at 32: clip %d, %d long, %d in; track 3's item cut to 16 long: %d (%d); return A's items %d; the lane at 16 %.4f (0.25), 31 %.4f (0.4844), 32 %.4f (0.75), 40 %.4f (0.875); loop %d; playhead %d; one step %d; exact %d; with no loop refused %d (%s)",
+    snprintf(why, sizeof why, "rows %d; track 2: its item, a round of its clip taken out of it, is one again: clip %d, %d long, %d in; track 3's item cut to 16 long: %d (%d); return A's items %d; the lane at 16 %.4f (0.25), 31 %.4f (0.4844), 32 %.4f (0.75), 40 %.4f (0.875); loop %d; playhead %d; one step %d; exact %d; with no loop refused %d (%s)",
              cut, la, l2, o2, own1, lo, sx, (double)v16, (double)v32, (double)v40, (double)v72, lp, pos, u_depth() - u0, ex, refused, R.err);
-    ok("CUT BARS: the loop's bars out of every row, everything after earlier, items cut at the edges and joined up, the lanes as before, the loop off, the playhead to the cut; one step, exact; refused with no loop",
-       cut == 3 && la == 0 && l2 == 16 && o2 == 48 && own1 >= FD_NC && lo == 16 && sx == 0 && fabsf(v16 - 0.25f) < 1e-4f && fabsf(v32 - 31.0f / 64) < 1e-4f && fabsf(v40 - 0.75f) < 1e-4f
+    ok("CUT BARS: the loop's bars out of every row, everything after earlier, items cut at the edges, one across the whole cut one again, shorter, the lanes as before, the loop off, the playhead to the cut; one step, exact; refused with no loop",
+       cut == 3 && la == 0 && l2 == 48 && o2 == 0 && P.t[1].na == 1 && own1 >= FD_NC && lo == 16 && sx == 0 && fabsf(v16 - 0.25f) < 1e-4f && fabsf(v32 - 31.0f / 64) < 1e-4f && fabsf(v40 - 0.75f) < 1e-4f
        && fabsf(v72 - 0.875f) < 1e-4f && lp == 0 && pos == 32 && u_depth() - u0 == 3 && ex && refused, why);
-    /* an item of its own across the whole cut: two pieces, two clips of its own */
+    /* an item of its own across the whole cut, whole rounds of its clip long: one again, its one clip kept (803) */
     bars_song();
     C(FC_ARR_EDIT, 2, -1, 16, 1, 48, 0);                /* track 3's own item 16 to 64 */
     C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
+    own1 = item_of(2, 16, &l2, &o2);
+    snprintf(why, sizeof why, "clip %d, %d long, %d in; items %d", own1, l2, o2, P.t[2].na);
+    ok("CUT BARS: an item of its own across a cut of whole rounds of its clip is one again, shorter, its clip its only one", own1 >= FD_NC && l2 == 32 && o2 == 0 && P.t[2].na == 1, why);
+    /* .. across the whole cut, which is no whole round: two pieces, two clips of its own */
+    bars_song();
+    C(FC_ARR_EDIT, 2, -1, 16, 1, 48, 0);
+    C(FC_ARR_LOOP, -1, -1, 32, 8, 1, 0);
+    C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
     own1 = item_of(2, 16, &l2, &o2), own2 = item_of(2, 32, &lo, &pos);
     snprintf(why, sizeof why, "the left piece clip %d, %d long; the right clip %d, %d long, %d in", own1, l2, own2, lo, pos);
-    ok("CUT BARS: an item of its own across the whole cut is split and joined up, each piece with a clip of its own", own1 >= FD_NC && own2 >= FD_NC && own1 != own2 && l2 == 16 && lo == 16 && pos == 32, why);
+    ok("CUT BARS: an item of its own across a cut of half a round is split and joined up, each piece with a clip of its own", own1 >= FD_NC && own2 >= FD_NC && own1 != own2 && l2 == 16 && lo == 24 && pos == 24, why);
     (void)g_btl, (void)g_bcl, (void)bars_keep;
 }
 /* ADD and CUT BARS (beta 26: 680, 685, 686): a client that takes only what changed gets the clips they make; nothing is laid past the timeline's end; no loop, a
@@ -2149,7 +2157,7 @@ static void test_bars26(void)
         C(FC_SCLIP, -1, -1, 0, 3, 12, 0);
         C(FC_ARR_LAY, FD_NT, -1, 16, 48, 0, 0);
         C(FC_ARR_EDIT, FD_NT, -1, 16, 6, 0, 0);         /* and return A's */
-        C(FC_ARR_LOOP, -1, -1, 32, 16, 1, 0);
+        C(FC_ARR_LOOP, -1, -1, 32, k ? 8 : 16, 1, 0);   /* (cut: half a round of track 3's clip, or it would be one again, 803) */
         fd_dirty_take(&dirt);                           /* (the client has all of it) */
         C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
         d = fd_delta_text(&n);
@@ -2459,7 +2467,7 @@ static void test_place(void)
     /* the refusals */
     {
         static const struct { fd_cmd k; const char *say; } B[] = {
-            { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 1, 16, 16, 0 }, "Cut takes the loop's bars" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, -1, 16, 0 }, "No such place on the timeline, or no length" },
+            { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 1, 16, -16, 0 }, "No such place on the timeline, or no length" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, -1, 16, 0 }, "No such place on the timeline, or no length" },
             { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 16, -16, 0 }, "No such place on the timeline, or no length" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, FD_ARR_END + 1, 16, 0 }, "No such place on the timeline, or no length" },
             { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 0, 0x7fffffff, 0 }, "That does not fit on the timeline" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 600, 999 * 16, 0 }, "That does not fit on the timeline" } };
         bars_song();
@@ -2469,7 +2477,7 @@ static void test_place(void)
             if (r != -1000 || strcmp(R.err, B[i].say))
                 bad++, snprintf(why, sizeof why, "number %d: %d \"%s\" %s", i, r, R.err, w);
         }
-        ok(".. a cut at a place, a place or a length there is none of, a loop that would be longer than one can be: refused, nothing changed", !bad, bad ? why : "6 of 6");
+        ok(".. a cut of a length there is none of, a place or a length there is none of, a loop that would be longer than one can be: refused, nothing changed", !bad, bad ? why : "6 of 6");
     }
     /* no room: 64 items, one of them to be split; 64 clips of its own */
     fresh();
@@ -2685,6 +2693,144 @@ static void test_room(void)
         if (!bad)
             snprintf(why, sizeof why, "%d done, %d refused, %d saved and opened as they were", done_, no, files);
         ok(".. and ARR_BARS at a place, three thousand by chance: every sixteenth of every row and lane as it was or later, undo and redo exact, saved and opened again the same", !bad && sound && done_ > 1000 && files > 40, why);
+    }
+}
+/* bars cut out at a place (803): every sixteenth of every row and lane as it was, those after the cut earlier; how far into its clip each one is counts within the clip's loop */
+static void sp_mod(sp_song *s)
+{
+    int h, i, p;
+    sp_take(s);
+    for (h = 0; h < FD_NT + 3; h++)
+        for (i = 0; i < m_tl(&P, h)->na; i++) {
+            const fd_arr *q = &m_tl(&P, h)->arr[i];
+            const fd_clip *k = &m_tclips(&P, h)[q->clip];
+            const int round = (int)(q_loop_ticks(k) / FD_STEP);
+            const uint32_t c = sp_clip(k);
+            for (p = 0; p < q->len; p++)
+                if ((int)q->at + p < SP_N)
+                    s->ev[h][q->at + (uint32_t)p] = c + (uint32_t)((q->off + p) % round) * 2654435761u + 1u;
+        }
+}
+static int sp_cut_bad(const sp_song *was, int a, int n, char *why, size_t cap)
+{
+    static sp_song now;
+    int h, l, p, bad = 0;
+    sp_mod(&now);
+    for (h = 0; h < FD_NT + 3; h++)
+        for (p = 0; p + n < SP_N; p++) {
+            const int from = p < a ? p : p + n;
+            if (now.ev[h][p] != was->ev[h][from] && ++bad == 1)
+                snprintf(why, cap, "row %d at %d plays %08x, not %08x", h, p, now.ev[h][p], was->ev[h][from]);
+            for (l = 0; l < 4; l++)
+                if (fabsf(now.ln[h][l][p] - was->ln[h][l][from]) > 2e-4f && ++bad == 1)
+                    snprintf(why, cap, "row %d's lane %d at %d holds %g, not %g", h, l, p, (double)now.ln[h][l][p], (double)was->ln[h][l][from]);
+        }
+    return bad;
+}
+static int cut_at(int x, int a, int n) { return x <= a ? x : x >= a + n ? x - n : a; }
+static fd_cmd bars_out(int b, int d) { const fd_cmd k = { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 1, b, d, 0 }; return k; }
+static void test_cut_place(void)
+{
+    static sp_song was;
+    static const struct { int la, ln, b, d, a1, n1, on; const char *what; } L[] = {
+        { 0, 0, 32, 16, 0, 0, 1, "no loop" }, { 0, 16, 32, 16, 0, 16, 1, "one before it" }, { 16, 16, 32, 16, 16, 16, 1, "one that ends there" }, { 48, 16, 32, 16, 32, 16, 1, "one that begins at its end" },
+        { 64, 16, 32, 16, 48, 16, 1, "one after it" }, { 16, 48, 32, 16, 16, 32, 1, "one across all of it" }, { 16, 24, 32, 16, 16, 16, 1, "one that ends in it" }, { 40, 24, 32, 16, 32, 16, 1, "one that begins in it" },
+        { 32, 16, 32, 16, 32, 0, 1, "the same bars" }, { 36, 8, 32, 16, 32, 0, 1, "one inside it" } };
+    static const struct { int at, to; const char *what; } H[] = { { 20, 20, "before it" }, { 32, 32, "where it begins" }, { 40, 32, "in it" }, { 48, 32, "at its end" }, { 60, 44, "after it" } };
+    char why[1500] = "", *det = why, w[300] = "";
+    size_t nd = sizeof why;
+    int i, k, r, bad = 0, a, b, c, d, e;
+    fd_cmd q;
+    for (i = 0; i < (int)(sizeof L / sizeof L[0]); i++) {
+        bars_song();
+        C(FC_ARR_LOOP, -1, -1, L[i].la, L[i].ln, 1, 0), C(FC_ARR_SEEK, -1, -1, 20, 0, 1, 0);
+        sp_mod(&was);
+        q = bars_out(L[i].b, L[i].d), r = fd_cmd_apply(&q, 0, 0, &R) ? R.result : -1000, k = sp_cut_bad(&was, L[i].b, L[i].d, w, sizeof w);
+        a = sp_loop(L[i].a1, L[i].n1) && Q.apos == 20;
+        UNDO();
+        a = a && sp_loop(L[i].la, L[i].ln);             /* (undone, the loop is back as it was; redone, as the cut left it) */
+        REDO();
+        a = a && sp_loop(L[i].a1, L[i].n1);
+        UNDO(), C(FC_ARR_LOOP, -1, -1, 8, 8, 1, 0), REDO();
+        a = a && sp_loop(8, 8);                         /* (one set since is left alone) */
+        if (r != 3 || k || !a) {
+            bad++, k = snprintf(det, nd, "%s: rows %d, %d wrong, the loop %d for %d (%d for %d); %s; ", L[i].what, r, k, (int)P.loop_a, (int)P.loop_n, L[i].a1, L[i].n1, w);
+            det += k, nd -= (size_t)k;
+        }
+    }
+    ok("ARR_BARS cut at a place: every row and lane plays what it did, what lay after the cut earlier; the loop loses what of it was cut, comes earlier, or is off when all of it was; undone, it is as it was", !bad, why);
+    /* the playhead: with what it stands on, standing and running */
+    for (i = bad = 0, det = why, nd = sizeof why, *why = 0; i < 5; i++) {
+        bars_song();
+        C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, H[i].at, 0, 1, 0);
+        q = bars_out(32, 16), fd_cmd_apply(&q, 0, 0, &R), a = Q.apos;
+        UNDO();
+        b = Q.apos;
+        REDO();
+        c = Q.apos;
+        UNDO();
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0), play(0.05);
+        d = Q.apos, fd_cmd_apply(&q, 0, 0, &R), e = Q.apos;
+        play(0.13);
+        k = m_arr_at(&P.t[1].tl, Q.apos), r = Q.playing && Q.tr[1].clip == (k < 0 ? -1 : P.t[1].arr[k].clip);
+        k = Q.apos;
+        UNDO();
+        k = Q.apos - k, r = r && k == (d > 32 ? 16 : 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        if (a != H[i].to || b != H[i].at || c != H[i].to || e != cut_at(d, 32, 16) || !r) {
+            bad++, k = snprintf(det, nd, "%s: to %d (%d), undone %d (%d), redone %d; running from %d to %d, followed %d; ", H[i].what, a, H[i].to, b, H[i].at, c, d, e, r);
+            det += k, nd -= (size_t)k;
+        }
+    }
+    ok(".. the playhead goes with what it stands on, one in the cut to its place; the clock runs on; undone, it is back", !bad, why);
+    /* what plays on as it would have is one; what would not is two: a condition that counts rounds, a cut of no whole round */
+    bars_song();
+    q = bars_out(16, 32), fd_cmd_apply(&q, 0, 0, &R), a = P.t[1].na;
+    bars_song();
+    q = bars_out(16, 8), fd_cmd_apply(&q, 0, 0, &R), b = P.t[1].na;
+    bars_song();
+    P.t[1].clip[0].t[0].cond = 1;
+    q = bars_out(16, 16), fd_cmd_apply(&q, 0, 0, &R), c = P.t[1].na;
+    bars_song();                                        /* .. bars put into it and cut out again: one, as it was */
+    q = bars_at(24, 16), fd_cmd_apply(&q, 0, 0, &R), d = P.t[1].na;
+    q = bars_out(24, 16), fd_cmd_apply(&q, 0, 0, &R), e = P.t[1].na;
+    k = item_of(1, 0, &i, &r);
+    snprintf(why, sizeof why, "two rounds out: %d item (1); half a round: %d (2); a condition that counts the rounds: %d (2); bars in and out again: %d then %d (2, 1), clip %d, %d long, %d in", a, b, c, d, e, k, i, r);
+    ok(".. an item across the cut is one again where nothing heard changes, else its two pieces", a == 1 && b == 2 && c == 2 && d == 2 && e == 1 && k == 0 && i == 64 && r == 0, why);
+    /* by chance */
+    {
+        int done_ = 0, no = 0, sound = 1;
+        g_gr = 803803u;
+        for (i = bad = 0; i < 2000 && bad < 3; i++) {
+            int h, n, la, ln, a1, e1;
+            if (i % 30 == 0) {
+                fresh();
+                for (h = 0; h < 6; h++)
+                    notes(h, h % 3, 1 + h);
+                for (h = 0; h < 3; h++)
+                    slock(h, 0, h, 0, 0.2f * (float)h), slock(h, 1, 2 * h, 0, 0.7f);
+            }
+            h = rnd(11);
+            CX(FC_ARR_LAY, h, -1, -1, rnd(60) * 4, 4 + rnd(20) * 4, h < 8 ? h % 3 : rnd(2), 0);
+            if (rnd(2))
+                CX(FC_ARR_EDIT, h, -1, -1, rnd(60) * 4, 6, 0, 0);
+            if (rnd(2))
+                C(FC_ARR_LANE, h < 8 ? h : rnd(8), -1, 0, rnd(2) ? MX_LEVEL : MX_LMUTE, rnd(70) * 4, 0.1f * (float)rnd(11));
+            C(FC_ARR_LOOP, -1, -1, rnd(60) * 4, rnd(4) ? 8 * (1 + rnd(12)) : 0, 1, 0);
+            if (rnd(3))
+                continue;
+            b = rnd(5) ? rnd(60) * 4 : rnd(300), n = rnd(2) ? 16 * (1 + rnd(3)) : 1 + rnd(48), la = (int)P.loop_a, ln = (int)P.loop_n;
+            sp_mod(&was), q = bars_out(b, n), r = sp_round(&q, w, sizeof w);
+            a1 = cut_at(la, b, n), e1 = cut_at(la + ln, b, n);
+            if (r >= 0 && (sp_cut_bad(&was, b, n, w, sizeof w) || (int)P.loop_n != e1 - a1 || (ln && (int)P.loop_a != a1)))
+                r = -3000;
+            done_ += r >= 0, no += r == -1000, bad += r < -1000, sound &= tl_sound();
+            if (r < -1000)
+                snprintf(why, sizeof why, "number %d, %d out at %d: %d; the loop %d for %d was %d for %d; %s", i, n, b, r, (int)P.loop_a, (int)P.loop_n, la, ln, w);
+        }
+        if (!bad)
+            snprintf(why, sizeof why, "%d done, %d refused", done_, no);
+        ok(".. and by chance, two thousand rounds: every sixteenth of every row and lane as it was or earlier, the loop along, undo and redo exact", !bad && sound && done_ > 400, why);
     }
 }
 static void snds(char *out, size_t cap);
@@ -4233,6 +4379,7 @@ int main(void)
     test_bars26();
     test_points_finite();
     test_place();
+    test_cut_place();
     test_room();
     test_room_sound();
     test_render_undo();

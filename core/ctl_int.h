@@ -382,6 +382,41 @@ int arri_list_n(void);
 void arri_list_item(int i, char *out, int cap);
 void arri_list_press(void);
 int arri_shift_step(int i);
+void arri_none(void);                                   /* nothing chosen */
+/* ctl_arrm.c: what was done to the timeline, shown on it; a step held for bars, and for a paste (802 to 804) */
+void arr_strip(const char *what, const char *who);      /* what was done, and to which clip or where */
+void arr_bars_say(int a, int n, char *out, int cap);    /* "bar 9", "bars 17 to 24" */
+void arr_two(const char *what, const char *who);        /* a value in the hand, in the same two places */
+void arr_spot(int p16, char *out, int cap);             /* BAR 35.3 */
+void arr_view_moved(void);                              /* (ctl_arr.c) the view was moved: it follows the playhead only where that is on it */
+void arr_glide(int at);
+void arr_follow(int at16, int len16, int d);            /* the view goes with what is in the hand */
+void arrm_was(void);                                    /* before a change: the timeline kept as it is */
+void arrm_quiet(void);
+void arrm_blink(int row, int at, int len);
+void arrm_dash(int at);
+void arrm_slide(int at, int by, int rows);
+void arrm_diff(int undo);
+void arrm_show(const char *what, const char *who);
+int arr_undo(int redo);
+int arrm_cmd(const fd_cmd *k);                          /* (ctl_arri.c) sent as it is; refused in the engine's words: 0 */
+int arrm_step(int i);
+int arrm_step_up(int i);
+int arrm_wheel(int d);
+int arrm_back(void);
+void arrm_off(void);
+void arrm_tick(void);
+int arrm_items(int row, arr_vi *o, int n, int max);
+int c_arr_hands(void);                                  /* something with a place of its own on the screen is held: the view does not run after the playhead */
+int c_arr_step16(int i);                                /* (ctl_arr.c) a step's place, in sixteenths */
+/* ctl_arrn.c: RENDER (805) */
+void arrn_open(void);
+int arrn_wheel(int d);
+int arrn_press(void);
+int arrn_back(void);
+void arrn_asked(int ok, const char *err);
+int arrn_busy(void);                                    /* 1: it plays and is recorded: every other control waits */
+void arrn_tick(void);
 /* ctl_arrl.c: the arranger's lanes (623) */
 void arr_place_card(int p16, char *out, int cap);       /* (ctl_arr.c: places and lengths, in bars and beats or in seconds) */
 void arr_place_say(int p16, char *out, int cap);
@@ -395,6 +430,9 @@ void arrr_tick(void);
 void arrr_sound_begun(void);
 int rec_track_in(int t);
 int arri_list_time(int i);
+int arri_list_bars(void);                               /* the song's list on ADD BARS 1, on CUT BARS -1 */
+int arri_list_opens(int i);
+int arri_list_render(void);                             /* RENDER's row in the song's list */
 void arri_list_say(void);
 void arrl_words(char *out, int cap);
 void arrl_open(void);

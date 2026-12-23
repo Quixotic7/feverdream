@@ -1,0 +1,83 @@
+# Copy held and a step: what is copied laid there, and what comes from there on later by its length, on every row or on its own (docs/mockups/arranger-move-tools 2,
+# docs/M0-AUDIT.md 804)
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 1100
+cc 60 127               # nothing copied yet
+note 24 100
+note 24 0
+wait 20
+said Nothing copied yet
+drewbig NOTHING COPIED
+led note 25 124         # (the steps are lit for a paste only with something to paste)
+pad 19 100              # SUB 1 copied
+pad 19 0
+wait 400
+led note 16 118         # Copy held: every step takes the paste, each fourth bar brighter
+led note 17 22632793
+led note 20 118
+note 24 100             # a click: laid at bar 9, every row later by its eight bars
+wait 40
+note 24 0
+wait 20
+said Pasted Sub 1 at bar 9. Every track from there on is 8 bars later
+drewbig PASTED
+drewbig BAR 9
+itemlen 2 64 64
+itemlen 2 128 128
+itemlen 2 256 64
+itemlen 3 256 96
+chosen 1
+tap 56
+said Undo paste, bar 9
+itemlen 2 64 128
+itemlen 3 128 96
+wait 1700
+note 24 100             # held: the song as it would be; the wheel picks which rows go later
+wait 350
+said Paste at bar 9. Shift all tracks
+drewbig PASTE
+drewbig ALL TRACKS
+dot 70 26 1             # (the clip there, filled)
+nodrewbig CHORDS        # (moved out of the view)
+cc 14 1
+said Shift only its track
+drewbig ITS TRACK
+drewbig CHORDS
+itemlen 2 64 128
+note 24 0
+wait 20
+said That track from there on is 8 bars later
+itemlen 2 128 128
+itemlen 3 128 96
+tap 56
+wait 1700
+note 24 100             # kept as it was picked last; Back: called off
+wait 350
+drewbig ITS TRACK
+tap 51
+said Not pasted
+drewbig NOT PASTED
+note 24 0
+wait 20
+itemlen 2 64 128
+cc 60 0
+wait 1700
+led note 17 124
+pad 21 100              # an empty pad with Copy held is the plain paste, as ever
+pad 21 0
+cc 60 127
+pad 17 100
+pad 17 0
+cc 60 0
+wait 20
+said Pasted, bar 1
+itemlen 2 0 128

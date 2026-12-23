@@ -900,6 +900,8 @@ void u_push_arr(const char *what, int t);               /* track t's timeline, i
 void u_push_pad(const char *what, int t, int ps);
 int u_group_on(void);                                  /* a group of steps is open */
 int u_pad_oldest(void);                                 /* the oldest step that is a pad is given up: its number, or -1 */
+const char *u_newest_what(void);                        /* the newest step's name; "": none, or one waits to be redone */
+void u_redo_gone(void);                                 /* what waits to be redone is let go (805) */
 int u_newest_is(const char *what, int t);                /* 1: the newest step of undo is of track t and named what, with nothing to redo (docs/M0-AUDIT.md 133) */
 int u_last_place(int t);                                /* the newest step, when it is a place's sound of track t: its number, else -1 */
 int u_place_newest(int t, int slot);                    /* 1: the newest step of undo is what place slot of track t held (docs/M0-AUDIT.md 132) */
@@ -923,6 +925,13 @@ void u_clear(void);                                     /* the journal is emptie
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
 extern const char *u_was_what;                          /* the name the last undone or redone step was kept under */
+extern char u_was_on[24];                               /* .. and, of a change to the timeline, the clip or clips it was of ("SUB 1", "3 CLIPS"); where it was, -1 where that says nothing; */
+extern int u_was_at, u_was_by, u_was_rows;              /* how far this undo or redo moved the rows of u_was_rows from there on (802) */
+void u_note(const char *on, int at, int by, unsigned rows);      /* the newest step's */
+extern int u_was_loop[6], u_was_looped;                 /* the loop's start and length and the playhead, as that step left them and as they are to be (803) */
+void u_note_loop(int a0, int n0, int p0);               /* .. the newest step's: as they were before it; as they are now it takes itself */
+int fd_held_item(int i, int *row, int *off, int *len, int *clip, const char **nm);      /* what ARR_GROUP 3 holds, one by one: its row, how far from the first, its length, its clip, its clip's name; 0: no more (804) */
+int fd_held_span(void);                                 /* .. how long all of it is, in whole bars, in sixteenths */
 const char *u_redo(void);
 
 /* ------------------------------------------------------------------ devices */
@@ -1365,7 +1374,12 @@ typedef struct {
     int64_t start, end;         /* the bars it began and ended on, in ticks; end -1: it ended where it was told */
     float *buf;
     char name[24];
+    int rn, ln, was, back;      /* a render (805): 1, or 2 onto a track made for it; the loop's sixteenths; whether the clock ran before it, and where the playhead stood */
 } fd_rec;
+void rc_render(int rn, int n, int was, int back);       /* the recording just begun is a render of the loop */
+void rc_render_over(int laid);                          /* it has ended, laid or not: the clock and the playhead as before it */
+int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
+void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */
 int rc_grab(int bars, float **pcm, int *frames);        /* the last bars kept, copied out as a sound of two channels; how many bars, 0 none */
 void rc_free(void);             /* the recording just begun keeps no bars: it runs from now until it is told to end (a kit's pad) */

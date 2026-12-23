@@ -4523,16 +4523,16 @@ static void page_strip_now(gfx *s)
  * whole song, the bars on the pads framed), the loop on its dotted rule, then the pads' four rows, 12 dots high, each item a box with
  * its clip's name: a square left side with a tab four dots wide for the track's kind, a round right side */
 #define ARR_TABW 4
-static void arr_tab(gfx *s, int x, int y, int h, int kind, int v)    /* kind: TY_* (a strip's clips are sound) */
+static void arr_tab(gfx *s, int x, int y, int h, int kind, int v, int w)     /* kind: TY_* (a strip's clips are sound) */
 {
     int i, j;
     for (j = 0; j < h; j++)
-        for (i = 0; i < ARR_TABW; i++) {
+        for (i = 0; i < w; i++) {
             int on;
             if (kind == TY_KIT) on = (j % 3 != 2 && 0 < j && j < h - 1) || i == 0;
             else if (kind == TY_SAMPLER) on = (i + j) % 2 == 0 || i == 0;
             else if (kind == TY_AUDIO) on = i == 0 || i == 1 + (int)"\0\1\2\1"[j % 4];
-            else if (kind == TY_EMPTY) on = i == 0 || i == ARR_TABW - 1 || j == 0 || j == h - 1;     /* no instrument: an outline (answer 1) */
+            else if (kind == TY_EMPTY) on = i == 0 || i == w - 1 || j == 0 || j == h - 1;     /* no instrument: an outline (answer 1) */
             else on = 1;                                /* a synth: solid */
             if (on)
                 g_set(s, x + i, y + j, v);
@@ -4540,7 +4540,8 @@ static void arr_tab(gfx *s, int x, int y, int h, int kind, int v)    /* kind: TY
 }
 static int arr_kind(int row) { return row >= FD_NT ? TY_AUDIO : P.t[row].type; }
 static int arr_rnd(double v) { const double f = floor(v); return v - f == 0.5 ? ((long)f % 2 == 0 ? (int)f : (int)f + 1) : (int)lround(v); }     /* (as the mockup's drawing rounds: to even at a half) */
-static double arr_x(int t16) { return (double)(t16 * 4 - C.arr_at) * 8.0 / (double)c_arr_step(); }
+static double arr_xf(double t16) { return (t16 * 4 - c_arr_view()) * 8.0 / (double)c_arr_step(); }      /* (the view may be on its way: 802) */
+static double arr_x(int t16) { return arr_xf(t16); }
 static int arr_round(double v) { return (int)lround(v); }
 static void arr_fitk(char *t, int w, int k)             /* a name cut to the letters that fit in w dots, in the face k times the small one */
 {
@@ -4567,87 +4568,189 @@ static void arr_ghost(gfx *s, int a, int b, int y, int h)
     for (i = a >= 0 ? a : a + (2 - a) / 3 * 3; i < b - 1 && i < GW; i += 3)
         g_set(s, i, y, 1), g_set(s, i, y + h - 1, 1);
     for (i = 0; i < h; i += 3)
-        g_set(s, a, y + i, 1);
+        g_set(s, a, y + i, 1), g_set(s, b - 2, y + i, 1);
+}
+#define ARR_Y0 11                                       /* the pads' four rows: the first one's top, from one to the next, how high */
+#define ARR_PITCH 13
+#define ARR_RH 12
+/* an item's box on its row; off: how far it still is from its place, on its way there (802). full: filled, its name and its kind's tab cut out of it, the tab one dot in, so that
+ * its left side stays: cut out to the edge, the clip looked as if it began later than it does (802) */
+static void arr_box(gfx *s, int row, const arr_vi *it, double off, int y, int full)
+{
+    const double a = arr_xf(it->at + off), b = arr_xf(it->at + it->len + off);
+    const int rh = ARR_RH, xa = arr_round(a > -3 ? a : -3), xb = arr_round(b < 131 ? b : 131), away = c_arr_away(row), own = (it->flags & VI_OWN) != 0, w = xb - xa - 1;
+    int j, k, tx;
+    char nm[16];
+    if (xb <= 0 || xa >= 128)
+        return;
+    g_fill(s, xa, y, w + 1, rh, 0);
+    if (full)
+        g_fill(s, xa, y, w, rh, 1);
+    else if (away) {                                    /* it plays its session: the box in dots */
+        g_dots(s, xa, y, w, 2), g_dots(s, xa, y + rh - 1, w, 2);
+        for (k = 0; k < rh; k += 2)
+            g_set(s, xa, y + k, 1), g_set(s, xa + w - 1, y + k, 1);
+    } else
+        g_rect(s, xa, y, w, rh, 1);
+    g_set(s, xa + w - 1, y, 0), g_set(s, xa + w - 1, y + rh - 1, 0);     /* the right side round, the left square */
+    if (own && xa + w <= 128 && w >= ARR_TABW + 6) {     /* a clip of its own: the top right corner folded (decided 10); in a box too narrow for both, the fold goes, then the tab (671) */
+        const int ex = xa + w - 1;
+        for (k = 0; k < 5; k++) {
+            g_hl(s, ex - 4 + k, y + k, 5 - k, 0);
+            g_hl(s, ex - 4, y + k, k + 1, !full);
+        }
+    }
+    if (!away && xa >= 0 && w > ARR_TABW) {
+        if (full) arr_tab(s, xa + 1, y + 1, rh - 2, arr_kind(row), 0, ARR_TABW - 1);
+        else arr_tab(s, xa, y, rh, arr_kind(row), 1, ARR_TABW);
+    }
+    tx = (xa > 0 ? xa : 0) + (xa >= 0 ? ARR_TABW + 2 : 3);
+    if (it->nm) snprintf(nm, sizeof nm, "%.11s", it->nm);      /* (a held clip's, whose own may be gone) */
+    else arr_vname(it->row0, it->clip, nm, sizeof nm);
+    arr_fit(nm, (xa + w < 128 ? xa + w : 128) - tx - (own ? 7 : 2));
+    if (nm[0])
+        g_text(s, tx, y + (rh - 7) / 2, nm, !full, 1);
+    if (c_arr_muted(row))                               /* a muted row: dithered */
+        for (j = 0; j < rh; j++)
+            for (k = 0; k < w; k++)
+                if ((k + j) % 2)
+                    g_set(s, xa + k, y + j, 0);
+}
+static void arr_to_come(gfx *s, int at, int len, int y, const char *name)      /* a clip that would be laid there: dots, nothing else of the row under it (802, 805) */
+{
+    const int a = arr_round(arr_x(at)), b = arr_round(arr_x(at + len)), x = a > 0 ? a : 0, e = b < 128 ? b : 128;
+    char nm[24];
+    if (e <= x)
+        return;
+    g_fill(s, x, y, e - x - (b <= 128), ARR_RH, 0);
+    arr_ghost(s, a, b, y, ARR_RH);
+    snprintf(nm, sizeof nm, "%s", name);
+    arr_fit(nm, e - x - 7);
+    g_text(s, x + 4, y + 2, nm, 1, 1);
+}
+static int arr_full(int row, const arr_vi *it)          /* 1: filled: chosen, in the hand, arriving; what blinks now and then (802) */
+{
+    const int bl = c_arr_blink(row, it->at);
+    return bl >= 0 ? bl : (it->flags & (VI_SEL | VI_REC | VI_HELD)) != 0;
 }
 static void arr_grid(gfx *s)
 {
-    const int y0 = 11, rh = 12, pitch = 13;
     arr_vi v[FD_NARR * 2];
-    int r, i, j;
+    char nm[24];
+    int r, i, n, cr, at, len;
     for (r = 0; r < 4; r++) {
-        const int row = C.arr_row + r, y = y0 + r * pitch;
-        int n;
+        const int row = C.arr_row + r, y = ARR_Y0 + r * ARR_PITCH;
+        const arr_mk *g;
         if (row > FD_NT + 2)
             continue;
         n = c_arr_items(row, v, FD_NARR * 2);
-        if (row == c_arr_row()) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
-        else g_dots(s, 0, y + rh / 2, 128, 8);
-        for (i = 0; i < n; i++) {
-            const arr_vi *it = &v[i];
-            const double a = arr_x(it->at), b = arr_x(it->at + it->len);
-            const int xa = arr_round(a > -3 ? a : -3), xb = arr_round(b < 131 ? b : 131), away = c_arr_away(row), own = (it->flags & VI_OWN) != 0;
-            const int full = (it->flags & (VI_SEL | VI_REC)) != 0;
-            int w, tx, k;
-            char nm[16];
-            if (xb <= 0 || xa >= 128 || (it->flags & VI_GHOST))
-                continue;
-            w = xb - xa - 1;
-            g_fill(s, xa, y, w + 1, rh, 0);
-            if (full)                                   /* chosen: filled, its name cut out */
-                g_fill(s, xa, y, w, rh, 1);
-            else if (away) {                            /* it plays its session: the box in dots */
-                g_dots(s, xa, y, w, 2), g_dots(s, xa, y + rh - 1, w, 2);
-                for (k = 0; k < rh; k += 2)
-                    g_set(s, xa, y + k, 1), g_set(s, xa + w - 1, y + k, 1);
-            } else
-                g_rect(s, xa, y, w, rh, 1);
-            g_set(s, xa + w - 1, y, 0), g_set(s, xa + w - 1, y + rh - 1, 0);     /* the right side round, the left square */
-            if (own && xa + w <= 128 && w >= ARR_TABW + 6) {     /* a clip of its own: the top right corner folded (decided 10); in a box too narrow for both, the fold goes, then the tab (671) */
-                const int ex = xa + w - 1;
-                for (k = 0; k < 5; k++) {
-                    g_hl(s, ex - 4 + k, y + k, 5 - k, 0);
-                    g_hl(s, ex - 4, y + k, k + 1, !full);
-                }
-            }
-            if (!away && xa >= 0 && w > ARR_TABW)
-                arr_tab(s, xa, y, rh, arr_kind(row), !full);
-            tx = (xa > 0 ? xa : 0) + (xa >= 0 ? ARR_TABW + 2 : 3);
-            arr_vname(it->row0, it->clip, nm, sizeof nm);
-            arr_fit(nm, (xa + w < 128 ? xa + w : 128) - tx - (own ? 7 : 2));
-            if (nm[0])
-                g_text(s, tx, y + (rh - 7) / 2, nm, !full, 1);
-            if (c_arr_muted(row))                       /* a muted row: dithered */
-                for (j = 0; j < rh; j++)
-                    for (k = 0; k < w; k++)
-                        if ((k + j) % 2)
-                            g_set(s, xa + k, y + j, 0);
-        }
-    }
-    for (r = 0; r < 4; r++) {                           /* where a held item was: dotted */
-        const int row = C.arr_row + r, y = y0 + r * pitch;
-        const int n = row <= FD_NT + 2 ? c_arr_items(row, v, FD_NARR * 2) : 0;
+        if (c_arr_laying(&cr, &at, &len, nm, sizeof nm) && cr == row)      /* (what a clip about to be laid would cover, shown covered) */
+            c_arr_cover(v, n, at, at + len);
+        if (row == c_arr_front()) g_hl(s, 0, y + ARR_RH / 2, 128, 1);       /* the chosen row (or the one a held clip is on): a whole line; the others dots */
+        else g_dots(s, 0, y + ARR_RH / 2, 128, 8);
+        for (i = c_arr_gone(row, &g); i-- > 0;)         /* what is gone, for as long as the message says so (802) */
+            arr_ghost(s, arr_round(arr_x(g[i].at)), arr_round(arr_x(g[i].at + g[i].len)), y, ARR_RH);
         for (i = 0; i < n; i++)
-            if (v[i].flags & VI_GHOST) {
-                const int a = (int)arr_x(v[i].at), b = (int)arr_x(v[i].at + v[i].len);
-                arr_ghost(s, a, b, y, rh);
-                for (j = 0; j < rh; j += 3)
-                    g_set(s, b - 2, y + j, 1);
-            }
+            if (!(v[i].flags & VI_GHOST) && v[i].len > 0)
+                arr_box(s, row, &v[i], c_arr_slid(row, v[i].at), y, arr_full(row, &v[i]));
+        for (i = 0; i < n; i++)
+            if (v[i].flags & VI_GHOST)                  /* where a held item was */
+                arr_ghost(s, arr_round(arr_x(v[i].at)), arr_round(arr_x(v[i].at + v[i].len)), y, ARR_RH);
+        if (c_rn_clip(&cr, &at, &len, nm, sizeof nm) && cr == row)     /* RENDER's, while its track is picked (805) */
+            arr_to_come(s, at, len, y, nm);
+        if (c_arr_laying(&cr, &at, &len, nm, sizeof nm) && cr == row)      /* an empty pad's, while it is held (its name is in the line over it) */
+            arr_to_come(s, at, len, y, "");
     }
 }
-static void arr_header(gfx *s)
+static void arr_front(gfx *s)                           /* once more, in front of the playhead and the dashed lines, which would cut it in two: what is in the hand, and what blinks (802) */
 {
-    const int x0 = 77, sl = c_arr_songlen(), row = c_arr_row();
+    arr_vi v[FD_NARR * 2];
+    int r, i;
+    if (!c_arr_would() && !c_arr_marked())
+        return;
+    for (r = 0; r < 4 && C.arr_row + r <= FD_NT + 2; r++) {
+        const int row = C.arr_row + r, n = c_arr_items(row, v, FD_NARR * 2);
+        for (i = 0; i < n; i++)
+            if (!(v[i].flags & VI_GHOST) && ((v[i].flags & VI_HELD) || c_arr_flash(row, v[i].at)))
+                arr_box(s, row, &v[i], 0, ARR_Y0 + r * ARR_PITCH, arr_full(row, &v[i]));
+    }
+}
+static void arr_dash(gfx *s, int at)                    /* a dashed line through the rows: where bars go in or out, where a paste goes (802 to 804) */
+{
+    const int x = arr_round(arr_x(at));
+    int y;
+    if (x < 0 || x > 127)
+        return;
+    g_vl(s, x - 1, 10, 54, 0), g_vl(s, x + 1, 10, 54, 0);
+    for (y = 10; y < 64; y++)
+        g_set(s, x, y, y % 5 < 3);
+}
+static void arr_bars(gfx *s)                            /* bars going in: the place they take, empty; going out: hatched, their clips still to be seen (803) */
+{
+    int a, n, x, y, e;
+    if (c_arr_gap(&a, &n)) {
+        x = arr_round(arr_x(a)), e = arr_round(arr_x(a + n)), x = x > 0 ? x : 0, e = e < 128 ? e : 128;
+        if (e > x)
+            g_fill(s, x, 10, e - x, 54, 0);
+    }
+    if (c_arr_cutting(&a, &n)) {
+        const int x0 = arr_round(arr_x(a)), x1 = arr_round(arr_x(a + n));
+        for (y = 10; y < 64; y++)
+            for (x = x0 > 0 ? x0 : 0; x < x1 && x < 128; x++) {
+                const int k = (x + y) % 8;
+                if (k == 0) g_set(s, x, y, 1);
+                else if (k == 1 || k == 7) g_set(s, x, y, 0);
+            }
+    }
+    for (x = 0; c_arr_dash(x, &a); x++)
+        arr_dash(s, a);
+}
+/* the line over the clips, in the face of their names: at the left what, at the right which or where. done: filled, it has been done; else what is in the hand would do it (802).
+ * cut: the right one is cut to what fits; else it is left off where it does not */
+static void arr_line(gfx *s, const char *what, const char *who, int done, int cut)
+{
+    char a[40], b[40];
+    int w;
+    snprintf(a, sizeof a, "%s", what), snprintf(b, sizeof b, "%s", who);
+    arr_fit(a, 124);
+    if (!cut && g_textw(b, 1) > 118 - g_textw(a, 1)) b[0] = 0;
+    arr_fit(b, 118 - g_textw(a, 1));
+    w = g_textw(b, 1);
+    if (done)
+        g_fill(s, 0, 0, 128, 10, 0), g_fill(s, 0, 0, 128, 9, 1);
+    else {                                              /* (no dots of the rule right under the letters) */
+        g_hl(s, 0, 7, g_textw(a, 1) + 2, 0);
+        if (w) g_hl(s, 126 - w, 7, w + 2, 0);
+    }
+    g_text(s, done ? 2 : 1, done, a, !done, 1);
+    if (w) g_text(s, (done ? 126 : 127) - w, done, b, !done, 1);
+}
+/* the line at rest: the playhead's place, and the chosen row's clips over the whole song. where, rowname: a clip in the hand (802): where it would start, or how long it would be,
+ * and its row; the small map is its row's then */
+static void arr_header(gfx *s, const char *where, const char *rowname)
+{
+    const int x0 = 77, row = c_arr_front();
     arr_vi v[FD_NARR * 2];
     const int nv = c_arr_items(row, v, FD_NARR * 2);
-    const double f = 50.0 / (double)sl;
+    const double view = c_arr_view();
+    double f;
     char b[16];
-    int i, a, e, p, j, nreal = 0;
-    if (C.now < C.arr_tag_until) snprintf(b, sizeof b, "%s", C.arr_tag);     /* a chosen item's name, for a second */
-    else if (P.tsec) c_arr_clock(Q.apos, 0, b, sizeof b);     /* TIME at seconds: 0:11 */
-    else snprintf(b, sizeof b, "%d.%d", Q.apos / 16 + 1, Q.apos % 16 / 4 + 1);
-    g_tiny(s, 1, 1, b, 1, 1);
-    for (i = 0; i < nv; i++) {                          /* the chosen row's clips over the whole song */
+    int i, a, e, p, j, nreal = 0, sl = c_arr_songlen();
+    if (where) {
+        const int w = g_textw(rowname, 1);
+        g_hl(s, 0, 7, g_textw(where, 1) + 2, 0), g_hl(s, 60, 7, 14, 0);
+        g_text(s, 1, 0, where, 1, 1), g_text(s, 73 - w, 0, rowname, 1, 1);
+    } else {
+        if (C.now < C.arr_tag_until) snprintf(b, sizeof b, "%s", C.arr_tag);     /* a chosen item's name, for a second */
+        else if (P.tsec) c_arr_clock(Q.apos, 0, b, sizeof b);     /* TIME at seconds: 0:11 */
+        else snprintf(b, sizeof b, "%d.%d", Q.apos / 16 + 1, Q.apos % 16 / 4 + 1);
+        g_tiny(s, 1, 1, b, 1, 1);
+    }
+    for (i = 0; i < nv; i++)                            /* (what is shown as it would be can go past the song's end) */
+        if (!(v[i].flags & VI_GHOST) && v[i].at + v[i].len > sl)
+            sl = v[i].at + v[i].len;
+    f = 50.0 / (double)sl;
+    for (i = 0; i < nv; i++) {                          /* the row's clips over the whole song */
         if (v[i].flags & VI_GHOST)
             continue;
         nreal++;
@@ -4656,20 +4759,19 @@ static void arr_header(gfx *s)
     }
     if (!nreal)
         g_hl(s, x0, 3, 50, 1);
-    a = x0 + (int)(C.arr_at / 4.0 * f), e = x0 + ((int)((C.arr_at + 16 * c_arr_step()) / 4.0 * f) < 50 ? (int)((C.arr_at + 16 * c_arr_step()) / 4.0 * f) : 50);
+    a = x0 + (int)(view / 4.0 * f), e = x0 + ((int)((view + 16 * c_arr_step()) / 4.0 * f) < 50 ? (int)((view + 16 * c_arr_step()) / 4.0 * f) : 50);
+    a = a > x0 + 47 ? x0 + 47 : a;
     if (e < a + 3)
         e = a + 3;
     g_hl(s, a - 1, 0, e - a + 2, 1), g_hl(s, a - 1, 6, e - a + 2, 1), g_vl(s, a - 1, 0, 7, 1), g_vl(s, e, 0, 7, 1);     /* the bars on the pads: a frame */
     p = x0 + ((int)(Q.apos * f) < 49 ? (int)(Q.apos * f) : 49);
     for (j = 0; j < 7; j++)
         g_set(s, p, j, j == 0 || j == 1 || j == 5 || j == 6 ? 1 : !g_get(s, p, j));
-    for (i = 0; i < 128; i += 2)
-        g_set(s, i, 7, 1);
 }
-static void arr_rule(gfx *s, int y)                     /* the loop on the rule: solid while on, dashes while off */
+static void arr_rule(gfx *s, int y)                     /* the loop on the rule: solid while on, dashes while off; as it would be while bars go in (803, 804) */
 {
-    int a, b, i;
-    const int on = P.loop_n != 0, la = on ? (int)P.loop_a : C.arr_lpa, ln = on ? (int)P.loop_n : C.arr_lpn;
+    int a, b, i, la, ln;
+    const int on = c_arr_loop(&la, &ln);
     if (!ln)
         return;
     a = (int)arr_x(la), b = (int)arr_x(la + ln);
@@ -4773,11 +4875,17 @@ static void draw_arr_lane(gfx *s)
 }
 static void draw_arr(gfx *s)
 {
+    char l[32], r[32];
+    const int in_hand = c_arr_words2(l, r, sizeof l);
     arr_grid(s);
+    arr_bars(s);
     g_fill(s, 0, 0, 128, 10, 0);
-    arr_header(s);
+    g_dots(s, 0, 7, 128, 2);
+    if (in_hand == 1) arr_line(s, l, r, 0, 1);
+    else arr_header(s, in_hand ? l : 0, r);
     arr_rule(s, 7);
     arr_play(s, 7);
+    arr_front(s);
 }
 /* the whole song, all eleven rows, k dots a row, the part on the pads framed */
 static void arr_minimap(gfx *s, int x, int w, int y, int k)
@@ -4840,37 +4948,6 @@ static void arr_bars_under(gfx *s)                      /* a ruler under a card'
     for (i = 0; i < 128; i += 8)
         g_vl(s, i, 45 - (i % 32 == 0 ? 5 : 2), i % 32 == 0 ? 5 : 2, 1);
 }
-static void arr_block(gfx *s, int x, int y, int w, int h, const char *name, int kind)     /* a clip as the map draws it: its kind's tab, a box, its name */
-{
-    char nm[16];
-    g_rect(s, x, y, w, h, 1);
-    g_set(s, x + w - 1, y, 0), g_set(s, x + w - 1, y + h - 1, 0);
-    arr_tab(s, x, y, h, kind, 1);
-    snprintf(nm, sizeof nm, "%s", name);
-    arr_fit(nm, w - ARR_TABW - 6);
-    g_text(s, x + ARR_TABW + 3, y + (h - 7) / 2, nm, 1, 1);
-}
-static void arr_arrow(gfx *s, int x0, int len, int tip)     /* a line and a head pointing right, its tip at tip */
-{
-    int k;
-    g_hl(s, x0, 29, len, 1);
-    for (k = 0; k < 5; k++)
-        g_vl(s, tip - k, 29 - k, 2 * k + 1, 1);
-}
-static void arr_notes_box(gfx *s, int row, int c)     /* a clip's notes, small: a dot a note at its step and height, inside the box */
-{
-    const fd_clip *k = &m_tclips(&P, row < FD_NT ? row : FD_NT + (row - FD_NT) % 3)[c < 0 ? 0 : c % FD_NCA];
-    int i, lo = 127, hi = 0;
-    g_rect(s, 4, 29, 120, 17, 1);
-    if (c < 0)                                          /* (NEW CLIP: empty) */
-        return;
-    for (i = 0; i < k->nn; i++)
-        lo = k->n[i].pitch < lo ? k->n[i].pitch : lo, hi = k->n[i].pitch > hi ? k->n[i].pitch : hi;
-    for (i = 0; i < k->nn; i++) {
-        const int len = k->len > 0 ? k->len : 16, x = 8 + k->n[i].step * 112 / len, r = hi > lo ? (k->n[i].pitch - lo) * 5 / (hi - lo) : 2;
-        g_hl(s, x, 42 - r * 2, 2, 1);
-    }
-}
 static void arr_pic(gfx *s, int pic)
 {
     int i;
@@ -4887,55 +4964,6 @@ static void arr_pic(gfx *s, int pic)
                 g_set(s, 24 + i * 80 / n, 20 + j, 1);
         }
         arr_ring(s, 44, 41, 4), arr_ring(s, 84, 41, 4);
-    } else if (pic == AC_START || pic == AC_LEN || pic == AC_LEFT) {     /* the item over the bars: its start moved, its end, its left edge */
-        const int row = C.arr_nsel ? C.arr_sel[0].row : C.ah_row, kind = row >= FD_NT ? TY_AUDIO : P.t[row].type;
-        const char *nm = pic == AC_LEFT && !strcmp(C.arr_card[0], "SPLIT") ? C.arr_cname : C.arr_cname;
-        arr_bars_under(s);
-        if (pic == AC_START) {
-            arr_block(s, 48, 20, 57, 18, nm, kind);
-            g_fill(s, 46, 18, 3, 22, 1);
-            arr_arrow(s, 14, 26, 44);
-        } else if (pic == AC_LEN) {
-            arr_block(s, 16, 20, 64, 18, nm, kind);
-            g_fill(s, 79, 18, 3, 22, 1);
-            arr_arrow(s, 86, 22, 112);
-        } else {
-            arr_block(s, 40, 20, 64, 18, nm, kind);
-            g_dots(s, 16, 20, 24, 3), g_dots(s, 16, 37, 24, 3);
-            for (i = 0; i < 18; i += 3)
-                g_set(s, 16, 20 + i, 1);
-            g_fill(s, 39, 18, 3, 22, 1);
-        }
-    } else if (pic == AC_CLIP) {                        /* the row's clips, the one shown filled; its notes under */
-        const int w = 12, of = C.arr_cpicn > 0 ? C.arr_cpicn : 1, x0 = 64 - of * w / 2;
-        for (i = 0; i < of; i++) {
-            if (i == C.arr_cpicat) g_fill(s, x0 + i * w, 18, w - 2, 8, 1);
-            else g_rect(s, x0 + i * w, 20, w - 2, 5, 1);
-        }
-        arr_notes_box(s, C.arr_cpicrow, C.arr_cpic);
-    } else if (pic == AC_MOVE) {                        /* the held item on its row: where it was in dots, where it would be solid */
-        arr_vi v[FD_NARR * 2];
-        const int row = C.ah_row + C.ah_dr, n = c_arr_items(row, v, FD_NARR * 2), kind = row >= FD_NT ? TY_AUDIO : P.t[row].type;
-        int j;
-        arr_bars_under(s);
-        for (i = 0; i < 2; i++)
-            for (j = 0; j < n; j++) {
-                const int a = (int)arr_x(v[j].at), b = (int)arr_x(v[j].at + v[j].len);
-                if (i == 0 && (v[j].flags & VI_GHOST)) {
-                    arr_ghost(s, a, b, 19, 18);
-                } else if (i == 1 && !(v[j].flags & VI_GHOST) && v[j].at == c_arr_hold_at() && v[j].row0 == C.ah_row) {
-                    char nm[16];
-                    arr_vname(v[j].row0, v[j].clip, nm, sizeof nm);
-                    const int x0 = a > 0 ? a : 0, x1 = b - 1 < GW ? b - 1 : GW, tx = a >= 0 ? a + ARR_TABW + 3 : 3;
-                    if (x1 <= x0)
-                        continue;
-                    g_fill(s, x0, 19, x1 - x0, 18, 1);
-                    g_set(s, b - 2, 19, 0), g_set(s, b - 2, 36, 0);
-                    if (b - a - 1 > ARR_TABW) arr_tab(s, a, 19, 18, kind, 0);
-                    arr_fit(nm, (b - 5 < GW ? b - 5 : GW) - tx);
-                    g_text(s, tx, 24, nm, 0, 1);
-                }
-            }
     } else if (pic == AC_LANE) {                        /* a lane's line and a point on it */
         static const int L[4][4] = { { 0, 22, 24, 22 }, { 24, 22, 56, 36 }, { 56, 36, 104, 25 }, { 104, 25, 127, 25 } };
         arr_bars_under(s);
@@ -4953,14 +4981,6 @@ static void arr_pic(gfx *s, int pic)
         }
         g_fill(s, 12, 36, 5, 5, 1), g_fill(s, 110, 16, 5, 5, 1);
         g_dots(s, 14, 38, 98, 4);
-    } else if (pic == AC_LOOP || pic == AC_LOOPOFF) {   /* the loop over the bars: its stretch and its ends, or dashes while off */
-        arr_bars_under(s);
-        if (pic == AC_LOOP) {
-            g_fill(s, 32, 24, 64, 5, 1);
-            g_fill(s, 32, 20, 3, 20, 1), g_fill(s, 93, 20, 3, 20, 1);
-        } else
-            for (i = 32; i < 96; i += 4)
-                g_hl(s, i, 26, 2, 1);
     }
 }
 static void draw_arr_card(gfx *s)                       /* the card: its name, its picture, its value in the white strip */
@@ -4996,6 +5016,12 @@ void ui_draw(gfx *s, uint32_t now)
             if (i < 4 - in_bar + 1) g_fill(s, 26 + i * 20, 50, 16, 10, 1);
             else g_rect(s, 26 + i * 20, 50, 16, 10, 1);
         }
+        return;
+    }
+    if (C.now < C.toast_until && c_arr_plain()) {       /* in the arranger a message covers nothing: a filled strip over the clips (802) */
+        if (c_arr_laning()) draw_arr_lane(s), g_fill(s, 0, 0, 128, 15, 0);
+        else draw_arr(s);
+        arr_line(s, C.toast[0], C.toast[1], 1, C.toast_cut);
         return;
     }
     if (C.now < C.toast_until) {                        /* a message: the whole screen for a second */
@@ -5045,7 +5071,7 @@ void ui_draw(gfx *s, uint32_t now)
         page_strip_now(s);
         return;
     }
-    if (C.pop == POP_ARR && c_arr()) {                  /* an arranger's knob: its card (620) */
+    if (C.pop == POP_ARR && c_arr() && C.arr_card[2][0] != AC_TWO) {      /* an arranger's knob: its card (620); a clip's and the loop's in the line over the clips (802) */
         draw_arr_card(s);
         return;
     }
@@ -5080,8 +5106,8 @@ void ui_draw(gfx *s, uint32_t now)
         corner(s);
         return;
     }
-    if (C.copy.down) { draw_mod(s, 0); return; }        /* no click of their own: their mark comes at the press */
-    if (C.del.down) { draw_mod(s, 1); return; }
+    if (C.copy.down && !c_arr_plain()) { draw_mod(s, 0); return; }        /* no click of their own: their mark comes at the press; in the arranger the clips stay to be seen (802) */
+    if (C.del.down && !c_arr_plain()) { draw_mod(s, 1); return; }
     if (C.mute.down && C.mute.held) { draw_mod(s, 2); return; }
     /* Shift held draws nothing of its own: the step icons are printed and lit on the surface. The corner says it. */
     for (i = 0; i < 4 && C.mode == MODE_NOTE && !c_sview(); i++)     /* (among the returns a button is a return's: no track's popup, BETA-18-REVIEW B7, 295) */

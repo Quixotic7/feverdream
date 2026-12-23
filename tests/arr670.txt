@@ -23,7 +23,9 @@ wait 20
 pad 17 100
 wait 350
 said Abcdefghijk, bar 113
-drewbig ABCDEFGHIJ
+drewbig BAR 113         # (held: where it is, over the clips; its name on it cut to its box: 802)
+drewbig T2
+drewbig ABCD
 pad 17 0
 page own 2 113
 wait 1100

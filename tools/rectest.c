@@ -542,6 +542,81 @@ int main(void)
         C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
     }
 
+    /* ---- a render (docs/M0-AUDIT.md 805): the loop, once, from its start to its end, as it is heard */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const cls = P.t[AT].clip;
+#define RN(t, v) C(FC_AUDIO_REC, t, -1, 1, RS_MIX, 0, v)
+        long began, i, bad;
+        int a, b, e, n, it;
+        double loud;
+        const float *pcm;
+        fresh(120);                                     /* the clock standing: at once, from the loop's start; then it stands where it stood */
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0), run(0.3), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LAY, SY, -1, 0, 64, 0, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0), SEEK(6);
+        run(2.0);
+        a = RN(AT, 1), b = q->state, e = Q.apos;
+        run(128.0 / 44100);
+        began = nout - q->n;
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 6);
+        n = q->sound_n, pcm = snd(0), it = m_arr_at(tl, 20);
+        run(0.2);
+        for (i = 0, bad = 0, loud = 0; i < n && began + i < nout - FD_OUT_LATE; i++)
+            bad += fabs((double)pcm[i] - (double)PRE[began + i]) > 2e-5, loud = fabs((double)pcm[i]) > loud ? fabs((double)pcm[i]) : loud;
+        snprintf(d, sizeof d, "place %d, state %d at once at sixteenth %d; %d item at %d for %d, named %s; %d frames (176400), %ld differ, the loudest %.3f; then playing %d at %d", a, b, e, tl->na, it >= 0 ? (int)tl->arr[it].at : -1,
+                 it >= 0 ? tl->arr[it].len : 0, it >= 0 ? cls[tl->arr[it].clip].name : "", n, bad, loud, Q.playing, Q.apos);
+        ok("a render with the clock standing: at once from the loop's start to its end, frame for frame, one item named by its bars; then the playhead stands where it stood", a == 0 && b == RC_ON && e == 16 && tl->na == 1 && it >= 0
+               && tl->arr[it].at == 16 && tl->arr[it].len == 32 && !strcmp(cls[tl->arr[it].clip].name, "BARS 2-3") && n > 176400 - 64 && n < 176400 + 64 && !bad && loud > 0.01 && !Q.playing && Q.apos == 6, d);
+        w_rec_settle();
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), a = tl->na, C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        ok(".. one step of undo, and one to have it back", a == 0 && tl->na == 1 && tl->arr[0].at == 16, "");
+
+        /* what the audio track has there already is heard and is in the render; the clock ran: it runs on, round the loop */
+        C(FC_TRACK_MUTE, SY, -1, 1, -2, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0), run(0.4);
+        a = RN(AT, 1), e = Q.apos;
+        run(0.5), b = Q.tr[AT].clip;
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 6);
+        n = q->sound_n, pcm = snd(a);
+        for (i = 0, loud = 0; i < n; i++)
+            loud = fabs((double)pcm[i]) > loud ? fabs((double)pcm[i]) : loud;
+        run(0.3);
+        snprintf(d, sizeof d, "place %d, from sixteenth %d; meanwhile the track plays clip %d; the loudest %.3f; then playing %d at %d", a, e, b, loud, Q.playing, Q.apos);
+        ok(".. with the clock running: from the loop's start again, what its own track holds there heard and in it; then the song plays on round the loop", a > 0 && e == 16 && b >= FD_NC && loud > 0.01 && Q.playing && Q.apos >= 16 && Q.apos < 22 && tl->na == 1, d);
+        w_rec_settle();
+        C(FC_TRACK_MUTE, SY, -1, 0, -2, 0, 0);
+
+        /* called off, by whatever: nothing laid, nothing to undo of it, the playhead where it stood */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        for (bad = 0, d[0] = 0, e = 0; e < 4; e++) {
+            const int na = tl->na, clip = tl->arr[0].clip;
+            const uint32_t au = cls[clip].au;
+            C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0), SEEK(9);
+            RN(AT, 1), run(0.7);
+            if (e == 0) C(FC_AUDIO_REC, AT, -1, 2, 0, 0, 0);
+            else if (e == 1) C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+            else if (e == 2) SEEK(40);
+            else C(FC_ARR_LOOP, -1, -1, 16, 16, 1, 0);
+            run(0.2), w_rec_settle();
+            if (q->state != RC_IDLE || Q.playing || Q.apos != (e == 2 ? 40 : 9) || tl->na != na || tl->arr[0].clip != clip || cls[clip].au != au) {
+                bad++;
+                snprintf(d, sizeof d, "way %d: state %d, playing %d at %d, %d items", e, q->state, Q.playing, Q.apos, tl->na);
+            }
+        }
+        ok(".. dropped, stopped, the playhead moved, or the loop changed under it: nothing is laid, the song stands, and the playhead is where it stood or was put", !bad, d);
+
+        fresh(120);                                     /* refused whole: no loop, one too long, no track for sound */
+        a = RN(AT, 1), n = q->state;
+        snprintf(d, sizeof d, "no loop: %d %s", a, g_why);
+        C(FC_ARR_LOOP, -1, -1, 0, 16 * 400, 1, 0);
+        b = RN(AT, 1);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "; 400 bars: %d %s", b, g_why);
+        C(FC_ARR_LOOP, -1, -1, 0, 16, 1, 0);
+        e = RN(SY, 1);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "; a synth's track: %d %s", e, g_why);
+        ok(".. refused with no loop, with one longer than a recording can hold, on a synth's track: nothing begun", a == -1000 && b == -1000 && e == -1000 && n == RC_IDLE && q->state == RC_IDLE && !Q.playing, d);
+    }
+
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

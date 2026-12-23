@@ -202,12 +202,22 @@
           <li>Over an empty place, <kbd>Record</kbd> grows a new clip from the next bar. Record again ends it at its bar.</li>
           <li>Over a clip, the notes go into it. A linked clip becomes its own first, so its twins stay as they were.</li>
           <li>To write what you launch in Session Mode onto the song: <kbd>Shift</kbd> + <kbd>Record</kbd>, SONG, WRITE.</li></ul></div>
-        <div class="panel"><div class="name">Clips</div><div class="well mid mb12"><img src="img/move-arr-clip.png" width="256" height="128" alt="The Move's screen while a clip is moved: its name SUB 1, the clip with a dotted outline where it was, and its new place, BAR 9."></div><ul>
+        <div class="panel"><div class="name">Clips</div><div class="well mid mb12"><img src="img/move-arr-clip.png" width="256" height="128" alt="The Move's screen while a clip is moved: the four tracks stay in view, the clip SUB 1 is filled at its new place, a dotted outline shows where it was, and the top line says BAR 8, T2."></div><ul>
           <li>Press a clip to choose it. Double click it for its notes.</li>
-          <li>Hold a clip and turn the wheel: it moves. It lands when you let go.</li>
+          <li>Hold a clip and turn the wheel: it moves, and the song stays in view around it. Plus and Minus take it to another track. It lands when you let go.</li>
           <li>Hold a clip and press a later pad: it ends there. Press a step: it is cut there.</li>
           <li>Hold an empty pad, pick a clip with the wheel, let go: it is laid. NEW CLIP is last in that list.</li>
           <li><kbd>Copy</kbd> or <kbd>Delete</kbd> held + a clip copies it, or cuts it out. An empty pad then takes it.</li></ul></div>
+        <div class="panel"><div class="name">Bars, and room for a paste</div><div class="well mid mb12"><img src="img/move-arr-bars.png" width="256" height="128" alt="The Move's screen while a step is held and the wheel turned: ADD 2 BARS, BAR 9, with two empty bars between dashed lines and everything after them moved later."></div><ul>
+          <li>Hold a step and turn the wheel to the right: empty bars go in there, on every track. To the left: bars are cut out from there.</li>
+          <li>Hold <kbd>Copy</kbd> and click a step: what you copied goes in there, and everything after it moves later.</li>
+          <li>Keep that step held and the wheel picks what moves: ALL TRACKS, or ITS TRACK alone.</li>
+          <li>The screen shows the song as it will be. Let go: done. <kbd>Back</kbd> before that: nothing changes.</li></ul></div>
+        <div class="panel"><div class="name">What just happened</div><ul>
+          <li>A line at the top says it: COPIED, CUT, PASTED, UNDO MOVE, with the clip's name or the bar. The song stays in view under it.</li>
+          <li>What came or came back blinks. What is gone stays in dots for a moment.</li>
+          <li>If it is somewhere else in the song, the view slides there.</li>
+          <li><kbd>Undo</kbd> takes back one thing at a time. With Shift it does it again.</li></ul></div>
         <div class="panel"><div class="name">Automation</div><div class="well mid mb12"><img src="img/move-arr-lane.png" width="256" height="128" alt="The Move's screen with the lane LEVEL: a line with three points on it, falling and rising again."></div><ul>
           <li>With nothing chosen, press the wheel: the chosen track's lanes, one at a time. The wheel goes from LEVEL to the next.</li>
           <li>Hold a step and turn knob 1: a point there.</li>
@@ -221,6 +231,7 @@
         <dt>ALL BACK</dt><dd>Every track plays the song again.</dd>
         <dt>ADD BARS</dt><dd>Empty bars at the loop's start, as many as the loop is long. Everything after moves later, on every track.</dd>
         <dt>CUT BARS</dt><dd>Takes the loop's bars out of the song. Everything after moves earlier.</dd>
+        <dt>RENDER</dt><dd>Plays the loop once and lays what you hear as sound on an audio track. The wheel picks the track, a press starts, <kbd>Back</kbd> calls it off.</dd>
         <dt>TIME</dt><dd>Places and lengths in bars and beats, or in minutes and seconds.</dd>
       </dl>
       <p class="dim mt12">A clip you lay is linked: change its notes and every place it stands changes with it. MAKE IT ITS OWN sets one free, and its corner is then folded on the screen.</p>

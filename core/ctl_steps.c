@@ -858,12 +858,12 @@ const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *con
 int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
-int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9 | (C.set_wheel & 1) << 10 | (C.set_song & 1) << 11; }
+int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9 | (C.set_wheel & 1) << 10 | (C.set_song & 1) << 11 | (C.set_own & 1) << 12; }
 void c_more_set(int v)
 {
     if (v < 0 || !(v >> 8 & 1))
         v = 2 | 1 << 3 | 1 << 8;                        /* four bars, notes as played, the metronome as it was */
-    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1, C.set_wheel = v >> 10 & 1, C.set_song = v >> 11 & 1;
+    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1, C.set_wheel = v >> 10 & 1, C.set_song = v >> 11 & 1, C.set_own = v >> 12 & 1;
     q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock), fd_host_fm1 = C.set_fm1;
 }
 int setup_read(int row) { return row == ST_BATTERY || row == ST_ABOUT || row == ST_BETA || (row == ST_SOUND && !fd_sound_held()); }     /* only a reading (SOUND while nothing keeps the Move quiet: a press then lets nothing go) */

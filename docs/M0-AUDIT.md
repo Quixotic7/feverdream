@@ -20167,3 +20167,45 @@ Tried here: the parts of 1, 5, 6 and 28 have each of the 56 checks once; a check
 - The host's log has the bits as they came, once a change (`power: bits 21, battery 96%, charging`), so that a cable put in and taken out settles the rest.
 Not checked on a Move: a cable put in and taken out while this runs.
 Test: `cable801`. The simulator's `power` takes `cable 0..2`, the host's word.
+
+## 802. The Move's arranger: nothing that changes the timeline covers it (beta 29)
+
+`docs/mockups/arranger-move-tools`, approved by the owner on 22 December 2026. Before: a card over the whole screen while a clip was moved, and a message over the whole screen for a copy, a cut or an undo, so what it did to the song was not to be seen.
+- **The strip.** In the arranger every message is one filled line over the clips (`arr_strip`, `arr_line`): what was done at the left, to which clip or where at the right. 1.5 s, or until the next one. Refusals and what a recording says as well. Full
+  screen still: TEMPO, ZOOM, a lane's values, the lists.
+- **The marks**, for the same time, on the screen and the pads: what came, came back or was copied blinks (white on the pads); what is gone stays in dots (grey); what only goes later or earlier slides there in 250 ms; a dashed line where bars went in or out.
+  What to blink is found by comparing the rows before and after (`arrm_was`, `arrm_diff`), the old ones shifted first after bars or a shifting paste. Nothing of it on the screen: the view slides to it.
+- **Undo** says what it took back and of what: `UNDO MOVE / SUB 1`, `UNDO CUT BARS / BAR 9`, spoken "Undo move, Sub 1". The engine keeps with each step which clip or place it was of (`u_note`, `u_was_on`, `u_was_at`).
+- **A clip in the hand** stays in the arranger's own view: filled where it would be, dots where it was, what it would cover covered, its place and row on top (BAR 35 / T2). The view follows it when it comes within two steps of the edge; let go, it stands; Back
+  gives both back. Its length, its start and the knobs of a chosen clip and of the loop show the same way. The cards AC_MOVE, AC_CLIP and their like are gone.
+- **A filled clip keeps its left side:** the kind's tab is cut out of it one dot in; from the very edge it looked half a bar late.
+- With all 256 clips held a frame took 139 us in the simulator, each held against every other nine times; now only the ones that can be covered are looked at: 43.
+Test: `arr802`, `arr802b`, `arrcost`; `arr622`, `arr623`, `arr662`, `arr670`, `arr670b` say the new words.
+
+## 803. Bars put in or cut out anywhere, on the Move (beta 29)
+
+- **A step held (300 ms) and the wheel:** right, 1 to 32 empty bars go in at that step's bar on every track, the returns and the master, lanes too; left, as many are cut out. The song is shown as it would be, on the screen, the pads and the steps (going in: grey
+  pads, white steps; going out: hatched, red). Done at let go; Back calls it off; back at 0 nothing is done. ADD BARS and CUT BARS in the song's list show the same lights over the loop.
+- **The engine:** `ARR_BARS` a 1 with b and d cuts from a place, which was refused until now. The loop goes along: what of it was cut is gone from it, all of it cut turns it off. The playhead after the cut comes earlier with what it stands on, one inside goes
+  to the cut.
+- **An item across the whole cut is one again, shorter,** if the cut is a whole number of rounds of its clip and nothing in the clip counts rounds: it sounds as its two pieces would. Else it is two, as before.
+- **Undo gives the loop and the playhead back** where bars or a shifting paste moved them, on the page too: the loop only if nobody set it since, the playhead shifted while the song runs.
+Test: `arr803`; `clip-test` (ARR_BARS cut at a place, and two thousand by chance), `clip-fuzz`.
+
+## 804. Paste and shift on the Move (beta 29)
+
+- **Copy held and a step's click:** what is copied is laid there on the tracks it came from, and everything from there on goes later by its length in whole bars (`ARR_GROUP` 6, as the page's, 733). Kept held, the song as it would be, and the wheel picks who goes
+  later: ALL TRACKS (left) or ITS TRACK (right). What was picked last is kept on the Move. Back calls it off. With something copied and Copy held the steps are lit, for that is where it goes.
+- Copy and an empty pad is the plain paste, as before. A clip copied in Session Mode goes in the same way, once through.
+Test: `arr804`.
+
+## 805. RENDER on the Move: the loop as sound on an audio track (beta 29)
+
+- **In the song's list,** after CUT BARS. The wheel picks the audio track, or NEW TRACK last where a track is empty; the clip to come stands in dots at the loop. A press starts: the loop plays once from its start, at once, and what is heard is recorded before the
+  master's level, mutes and solos and all, in one channel. On top BAR 3/8, the clip grows on its row, its pads red. Laid as the loop ends, named by its bars (BARS 17-24), one step of undo with the track if one was made for it.
+- **Back or Play calls it off,** and nothing is changed; every other control waits meanwhile. The song then stands where it stood, or runs on round the loop if it ran.
+- **The engine:** `AUDIO_REC` c -1, b 3, v 1 (2: onto a track made for it). It ends at the loop's end or is none: a stop, a moved playhead or a changed loop from a page lays nothing. What its own track has there is heard, and rendered. The metronome is not in it.
+  Refused with no loop, with one longer than four minutes, and while Record is on.
+- Out loud, once, unlike the page's, which renders silently: that takes a second copy of the engine, which the Move has no room for.
+Not checked on a Move: the memory for a long loop taken there while the song plays.
+Test: `arr805`, `arr805b`; `rec-test` (frame for frame what was heard, called off four ways, refused).

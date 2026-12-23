@@ -377,6 +377,10 @@ static void on_cc(int cc, int v)
     case CC_PLAY:
         if (!down)
             break;
+        if (arrn_busy()) {                              /* a render: called off (805) */
+            arrn_back();
+            break;
+        }
         if (C.del.down) {                               /* Delete held + Play: the selected clip cleared */
             keep("CLEAR CLIP");
             clip(FC_CLIP_OP, 3, 0, 0, 0);               /* emptied, and still the track's clip (the lane owner's: a strip's, 259) */
@@ -483,6 +487,11 @@ static void on_cc(int cc, int v)
     case CC_UNDO:
         if (down) {
             C.ln_did = 0;                               /* (a lane's hold goes on past it: its next change is a step of its own, 676) */
+            if (c_arr() && !C.ov) {                     /* the arranger: the strip, and what came back shown on the timeline (802) */
+                C.col_run = 0;
+                arr_undo(c_shift() != 0);
+                break;
+            }
             const char *const w = cmdq(FC_UNDO, -1, -1, -1, c_shift() != 0, 0, 0, 0, 0, 0) && R.result ? u_was_what : 0;
             C.col_run = 0;                              /* (a colour chosen after it is a step of its own) */
             if (w) msg(c_shift() ? "REDO" : "UNDO", w);
@@ -868,6 +877,9 @@ static void c_midi_in(const uint8_t p[4])
         rc_jack_set(p[2] == 114, p[3] != 0);
         return;
     }
+    /* a render plays (805): Back and Play call it off and the volume is the hand's; every other press, turn and touch waits. What is let go is let go */
+    if (arrn_busy() && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
+        return;
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
     else if (st == 0xA0 && p[2] >= N_PAD0 && p[2] < N_PAD0 + 32) {

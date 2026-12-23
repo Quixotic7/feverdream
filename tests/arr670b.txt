@@ -10,7 +10,7 @@ cc 49 127               # TIME, the last row of the song's list: seconds
 cc 3 127
 cc 3 0
 cc 49 0
-cc 14 5
+cc 14 6
 cc 3 127
 cc 3 0
 said Time, seconds

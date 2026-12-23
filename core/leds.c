@@ -576,7 +576,7 @@ static void arr_pad_led(int i, int blink)
     static int rown[4];
     const arr_vi *v = rows[r];
     const uint8_t *c;
-    int k, n, hit = -1, head = 0, away;
+    int k, n, hit = -1, head = 0, away, ga, gn, bl;
     if (!i)
         for (k = 0; k < 4; k++)
             rown[k] = C.arr_row + k <= FD_NT + 2 && !c_arr_laning() ? c_arr_items(C.arr_row + k, rows[k], FD_NARR * 2) : 0;
@@ -620,12 +620,27 @@ static void arr_pad_led(int i, int blink)
         if (a / 4 == C.ah_at) { led_send(0, N_PAD0 + i, C_WHITE); return; }
         if (free) { led_send(0, N_PAD0 + i, C_GREY); return; }
     }
+    if (c_arr_cutting(&ga, &gn) && ga * 4 < b && a < (ga + gn) * 4) {      /* bars that would be cut out: red, dark red where nothing is (803) */
+        led_send(0, N_PAD0 + i, hit >= 0 ? C_RED : C_DRED);
+        return;
+    }
+    if (C.rn_on == 1 && row == C.rn_row && (int)P.loop_a * 4 < b && a < (int)(P.loop_a + P.loop_n) * 4) {      /* RENDER: where its clip will be (805) */
+        led_send(0, N_PAD0 + i, C_DRED);
+        return;
+    }
+    bl = hit >= 0 ? c_arr_blink(row, v[hit].at) : -1;
+    if (bl >= 0) {                                      /* what was just done: it blinks, white and its colour, as on the screen (802) */
+        if (bl) led_send(0, N_PAD0 + i, C_WHITE);
+        else if (head) led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+        else led_rgb(0, N_PAD0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
+        return;
+    }
     if (hit >= 0 && c_arr_copied(v[hit].row0, v[hit].at)) {        /* copied: it blinks white */
         if (blink) led_send(0, N_PAD0 + i, C_WHITE);
         else led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
         return;
     }
-    if (hit >= 0 && (v[hit].flags & VI_SEL)) {                    /* chosen: white */
+    if (hit >= 0 && (v[hit].flags & (VI_SEL | VI_HELD))) {        /* chosen, or in the hand: white */
         led_send(0, N_PAD0 + i, C_WHITE);
         return;
     }
@@ -638,7 +653,11 @@ static void arr_pad_led(int i, int blink)
         }
     }
     if (hit < 0) {
-        led_send(0, N_PAD0 + i, C_OFF);
+        const arr_mk *g;
+        int dots = c_arr_gap(&ga, &gn) && ga * 4 < b && a < (ga + gn) * 4;     /* bars that would go in, or what is gone and still in dots on the screen: grey (802, 803) */
+        for (k = c_arr_gone(row, &g); k-- > 0 && !dots;)
+            dots = g[k].at * 4 < b && a < (g[k].at + g[k].len) * 4;
+        led_send(0, N_PAD0 + i, dots ? C_GREY : C_OFF);
         return;
     }
     if (away) {                                         /* it plays its session: grey, no blue */
@@ -659,7 +678,7 @@ static void arr_pad_led(int i, int blink)
 static void arr_step_led(int i)
 {
     const int st = c_arr_step(), sp = 16 * st, ph = Q.apos * 4;
-    int v;
+    int v, ga, gn;
     if (C.step[i].down)
         v = C_WHITE;
     else if (c_arr_holding())                           /* an item held: the steps inside it amber, the places it can be cut; the rest dark */
@@ -668,12 +687,21 @@ static void arr_step_led(int i)
         const int a = i * sp, end = c_arr_songlen() * 4;
         v = a <= ph && ph < a + sp ? C_GREEN : a == C.arr_at / sp * sp ? C_WHITE : a < end ? C_GREY : a < end + sp ? C_DGREY : C_OFF;
     } else {
-        const int a = C.arr_at + i * st, l0 = (int)P.loop_a * 4, l1 = (int)(P.loop_a + P.loop_n) * 4;
+        const int a = C.arr_at + i * st, on = c_arr_loop(&ga, &gn), l0 = ga * 4, l1 = (ga + gn) * 4;
         v = i % 4 == 0 ? C_GREY : C_DGREY;
-        if (P.loop_n && l0 <= a && a < l1)
+        if (on && l0 <= a && a < l1)
             v = a == l0 || a + st >= l1 ? C_WHITE : C_LGREY;
         if (a <= ph && ph < a + st)
             v = C_GREEN;
+        if (c_arr_gap(&ga, &gn) && a < (ga + gn) * 4 && a + st > ga * 4)      /* bars that would go in: white; be cut out: red (803) */
+            v = C_WHITE;
+        if (c_arr_cutting(&ga, &gn) && a < (ga + gn) * 4 && a + st > ga * 4)
+            v = C_RED;
+        if (C.copy.down && C.copy.held && (C.acb || C.ccb_has) && !C.in_on && !c_arr_laning()) {      /* Copy held, something copied: a step takes the paste (804) */
+            if (a % 256) led_rgb(0, N_STEP0 + i, 89, 89, 89);
+            else led_send(0, N_STEP0 + i, C_LGREY);
+            return;
+        }
         {
             int jp;
             if (q_arr_jump_wait(&jp) && jp >= 0 && a <= jp * 4 && jp * 4 < a + st && (C.now / 125u) & 1u)     /* a jump waiting for the launch quantize: its step blinks (decided 12) */
@@ -761,7 +789,7 @@ void leds_update(uint32_t now)
             pages_led(i);
             continue;
         }
-        if (c_arr() && !C.ov) {                         /* the arranger: the map (620) */
+        if (c_arr() && (!C.ov || arri_song_list())) {     /* the arranger: the map (620), and under the song's list: ADD BARS and CUT BARS show what they would do (803) */
             arr_pad_led(i, blink);
             continue;
         }
@@ -796,7 +824,7 @@ void leds_update(uint32_t now)
         else lo_send(N_PAD0 + i, pad_led(i, blink));
     }
     for (i = 0; i < 16; i++) {
-        if (c_arr() && !shift && !C.ov) arr_step_led(i);     /* the arranger: the ruler (620) */
+        if (c_arr() && !shift && (!C.ov || arri_song_list())) arr_step_led(i);     /* the arranger: the ruler (620) */
         else if (c_mix_steps() && !shift && !C.ov && !C.sampling) mix_led(i, now);     /* (a strip's steps: the track's step_led on the lane owner, 260) */
         else lo_send(N_STEP0 + i, step_led(i, blink, fast, shift));
         /* the icon under a step: lit when the step is a function (R6) */

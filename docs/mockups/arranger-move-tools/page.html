@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move arranger tools</title>
+<meta name="claude:search" content="A playable mock-up of four changes to a song arranger on a small groovebox: seeing the whole song while a clip is moved, adding or cutting bars, pasting while everything after moves later, and rendering a loop to audio. The person holds steps, turns a wheel and presses pads, or taps Show me to watch each gesture. Dark page with coloured pads and a chunky pixel screen.">
+<style>
+@font-face{font-family:"FD Silk";src:url(data:font/woff;base64,@SILK@) format("woff")}
+:root{color-scheme:dark;--ink:#eae6d4;--dim:#9aa1b5;--paper:#0f1219;--panel:#1a1e2a;--off:#2c3242;--acc:#ffaa00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow-x:clip}
+main{max-width:1060px;margin:0 auto;padding:10px 12px 48px}
+h1,h2,h3,.bar button,.go,#over{font-family:"FD Silk",monospace;font-weight:400;text-transform:uppercase}
+h1{font-size:20px;line-height:1.1;margin:0}
+h2{font-size:20px;line-height:1.1;margin:32px 0 10px}
+h3{font-size:16px;line-height:1.1;margin:0 0 6px;color:var(--acc)}
+p{margin:0 0 10px;max-width:66ch}
+button{border:0;color:var(--ink);background:var(--off);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;font-size:14px;min-height:44px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{display:flex;align-items:center;gap:8px;margin-bottom:8px}h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#over{padding:0 12px;border-radius:5px;font-size:13px}
+.bar{display:flex;gap:2px;margin-bottom:8px}.bar button{flex:1 1 0;padding:0 4px}
+.bar button:first-child{border-radius:5px 0 0 5px}.bar button:last-child{border-radius:0 5px 5px 0}
+.bar [aria-selected=true]{background:var(--acc);color:var(--paper)}
+.top{display:grid;gap:8px}
+#text p{margin:0 0 8px;line-height:1.35}
+.go{background:#4bd26b;color:var(--paper);border-radius:5px;padding:0 18px;flex:1 1 0;font-size:15px}
+.go[aria-pressed=true]{background:var(--ink)}
+.well{background:#060608;border-radius:5px;overflow:hidden}
+#scr{display:block;image-rendering:pixelated;margin:0 auto}
+#says{font-size:14px;line-height:1.35;color:var(--dim);min-height:38px;margin:4px 0 6px}
+#unit{position:relative;width:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#unit button{position:absolute;padding:0;min-height:0;touch-action:none;font:400 12px/1 "FD Silk",monospace;text-transform:uppercase;border-radius:4px;color:var(--dim);background:#1a1c21}
+#unit button.dn{background:#eae6d4;color:#0f1219}
+#unit .light{color:transparent;border:1px solid #2b2e35}
+#unit #wheel{border-radius:50%;background:#3a3d44;border:2px solid #555a63}
+#unit #wheel i{position:absolute;inset:0;pointer-events:none}
+#unit #wheel i::after{content:"";position:absolute;left:50%;top:6%;width:5px;height:14%;margin-left:-2.5px;background:#b4bac2}
+#unit #press{border-radius:50%;background:#24272d;border:2px solid #4b4f57}
+#unit button.ring{outline:4px solid #beff3c;outline-offset:1px;z-index:2}
+#unit button.ring::before{content:attr(data-h);position:absolute;right:-7px;top:-13px;z-index:3;width:20px;height:20px;border-radius:50%;background:#beff3c;color:#14181d;font:700 13px/20px system-ui,sans-serif;text-align:center}
+#unit.wide{background:#25272b;border:2px solid #43464d;border-radius:16px}
+#unit .rd{border-radius:50%!important}
+.cols{display:grid;gap:8px}
+.panel{background:var(--panel);border-radius:6px;padding:12px}.panel p:last-child{margin-bottom:0}
+ol{margin:0;padding-left:22px;max-width:70ch}li{margin:0 0 8px}
+b{font-weight:600;color:#fff}
+.dim{color:var(--dim)}
+.all{grid-column:1/-1}
+.hint{font-size:14px;margin-top:12px}
+@media (min-width:760px){.top{grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:start}h1{position:static;width:auto;height:auto;clip-path:none;flex:1 1 auto}.go{flex:0 0 150px}.cols{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:24px}#says{min-height:22px}}
+@media (min-width:1000px){.cols{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Move arranger tools</h1><button type="button" class="go" id="go" aria-pressed="false">Show me</button><button type="button" id="over">Start over</button></header>
+<div class="bar" role="tablist" aria-label="Tools" id="tabs"></div>
+<div class="top">
+  <div id="text"></div>
+  <div class="well"><canvas id="scr" role="img" aria-label="The Move's screen. Its words are under it."></canvas></div>
+</div>
+<p id="says" aria-live="polite"></p>
+<div id="unit" role="group" aria-label="The Move"></div>
+<p class="dim hint">Hold and turn with two fingers. With a mouse, hold the pad or step and scroll; Shift, Copy and Del stay down until you click them again. There is no sound here.</p>
+
+<h2>What changes on the Move</h2>
+<div class="cols">
+  <div class="panel all"><h3>Messages</h3><p><b>Today:</b> after a copy, a cut or an undo, a message covers the whole arranger for a second.</p><p><b>New:</b> a strip over the clips says what happened, and the arranger stays. Clips that came back or were copied blink. Dots mark what is gone. If the change is somewhere else in the song, the view goes there.</p></div>
+  <div class="panel"><h3>Move</h3><p><b>Today:</b> a card covers the arranger, and the view stays put, so a clip can move out of sight.</p><p><b>New:</b> no card. You keep the arranger view and see the clip move in it. Dots mark where it was. The screen and the pads follow. Its length and a split show the same way.</p></div>
+  <div class="panel"><h3>Bars</h3><p><b>Today:</b> ADD BARS and CUT BARS are in the song's list. They work over the loop, so you set a loop first.</p><p><b>New:</b> any place, any number of bars, no loop needed. You see the gap open, or the bars that will go.</p></div>
+  <div class="panel"><h3>Paste</h3><p><b>Today:</b> Copy + an empty pad pastes, and covers what is there.</p><p><b>New:</b> Copy + a step makes room first. Pasting onto a pad stays as it is.</p></div>
+  <div class="panel"><h3>Render</h3><p><b>Today:</b> only the browser turns a loop into audio.</p><p><b>New:</b> RENDER in the song's list. The Move plays the loop once and records it onto an audio track.</p></div>
+</div>
+
+<h2>Three choices I made</h2>
+<ol>
+  <li><b>Turning left cuts.</b> One gesture adds and takes away. The bars that will go turn red before you let go, and Back calls it off.</li>
+  <li><b>Paste shifts every track at first.</b> That keeps the song together. While you hold the step, turn the wheel to shift only the pasted track. The Move remembers which you used last.</li>
+  <li><b>Render plays the loop out loud, once.</b> Eight bars at 120 BPM take 16 seconds. A silent render, as in the browser, would need a second copy of the engine running on the Move.</li>
+</ol>
+</main>
+<script>@FONT5@</script>
+<script>@MOVE@</script>
+<script>@PAGE@</script>
+</body>
+</html>

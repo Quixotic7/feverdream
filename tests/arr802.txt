@@ -1,0 +1,82 @@
+# Nothing that changes the timeline covers it (docs/mockups/arranger-move-tools, docs/M0-AUDIT.md 802): what was done stands in a filled strip over the
+# clips, and the clips show it: what came or was copied blinks, what is gone stays in dots; a held clip is shown where it would be, in the same view, which
+# goes along with it. A step is a bar here, eight dots; the rows begin at 11, 24, 37 and 50
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 1100
+cc 60 127               # Copy held: the clips stay to be seen, no page of its own
+wait 350
+nodrewbig COPY
+drewbig CHORDS
+pad 19 100              # SUB 1 copied: the strip, and it blinks: filled first, 200 ms each, 1.2 s
+pad 19 0
+wait 20
+said Sub 1 copied
+drewbig COPIED
+drewbig SUB 1
+drewbig CHORDS          # (the clips are all still there)
+dot 0 0 1               # the strip is filled, lines 0 to 8; line 9 dark
+dot 127 8 1
+dot 60 9 0
+dot 60 26 1             # SUB 1 filled
+led note 86 120         # .. and white on its pads
+wait 200
+dot 60 26 0             # not filled
+drewbig COPIED
+wait 200
+dot 60 26 1
+wait 850                # blinked out; the strip stands a moment longer
+dot 60 26 0
+drewbig COPIED
+wait 300
+nodrewbig COPIED        # .. and is gone after a second and a half
+drew 5.1
+cc 60 0
+cc 119 127              # Delete held + CHORDS: gone, in dots where it was, grey on its pads
+wait 350
+nodrewbig DELETE
+drewbig CHORDS
+pad 13 100
+pad 13 0
+cc 119 0
+wait 20
+said Chords cut
+drewbig CUT
+dot 64 37 1             # (the box in dots: every third)
+dot 65 37 0
+dot 67 37 1
+dot 64 42 0
+led note 80 119
+tap 56                  # Undo: which change, of which clip; it blinks where it is again
+said Undo cut, Chords
+drewbig UNDO CUT
+drewbig CHORDS
+dot 100 39 1
+wait 1700
+led note 80 33547806
+cc 49 127               # Shift + Undo: the same, the other way
+tap 56
+cc 49 0
+said Redo cut, Chords
+drewbig REDO CUT
+tap 56
+wait 1700
+cc 14 16                # nothing of it on the screen: the view goes there first, sliding, then it blinks
+wait 20
+said Bars 33 to 48
+cc 49 127
+tap 56
+cc 49 0
+tap 56
+wait 300
+led note 81 33547806
+wait 1700
+drewbig CHORDS

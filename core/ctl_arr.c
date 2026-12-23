@@ -42,6 +42,8 @@ int c_arr_songlen(void)
             if ((int)(tl->arr[i].at + tl->arr[i].len) > end)
                 end = (int)(tl->arr[i].at + tl->arr[i].len);
     }
+    if (c_arr_holding() && c_arr_hold_at() + c_arr_hold_len() > end)      /* (a clip in the hand, past the end: 802) */
+        end = c_arr_hold_at() + c_arr_hold_len();
     return end <= 256 ? 256 : (end + 255) / 256 * 256;
 }
 
@@ -134,6 +136,13 @@ void c_arr_words(char *out, int cap)
         arrl_words(out, cap);
         return;
     }
+    if (C.rn_on) {                                                /* RENDER: its track picked, or how far it is (805) */
+        char l[32], w[32];
+        c_rn_words(l, w, sizeof l), arr_name_say(w, r, sizeof r);
+        if (C.rn_on == 1) snprintf(out, (size_t)cap, "Render to %s. Turn the wheel for another track. Press to start", r);
+        else snprintf(out, (size_t)cap, "Rendering, bar %d of %d. Back calls it off", atoi(w + 4), atoi(strchr(w, '/') + 1));
+        return;
+    }
     if (q_rtl_track() >= 0 || (c_rec_busy() && rc_get()->c < 0)) {     /* "Arranger, recording, bar 15" (624) */
         arr_bar_say(Q.apos, b, sizeof b);
         snprintf(out, (size_t)cap, "Arranger, recording, %s", b);
@@ -161,12 +170,18 @@ static void say_where(void)                                       /* after the v
 /* ------------------------------------------------------------------ the view */
 static int ph64(void) { return Q.apos * 4; }
 static int in_view(int p) { return p >= C.arr_at && p < C.arr_at + span(); }
-static void moved(void) { C.arr_fol = in_view(ph64()); }          /* scrolled away it stops following; back over the playhead it follows again */
+void arr_view_moved(void) { C.arr_fol = in_view(ph64()); }          /* scrolled away it stops following; back over the playhead it follows again */
 static void view_to(int at)
 {
     const int end = c_arr_songlen() * 4 + span();                 /* (a screen past the song's end, where it may grow) */
     C.arr_at = clampi(at, 0, end > span() ? end - span() : 0);
-    moved();
+    arr_view_moved();
+}
+/* a turn or an arrow at rest: whole pads, d of them on or back, from the next there is that way (a clip moved in the hand can leave the view on an odd step: 802) */
+static void view_by(int d)
+{
+    const int pad = 2 * c_arr_step(), whole = d > 0 ? C.arr_at / pad * pad : (C.arr_at + pad - 1) / pad * pad;
+    view_to(whole + d * pad);
 }
 static int g_row = -1;                                          /* the row chosen as the arranger was last open */
 static int g_trk = -1;                                          /* the chosen track as the arranger last knew it: another since was chosen by the page */
@@ -209,6 +224,8 @@ void arr_tick(void)
         g_trk = C.trk, C.acb_wait = 0;
         memset(C.arr_btn, 0, sizeof C.arr_btn);
         C.arr_pdown = 0, C.ah_on = C.ah_cancel = C.ak_on = 0, C.ln_hs = C.ln_hp = -1, C.rp_on = 0;
+        C.bh_on = C.in_on = C.in_show = 0;
+        arrn_tick();
         return;
     }
     if (C.trk != g_trk) {                                         /* a track chosen on the page: the row moves to it, its bank with it */
@@ -218,7 +235,9 @@ void arr_tick(void)
     g_row = c_arr_row();
     arr_hold_tick();
     arri_tick();
-    if (Q.playing && C.arr_fol && !in_view(p))                    /* a screen at a time */
+    arrm_tick();
+    arrn_tick();
+    if (Q.playing && C.arr_fol && !in_view(p) && (!c_arr_hands() || C.rn_on == 2))      /* a screen at a time; not from under what is in the hand (802) */
         C.arr_at = p / span() * span();
 }
 static void zoom_to(int z)
@@ -229,7 +248,7 @@ static void zoom_to(int z)
     if (C.arr_zoom == was)
         return;
     C.arr_at = anchor / span() * span();                          /* the screenful that holds the playhead, or the old left edge */
-    moved();
+    arr_view_moved();
     bars_said(C.arr_at, span(), b, sizeof b);
     b[0] = (char)toupper((unsigned char)b[0]);
     say("A step is %s%s. %s", AZ_STEP_SAY[C.arr_zoom], c_arr_step() < 4 ? ", places land on the sixteenth" : "", b);
@@ -307,7 +326,7 @@ int arr_back(void)                                                /* Back: one t
 {
     if (!c_arr())
         return 0;
-    if (arri_back() || arrl_back())
+    if (arrn_back() || arrm_back() || arri_back() || arrl_back())
         return 1;
     arr_out();
     return 1;
@@ -316,6 +335,8 @@ void arr_wheel(int d)
 {
     const int ht = held_track();
     if (ht >= 0 || held_sx() >= 0)                                /* (a row's button held: its pan, as in Note Mode: wheel_turn) */
+        return;
+    if (arrn_wheel(d) || arrm_wheel(d))                           /* RENDER picks its track; a step held: bars in or out, or whose rows a paste moves (803 to 805) */
         return;
     if (arri_wheel(d))                                            /* an item held: it moves; an empty pad held: its clips (622) */
         return;
@@ -328,25 +349,25 @@ void arr_wheel(int d)
         arrl_wheel(d);
         return;
     }
-    view_to(C.arr_at + d * 2 * c_arr_step());                     /* along the song, a pad a click */
+    view_by(d);                                                   /* along the song, a pad a click */
     say_where();
 }
 void arr_arrows(int d)
 {
-    if (arri_arrows(d))
+    if (arrn_busy() || C.rn_on || arri_arrows(d))
         return;
     if (c_shift()) {                                              /* the song's start or end */
         const int end = c_arr_songlen() * 4;
         view_to(d < 0 ? 0 : (end - 1) / span() * span());
     } else
-        view_to(C.arr_at + d * span());                           /* a screenful back or on */
+        view_by(d * 8);                                           /* a screenful back or on */
     say_where();
 }
 void arr_plus_minus(int d)                                        /* the rows in three banks: tracks 1 to 4, 5 to 8, the returns and the master */
 {
     char r[40];
     const int to = clampi(C.arr_row - d * 4, 0, FD_NT);
-    if (arri_rows(d))
+    if (C.rn_on || arri_rows(d))
         return;
     if (to == C.arr_row) {
         rows_said(r, sizeof r, 1);
@@ -382,7 +403,7 @@ void arr_track_btn(int i, int down)
                 if (row < FD_NT) snprintf(w, sizeof w, "Track %d", row + 1), snprintf(a, sizeof a, "TRACK %d", row + 1);
                 else snprintf(w, sizeof w, "%s", sx_name(row - FD_NT)), snprintf(a, sizeof a, "%s", row == FD_NT + 2 ? "MASTER" : row == FD_NT ? "RETURN A" : "RETURN B");
                 if (c_arr_away(row) && cmd(FC_ARR_BACK, row_h(row), -1, 0, 0, 0, 0))
-                    toast(a, "ARRANGE");
+                    arrm_quiet(), arr_strip(a, "ARRANGE");
                 say("%s plays the arrangement", w);
             }
         }
@@ -500,7 +521,8 @@ int arr_knob(int i, int d)                                        /* 1: the arra
 /* ------------------------------------------------------------------ playing and the loop (M0-AUDIT 621). A step's click: the
  * playhead there, at its release; a double click starts with the same and plays. A step held and a later one pressed: the loop over
  * them and all between, on. Loop's click: the loop off, and on again with the same bars */
-static int step16(int i) { return (C.arr_at + i * c_arr_step()) / 4; }   /* a step's place, in sixteenths (the two finest zooms land on the sixteenth) */
+int c_arr_step16(int i) { return (C.arr_at + i * c_arr_step()) / 4; }
+#define step16 c_arr_step16   /* a step's place, in sixteenths (the two finest zooms land on the sixteenth) */
 static void loop_set(int a16, int n16)
 {
     if (n16 > 0)
@@ -533,7 +555,7 @@ static void loop_click(void)
     else if (C.arr_lpn)
         loop_set(C.arr_lpa, C.arr_lpn);
     else {
-        toast("NO LOOP", "YET");
+        arr_strip("NO LOOP YET", "");
         say("No loop yet. Hold a step and press a later one");
         return;
     }
@@ -545,13 +567,13 @@ static void loop_knob_show(int i, int speak)
     char v[16], w[40];
     const int on = P.loop_n != 0, a = on ? (int)P.loop_a : C.arr_lpa, n = on ? (int)P.loop_n : 0;
     if (i == 4) {
-        arr_place_card(a, v, sizeof v);
-        card("LOOP FROM", on ? AC_LOOP : AC_LOOPOFF, v);
+        arr_spot(a, v, sizeof v);
+        arr_two("LOOP FROM", v);                                  /* (the loop itself changes under it: 802) */
         if (speak) arr_place_say(a, w, sizeof w), say("Loop from, %s%s", w, on ? "" : ". The loop is off");
     } else {
         if (n) arr_len_card(n, v, sizeof v);
         else snprintf(v, sizeof v, "OFF");
-        card("LOOP LEN", n ? AC_LOOP : AC_LOOPOFF, v);
+        arr_two("LOOP LEN", v);
         if (speak && n) arr_len_say(n, w, sizeof w), say("Loop length, %s", w);
         else if (speak) say("Loop length, off");
     }
@@ -564,12 +586,14 @@ static void loop_knob(int i, int d)
         const int a = clampi((on ? (int)P.loop_a : C.arr_lpa) / st * st + d * st, 0, FD_ARR_END - st);
         if (on) loop_set(a, (int)P.loop_n);
         else C.arr_lpa = a;
+        if (!in_view(a * 4)) arr_follow(a, st, d);                /* (its start is on the screen while it is moved) */
         arr_place_say(a, w, sizeof w);
         w[0] = (char)toupper((unsigned char)w[0]);
         say("%s", w);
     } else {                                                      /* how long: all the way down, off */
         const int n = clampi((on ? (int)P.loop_n : 0) / st * st + d * st, 0, 999 * 16);
         loop_set(on ? (int)P.loop_a : C.arr_lpa, n);
+        if (n && !in_view(((int)P.loop_a + n) * 4 - 1)) arr_follow((int)P.loop_a + n - st, st, d);      /* (.. its end while it is made longer or shorter) */
         if (n) arr_len_say(n, w, sizeof w), say("%s", w);
         else say("Loop off");
     }
@@ -586,7 +610,10 @@ static void pages_said(void)
 }
 void arr_loop(int down)
 {
+    if (C.rn_on)
+        return;
     if (down) {
+        C.bh_on = C.in_on = C.in_show = 0;
         press(&C.loop);
         memset(C.step, 0, sizeof C.step);
         return;
@@ -600,6 +627,8 @@ void arr_loop(int down)
 /* ------------------------------------------------------------------ the pads and the steps */
 void arr_pad(int pad, int vel)
 {
+    if (C.rn_on || C.bh_on || C.in_on)                            /* (a step held for bars or a paste, RENDER: the pads wait) */
+        return;
     C.arr_pdown |= 1u << pad;
     if (C.ln_on) arrl_pad(pad, vel);                              /* a lane open: the pads draw it (623) */
     else arri_pad(pad);
@@ -616,10 +645,16 @@ void arr_step(int i)
 {
     int j;
     press(&C.step[i]);
+    if (C.rn_on) {                                                /* RENDER: they wait (805) */
+        C.step[i].used = 1;
+        return;
+    }
     if (arri_step(i)) {                                           /* an item held: cut there (622) */
         C.step[i].used = 1;
         return;
     }
+    if (arrm_step(i))                                             /* Copy held: what is copied there, and the rest later (804) */
+        return;
     if (c_arr_pages()) {                                          /* Loop held: that screenful */
         C.loop.used = 1, C.step[i].used = 1;
         view_to(i * span());
@@ -650,7 +685,9 @@ void arr_step(int i)
 void arr_step_up(int i)
 {
     btn *b = &C.step[i];
-    if (b->down && !b->used && !b->held && !c_arr_pages()) {      /* a click, at its release: the playhead there, playing or stopped */
+    if (arrm_step_up(i))                                          /* .. or bars in or out, let go: done */
+        ;
+    else if (b->down && !b->used && !b->held && !c_arr_pages()) {      /* a click, at its release: the playhead there, playing or stopped */
         char w[40];
         const int p = step16(i);
         cmd(FC_ARR_SEEK, -1, -1, p, 1, 1, 0);                    /* (playing: on the launch quantize, the step blinking until then: decided 12, 611) */
@@ -700,6 +737,6 @@ void oc_watch(void)
     if (C.spage[t] >= c_clip()->pages)
         C.spage[t] = c_clip()->pages > 0 ? c_clip()->pages - 1 : 0;
     C.ghost = 0;
-    toast("CLIP GONE", "");
+    toast("CLIP GONE", "");                                       /* (in Note Mode: a message as any) */
     say("That clip is gone from the timeline. Clip %d shown", P.t[t].clip_sel + 1);
 }

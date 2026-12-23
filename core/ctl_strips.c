@@ -252,7 +252,7 @@ void wheel_turn(int d)
         pl_turn(d);
         return;
     }
-    C.toast_until = 0;                                  /* what the wheel shows now is not hidden behind the last thing's message, */
+    if (!c_arr()) C.toast_until = 0;                    /* what the wheel shows now is not hidden behind the last thing's message (a strip in the arranger hides nothing: 802), */
     for (i = 0; i < 9 && !C.touch[i]; i++)
         ;
     if (i == 9 && C.pop != POP_LOOP)                    /* nor behind the card of a knob the hand has left */
@@ -576,6 +576,8 @@ void wheel_press(void)
         arr_enter();
         return;
     }
+    if (c_arr() && arrn_press())                        /* RENDER: the track picked, it starts (805) */
+        return;
     if (c_arr()) {                                      /* the arranger: the chosen item's notes, its list; Copy and Delete held, what is chosen (622) */
         arri_press();
         return;

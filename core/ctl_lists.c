@@ -564,7 +564,7 @@ int c_ov_cur(int row)
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
     case OV_ROUTE: return CUR_CHOICE;
     case OV_RECM: return CUR_CHOICE;
-    case OV_ARRI: return arri_list_time(row) ? CUR_CHOICE : CUR_DO;
+    case OV_ARRI: return arri_list_time(row) ? CUR_CHOICE : arri_list_opens(row) ? CUR_OPEN : CUR_DO;
     default: return CUR_DO;
     }
 }

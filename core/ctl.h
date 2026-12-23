@@ -201,6 +201,7 @@ typedef struct {
     int rec_seen, rec_wt, rec_wc, rec_au;       /* a recording seen under way: where, and what its clip played before */
     int rnew, rnew_seen;                        /* a new clip the Move's Record began (REC_CLIP): track * 16 + slot + 1, 0 none; seen playing (beta 19 1) */
     int rec_pad;                        /* the pad that began the recording, while it is still down; -1 */
+    int rec_rn;                         /* .. and it is a render of the loop: 1, 2 onto a track made for it (805) */
     int rec_slot;                       /* asked of app.c with rec_ask: a kit's pad to record into; -1: an audio track's clip */
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */
     char browse[NBROWSE][160];
@@ -238,6 +239,11 @@ typedef struct {
     char arr_tag[16];
     uint32_t arr_tag_until, ah_t, acb_t;
     int ah_on, ah_pad, ah_row, ah_at, ah_dt, ah_dr, ah_used, ah_held, ah_cancel, ak_on, ak_val;
+    int ah_vat, ah_vrow;                /* the view as a clip was taken into the hand: Back gives it back (802) */
+    int toast_cut;                      /* the message is what was done and to which clip: the second is cut to what fits; else it is left off where it does not (802) */
+    int bh_on, bh_at, bh_n;             /* a step held for bars: which, one more; from which sixteenth; how many go in, under 0 are cut out (803) */
+    int in_on, in_at, in_show, set_own; /* a step pressed with Copy held: which, one more; where; shown as it would be; ITS TRACKS go later, not all (kept with the Move's settings: 804) */
+    int rn_on, rn_row, rn_new, rn_k, rn_play;      /* RENDER (805): 1 the wheel picks its track, 2 it plays; that track, made an audio track for it, the choice's number; the engine has begun */
     int ah_dl, ah_len, ah_edge;         /* .. its ends set by a second pad: how far its start went from where the move puts it, its length (0: as it is), the end set last (1 its
                                          * end, 2 its start); all of the hold is sent as it is let go (662) */
     int ak_row, ak_at;                  /* the item the turned knob is of (678) */
@@ -248,8 +254,7 @@ typedef struct {
     /* an item's own clip open in Note Mode (c_oclip, 650): its track, its slot (0 none: an own clip's is 16 or more), and the session clip the track
      * had chosen as it was opened */
     int oc_t, oc_c, oc_sel;
-    int arr_cpic, arr_cpicn, arr_cpicat, arr_cpicrow, arr_nmrow, arr_nmclip;
-    char arr_cname[16];
+    int arr_nmrow, arr_nmclip;
     /* the chosen row's lanes (623): open, the one shown; a step or a pad held (ln_hs, ln_hp: which, -1 none), whether this hold has changed
      * anything yet (its first change is the step of undo), and the ramp under way: from, to, their values, BEND */
     int ai_item, ai_row, ai_at;         /* the open list is an item's: its row and place (658); 0: the song's */
@@ -397,17 +402,39 @@ int c_ev_range(const fd_target *g, float v, char *num16, char *spoken64);    /* 
 int c_route_text(const fd_target *g, char *num16, char *spoken64);     /* a route to several places: all of them, M+2+3 (docs/M0-AUDIT.md 137) */
 int c_scene_playing(int scene);
 enum { AZ_8, AZ_4, AZ_2, AZ_1, AZ_H, AZ_Q, AZ_E, AZ_S, AZ_T, AZ_N };     /* the arranger's zoom: what a pad is, 8 bars to 1/32; AZ_2 the start */
-enum { AC_NONE, AC_TEMPO, AC_ZOOM, AC_LOOP, AC_LOOPOFF, AC_START, AC_LEN, AC_LEFT, AC_CLIP, AC_MOVE, AC_LANE, AC_BEND };      /* an arranger card's picture (ui.c) */
+enum { AC_NONE, AC_TEMPO, AC_ZOOM, AC_LANE, AC_BEND, AC_TWO };      /* an arranger card's picture (ui.c) */
 extern const char *const AZ_NAME[AZ_N];
 #define ARR_NSEL 256
-typedef struct { int at, len, clip, idx, row0; uint8_t flags; } arr_vi;     /* an item as the arranger shows it now, what is held applied */
-enum { VI_SEL = 1, VI_OWN = 2, VI_GHOST = 4, VI_REC = 8 };     /* VI_REC: being recorded; clip -1: sound, which has no clip until it ends */
+typedef struct { int at, len, clip, idx, row0; uint8_t flags; const char *nm; } arr_vi;     /* an item as the arranger shows it now, what is held applied */
+enum { VI_SEL = 1, VI_OWN = 2, VI_GHOST = 4, VI_REC = 8, VI_HELD = 16 };     /* VI_REC: being recorded; clip -1: sound, which has no clip until it ends; VI_HELD: in the hand, drawn in front (802); nm: its clip's name, 0: as its clip has it */
 int c_arr_recording(int row, int clip);
 int c_arr_items(int row, arr_vi *out, int max);  /* a row's items as they would be: moved, trimmed, a ghost where a moved one was */
 int c_arr_copied(int row, int at);              /* that item was copied: it blinks while Copy is held or its paste waits */
 int c_arr_cut_step(int i);                      /* step i is a place the held item can be cut: amber */
 int c_arr_hold_at(void);                        /* where the held item would start */
 int c_arr_holding(void);                        /* an item held past the window */
+int c_arr_hold_len(void);                       /* .. how long it would be */
+int c_arr_laying(int *row, int *at, int *len, char *nm, int cap);      /* an empty pad held: the clip that would be laid there; 0: none */
+/* nothing that changes the timeline covers it (ctl_arrm.c, 802 to 804) */
+typedef struct { int at, len; } arr_mk;
+int c_arr_plain(void);                          /* the arranger's own view is what the screen shows: a message stands in it as a strip */
+int c_arr_words2(char *l, char *r, int cap);    /* what is in the hand, in the two places over the clips: 0 nothing, 1 both, 2 a held clip's */
+int c_arr_front(void);                          /* the row the header and the whole line are on */
+int c_arr_marked(void);                         /* what was done is still marked */
+int c_arr_blink(int row, int at);               /* that item blinks: 1 filled, 0 not; -1 it does not */
+int c_arr_flash(int row, int at);               /* .. or did, in front as long as the strip stands */
+int c_arr_gone(int row, const arr_mk **g);      /* what is gone of a row, in dots: how many */
+double c_arr_slid(int row, int at);             /* an item's way still to go, in sixteenths */
+double c_arr_view(void);                        /* the view's left edge as drawn, in 64ths */
+int c_arr_dash(int i, int *at);                 /* the dashed lines through the rows; 0: no more */
+int c_arr_gap(int *a, int *n);                  /* bars that would go in; */
+int c_arr_cutting(int *a, int *n);              /* .. be cut out */
+int c_arr_loop(int *a, int *n);                 /* the loop as it would be; 1: on */
+int arri_song_list(void);                       /* the song's list is open (Shift + a press, nothing chosen) */
+void c_arr_cover(arr_vi *o, int n, int at, int end);     /* items as they are with something laid over them from at to end (len 0: gone) */
+int c_arr_would(void);                          /* the timeline is shown as it would be */
+int c_rn_words(char *l, char *r, int cap);      /* RENDER's (ctl_arrn.c, 805) */
+int c_rn_clip(int *row, int *at, int *len, char *nm, int cap);      /* the clip to come while its track is picked; 0: none */
 typedef struct { uint32_t inst; int param, lane, jump; const fd_param *p; char name[12], say[32]; } arr_lane;     /* lane: its number on the timeline, -1 none yet; p: 0 for the mute */
 void c_arr_clock(int p16, int tenths, char *out, int cap);       /* a place in the song as minutes and seconds */
 int c_arr_laning(void);                         /* the chosen row's lanes are open */

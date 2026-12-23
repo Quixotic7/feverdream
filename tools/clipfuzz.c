@@ -259,7 +259,7 @@ static int apply(const step *s)
     case S_COLOUR: return C(FC_TRACK_COLOUR, s->t, -1, s->t < FD_NT ? (m_track_colour(s->t) + 1 + s->a) % FD_NTCOL : s->a, 0, 0, 0);     /* (always another than it has: always a step) */
     case S_HEIGHT: return C(FC_ARR_VIEW, s->t, -1, 3, 0, s->n, 0);
     case S_NEW: return C(FC_ARR_NEW, s->t, -1, s->n, 16 * (1 + s->b), 0, 0);     /* (613) */
-    case S_BARS: return C(FC_ARR_BARS, -1, -1, s->a, s->n, 4 * s->b, 0);     /* bars added or cut under the loop (614; with none, refused); b: added at a place (720; cut there, refused) */
+    case S_BARS: return C(FC_ARR_BARS, -1, -1, s->a, s->n, 4 * s->b, 0);     /* bars added or cut under the loop (614; with none, refused); b: added or cut at a place (720, 803) */
     case S_PASTE: return paste(s);
     case S_RECTL: return C(FC_REC_TL, s->t, -1, 0, 0, 0, 0);     /* notes onto the timeline (616) */
     case S_LPOINT: case S_LSPAN: case S_LRAMP: case S_LANE: return lane_edit(s);

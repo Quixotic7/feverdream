@@ -86,6 +86,10 @@ int rec_track_in(int t)
 /* app.c has begun the recording a pad asked for, or the engine refused it */
 void c_rec_asked(int ok, const char *err)
 {
+    if (C.rec_rn) {                                     /* a render (805) */
+        arrn_asked(ok, err);
+        return;
+    }
     if (!ok) {
         C.rec_pad = -1;
         toast("NOT DONE", "");
@@ -215,6 +219,10 @@ void rec_watch(void)
     const fd_clip *cl;
     char b[20];
     if (c_rec_busy()) {
+        if (q->rn) {                                    /* a render says it itself (805) */
+            C.rec_seen = 0;
+            return;
+        }
         if (!C.rec_seen)
             C.rec_seen = 1, C.rec_wt = q->t & (FD_NT - 1), C.rec_wc = q->c < 0 ? -1 : q->c & (FD_NC - 1), C.rec_au = C.rec_wc < 0 ? 0 : P.t[C.rec_wt].clip[C.rec_wc].au;
         return;
