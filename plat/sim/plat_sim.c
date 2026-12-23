@@ -334,6 +334,7 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "lay")) fd_test_cmd(FC_ARR_LAY, atoi(b) - 1, -1, 0, atoi(c));        /* page lay T N: T's clip 1 on its timeline, from its start, N sixteenths long (563) */
             else if (!strcmp(a, "loop")) fd_test_cmd(FC_ARR_LOOP, -1, -1, atoi(b) - 1, atoi(c));     /* page loop BAR N: the loop from that bar, N bars; 0 off (567) */
             else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);
+            else if (!strcmp(a, "tempo")) fd_test_cmd2(FC_TEMPO, -1, -1, 0, 0, 0, (float)atof(b), 0);     /* page tempo BPM (805) */
             else if (!strcmp(a, "seek")) fd_test_cmd2(FC_ARR_SEEK, -1, -1, atoi(b), 0, 1, 0, 0);     /* page seek N: the arrangement's playhead to sixteenth N (from 0: 620) */
             else if (!strcmp(a, "dlane")) fd_test_cmd2(FC_ARR_ALANE, atoi(b) - 1, -1, 0, atoi(c), (int)m_src_inst(&P.t[atoi(b) - 1], -1), 0, 0);      /* page dlane T PARAM: a lane of T's instrument's value PARAM (623) */
             else if (!strcmp(a, "point")) {              /* page point T PARAM POS V: a point of T's mixer lane PARAM (0 level ..) at sixteenth POS (623) */

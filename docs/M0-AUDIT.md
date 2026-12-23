@@ -20189,8 +20189,11 @@ Test: `arr802`, `arr802b`, `arrcost`; `arr622`, `arr623`, `arr662`, `arr670`, `a
 - **The engine:** `ARR_BARS` a 1 with b and d cuts from a place, which was refused until now. The loop goes along: what of it was cut is gone from it, all of it cut turns it off. The playhead after the cut comes earlier with what it stands on, one inside goes
   to the cut.
 - **An item across the whole cut is one again, shorter,** if the cut is a whole number of rounds of its clip and nothing in the clip counts rounds: it sounds as its two pieces would. Else it is two, as before.
-- **Undo gives the loop and the playhead back** where bars or a shifting paste moved them, on the page too: the loop only if nobody set it since, the playhead shifted while the song runs.
-Test: `arr803`; `clip-test` (ARR_BARS cut at a place, and two thousand by chance), `clip-fuzz`.
+- **Undo gives the loop and the playhead back** where bars or a shifting paste moved them, on the page too: the loop only if nobody set it since; the playhead, while the song runs, with what it plays, but not out of a loop. The Move's loop that is off, kept for
+  Loop's click, comes back too.
+- **From its review:** bars put in or cut where nothing follows are a step of undo like any other (without one, the undo after them took back something older). Sound being recorded onto the timeline ends, and is laid, when bars go in or out at the playhead or before
+  it, or it would have landed on what moved there. A list opened over a held step, or RENDER begun, calls the hold off.
+Test: `arr803`, `arr803b`, `arr803c`; `clip-test` (ARR_BARS cut at a place, and two thousand by chance), `clip-fuzz`.
 
 ## 804. Paste and shift on the Move (beta 29)
 
@@ -20205,7 +20208,8 @@ Test: `arr804`.
   master's level, mutes and solos and all, in one channel. On top BAR 3/8, the clip grows on its row, its pads red. Laid as the loop ends, named by its bars (BARS 17-24), one step of undo with the track if one was made for it.
 - **Back or Play calls it off,** and nothing is changed; every other control waits meanwhile. The song then stands where it stood, or runs on round the loop if it ran.
 - **The engine:** `AUDIO_REC` c -1, b 3, v 1 (2: onto a track made for it). It ends at the loop's end or is none: a stop, a moved playhead or a changed loop from a page lays nothing. What its own track has there is heard, and rendered. The metronome is not in it.
-  Refused with no loop, with one longer than four minutes, and while Record is on.
+  Refused with no loop, with one longer than four minutes, with no room for a clip every sixteen bars of it, and while Record is on. The tempo changed on a page ends it as well, and COUNT IN is not for it: it begins at once.
+- **A page meanwhile:** the track picked is looked at again until the press. Called off, the track made for it goes, unless something was changed since: then it stays, and that is what is said.
 - Out loud, once, unlike the page's, which renders silently: that takes a second copy of the engine, which the Move has no room for.
 Not checked on a Move: the memory for a long loop taken there while the song plays.
-Test: `arr805`, `arr805b`; `rec-test` (frame for frame what was heard, called off four ways, refused).
+Test: `arr805`, `arr805b`, `arr805c`, `arr805d`; `rec-test` (frame for frame what was heard, called off four ways, refused).

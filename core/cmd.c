@@ -2522,6 +2522,14 @@ static void bars_loop_cut(int a, int n)
         return;
     P.loop_a = (uint32_t)y0, P.loop_n = (uint32_t)(y1 > y0 ? y1 - y0 : 0), touch_project();
 }
+/* sound being recorded onto the timeline as bars go in or out at sixteenth a, at the playhead or before it: it ends here, laid where it was, so that it goes with the rest (803) */
+static int take_ends(int a)
+{
+    if (!rc_tl_on() || rc_get()->rn || a > Q.apos || !rc_cut())
+        return 0;
+    rec_land();
+    return 1;
+}
 /* ARR_BARS (614): bars as long as the loop put in at its start (add), or d sixteenths of them at sixteenth b (720), or the loop's bars taken out (cut), or d from b (803), on every row,
  * tracks and strips. Tried first, so a refusal changes nothing; then one step of undo for every row it changes. Add by the loop leaves it where it is, over the new empty
  * bars; by a place, it goes along (bars_loop); cut turns it off (the Move keeps it as the last loop), and a playhead inside the cut goes to its place */
@@ -2540,16 +2548,17 @@ static int arr_bars(const fd_cmd *k, fd_reply *r)
         return refuse(r, "No such place on the timeline, or no length");
     if (n > FD_ARR_END || (here && add && !bars_loop(a, n, 0)))
         return refuse(r, "That does not fit on the timeline");
-    if (!bars_try(all, a, n, add, need, r))
+    if (!bars_try(all, a, n, add, need, r) || (take_ends(a) && !bars_try(all, a, n, add, need, r)))
         return 0;
     ch = bars_change(all);
     u_group_begin(g_name ? g_name : add ? "ADD BARS" : "CUT BARS");
     for (h = 0; h < FD_NT + 3; h++)
         if (ch >> h & 1)
             u_push_arr(add ? "ADD BARS" : "CUT BARS", h);
+    if (!ch)                                            /* (nothing from there on: a step of its own all the same, for the loop and the playhead, and so that undo takes back this and nothing older) */
+        u_push_arr(add ? "ADD BARS" : "CUT BARS", 0);
     u_group_end();
-    if (ch)
-        u_note(0, a, add ? n : -n, all);
+    u_note(0, a, add ? n : -n, all);
     bars_do(ch, a, n, add);
     if (here && !add && Q.apos >= a + n)
         Q.apos -= n;                                    /* (the clock goes on: what it plays has only moved) */
@@ -2565,28 +2574,33 @@ static int arr_bars(const fd_cmd *k, fd_reply *r)
         if (Q.apos >= a && Q.apos < a + n && !(here && at0 >= a + n))
             q_arr_seek16(a);
     }
-    if (ch)
-        u_note_loop(la0, ln0, at0);
+    u_note_loop(la0, ln0, at0, here && !add);
     return 1;
 }
 /* bars put in or out, undone or redone (u_note_loop, 803): the loop as it was before (after) it, where it is still as the step left it; the playhead too while the clock stands. While
- * it runs, it goes on with what it plays: a cut by a place moves it as arr_bars did */
+ * it runs, it goes on with what it plays where the step took it along (a cut by a place), wherever it has got to since; not out of a loop it plays round, nor under sound being
+ * recorded where it is */
 static void bars_loop_back(void)
 {
-    const int *const w = u_was_loop, la = (int)P.loop_a, ln = (int)P.loop_n;
+    const int *const w = u_was_loop, la = (int)P.loop_a, ln = (int)P.loop_n, p = Q.apos, by = u_was_by;
+    int to = p, a, n;
     if (la == w[0] && ln == w[1] && (la != w[3] || ln != w[4]))
         P.loop_a = (uint32_t)w[3], P.loop_n = (uint32_t)w[4], touch_project();
-    if (w[2] == w[5])
-        return;
     if (!Q.playing) {
-        if (Q.apos == w[2])
+        if (p == w[2] && p != w[5])
             q_arr_seek16(w[5]);
-    } else if (u_was_by > 0 && Q.apos >= u_was_at)
-        Q.apos += u_was_by;
-    else if (u_was_by < 0 && Q.apos >= u_was_at - u_was_by)
-        Q.apos += u_was_by;
-    else if (u_was_by < 0 && Q.apos >= u_was_at)
-        q_arr_seek16(u_was_at);
+        return;
+    }
+    if (u_was_looped != 2 || p < u_was_at || (rc_tl_on() && !rc_get()->rn))
+        return;
+    to = by > 0 || p >= u_was_at - by ? p + by : u_was_at;
+    a = (int)P.loop_a, n = (int)P.loop_n;
+    if (n && p >= a && p < a + n && (to < a || to >= a + n))
+        return;
+    if (to == p + by)
+        Q.apos = to;                                    /* (the clock goes on: what it plays has only moved) */
+    else
+        q_arr_seek16(to);
 }
 /* the clip an item laid on track t plays when it is laid from clip c of track `from`: c itself where it is a session clip of t's; else a clip of t's timeline's
  * own, a copy. -1: no room for one */
@@ -2811,7 +2825,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         later = k->v == 1 ? (1u << AG_ROWS) - 1 : to;
         if (k->v == 1 && !bars_loop(k->b, span, 0))
             return refuse(r, "That does not fit on the timeline");
-        if (!bars_try(later, k->b, span, 1, split, r))
+        if (!bars_try(later, k->b, span, 1, split, r) || (take_ends(k->b) && !bars_try(later, k->b, span, 1, split, r)))
             return 0;
     }
     for (t = 0; t < AG_ROWS && lay; t++) {              /* room for them all? */
@@ -2873,7 +2887,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     if (room && k->v == 1) {
         const int la0 = (int)P.loop_a, ln0 = (int)P.loop_n;
         bars_loop(k->b, span, 1);
-        u_note_loop(la0, ln0, Q.apos);
+        u_note_loop(la0, ln0, Q.apos, 0);
     }
     r->result = n;
     return 1;
@@ -6216,6 +6230,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 const int was = Q.playing, back = Q.apos;
                 if (!g_prep || !g_prep->pcm)
                     return refuse(r, "There was no memory to record into");
+                const int parts = ((int)P.loop_n + FD_NS - 1) / FD_NS;      /* (a clip for every sixteen bars, and one more where an item is split round it) */
+                if (own_room(t) < parts + 1 || P.t[t].na + parts + 1 > FD_NARR)
+                    return refuse(r, "No room on the timeline: a track has 64 items");
                 if ((double)P.loop_n * 15.0 / (double)P.bpm * FD_SR + 1024 > (double)g_prep->frames)
                     return refuse(r, "The loop is longer than a render can hold");
                 q_play(0);

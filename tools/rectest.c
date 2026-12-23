@@ -615,6 +615,30 @@ int main(void)
         e = RN(SY, 1);
         snprintf(d + strlen(d), sizeof d - strlen(d), "; a synth's track: %d %s", e, g_why);
         ok(".. refused with no loop, with one longer than a recording can hold, on a synth's track: nothing begun", a == -1000 && b == -1000 && e == -1000 && n == RC_IDLE && q->state == RC_IDLE && !Q.playing, d);
+
+        fresh(300);                                     /* a clip for every sixteen bars of it: no room for all of them, refused before it plays */
+        for (i = 0; i < 62; i++)
+            C(FC_ARR_LAY, AT, -1, 1000 + 16 * (int)i, 16, 0, 0);
+        C(FC_ARR_LOOP, -1, -1, 0, 16 * 17, 1, 0), n = tl->na;
+        a = RN(AT, 1), it = !strcmp(g_why, "No room on the timeline: a track has 64 items") && q->state == RC_IDLE && !Q.playing;
+        C(FC_ARR_DEL, AT, -1, 1000 / 16 + 1, 0, 0, 0);
+        snprintf(d, sizeof d, "%d items; %d %s", n, a, g_why);
+        ok(".. and with room for one of its clips but not for the two it needs", n == 62 && a == -1000 && it, d);
+
+        /* bars cut before, the loop set anew since, the cut undone by a page while it renders: the playhead does not leave the loop, so it comes to its end */
+        fresh(240);
+        C(FC_LAUNCH, SY, 0, 0, 0, 0, 0), run(0.1), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_LAY, SY, -1, 0, 128, 0, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_ARR_BARS, -1, -1, 1, 0, 64, 0), C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0);
+        RN(AT, 1), run(0.5);
+        e = Q.apos;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), b = Q.apos;     /* (the loop's step, or the cut itself: whichever is the newest) */
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        UNTIL(q->state == RC_DONE || q->state == RC_IDLE || q->state == RC_TAIL, 4);
+        run(0.2);
+        snprintf(d, sizeof d, "at %d, undone %d; state %d, playing %d; %d items", e, b, q->state, Q.playing, tl->na);
+        ok(".. a cut undone under it does not carry the playhead out of the loop: it ends", e >= 16 && e < 48 && b >= 16 && b < 48 && !Q.playing && q->state != RC_ON, d);
+        w_rec_settle();
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

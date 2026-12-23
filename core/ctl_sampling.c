@@ -243,7 +243,10 @@ void rec_watch(void)
     }
     if (C.rec_wc < 0) {                                 /* the timeline's: its item is there, or nothing was (624) */
         if (q->dead) msg("NOTHING", "RECORDED");
-        else toast("RECORDED", ""), say("%s recorded onto the timeline", P.t[C.rec_wt].name);
+        else {
+            if (!c_arr_marked()) toast("RECORDED", "");     /* (ended by bars cut before it: what is said of them stands, 803) */
+            say("%s recorded onto the timeline", P.t[C.rec_wt].name);
+        }
         return;
     }
     cl = &P.t[C.rec_wt].clip[C.rec_wc];

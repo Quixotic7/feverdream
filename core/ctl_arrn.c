@@ -38,6 +38,12 @@ static void picked(void)                                        /* the choice th
     if (a < C.arr_at || a + (n < w - pad ? n : w - pad) > C.arr_at + w)
         arr_glide(a / pad > 0 ? (a / pad - 1) * pad : 0);
 }
+static int stale(void)                                          /* 1: a page has made the picked track another kind, or taken the one that was empty */
+{
+    int t[FD_NT + 1], fresh;
+    const int k = tracks(t, &fresh);
+    return C.rn_k >= k || t[C.rn_k] != C.rn_row || C.rn_new != (fresh && C.rn_k == k - 1);
+}
 static void picked_said(void)
 {
     char nm[24];
@@ -64,7 +70,8 @@ void arrn_open(void)                                            /* RENDER, from 
         say("The loop is longer than four minutes, the most a render holds. Make it shorter");
         return;
     }
-    arrm_quiet(), C.toast_until = 0;
+    arrm_off(), arrm_quiet(), C.toast_until = 0;
+    C.loop.down = C.loop.held = 0;                              /* (still held: it opens nothing here, and let go it is no click) */
     C.rn_on = 1, C.rn_k = 0;
     picked(), picked_said();
 }
@@ -86,6 +93,10 @@ int arrn_press(void)
         say("A recording is under way. End it first");
         return 1;
     }
+    if (stale()) {                                              /* (shown anew, not begun: arrn_tick does the same, a moment later) */
+        picked(), picked_said();
+        return 1;
+    }
     if (C.rn_new && !cmd(FC_TRACK_TYPE, C.rn_row, -1, TY_AUDIO, 0, 0, 0))
         return 1;
     if (Q.rec)                                                  /* (nothing is recorded into the clips that play for it) */
@@ -99,6 +110,15 @@ int arrn_press(void)
     say("Rendering %s to %s", w, nm);
     return 1;
 }
+static int unmade(void)                                         /* the track made for it goes too. 0: it stays, something else was changed since, on a page */
+{
+    if (!C.rn_new)
+        return 1;
+    if (!u_newest_is("ADD DEVICE", C.rn_row))
+        return 0;
+    cmdq(FC_UNDO, -1, -1, -1, 0, 0, 0, 0, 0, 0), u_redo_gone();
+    return 1;
+}
 void arrn_asked(int ok, const char *err)                        /* app.c has begun it, or the engine refused it */
 {
     C.rec_rn = 0;
@@ -106,19 +126,18 @@ void arrn_asked(int ok, const char *err)                        /* app.c has beg
         C.rn_play = 1;
         return;
     }
-    if (C.rn_new && !strcmp(u_newest_what(), "ADD DEVICE"))      /* the track made for it goes too */
-        cmdq(FC_UNDO, -1, -1, -1, 0, 0, 0, 0, 0, 0), u_redo_gone();
+    unmade();
     C.rn_on = 0;
     arr_strip("NOT RENDERED", "");
     say("%s", err && err[0] ? err : "The render could not be begun");
 }
 static void called_off(void)
 {
-    if (C.rn_new && !strcmp(u_newest_what(), "ADD DEVICE"))
-        cmdq(FC_UNDO, -1, -1, -1, 0, 0, 0, 0, 0, 0), u_redo_gone();
+    const int all = unmade();
     C.rn_on = 0;
     arr_strip("NOT RENDERED", "");
-    say("Not rendered. Nothing changed");
+    if (all) say("Not rendered. Nothing changed");
+    else say("Not rendered. Track %d stays, empty", C.rn_row + 1);
 }
 int arrn_back(void)                                             /* Back; and Play while it plays */
 {
@@ -143,6 +162,11 @@ void arrn_tick(void)
     const fd_rec *q = rc_get();
     if (C.rn_on == 1 && (!c_arr() || C.ov || !P.loop_n))        /* the arranger left, a list opened over it, the loop gone */
         C.rn_on = 0;
+    if (C.rn_on == 1 && stale()) {
+        int t[FD_NT + 1], fresh;
+        if (tracks(t, &fresh)) picked(), picked_said();
+        else C.rn_on = 0;
+    }
     if (C.rn_on != 2 || !C.rn_play || (q->rn && (q->state == RC_WAIT || q->state == RC_ON || q->state == RC_END)))
         return;
     if (rc_rendered(0, 0) == g_done) {                              /* it ended with nothing laid: the clock stopped or the loop changed on a page, or there was no memory */

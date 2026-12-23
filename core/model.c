@@ -2533,7 +2533,7 @@ typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane a
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[6]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[7]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2582,13 +2582,14 @@ void u_note(const char *on, int at, int by, unsigned rows)
     snprintf(U[u_n - 1].non, sizeof U[u_n - 1].non, "%s", on ? on : "");
     U[u_n - 1].nat = at, U[u_n - 1].nby = by, U[u_n - 1].nrows = (uint16_t)rows;
 }
-/* .. and where bars went in or out, the loop and the playhead before it (a0, n0, p0) and now: undo gives them back where they still are as it left them (803) */
+/* .. and where bars went in or out, the loop and the playhead before it (a0, n0, p0) and now: undo gives them back where they still are as it left them (803). goes: a playhead later
+ * on went with what it stood on; u_was_looped is 2 then, else 1 */
 int u_was_loop[6], u_was_looped;
-void u_note_loop(int a0, int n0, int p0)
+void u_note_loop(int a0, int n0, int p0, int goes)
 {
     int *const q = U[u_n > 0 ? u_n - 1 : 0].nl;
     if (u_n)
-        q[0] = a0, q[1] = n0, q[2] = p0, q[3] = (int)P.loop_a, q[4] = (int)P.loop_n, q[5] = Q.apos;
+        q[0] = a0, q[1] = n0, q[2] = p0, q[3] = (int)P.loop_a, q[4] = (int)P.loop_n, q[5] = Q.apos, q[6] = goes;
 }
 static void u_note_none(void) { u_was_on[0] = 0, u_was_at = -1, u_was_by = u_was_rows = u_was_looped = 0; }
 static void u_note_was(int i, int way)
@@ -2602,7 +2603,7 @@ static void u_note_was(int i, int way)
         int j;
         for (j = 0; j < 3; j++)
             u_was_loop[j] = q[k + j], u_was_loop[3 + j] = q[3 - k + j];
-        u_was_looped = 1;
+        u_was_looped = U[i].nl[6] ? 2 : 1;
     }
 }
 
@@ -3108,7 +3109,6 @@ int u_pad_oldest(void)
 }
 /* The newest step, if it is a place's sound of track t kept by cmd.c and nothing waits to be redone: its number, else
  * -1. A sound put in the same place again goes on in that step (docs/M0-AUDIT.md 132) */
-const char *u_newest_what(void) { return u_n && !u_r ? U[u_n - 1].what : ""; }
 void u_redo_gone(void)                                  /* what waits to be redone: let go, as the next step would (a render called off leaves nothing, 805) */
 {
     int i;

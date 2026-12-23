@@ -2394,6 +2394,7 @@ static int sp_round(const fd_cmd *k, char *why, size_t cap)
     const int d0 = u_depth(), res = fd_cmd_apply(k, 0, 0, &R) ? R.result : -1000;
     uint32_t a1, n1;
     int good, rest;
+    const int step = res > 0 || u_depth() != d0;        /* (bars put in where nothing follows change no row and are a step all the same, 803) */
     after = text();
     if (res == -1000) {
         good = same(before, after) && u_depth() == d0;
@@ -2403,13 +2404,13 @@ static int sp_round(const fd_cmd *k, char *why, size_t cap)
         return good ? -1000 : -2000;
     }
     a1 = P.loop_a, n1 = P.loop_n;
-    if (res > 0)
+    if (step)
         UNDO();
     rest = d0 < 16 ? u_depth() : d0;                    /* (a full journal let its oldest go) */
     P.loop_a = a0, P.loop_n = n0;
     u = text();
     P.loop_a = a1, P.loop_n = n1;
-    if (res > 0)
+    if (step)
         REDO();
     rd = text();
     good = rest == d0 && same(before, u) && same(after, rd);
@@ -2462,8 +2463,8 @@ static void test_place(void)
     r = item_of(1, FD_ARR_END, &(int){ 0 }, &(int){ 0 });
     q = bars_at(0, 1);
     u0 = sp_round(&q, w, sizeof w) == -1000 && !strcmp(R.err, "That does not fit on the timeline");
-    snprintf(why, sizeof why, "at the song's end %d (1: the lane), %d wrong; past it %d (0 rows), steps %d; at the timeline's end %d (0); the last item to the end %d, there %d; past it refused %d (%s)", a, i, b, k, c, d, r, u0, R.err);
-    ok(".. at the song's end, past it, and at the timeline's: nothing there to go later; what would pass the timeline's end refuses it all", a == 1 && !i && b == 0 && k == 1 && c == 0 && d == 3 && r == 0 && u0, why);
+    snprintf(why, sizeof why, "at the song's end %d (1: the lane), %d wrong; past it %d (0 rows), steps %d (2); at the timeline's end %d (0); the last item to the end %d, there %d; past it refused %d (%s)", a, i, b, k, c, d, r, u0, R.err);
+    ok(".. at the song's end, past it, and at the timeline's: nothing there to go later, a step of undo all the same; what would pass the timeline's end refuses it all", a == 1 && !i && b == 0 && k == 2 && c == 0 && d == 3 && r == 0 && u0, why);
     /* the refusals */
     {
         static const struct { fd_cmd k; const char *say; } B[] = {
@@ -2775,7 +2776,7 @@ static void test_cut_place(void)
         k = m_arr_at(&P.t[1].tl, Q.apos), r = Q.playing && Q.tr[1].clip == (k < 0 ? -1 : P.t[1].arr[k].clip);
         k = Q.apos;
         UNDO();
-        k = Q.apos - k, r = r && k == (d > 32 ? 16 : 0);
+        k = Q.apos - k, r = r && k == (d >= 32 ? 16 : 0);
         C(FC_PLAY, -1, -1, 0, 0, 0, 0);
         if (a != H[i].to || b != H[i].at || c != H[i].to || e != cut_at(d, 32, 16) || !r) {
             bad++, k = snprintf(det, nd, "%s: to %d (%d), undone %d (%d), redone %d; running from %d to %d, followed %d; ", H[i].what, a, H[i].to, b, H[i].at, c, d, e, r);

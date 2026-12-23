@@ -461,9 +461,10 @@ try {
     ok("TIME, a new empty clip and a ramp, by the page's calls: a page that takes only what changed has them", !wrong.length && s1 === 1 && s0 === undefined && a1.ok && a1.result === 16 && rp.ok && rp.result === 65 && at(1) === "16+32" && at(9) === "0+16" && !D.whole, wrong.join("; ") || "tsec " + s1 + " then " + s0 + "; items " + at(1) + "; points " + rp.result + "; whole projects sent " + (D.whole | 0));
     await say("w_arrloop16", 0, 32);
     const b1 = await say("w_arrbars", 0, 24, 16); await right("w_arrbars with a place"); const g1 = at(1) + " | " + D.model.loop.join(); await undo(0, "its undo"); const g2 = at(1); await undo(1, "its redo");
-    const c1 = await say("w_arrbars", 1, 24, 16), b2 = await say("w_arrbars", 0); await right("w_arrbars over the loop");
-    ok("bars added at a place: the items and the loop go along; undone; cut with a place refused; and over the loop as before", !wrong.length && b1.ok && g1 === "16+8 40+24 | 0,48" && g2 === "16+32" && !c1.ok && c1.words === "Cut takes the loop's bars" && b2.ok && at(1) === "64+8 88+24" && !D.whole,
-      wrong.join("; ") || g1 + "; undone " + g2 + "; " + at(1) + "; \"" + c1.words + "\"");
+    const c1 = await say("w_arrbars", 1, 24, 16); await right("w_arrbars cut at a place"); const g3 = at(1) + " | " + D.model.loop.join(); await undo(0, "its undo"); const g4 = at(1) + " | " + D.model.loop.join();
+    const b2 = await say("w_arrbars", 0); await right("w_arrbars over the loop");
+    ok("bars added at a place: the items and the loop go along; undone; cut at that place, all of it back in its place; undone; and over the loop as before", !wrong.length && b1.ok && g1 === "16+8 40+24 | 0,48" && g2 === "16+32" && c1.ok && g3 === "16+8 24+24 | 0,32" && g4 === g1 && b2.ok && at(1) === "64+8 88+24" && !D.whole,
+      wrong.join("; ") || g1 + "; undone " + g2 + "; cut " + g3 + "; undone " + g4 + "; " + at(1) + "; \"" + (c1.words || "") + "\"");
     await say("w_arrloop16", 96, 16);
     await say("w_arrgroup", 3, 0, 0, [[1, 88]]);
     const p1 = await say("w_arrpaste", 64, 0, false); await right("w_arrpaste"); const h1 = at(1) + " | " + at(2) + " | " + D.model.loop.join(); await undo(0, "its undo");

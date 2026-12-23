@@ -1,0 +1,52 @@
+# Bars cut while the song runs, and while sound is recorded onto the timeline (docs/M0-AUDIT.md 803, its review)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+page seek 32            # before the cut as it is made, past it as it is undone: it goes back with what it plays
+tap 85
+wait 100
+note 20 100
+wait 350
+cc 14 126
+note 20 0
+wait 50
+said Cut 2 bars at bar 5
+wait 5600
+drew 6.1
+tap 56
+wait 50
+said Undo cut bars, bar 5
+wait 1500
+drew 8.4
+tap 85
+wait 1700
+page seek 320           # sound recorded from bar 21, then four bars cut before it: it ends there, and goes with the rest
+page track 6
+wait 1200
+tap 86
+wait 60
+said Recording AUDIO, bar 21
+wait 2500
+itemlen 6 384 128
+note 16 100
+wait 350
+said Bars, at bar 17
+cc 14 124
+note 16 0
+wait 60
+said AUDIO recorded onto the timeline
+drewbig CUT 4 BARS
+itemlen 6 256 24
+itemlen 6 320 128
+tap 85
+wait 1700
+tap 56                  # two steps: the bars, then the take
+said Undo cut bars, bar 17
+itemlen 6 320 24
+itemlen 6 384 128
+tap 56
+itemlen 6 320 0

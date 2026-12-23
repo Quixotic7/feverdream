@@ -59,15 +59,28 @@ void arr_bars_say(int a, int n, char *out, int cap)             /* a stretch of 
     }
 }
 /* the loop kept while it is off goes along with what is put in or cut, as the engine moves one that is on (803, 804) */
+static struct { int a, n, a1, n1; } g_kept;                     /* .. before and after the last time, so an undo gives back what a cut took of it */
 static void loop_kept(int at, int n)
 {
     int a = C.arr_lpa, e = a + C.arr_lpn;
+    g_kept.n = g_kept.n1 = 0;
     if (P.loop_n || !C.arr_lpn)
         return;
     if (n > 0) a += a >= at ? n : 0, e += e > at ? n : 0;
     else a = a <= at ? a : a >= at - n ? a + n : at, e = e <= at ? e : e >= at - n ? e + n : at;
-    if (e > a)
+    if (e > a) {
+        g_kept.a = C.arr_lpa, g_kept.n = C.arr_lpn;
         C.arr_lpa = a, C.arr_lpn = e - a;
+        g_kept.a1 = C.arr_lpa, g_kept.n1 = C.arr_lpn;
+    }
+}
+static void loop_kept_back(int redo)                            /* undone, or redone: as it was, or by as much */
+{
+    const int a = redo ? g_kept.a : g_kept.a1, n = redo ? g_kept.n : g_kept.n1;
+    if (n && !P.loop_n && C.arr_lpa == a && C.arr_lpn == n)
+        C.arr_lpa = redo ? g_kept.a1 : g_kept.a, C.arr_lpn = redo ? g_kept.n1 : g_kept.n;
+    else if (u_was_by && u_was_rows == 0x7ff && u_was_looped)
+        loop_kept(u_was_at, u_was_by);
 }
 
 /* ------------------------------------------------------------------ the marks */
@@ -273,6 +286,8 @@ int arr_undo(int redo)
     arrm_off();
     was = cmdq(FC_UNDO, -1, -1, -1, redo, 0, 0, 0, 0, 0) && R.result ? u_was_what : 0;
     arrm_quiet();
+    if (was)
+        loop_kept_back(redo);
     if (!was) {
         arr_strip(redo ? "NOTHING TO REDO" : "NOTHING TO UNDO", "");
         say(redo ? "Nothing to redo" : "Nothing to undo");
@@ -418,6 +433,7 @@ static void in_begin(int i)
             C.step[i].used = 1;
             return;
         }
+        C.acb = 1, C.acb_row = C.ccb_t, C.acb_mrow = -1, C.acb_fresh = C.acb_wait = 0;      /* (what is held is that one now, on its own row, whatever becomes of the other) */
     } else if (!C.acb) {
         C.step[i].used = 1;
         arrm_quiet(), arr_strip("NOTHING COPIED", "");
@@ -477,6 +493,10 @@ int arrm_step(int i)                                            /* a step presse
 }
 int arrm_step_up(int i)
 {
+    if (C.step[i].used && (C.in_on == i + 1 || C.bh_on == i + 1)) {      /* (something else was opened or begun over it: nothing is done, 805) */
+        C.in_on = C.in_show = C.bh_on = 0;
+        return 1;
+    }
     if (C.in_on == i + 1) {
         in_do();
         return 1;
@@ -535,6 +555,8 @@ void arrm_tick(void)
 {
     const int s = C.ln_on || C.loop.down || C.ah_on || C.ov || C.copy.down || C.rn_on ? -1 : bars_step();
     char a[48];
+    if ((C.in_on || C.bh_on) && (C.ov || C.rn_on || !c_arr()))
+        arrm_off();                                             /* (a list opened over it, RENDER, the arranger left) */
     if (C.in_on && !C.in_show && C.now - C.step[C.in_on - 1].t >= FD_HOLD_MS) {
         C.in_show = 1, arrm_quiet(), C.toast_until = 0;
         in_said(1);

@@ -1,0 +1,84 @@
+# Bars put in or cut out beside other things: a take being recorded, a list opened over the held step, nothing there to move, the song running, the loop off (docs/M0-AUDIT.md 803, its review)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+page loop 9 4           # the loop off: the one kept goes along with the bars, and comes back with an undo
+wait 100
+tap 58
+said Loop off
+note 20 100
+wait 350
+cc 14 4
+note 20 0
+wait 100
+tap 56
+wait 1700
+itemlen 2 64 128
+tap 58
+wait 100
+said Loop, bars 9 to 12
+tap 58
+wait 1700
+note 20 100             # .. what a cut took of it too
+wait 350
+cc 14 122
+note 20 0
+wait 100
+said Cut 6 bars at bar 5
+tap 56
+wait 1700
+tap 58
+wait 100
+said Loop, bars 9 to 12
+tap 58
+wait 1700
+note 24 100             # a list opened over the held step: let go under it, nothing is done
+wait 350
+cc 14 124
+said Cut 4 bars
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+wait 100
+said Lanes
+note 24 0
+wait 100
+itemlen 2 64 128
+tap 51
+wait 1700
+nosaid Cut 4 bars at
+page loop 1 0           # nothing from there on: a step of undo all the same, and no older one is taken back
+pad 19 100
+wait 350
+cc 14 1
+wait 50
+pad 19 0
+wait 1700
+itemlen 2 80 128
+page seek 1024
+cc 63 127
+cc 63 0
+cc 63 127
+cc 63 0
+cc 63 127
+cc 63 0
+wait 1700
+note 16 100
+wait 350
+cc 14 126
+note 16 0
+wait 100
+said Cut 2 bars at bar 49
+drew 63.1               # (the playhead came along)
+wait 1700
+tap 56
+wait 100
+said Undo cut bars, bar 49
+itemlen 2 80 128
+wait 1700
+drew 65.1

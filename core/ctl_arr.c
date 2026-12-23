@@ -610,8 +610,10 @@ static void pages_said(void)
 }
 void arr_loop(int down)
 {
-    if (C.rn_on)
+    if (C.rn_on) {                                                /* RENDER: it waits; let go, it is let go */
+        C.loop.down = C.loop.held = 0;
         return;
+    }
     if (down) {
         C.bh_on = C.in_on = C.in_show = 0;
         press(&C.loop);

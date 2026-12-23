@@ -712,7 +712,7 @@ static void sx_unhold(int s);
 void q_play(int on)
 {
     int t;
-    if (on && (Q.rec || rc_tl_go()) && g_cin_bars && !g_cin_go && !Q.playing) {     /* counted in first: q_process starts the clock */
+    if (on && (Q.rec || (rc_tl_go() && !rc_get()->rn)) && g_cin_bars && !g_cin_go && !Q.playing) {     /* counted in first: q_process starts the clock (a render is not: 805) */
         if (!g_cin_end)
             g_cin_from = Q.tick, g_cin_end = Q.tick + (int64_t)g_cin_bars * FD_BAR;
         return;

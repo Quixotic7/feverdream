@@ -93,7 +93,7 @@ void rc_tl_began(void)
 static int g_rendered, g_rnat, g_rnn;
 void rc_render(int rn, int n, int was, int back)
 {
-    R.rn = rn, R.ln = n, R.was = was, R.back = back;
+    R.rn = rn, R.ln = n, R.was = was, R.back = back, R.bpm = P.bpm;
     fd_bars_name(R.at, R.at + n - 1, R.name, (int)sizeof R.name);
 }
 int rc_rendered(int *at, int *n)
@@ -224,7 +224,7 @@ void rc_step(int64_t t1, int at)
         case RC_ON:
         case RC_END:
             w = q_arr_wrap(t1);                         /* the loop's end ends it, and it is heard as the loop comes round */
-            if (R.n + 64 > R.cap || !Q.playing || (R.rn && ((int)P.loop_a != R.at || (int)P.loop_n != R.ln)))      /* (the loop changed under a render, on a page: it is none) */
+            if (R.n + 64 > R.cap || !Q.playing || (R.rn && ((int)P.loop_a != R.at || (int)P.loop_n != R.ln || P.bpm != R.bpm)))      /* (the loop or the tempo changed under a render, on a page: it is none) */
                 land(-1);
             else if (w >= 0 && w > R.start && (R.state == RC_ON || w <= R.end))
                 land(w);
