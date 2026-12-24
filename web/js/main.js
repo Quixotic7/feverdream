@@ -14355,6 +14355,7 @@ if (window.fdSelfTest)
     const run = window.fdSelfTest[k];
     window.fdSelfTest[k] = async (...a) => {
       const look = stLook(), text = await stProject();
+      if (PAGE_LOG.length > 500) PAGE_LOG.splice(0, PAGE_LOG.length - 500);      // (room for what the test says: at its 2,000 lines the log grows no more, and a test that reads on from its end reads nothing)
       let r;
       try { r = await run(...a); } catch (e) { r = { ok: false, threw: String(e && e.stack || e).slice(0, 600) }; }
       finally {
@@ -24026,7 +24027,7 @@ function rxTick() {
 }
 // block: one of the four, x y w h; its icon and its word where the mockup has them at 38 high (UNDO and KEEP: 28), and closer together in less
 function rxBlock(k, x, y, w, h) {
-  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !rxCan(k), age = !bkCalm && rx.act && rx.act.k === k ? (now - rx.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? RXDARK : null, low = h < (small ? 18 : 22);      // (low: no room for its icon, the word alone)
+  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !rxCan(k), age = !bkCalm && rx.act && rx.act.k === k ? (now - rx.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? RXDARK : null, low = h < (small ? 17 : 22);      // (low: no room for its icon, the word alone)
   hit(x, y, w, h, { tip: word + rxHelp(word), click: () => rxDo(k) });
   fillr(x, y, w, h, no ? OFF : age < 0.12 ? INK : col);
   if (!low) {                                           // (a die that hops stays inside its block)

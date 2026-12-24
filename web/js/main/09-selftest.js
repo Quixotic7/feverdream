@@ -6180,6 +6180,7 @@ if (window.fdSelfTest)
     const run = window.fdSelfTest[k];
     window.fdSelfTest[k] = async (...a) => {
       const look = stLook(), text = await stProject();
+      if (PAGE_LOG.length > 500) PAGE_LOG.splice(0, PAGE_LOG.length - 500);      // (room for what the test says: at its 2,000 lines the log grows no more, and a test that reads on from its end reads nothing)
       let r;
       try { r = await run(...a); } catch (e) { r = { ok: false, threw: String(e && e.stack || e).slice(0, 600) }; }
       finally {
