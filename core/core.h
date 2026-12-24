@@ -920,6 +920,7 @@ void u_pads_swap(int t, int a, int b);
  * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
 void u_track_devices_gone(int t);
 void u_push_type(const char *what, int t, int ts);      /* ts: which of the tracks kept aside it is */
+void u_chain_sounds(int ts);                            /* the newest step, a chain's, is undone and redone with the places kept aside as ts (cmd.c chain_keep, 808) */
 void u_type_swap(int ts);
 void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */

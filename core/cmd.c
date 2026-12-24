@@ -1004,7 +1004,7 @@ void u_pad_swap(int ps)
 /* A track as it was before it became another kind (docs/M0-AUDIT.md 89): the whole of it, and the sounds of the places
  * the change gives other sounds (bit i of mask: place i). A few are kept (docs/M0-AUDIT.md 93), each a step of undo */
 #define NTSN 4
-static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];
+static struct { int used, t, places; uint64_t mask, miss; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];     /* places: of the track only the places in mask are kept, with their sounds (chain_keep, 808); miss: the ones whose files were missing */
 void u_type_drop(int ts)
 {
     int i;
@@ -1014,7 +1014,7 @@ void u_type_drop(int ts)
     for (i = 0; i < FD_NSLOT && TSN.used; i++)
         if (TSN.mask >> i & 1)
             d_samp_free(&TSN.smp[i]);
-    TSN.used = 0, TSN.mask = 0;
+    TSN.used = 0, TSN.mask = 0, TSN.places = 0;
 }
 void u_type_swap(int ts)
 {
@@ -1023,16 +1023,25 @@ void u_type_swap(int ts)
     if (ts < 0 || ts >= NTSN || !TSN.used)
         return;
     t = TSN.t;
-    q_hush(t);
-    tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    if (!TSN.places) {
+        q_hush(t);
+        tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    }
     for (i = 0; i < FD_NSLOT; i++)
         if (TSN.mask >> i & 1) {
+            const uint64_t bit = (uint64_t)1 << i, was = d_slot_missing(t, i) ? bit : 0;
             fd_samp now;
+            if (TSN.places) {
+                const fd_slot sl = P.t[t].slot[i];
+                P.t[t].slot[i] = TSN.trk.slot[i], TSN.trk.slot[i] = sl;
+            }
             d_sample_out(t, i, &now);
             d_sample_in(t, i, &TSN.smp[i]);
-            TSN.smp[i] = now;
+            d_sample_missing(t, i, (TSN.miss & bit) != 0);     /* (a place whose file is missing goes on saying so: 808) */
+            TSN.smp[i] = now, TSN.miss = (TSN.miss & ~bit) | was;
         }
-    q_restart(t);
+    if (!TSN.places)
+        q_restart(t);
 }
 #undef TSN
 /* A mapping read from a kit's, a chain's or a rack's text names its device by place (core.h, FD_MAP_PLACE): the id of
@@ -1133,14 +1142,10 @@ static int fx_rack_load(const fd_cmd *k, int t, const fd_track *rk, fd_reply *r)
         return 1;
     }
 }
-/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
- * in mask, which are taken out of it: the caller gives those places other sounds or none */
-static int track_keep(const fd_cmd *k, int t, uint64_t mask)
+/* A place in TSNS for track t: the whole of it, or (places) only its places in mask; the sounds of those are taken out of the track */
+static int ts_take(int t, uint64_t mask, int places)
 {
     int ts, i;
-    rec_end_on(k);                                      /* a recording on it ends first, cut: the track kept is as the recording left it (B2, 392) */
-    q_hush(t);
-    u_track_devices_gone(t);
     for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
         ;
     if (ts == NTSN) {
@@ -1149,13 +1154,57 @@ static int track_keep(const fd_cmd *k, int t, uint64_t mask)
             ;
         u_type_drop(ts);
     }
-    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].trk = P.t[t], TSNS[ts].mask = 0;
+    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].places = places, TSNS[ts].mask = TSNS[ts].miss = 0;
+    if (places)
+        memcpy(TSNS[ts].trk.slot, P.t[t].slot, sizeof P.t[t].slot);
+    else
+        TSNS[ts].trk = P.t[t];
     for (i = 0; i < FD_NSLOT; i++)
         if (mask >> i & 1) {
+            TSNS[ts].miss |= (uint64_t)(d_slot_missing(t, i) != 0) << i;
             d_sample_out(t, i, &TSNS[ts].smp[i]);
             TSNS[ts].mask |= (uint64_t)1 << i;
         }
     return ts;
+}
+/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
+ * in mask, which are taken out of it: the caller gives those places other sounds or none */
+static int track_keep(const fd_cmd *k, int t, uint64_t mask)
+{
+    rec_end_on(k);                                      /* a recording on it ends first, cut: the track kept is as the recording left it (B2, 392) */
+    q_hush(t);
+    u_track_devices_gone(t);
+    return ts_take(t, mask, 0);
+}
+/* The places whose sounds are lost, name and all, when synth track t gets the instrument `to` and only its values are kept (808): a radio's kept sounds, a WAVES' own.
+ * 0: none are, or the new one is an ELASTICAT that goes on with a WAVES' sounds (named: it brings its own) */
+static uint64_t own_sounds(int t, int to, int named)
+{
+    int i;
+    if (P.t[t].type != TY_SYNTH || P.t[t].engine == to)
+        return 0;
+    for (i = 0; i < RX_NS && RADIO(t); i++)
+        if (rx_kept_len(t, i))
+            return (1u << RX_NS) - 1;
+    for (i = 0; i < 16 && P.t[t].engine == EN_WAVES && (to != EN_ELASTI || named); i++)
+        if (P.t[t].slot[i].path[0] && strcmp(P.t[t].slot[i].path, "builtin:16"))
+            return 0xFFFFu;
+    return 0;
+}
+static void places_none(int t, uint64_t mask)           /* .. they hold none, for the instrument that comes */
+{
+    int i;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (mask >> i & 1)
+            P.t[t].slot[i].path[0] = 0, d_sample_none(t, i);
+}
+/* A synth track's step of undo before it gets another instrument or a preset: its values, and those places as they are, what they say and what they hold (a grab may have
+ * no file yet). Not the whole track: its clip plays on through the undo, and a mute or a take since then stays */
+static void chain_keep(const char *what, int t, uint64_t own)
+{
+    u_push_chain(what, t);
+    if (own)
+        u_chain_sounds(ts_take(t, own, 1)), places_none(t, own);
 }
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
@@ -3943,6 +3992,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
              * as a kit's chain does (138). The track as it was is one step of undo, its mappings and sounds with it */
             const int chain = k->b & 1, elas = chain && (ty->kind == EN_ELASTI || P.t[t].engine == EN_ELASTI);
             const fd_track *ch = chain && g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
+            const uint64_t own = own_sounds(t, ty->kind, ty->kind == EN_ELASTI && g_prep && (g_prep->ppath[0] || g_prep->has_pool));
             int k_ts = -1, conv = 0;
             if (chain && !ch)
                 return refuse(r, "That is not a Feverdream chain");
@@ -3958,10 +4008,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (!chain && !room(cls(ty) - cls(r_type_engine(P.t[t].engine))))
                 return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
             if (chain && !conv)
-                k_ts = track_keep(k, t, elas ? 0xFFFFu : 0);      /* (an ELASTICAT's sixteen sounds kept too) */
+                k_ts = track_keep(k, t, own | (elas ? 0xFFFFu : 0));      /* (an ELASTICAT's sixteen sounds kept too; a radio's and a WAVES' own: 808) */
             else if (!chain)                            /* (a rack onto a track made a synth's for it is LOAD RACK's one step, the track kept above: a PRESET step
                                                          *  too was a second undo that wrote a synth's chain over the kit, docs/M0-AUDIT.md 159) */
-                u_push_chain("PRESET", t);
+                chain_keep("PRESET", t, own);
+            if (chain && !conv)
+                places_none(t, own);
             if (!chain && ty->kind == EN_BRACKISH)
                 bk_keep(t);                             /* (a step of its own history too, 756) */
             if (!chain && ty->kind == EN_BADREC)
@@ -5422,7 +5474,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!room(cls(r_type_engine(k->a)) - cls(r_type_engine(P.t[t].engine))))
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         d_all_off(t);
-        u_push_chain("INSTRUMENT", t);
+        chain_keep("INSTRUMENT", t, own_sounds(t, k->a, 0));
         if (k->a == EN_BRACKISH)
             bk_keep(t);                                 /* (one of its own presets: a step of its own history too, 756) */
         if (k->a == EN_BADREC)
@@ -5828,8 +5880,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 u_type_drop(ts);
             }
 #define TSN TSNS[ts]
-            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = 0;
+            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = TSN.miss = 0, TSN.places = 0;
             for (i = k->a == TY_KIT || k->a == TY_SAMPLER || k->a == TY_EMPTY ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
+                TSN.miss |= (uint64_t)(d_slot_missing(t, i) != 0) << i;
                 d_sample_out(t, i, &TSN.smp[i]);
                 TSN.mask |= (uint64_t)1 << i;
             }

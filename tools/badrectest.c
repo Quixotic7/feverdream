@@ -1339,6 +1339,80 @@ static void t_grabbed(void)
     snprintf(line, sizeof line, "a station, its scene, a sampler, an audio track%s", wrong ? bad : ": the grab, then what was there before it");
     ok("a grab is not lost by the sounds tried in its place after it", !wrong, line);
 }
+/* another instrument in the place of a radio that keeps sounds (or of a WAVES that has its own): undone, all is as it was, a sound with no file yet and one whose file is
+ * missing too; the project's file and CLEAN UNUSED SOUNDS name what the stations play. The clip plays on, a mute set since stays, and the steps before it can still be undone */
+static char g_names[80][64];
+static int g_named;
+int fd_host_clean(char (*names)[64], int n);
+int fd_host_clean(char (*names)[64], int n) { memcpy(g_names, names, sizeof *names * (size_t)(n < 80 ? n : 80)), g_named = n; return 0; }
+static int is_named(const char *a) { int i, n = 0; for (i = 0; i < g_named; i++) n += !strcmp(g_names[i], a); return n; }
+static char *places(int t)                              /* what its places say and hold (a radio has eight), from malloc */
+{
+    char *a = calloc(1, 8000), *p = a;
+    int i;
+    for (i = 0; i < (P.t[t].engine == EN_BADREC ? 8 : 16); i++)
+        p += sprintf(p, "%d '%s' %p %d %d %d %d %s;", i, P.t[t].slot[i].path, (const void *)d_sample_data(t, i), d_sample_frames(t, i), d_slot_missing(t, i), P.t[t].slot[i].src, i < 8 && P.t[t].engine == EN_BADREC ? rx_kept_len(t, i) : 0, d_sample_data(t, i) ? d_sample_name(t, i) : "");
+    return a;
+}
+static int same_but_next(const char *a, const char *b)  /* two projects' texts, but for the number the next new device gets */
+{
+    const char *p = strstr(a, "\"nextid\":"), *q = strstr(b, "\"nextid\":");
+    return p && q && p - a == q - b && !memcmp(a, b, (size_t)(p - a)) && !strcmp(strchr(p, '\n'), strchr(q, '\n'));
+}
+static void t_other(void)
+{
+    static const struct { const char *what; int engine, kind; } WAY[] = { { "SUB", EN_SUB, 0 }, { "ZONES", EN_ZONES, 0 }, { "ELASTICAT", EN_ELASTI, 0 }, { "WAVES or the radio", -1, 0 }, { "a ZONES preset", EN_ZONES, 1 },
+        { "an ELASTICAT preset", EN_ELASTI, 1 }, { "a ZONES chain", EN_ZONES, 2 }, { "an ELASTICAT chain", EN_ELASTI, 2 }, { "SUB, then ZONES", EN_SUB, 3 }, { "ELASTICAT, then ZONES", EN_ELASTI, 3 } };
+    const int ways = (int)(sizeof WAY / sizeof WAY[0]);
+    char bad[900] = "", line[1100];
+    int from, w, i, wrong = 0;
+    for (from = 0; from < 2; from++)
+        for (w = 0; w < ways; w++) {
+            const int en = WAY[w].engine < 0 ? from ? EN_BADREC : EN_WAVES : WAY[w].engine, kind = WAY[w].kind;
+            char *a, *b, *c, *q, *pl[4], *txt = 0;
+            size_t na, nb, n = 0;
+            float before;
+            int64_t t0;
+            int good = 0, r;
+            song(), C(FC_TRACK_TYPE, 1, -1, 0, 0, 0, 0), w_engine(1, kind == 1 || kind == 2 ? en : EN_SUB, 0);
+            if (en == EN_ZONES && kind) C(FC_ZONE, 1, -1, 1, 60, 60, 0), snprintf(P.t[1].slot[0].path, 100, "zone.wav");
+            if (en == EN_ELASTI && kind) for (i = 0; i < 4; i++) C(FC_PAD_BUILTIN, 1, -1, i, 4 + i, 0, 0);
+            if (from) {
+                w_engine(T, EN_WAVES, 0);
+                for (i = 0; i < 3; i++) C(FC_PAD_BUILTIN, T, -1, i ? 7 * i + 1 : 0, 1 + i, 0, 0);
+            } else
+                w_play(1), C(FC_TRACK_MUTE, 0, -1, 0, 0, 0, 0), roll(5), C(FC_GRAB, T, -1, 0, 1, 0, 0), C(FC_GRAB, T, -1, 1, 2, 0, 0), C(FC_GRAB, T, -1, 5, 1, 0, 0), w_play(0);
+            snprintf(P.t[T].slot[0].path, sizeof P.t[T].slot[0].path, "proj:ONE.wav");
+            snprintf(P.t[T].slot[from ? 15 : 5].path, sizeof P.t[T].slot[0].path, "proj:GONE.wav"), d_sample_missing(T, from ? 15 : 5, 1);
+            before = P.t[T].insp[0][0], C(FC_INSERT_ADD, T, -1, -1, 0, 0, 0);       /* (a step of its devices before it) */
+            w_play(1), roll(3), t0 = Q.tr[T].t0;
+            a = st_to_text(&P, &na), pl[0] = places(T);
+            if (kind == 1) txt = st_preset_text(&P, 1, -1, 0, "OTHER", &n);
+            if (kind == 2) txt = st_kit_text(&P, 1, "OTHER", &n, 1);
+            r = txt ? full(FC_PRESET_LOAD, 0, T, -1, -1, 0, kind == 2, 0, 0, txt, (int)n) : C(FC_ENGINE, T, -1, en, 0, 0, 0);
+            if (kind == 3) r = r == -1000 ? r : C(FC_ENGINE, T, -1, EN_ZONES, 0, 0, 0);
+            good |= r == -1000 || P.t[T].engine != (kind == 3 ? EN_ZONES : en);
+            pl[1] = places(T), blocks(40);
+#define BACK(dir) (undo(dir), kind == 3 ? undo(dir) : 0)
+            BACK(0), P.t[T].dname[0] = from ? 0 : P.t[T].dname[0], b = st_to_text(&P, &nb), pl[2] = places(T);     /* (a synth's preset leaves its name behind when it is undone, a WAVES' as any: not what is asked here) */
+            good |= !same_but_next(a, b) << 1 | (strcmp(pl[0], pl[2]) != 0) << 2 | (kind != 2 && Q.tr[T].t0 != t0) << 3;
+            BACK(1), pl[3] = places(T), good |= (strcmp(pl[1], pl[3]) != 0) << 4;
+            C(FC_TRACK_MUTE, 3, -1, 0, 0, 0, 0), C(FC_TRACK_MUTE, T, -1, 1, 0, 0, 0), blocks(40), BACK(0), free(pl[2]), pl[2] = places(T);
+            good |= (strcmp(pl[0], pl[2]) != 0) << 5 | (kind != 2 && !P.t[T].mute) << 6;
+            c = st_to_text(&P, &nb), q = strstr(c, "\"sounds\":[\"proj:ONE.wav\",\""), good |= (!q || !strstr(q, "proj:GONE.wav")) << 7;
+            if (kind != 2) undo(0), good |= (P.t[T].ins[0] != 0 || P.t[T].insp[0][0] != before) << 8, undo(1);
+            g_named = 0, C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0), good |= (!is_named("ONE.wav") || !is_named("GONE.wav")) << 9;
+            free(pl[2]), pl[2] = places(T), good |= (strcmp(pl[0], pl[2]) != 0) << 10;
+            w_play(0), w_new(), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, c, (int)nb), good |= (strcmp(P.t[T].slot[0].path, "proj:ONE.wav") != 0) << 11;
+            if (good)
+                wrong++, i = (int)strlen(bad), snprintf(bad + i, sizeof bad - (size_t)i, "; %s to %s: %x", from ? "WAVES" : "a radio", WAY[w].what, good);
+            free(a), free(b), free(c), free(txt);
+            for (i = 0; i < 4; i++) free(pl[i]);
+        }
+#undef BACK
+    snprintf(line, sizeof line, "a radio's and a WAVES', %d ways each%s", ways, wrong ? bad : ": undone, redone, undone, cleaned up, saved and opened");
+    ok("another instrument tried and undone: the sounds it kept are all there", !wrong, line);
+}
 /* why NOTES is not at work, though it is chosen: the panel, the large view and the Move say it by the number given here (badrec.h, RXW_*) */
 static void t_why(void)
 {
@@ -1540,7 +1614,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }
