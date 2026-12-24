@@ -1089,7 +1089,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const file = (nm, v) => new File([wavFloat(mk(v), 44100, 1)], nm + ".wav", { type: "audio/wav" });
       await loadFile(file("LOADA448", 0.6)); await loadFile(file("LOADB448", 0.2)); await wait(100);
       out.loadAside = asideHas("LOADA448");
-      for (let i = 0; i < 14; i++) putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i);
+      for (let i = 0; i < 14; i++) { putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i); answered({ id: sentId, ok: true, code: 0, result: 9, rev: 0, words: "" }); }      // (a file is kept once the engine has taken it: 808. Withheld here, its answer is given for it)
       const names = [...samplesAside.values()].map((q) => nameOf(q.name)).filter((n) => /^CAP448/.test(n));
       out.capped = samplesAside.size <= 12 && !names.includes("CAP448N0") && names.includes("CAP448N12");
     } finally {
