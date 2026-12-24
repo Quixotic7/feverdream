@@ -134,7 +134,8 @@ EXPORT const char *w_partext(int type, int id, float v)
 }
 
 /* one field of one step's trig: 0 chance (1..100), 1 condition, 2 ratchet (1..8), 3 function, 4 amount (-32..32) */
-/* what the functions and the conditions are called: a line of each, the names parted by "|" */
+/* what the functions and the conditions are called: a line of each, the names parted by "|". Then a line of why TO NEXT strikes the next chord on a
+ * track, in the order of NX_* (core.h; the first, that it does not, empty): what is shown under STRIKES, a colon, and what is said (809) */
 EXPORT const char *w_trignames(void)
 {
     const fd_dev *d = dev_of(0, DV_SEQ);
@@ -148,6 +149,8 @@ EXPORT const char *w_trignames(void)
         par_text(p, (float)i, num, unit, spoken);
         at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s", i ? "|" : "", num);
     }
+    for (i = 0; i < NX_N; i++)
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s:%s", i ? "|" : "\n", FD_NX_WORD[i], FD_NX_SAY[i]);
     return w_txt;
 }
 /* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */

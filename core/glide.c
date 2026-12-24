@@ -5,6 +5,7 @@
  * commands that let a track's notes go, which hold the lock. Nothing here allocates, and all of it is bounded: sixteen
  * places a track, and one look through a clip's notes for a place whose note is no longer where it was. */
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,7 +25,10 @@ typedef struct {
     uint8_t next, tw, to;
     int64_t tick;
     int32_t len;
-    fd_shape s;
+    fd_shape s, kept;                                   /* its shape as it plays, and as the clip had it when that was read */
+    /* the shape's line made ready, m_sh_bend's own sum with every division done once (a place is asked for it at the end of every stretch): from a semitones
+     * over the first i of the note, to b over what is left from o on, up by c; p0 and p1 its pressure and how far that goes */
+    struct { float a, i, per_i, b, o, per_o, up, p0, p1; double per; } l;
     float base, b, p;                                   /* base: from its key to its pitch. b, p: as put last */
     float eb, ep;                                       /* what is being eased away, as it was when that began */
     int left, quiet;                                    /* .. and the frames it still has; frames since it was let go */
@@ -37,18 +41,27 @@ static uint32_t g_age;
 
 void gl_init(void) { memset(G, 0, sizeof G), memset(gl_on, 0, FD_NT), memset(gl_air, 0, FD_NT), memset(g_row, 0, sizeof g_row), g_age = 0; }
 
-static void put(int t, place *g, float b, float p)
+/* what a track's places are put to, all of them handed on at once: which of the sixteen, a bit each */
+typedef struct { unsigned which; float b[FD_NSEQCH], p[FD_NSEQCH]; } puts;
+static void set(puts *u, place *g, int i, float b, float p)
 {
     b = b < -48 ? -48 : b > 48 ? 48 : b, p = p < 0 ? 0 : p > 1 ? 1 : p;
-    g->b = b, g->p = p, g_row[t] = 1;
-    z_seq_put(t, FD_SEQCH + (int)(g - G[t]), b, p);
+    if (b == g->b && p == g->p)                         /* (the level part of a line: it is there) */
+        return;
+    g->b = u->b[i] = b, g->p = u->p[i] = p, u->which |= 1u << i;
+}
+static void put(int t, place *g, float b, float p)
+{
+    puts u;
+    g->b = 99, u.which = 0, set(&u, g, (int)(g - G[t]), b, p), g_row[t] = 1;      /* (one just taken has another's still, and says it is at nothing: put, whatever it says) */
+    z_seq_put(t, u.which, u.b, u.p);
 }
 /* a place's note as the clip has it now, its shape read again: it may be turned, moved or taken away while it sounds */
 static fd_shape shape_now(int t, place *g)
 {
     fd_shape s = g->s;
     if (g->def)
-        s = P.t[t].defshape;
+        g->kept = s = P.t[t].defshape;
     else if (!g->lost) {
         const fd_clip *c = &P.t[t].clip[g->clip];
         int i = g->at;
@@ -56,7 +69,7 @@ static fd_shape shape_now(int t, place *g)
             for (i = 0; i < c->nn && !(c->n[i].step == g->step && c->n[i].pitch == g->wp); i++)
                 ;
         if (i < c->nn)
-            g->at = (int16_t)i, s = m_shape_of(&c->n[i]);
+            g->at = (int16_t)i, g->kept = s = m_shape_of(&c->n[i]);
         else
             g->lost = 1;
     }
@@ -64,10 +77,41 @@ static fd_shape shape_now(int t, place *g)
         s.n = 0, s.b = 0;
     return s;
 }
+/* it is there still, and as it was: asked of every place at the end of every stretch, so a look at the clip's own bytes (a note's shape lies in it as an
+ * fd_shape does) */
+_Static_assert(offsetof(fd_note, sn) - offsetof(fd_note, sa) == offsetof(fd_shape, n) && offsetof(fd_note, si) - offsetof(fd_note, sa) == offsetof(fd_shape, i) && sizeof(fd_shape) == 10, "a note's shape lies as an fd_shape");
+static int as_it_was(int t, const place *g)
+{
+    const fd_clip *c;
+    if (g->def)
+        return !memcmp(&P.t[t].defshape, &g->kept, sizeof g->kept);
+    if (g->lost)
+        return 1;
+    c = &P.t[t].clip[g->clip];
+    return g->at < c->nn && c->n[g->at].step == g->step && c->n[g->at].pitch == g->wp && !memcmp(&c->n[g->at].sa, &g->kept, sizeof g->kept);
+}
 static float along(const place *g, double now) { return g->len > 0 ? (float)((now - (double)g->tick) / (double)g->len) : 1; }
 static float line_b(const place *g, const fd_shape *s, float x)
 {
     return g->base + m_sh_bend(s, x, s->n ? (float)(g->to - g->pitch) : (float)s->b / 10.0f, g->come);
+}
+static void ready(place *g)                             /* .. of the note it holds and its shape as it is now */
+{
+    float v[SH_N];
+    m_sh_read(&g->s, v);
+    g->l.a = g->come ? 0 : v[SH_START], g->l.i = v[SH_IN] / 100, g->l.per_i = 1 / g->l.i;
+    g->l.b = g->s.n ? (float)(g->to - g->pitch) : v[SH_END], g->l.o = 1 - v[SH_OUT] / 100, g->l.per_o = 100 / v[SH_OUT];
+    g->l.up = v[SH_CURVE] / 100, g->l.p0 = v[SH_PRESS0] / 100, g->l.p1 = v[SH_PRESS1] / 100 - g->l.p0;
+    g->l.per = g->len > 0 ? 1 / (double)g->len : 0;
+}
+static float at_b(const place *g, float x)              /* line_b, by what ready made */
+{
+    float b = g->base;
+    if (g->l.a != 0 && x < g->l.i)
+        b += g->l.a * (1 - m_sh_curve(x * g->l.per_i, g->l.up));
+    if (g->l.b != 0 && x > g->l.o)
+        b += g->l.b * m_sh_curve((x - g->l.o) * g->l.per_o, g->l.up);
+    return b;
 }
 /* the line jumps by so much: it is taken up over EASE frames */
 static void ease(place *g, float db, float dp)
@@ -128,7 +172,7 @@ int gl_begin(int t, const gl_note *n)
     if (!g)
         return 0;
     now_is(g, n), g->key = n->pitch;
-    g->s = shape_now(t, g);
+    g->s = shape_now(t, g), ready(g);
     put(t, g, line_b(g, &g->s, 0), m_sh_press(&g->s, 0));
     return FD_SEQCH + (int)(g - G[t]);
 }
@@ -188,7 +232,7 @@ int gl_land(int t, const gl_note *n, int own, unsigned fars, int out)
     {                                                   /* where its line is as it lands: the end of its way, unless it lands early */
         const float x = along(g, (double)n->tick), b = line_b(g, &g->s, x), p = m_sh_press(&g->s, x);
         now_is(g, n), g->come = 1, g->base = (float)(n->pitch - g->key);
-        g->s = shape_now(t, g);
+        g->s = shape_now(t, g), ready(g);
         ease(g, b - line_b(g, &g->s, 0), p - m_sh_press(&g->s, 0));
     }
     z_down(t, n->pitch, g->key, g->own, g->out);
@@ -219,31 +263,39 @@ void gl_run(int64_t to, double now, int frames)
     int t, i;
     for (t = 0; t < FD_NT; t++) {
         int any = 0;
+        puts u;
         if (!g_row[t])
             continue;
+        u.which = 0;
         for (i = 0; i < FD_NSEQCH; i++) {
             place *g = &G[t][i];
-            const float e0 = rest_of(g);
+            const float e0 = g->left ? rest_of(g) : 0;
             g->left = g->left > frames ? g->left - frames : 0;
             if (g->on == GO_SHAPE) {
-                const fd_shape s = shape_now(t, g);
-                const float x = along(g, now);
-                if (memcmp(&s, &g->s, sizeof s)) {      /* turned while it sounds: on by the new one, from where it is */
+                float x = g->len > 0 ? (float)((now - (double)g->tick) * g->l.per) : 1;
+                x = x < 0 ? 0 : x > 1 ? 1 : x;
+                if (!as_it_was(t, g)) {                 /* turned while it sounds: on by the new one, from where it is */
+                    const fd_shape s = shape_now(t, g);
                     ease(g, line_b(g, &g->s, x) - line_b(g, &s, x), m_sh_press(&g->s, x) - m_sh_press(&s, x));
-                    g->s = s;
+                    g->s = s, ready(g);
                 }
-                put(t, g, line_b(g, &s, x) + g->eb * rest_of(g), m_sh_press(&s, x) + g->ep * rest_of(g));
+                if (g->left)
+                    set(&u, g, i, at_b(g, x) + g->eb * rest_of(g), g->l.p0 + g->l.p1 * x + g->ep * rest_of(g));
+                else
+                    set(&u, g, i, at_b(g, x), g->l.p0 + g->l.p1 * x);
                 if (g->next && g->tick + g->len < to && !q_waits(t, g->clip, g->ts, g->tw))
                     lose(t, g);                         /* nobody came: it ends where it would have landed */
             } else if (g->on == GO_NOT) {
                 if (e0 > 0)
-                    put(t, g, g->b - g->eb * (e0 - rest_of(g)), g->p - g->ep * (e0 - rest_of(g)));
+                    set(&u, g, i, g->b - g->eb * (e0 - rest_of(g)), g->p - g->ep * (e0 - rest_of(g)));
                 g->quiet += g->quiet < STAYS ? frames : 0;
                 if (g->quiet >= STAYS && (g->b != 0 || g->p != 0) && d_meter(t) < 0.0005f)
-                    g->left = 0, put(t, g, 0, 0);
+                    g->left = 0, set(&u, g, i, 0, 0);
             }
             any |= g->on || g->b != 0 || g->p != 0;
         }
+        if (u.which)
+            z_seq_put(t, u.which, u.b, u.p);
         g_row[t] = (uint8_t)any;
     }
 }

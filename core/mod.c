@@ -40,14 +40,22 @@ float md_st[2];
 /* each note's own bend and pressure (docs/M0-AUDIT.md 807): the rows, where each bend is on its way to, and which place each pitch last began at */
 static fd_each g_e[FD_NT][FD_NEACH];
 static float g_eto[FD_NT][FD_NEACH];
-static uint8_t g_eon[FD_NT], g_ekey[FD_NT][128];        /* on: something in the track's row is not at rest */
+static uint8_t g_eon[FD_NT], g_ekey[FD_NT][128];        /* on: something in the track's row is not at rest: 1 among the MIDI effects' places, 2 among the sequencer's (FD_SEQCH on, 809) */
 static const fd_each E0[FD_NEACH];
 const fd_each *md_ch = E0;
 void md_each(int t, int ch, float semis, float press)
 {
     if (t < 0 || t >= FD_NT || ch < 1 || ch >= FD_NEACH)
         return;
-    g_eto[t][ch] = semis, g_e[t][ch].press = press, g_eon[t] = 1;
+    g_eto[t][ch] = semis, g_e[t][ch].press = press, g_eon[t] |= ch < FD_SEQCH ? 1 : 2;
+}
+void md_each_seq(int t, unsigned which, const float semis[], const float press[])
+{
+    int i;
+    for (i = 0; i < FD_NSEQCH; i++)
+        if (which >> i & 1)
+            g_eto[t][FD_SEQCH + i] = semis[i], g_e[t][FD_SEQCH + i].press = press[i];
+    g_eon[t] |= 2;
 }
 void md_each_on(int t, int pitch, int ch)
 {
@@ -116,13 +124,17 @@ void md_bend_out(void)
         g_b[t].from = g_b[t].st;
         g_b[t].st = m_bends(k) ? (2 * md_expr(t, XS_BEND) - 1) * (float)m_bend_range(k) : 0;
         if (g_eon[t]) {
-            int c, any = 0;
-            for (c = 1; c < FD_NEACH; c++) {
-                fd_each *e = &g_e[t][c];
-                e->st[0] = e->st[1], e->st[1] = g_eto[t][c];
-                any |= e->st[0] != 0 || e->st[1] != 0 || e->press != 0;
+            int c, h, on = 0;
+            for (h = 1; h < 3; h++) {                   /* (each half by itself: a place that sounds costs its own half's and no more) */
+                int any = 0;
+                for (c = h == 1 ? 1 : FD_SEQCH; c < (h == 1 ? FD_SEQCH : FD_NEACH) && (g_eon[t] & h); c++) {
+                    fd_each *e = &g_e[t][c];
+                    e->st[0] = e->st[1], e->st[1] = g_eto[t][c];
+                    any |= e->st[0] != 0 || e->st[1] != 0 || e->press != 0;
+                }
+                on |= any ? h : 0;
             }
-            g_eon[t] = (uint8_t)any;
+            g_eon[t] = (uint8_t)on;
         }
     }
 }

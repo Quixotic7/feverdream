@@ -43,7 +43,7 @@ int z_taken(int t, int key, int but);                   /* a note that is on the
 int z_up(int t, int pitch, int *own, int *out);         /* the note of that pitch leaves it: its key, and where it goes; -1 none */
 void z_down(int t, int pitch, int key, int own, int out);       /* .. and is a note of this pitch; one that sounds there ends */
 void z_away(int t, int pitch, int key, int own, int out);       /* a note in the air ends */
-void z_seq_put(int t, int ch, float semis, float press);        /* a place's bend and pressure from now */
+void z_seq_put(int t, unsigned which, const float b[], const float p[]);      /* its places' bends in semitones and pressures from now: of the sixteen, those with their bit in which */
 void z_seq_rest(int t, int ch);                         /* .. told as at rest, the sound's own left as it is */
 int d_held(int t, int key);                             /* the instrument still sounds the note it was struck at that key (dsp.c) */
 void d_note_went(int t, int key, int pitch);            /* .. which is a note of this pitch now */

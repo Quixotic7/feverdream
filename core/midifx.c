@@ -446,10 +446,15 @@ static void each_put(int t, int ch, int bend, int press)      /* a place's bend 
     EV[t][ch].bend = bend, EV[t][ch].press = (uint8_t)press;
     md_each(t, ch, (float)bend * (EACH_SEMIS / (bend > 0 ? 8191.0f : 8192.0f)), (float)press / 127.0f);
 }
-void z_seq_put(int t, int ch, float semis, float press)       /* .. one of the sequencer's: exactly to who plays it here, and as near as MIDI says it out there */
+void z_seq_put(int t, unsigned which, const float semis[], const float press[])       /* .. the sequencer's: exactly to who plays them here, and as near as MIDI says it out there */
 {
-    EV[t][ch].bend = (int)lroundf(semis * ((semis > 0 ? 8191.0f : 8192.0f) / EACH_SEMIS)), EV[t][ch].press = (uint8_t)lroundf(press * 127);
-    md_each(t, ch, semis, press);
+    int i;
+    md_each_seq(t, which, semis, press);
+    for (i = 0; i < FD_NSEQCH; i++)
+        if (which >> i & 1) {
+            const float b = semis[i] * (semis[i] > 0 ? 8191.0f / EACH_SEMIS : 8192.0f / EACH_SEMIS);
+            EV[t][FD_SEQCH + i].bend = (int)(b < 0 ? b - 0.5f : b + 0.5f), EV[t][FD_SEQCH + i].press = (uint8_t)(press[i] * 127 + 0.5f);
+        }
 }
 void z_seq_rest(int t, int ch) { EV[t][ch].bend = 0, EV[t][ch].press = 0; }
 int z_each_at(int t, int ch, int *bend, int *press)

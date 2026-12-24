@@ -1553,6 +1553,7 @@ static inline float md_b1(int ch) { return md_st[1] + md_ch[ch].st[1]; }        
 static inline float md_bat(int ch, int at, int n) { return md_b0(ch) + (md_b1(ch) - md_b0(ch)) * (float)at / (float)n; }       /* .. and between, at frame `at` of n */
 static inline float md_hard(float press, int ch) { return md_ch[ch].press > press ? md_ch[ch].press : press; }  /* the harder of the track's pressure and the note's */
 void md_each(int t, int ch, float semis, float press);  /* a place's bend and pressure from now */
+void md_each_seq(int t, unsigned which, const float semis[], const float press[]);        /* .. the sequencer's sixteen places' (FD_SEQCH on), those with their bit in which (809) */
 void md_each_on(int t, int pitch, int ch);              /* a note of that pitch is about to begin at that place */
 int pad_ch(int t, int slot);                            /* .. and the one of the pad a kit's slot belongs to (dsp.c) */
 int md_each_of(int t, int pitch);                       /* the place the track's newest note of that pitch began at; 0 none */
