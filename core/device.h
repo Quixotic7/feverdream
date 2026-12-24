@@ -192,7 +192,7 @@ enum {                          /* fd_devdesc.flags */
                                    fd_inctx's bend, nbend and npress (which it must say to be given them; it then bends as the engine's own do). Beta 29 and before do not load it */
     FD_DEV_SHAPE = 16           /* with FD_DEV_EACH, an instrument that takes a note on any of the FD_NEACH places, 64 to 79 too: those are the notes with a shape (docs/M0-AUDIT.md 809). One
                                    that does not say so was made for 64: a note with a shape reaches it with chan 0, its bend not heard, how hard it is pressed told in press,
-                                   and one that would glide to the next chord ends, and the next is struck. Beta 31 and before do not load one that says it */
+                                   and one that would glide to the next chord ends, and the next is struck. Beta 30 and before do not load one that says it */
 };
 
 typedef struct fd_devdesc {
