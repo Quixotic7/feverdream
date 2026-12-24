@@ -3325,6 +3325,12 @@ void u_join_map(int t, int c, const fd_map *m)
     if (u_n && !u_r && u_newest_clip(t, c))
         U[u_n - 1].hm = 1, U[u_n - 1].hmap = *m;
 }
+void u_push_map(const char *what, int t, const fd_map *m)      /* -17: .. or by itself, on track t: a step of its own */
+{
+    const int i = u_room(what, t, -17);
+    U[i].hm = 1, U[i].hmap = *m;
+    u_n++, u_r = 0;
+}
 static void map_turn(int i)
 {
     fd_mm *const mm = &P.t[U[i].t].mm;
@@ -3342,7 +3348,7 @@ static void map_turn(int i)
 }
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15 && U[i].c != -16, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15 && U[i].c != -16 && U[i].c != -17, u_was_track = U[i].t;
     u_was_what = U[i].what;
     ownk_swap(U[i].id);
     if (U[i].mt >= 0)
@@ -3382,6 +3388,8 @@ static const char *u_swap(int i)
         if (jb >= 0 && k->type == TY_SYNTH && k->engine == EN_JUNE)
             k->synth[JU_BEND] = jb;
     }
+    else if (U[i].c == -17)                             /* a mapping made by itself (809) */
+        map_turn(i);
     else if (U[i].c == -9)
         u_row_swap(U[i].ps);
     else if (U[i].c == -13) {                           /* the strips' effects (234) */

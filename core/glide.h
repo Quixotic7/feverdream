@@ -13,12 +13,12 @@
 
 /* a note as the queue gives it. wp: its pitch in the clip. next: it goes to the note of pitch tw on step ts, which will
  * sound at pitch to, and lands at tick land. own: it has the track's shape for new notes (TUMBLE's strikes) */
-typedef struct { int64_t tick, land; int32_t len; int16_t step, ts; int8_t clip; uint8_t pitch, wp, tw, to, next, own; } gl_note;
+typedef struct { int64_t tick, land; int32_t len; int16_t step, ts; int8_t clip; uint8_t pitch, wp, tw, to, next, own, vel; } gl_note;
 
 extern uint8_t gl_on[];                                 /* a track: how many of its places hold a note. 0: nothing here need be asked */
 extern uint8_t gl_air[];                                /* .. and how many of those are in the air */
 int gl_begin(int t, const gl_note *n);                  /* a shaped note is about to be struck: its place, at the start of its line; 0 none */
-void gl_begun(int t, int ch, const gl_note *n, int why);        /* .. and has been. why (NX_*): 0, and it goes on into the next chord */
+void gl_begun(int t, int ch, const gl_note *n, int far);        /* .. and has been. Where nothing stands in the way (m_way_why; far: another track plays it too) it goes on into the next chord */
 void gl_again(int t, const gl_note *n);                 /* a clip's note is about to be struck: what still glides from the same one, or holds its pitch, ends */
 int gl_due(int t, int clip, int step);                  /* a note in the air is on its way to that step */
 int gl_land(int t, const gl_note *n, int own, unsigned fars, int out);        /* what glides to this note lands. 1: one goes on as it, so it is not struck */
@@ -41,7 +41,8 @@ void z_on_at(int t, int pitch, int vel, int clip, int step, int slide, int own, 
 int z_key(int t, int pitch);                            /* what the track's note of that pitch was struck at; -1 none sounds */
 int z_taken(int t, int key, int but);                   /* a note that is on the ground holds that key, not counting the one of pitch `but` */
 int z_up(int t, int pitch, int *own, int *out);         /* the note of that pitch leaves it: its key, and where it goes; -1 none */
-void z_down(int t, int pitch, int key, int own, int out);       /* .. and is a note of this pitch; one that sounds there ends */
+void z_down(int t, const gl_note *n, int key, int own, int out, int vel);     /* .. and is this one now, as hard as it was struck (vel); one that sounds there ends */
+void z_left(int t, int pitch);                          /* it is that pitch no more, told to the MIDI effects that only show what passes: once, before it is another or ends */
 void z_away(int t, int pitch, int key, int own, int out);       /* a note in the air ends */
 void z_seq_put(int t, unsigned which, const float b[], const float p[]);      /* its places' bends in semitones and pressures from now: of the sixteen, those with their bit in which */
 void z_seq_rest(int t, int ch);                         /* .. told as at rest, the sound's own left as it is */
