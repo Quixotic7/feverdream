@@ -98,6 +98,7 @@ int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in t
 
 extern unsigned rx_all;                                 /* the tracks that hold one, a bit each: 0 and nothing here is ever called */
 void rx_look(void);                                     /* .. looked up: once a block */
+void rx_clock(void);
 void rx_before(int64_t t0, int64_t t1);                 /* before a stretch's notes: the choices, and what follows from them for the notes of other tracks */
 int rx_takes(int type, int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);        /* a queued note of track t's is about to start. 1: it is not to: the radio deals that track's */
 void rx_given(void);                                    /* .. and has */

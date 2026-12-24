@@ -413,6 +413,11 @@ void rx_look(void)
         anew();
     rx_all = all;
 }
+void rx_clock(void)                                      /* the song began, or jumped: before any note of the stretch, a radio's own among them */
+{
+    if (Q.playing && g_from != Q.tick - q_song_tick())
+        anew(), g_from = Q.tick - q_song_tick();
+}
 void rx_before(int64_t t0, int64_t t1)
 {
     int by[FD_NT] = { 0 }, r[FD_NT] = { 0 }, fresh = 0, t, k;
@@ -423,8 +428,6 @@ void rx_before(int64_t t0, int64_t t1)
                 leave(k, 0);
         return;
     }
-    if (g_from != t0 - q_song_tick())
-        anew(), g_from = t0 - q_song_tick();
     for (t = 0; t < FD_NT; t++) {
         rx_now w;
         if (!(rx_all >> t & 1) || !q_plays(t))

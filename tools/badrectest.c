@@ -582,6 +582,78 @@ static void t_onhit(void)                               /* on a step: it lies ov
     ok("ON HIT on a step throws the same in the same bar, and is gone at STOP", !memcmp(bars[0], bars[1], sizeof bars[0]) && bars[0][0] != bars[0][1] && bars[0][1] != bars[0][2] && n[0] == 1 && n[1] == 1 && own && alone && a[0], d);
 }
 
+/* ---- every value is heard: a song of seven stations, eight seconds of it, each value at its bottom and at its top; then STATIC given by a
+ * macro, by a modulator and by a lock on a step with no note */
+#define HEARD (8 * FD_SR / 128)
+static void a_run(int id, float v, int how, float *o)
+{
+    int i;
+    w_init(), song(), universe_to(5);                   /* (its stations are muted: heard through the radio alone, so that NOTES can deal them) */
+    val_to(RX_RECEP, 0.3f), val_to(RX_BORROW, 0.9f), val_to(RX_TUNE, 0.26f), val_to(RX_REACH, 0.8f), val_to(RX_BLEED, 0.6f), val_to(RX_DRIFT, 0.3f), val_to(RX_FADE, 0.5f), val_to(RX_WHISTLE, 0.6f), val_to(RX_DIRT, 0.4f), val_to(RX_HOW, RXH_NOTES);
+    put(T, 0, 0, 62, 100, 2), put(T, 0, 8, 69, 100, 2);
+    if (how < 0)
+        val_to(id, v);
+    if (how == 0)
+        C(FC_MAP, T, -1, id, ML_MAC, (int)k()->id_src, v), C(FC_MACRO, T, -1, 0, 0, 0, 1);
+    if (how == 1)
+        C(FC_MOD, T, -1, 0, 0, 1, 0), C(FC_MAP, T, -1, id, ML_MOD, (int)k()->id_src, v);
+    if (how == 2)
+        w_lock(T, 0, 4, id, v);
+    for (w_play(1), i = 0; i < HEARD; i++)
+        memcpy(o + 256 * i, w_render(128), 256 * sizeof *o);
+}
+static double apart(const float *a, const float *b)     /* their difference's level, in dB */
+{
+    double s = 1e-12;
+    long i;
+    for (i = 0; i < HEARD * 256; i++)
+        s += (a[i] - (double)b[i]) * (a[i] - (double)b[i]);
+    return 10 * log10(s / (HEARD * 256));
+}
+static void t_heard(void)
+{
+    static float a[HEARD * 256], b[HEARD * 256];
+    static const char *const BY[] = { "a macro", "a modulator", "a lock on a step with no note" };
+    char un[300] = "";
+    double least = 99, q;
+    int id, n = 0, h, what = -1;
+    a_run(RX_LEVEL, 0.8f, -1, a), a_run(RX_LEVEL, 0.8f, -1, b);
+    if (memcmp(a, b, sizeof a))
+        snprintf(un, sizeof un, "two runs are not the same; "), n++;
+    for (id = 0; id < RX_NP; id++) {
+        const fd_param *p = &dev()->par[id];
+        a_run(id, p->min, -1, a), a_run(id, id == RX_ONHIT ? 2 : p->kind == K_CONT ? 1 : p->max, -1, b), q = apart(a, b);
+        if (q < least)
+            least = q, what = id;
+        if (q < -50)
+            n++, snprintf(un + strlen(un), sizeof un - strlen(un), "%s (%.0f dB); ", p->label, q);
+    }
+    {                                                   /* a note of its own on the first step, or a key between Play and the first block: the stations' hits reach it all the same */
+        int way, i, j, got;
+        for (way = 0; way < 2; way++) {
+            song(), blocks(4);
+            if (!way)
+                put(T, 0, 0, 62, 100, 2);
+            w_play(1);
+            if (way)
+                C(FC_PAD, T, -1, 62, 100, 0, 0);
+            for (got = i = 0; i < 60; i++) {
+                const float *v = (w_render(128), x_fx_view(T, RX_SLOT, 0));
+                for (j = 0; j < RX_NS; j++)
+                    got += v[1 + RXV_HITS + j] > 0.3f;
+            }
+            if (!got)
+                n++, snprintf(un + strlen(un), sizeof un - strlen(un), "the stations' hits, with %s; ", way ? "a key at Play" : "a note on step 1");
+        }
+    }
+    for (h = 0; h < 3; h++) {
+        a_run(RX_STATIC, h == 2 ? 0.4f : 0, h, a), a_run(RX_STATIC, h == 1 ? 0.8f : h ? 1 : 0.6f, h, b), q = apart(a, b);
+        if (q < -60)
+            n++, snprintf(un + strlen(un), sizeof un - strlen(un), "STATIC by %s (%.0f dB); ", BY[h], q);
+    }
+    snprintf(d, sizeof d, "24 values from their bottom to their top, the least is %s, %.1f dB apart; STATIC by a macro, a modulator and a lock; not heard: %s", dev()->par[what].label, least, n ? un : "none");
+    ok("every value is heard, by hand, macro, modulator and lock", !n, d);
+}
 /* ---- a station's hits: each once, at its own time, as hard and as long as it was played, with the gap to the next */
 static int told_is(int i, int k, double at, float v, float len, float gap, int pitch)
 {
@@ -886,7 +958,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, snprintf(d, sizeof d, "%d of 24 cases the same bits the second time%s", each_case(one_again), g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_hand(), t_onhit(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

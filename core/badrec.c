@@ -656,7 +656,7 @@ static void enter(rad *z, const fd_inctx *x)            /* every call that has t
     z->uni = P.t[t].sblob[RXB_UNI] < 0 || P.t[t].sblob[RXB_UNI] >= RX_SIDES ? 0 : P.t[t].sblob[RXB_UNI];
     key_of_track(z);
     z->bpm = x->bpm > 1 ? (double)x->bpm : 120, z->step = 15 / z->bpm * z->sr;
-    if (x->playing && (!z->was || x->beats < z->beats))
+    if (x->playing && (!z->was || x->beats < z->beats || z->epoch != EPOCH))        /* (the last: a key pressed between Play and the first block) */
         anew(z);
     if (!x->playing && z->was)                          /* stopped: it begins again from the top */
         own(z), z->now = z->anchor = 0, z->off = 0, z->last = -1, z->lk = 0, z->nearly = 0, z->epoch = EPOCH;

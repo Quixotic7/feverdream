@@ -1662,7 +1662,7 @@ void q_process(float *l, float *r, int frames)
             }
         }
         if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
-            g_fires = rx_all, fire(t1), g_fires = ~0u;
+            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
             rx_before(Q.tick, t1);
         }
         fire(t1);
