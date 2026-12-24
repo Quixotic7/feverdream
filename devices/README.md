@@ -134,7 +134,7 @@ channel a note's pressure goes out as its key's (`A0`), and its bend stays in.
 An **instrument** from outside that reads them puts `FD_DEV_EACH` in its `flags`. `fd_noteon` then has `chan`, the note's
 place, and `fd_inctx` has `bend`, the track's in semitones, and two rows, `nbend` and `npress`, to be read at that place each
 time it renders: a voice sounds at `pitch + bend + nbend[chan]`, pressed as hard as the harder of `press` and `npress[chan]`.
-The rows are `FD_NEACH` long. That number went from 64 to 80 after beta 30, so read only the place a note came on, and
+The rows are `FD_NEACH` long. That number went from 64 to 80 in beta 31, so read only the place a note came on, and
 never size a device's own memory by it.
 One without the flag is told the hardest of them in `press`, and does not bend.
 
@@ -208,7 +208,7 @@ libraries first, as the Move does. `fd-check --empty` writes the empty project a
   device whose description names every field may be told by the compiler that `mi` is missing at the end: a 0 there.
 - Each note's own bend and pressure (`FD_TAKE_EACH`, `FD_DEV_EACH`), from beta 30 on. A device that does not ask
   is given what it was. Beta 29 does not load one that does, and its log says so.
-- Notes with a shape (`FD_DEV_SHAPE`), after beta 30. An instrument that does not say it is never sent a place past 63,
+- Notes with a shape (`FD_DEV_SHAPE`), from beta 31 on. An instrument that does not say it is never sent a place past 63,
   so what was built before plays on with no new build. Beta 30 and before do not load one that does say it.
 
 ## What changed from draft 0

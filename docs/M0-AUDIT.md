@@ -20258,7 +20258,7 @@ Limits: MPE coming in from a controller is not taken note by note; a track that 
 Test: `bend-test` (every instrument: a note bent by itself is to the bit the note bent by the track, and with another bent the note at rest; the same for pressure on every value it can be mapped to; of two keys one bends); `extmidi-test` (channels, twenty notes, through each of the engine's own, two devices in a row,
 nine ways to rest, MPE of one track and two, fifteen hundred keys by chance, nonsense on every channel); `tests/fixtures/each.txt`, which the native library and the page's engine both put out message for message; `each807`.
 
-## 808. BAD RECEPTION: a radio whose stations are the song's own tracks (from the beta after 30 on)
+## 808. BAD RECEPTION: a radio whose stations are the song's own tracks (beta 31)
 
 An instrument with no sound of its own but the air: static, whistles, a needle on a dial. Its eight stations are the project's eight tracks. Between two stations it takes the notes of one and the beat of the other. Type 46, engine `EN_BADREC`, three pages of eight values (by id: never renumber), 8 presets, 1,023 universes. Nothing in it is a recording, and nothing is taken from another program.
 
@@ -20328,11 +20328,11 @@ An instrument with no sound of its own but the air: static, whistles, a needle o
 - A library loop of another tempo is as long as it is to the nearest sixteenth, so it may be 15 of them, not a bar.
 - Early hits and notes count for a cell up to a quarter of a sixteenth before it; a step's lock at that edge is seen only as it begins.
 - Two radios on two grids that listen to one station find its chords by the first one's half bar.
-- Not checked on a Move: what it costs there, and the memory for a scene, taken while the song plays.
+- Not checked on a Move: the memory for a scene, taken while the song plays.
 
 Tests: `make badrec-test` (in `check`): against the mockup, block sizes, an export made twice, words, file, name, pads, picture, history, ON HIT, every value heard while it is turned, hits of each kind, 80 universes of NOTES note for note, how long a dealt note is, 14 ways out of it in short notes and in the middle of a long one, kept sounds at four tempos, a scene kept (the same to the last bit as with the radio muted and nothing on the master; with the clock running; called off seven ways; refused; whole and yet not kept), another instrument tried and undone ten ways, 480 edges of borrowed cells with notes up to 7/24 of a sixteenth early, swung, ratcheted and long, 240 hands on the needle right before one, two radios on two grids, each reason NOTES is not at work, 400 songs of routes, and 20,000 random things done with nothing left sounding. `scene_badrec` is the golden `badrec`; no other changed. The Move's scripts `badrec808`, `badrec808k` and `badrec808r`. The page: `rad808`, `rad808kept` and `rad808hands`; its words in `web-test`; two pages on one engine in `host-test`. 210 breakages of the code, each caught: 81 by `badrec-test`, 56 by the two scripts, 65 by the page, 4 by `bend-test`, 4 by the other three.
 
-## 809. Note bends, the engine: each note of a clip has a bend and a pressure of its own (from the beta after 30 on)
+## 809. Note bends, the engine: each note of a clip has a bend and a pressure of its own (beta 31)
 
 A clip's note can now start off its pitch and come to it, leave it before it ends, glide on into the next chord, and be pressed harder or softer while it sounds. This entry is the engine's part: the note, the file, the commands, the sound. The Move's page and the browser's come after it and build on it. A note with none of this sounds as before, to the last bit: every golden stayed as it was.
 

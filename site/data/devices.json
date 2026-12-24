@@ -1,6 +1,6 @@
 {
  "counts": {
-  "instrument": 16,
+  "instrument": 17,
   "pad": 2,
   "effect": 32,
   "midi": 15,
@@ -15,6 +15,133 @@
    "title": "INSTRUMENTS",
    "blurb": "What a track plays: synths, samplers and the kit.",
    "devices": [
+    {
+     "name": "BAD RECEPTION",
+     "key": "inst:badrec",
+     "summary": "A radio whose stations are your tracks: one's tune in another's beat",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "Drag the dial: Tune",
+        "Hold a station: tune in to it",
+        "Slide up: the reception clears",
+        "Hold two: one's tune, other's beat"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "Mute a track: only the radio has it",
+        "A step chosen: DICE locks on it",
+        "KEEP: go back to a moment later"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "TUNE",
+       "text": "Where the needle stands. On a station you hear it. Between two, one plays its tune in the other's beat."
+      },
+      {
+       "label": "RECEPT",
+       "text": "All the way up: only the strongest station, clean. Down: its neighbours get in. Holding a pad does this by hand."
+      },
+      {
+       "label": "REACH",
+       "text": "How far each station carries. Low leaves empty air between them, high lays them over one another."
+      },
+      {
+       "label": "LOCK",
+       "text": "How hard a station pulls the needle in when it comes near."
+      },
+      {
+       "label": "DRIFT",
+       "text": "The needle wanders by itself. OFF holds it still, and so does a held pad."
+      },
+      {
+       "label": "FADE",
+       "text": "Stations come and go in strength, each at its own pace, always the same way in the same bar."
+      },
+      {
+       "label": "PACE",
+       "text": "How long one wandering of DRIFT and FADE takes."
+      },
+      {
+       "label": "SLIP",
+       "text": "How long the reception a pad won lasts after you let go."
+      },
+      {
+       "label": "BORROW",
+       "text": "How readily one station takes the other's beat. OFF: they only take turns."
+      },
+      {
+       "label": "HOW",
+       "text": "How one station's tune is played in another's beat."
+      },
+      {
+       "label": "GRID",
+       "text": "How long each choice lasts before the air chooses again."
+      },
+      {
+       "label": "REPEAT",
+       "text": "The choices come round again after this many bars, so a place on the dial has a groove of its own."
+      },
+      {
+       "label": "LENGTH",
+       "text": "How long a borrowed note sounds: a click, its own length, or right up to the next."
+      },
+      {
+       "label": "BLEED",
+       "text": "Torn bits of other stations get in, on their own hits."
+      },
+      {
+       "label": "FAR",
+       "text": "How far along the dial the bits may come from."
+      },
+      {
+       "label": "ON HIT",
+       "text": "What a step does to the sound before it is heard. It is made for locking on a step. STOP brings your own sound back."
+      },
+      {
+       "label": "STATIC",
+       "text": "The hiss of a bad signal. Good reception is always silent behind the music."
+      },
+      {
+       "label": "PULSE",
+       "text": "Left, the static is a steady hiss. Right, it plays the beat of the station you are losing."
+      },
+      {
+       "label": "WHISTLE",
+       "text": "Two whistles, one for each station near you. They move only to notes of the song's key, on the sixteenth."
+      },
+      {
+       "label": "RANGE",
+       "text": "How far a whistle climbs between a station and the next."
+      },
+      {
+       "label": "GLIDE",
+       "text": "The whistles slide from note to note."
+      },
+      {
+       "label": "DIRT",
+       "text": "How broken a bad signal sounds."
+      },
+      {
+       "label": "SET",
+       "text": "Which radio it comes out of."
+      },
+      {
+       "label": "LEVEL",
+       "text": "How loud the radio is."
+      }
+     ],
+     "pic": {
+      "src": "img/dev/instrument-bad-reception.png",
+      "w": 758,
+      "h": 162
+     }
+    },
     {
      "name": "BRACKISH",
      "key": "inst:brackish",
