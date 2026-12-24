@@ -266,7 +266,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
 // expression add to where a knob stands; a macro holds the knob, as Live's does, and the knob shows whose it is.
 // A mapping as the project keeps it: [device's id, value's id, layer, source, flags (1 off, 2 both ways), a, b].
 const ML_RND = 0, ML_EXP = 1, ML_MAC = 2, ML_MOD = 3, MP_VEL = 240, MP_TIME = 241, LATE_MS = 40;
-const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH"], LAYN = ["RANDOM", "EXPRESSION", "MACRO", "MODULATOR"];
+const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "PRESSURE"], LAYN = ["RANDOM", "EXPRESSION", "MACRO", "MODULATOR"];
 const SBW = 17, EXW = 96, RNW = 172, RNC = 84, rnW = () => (SQS >= 0 ? RNC : RNW),      // (a strip's randomizer: its sources alone, no EACH NOTE column: 252)
   MCW = 54, macW = (n) => 4 * MCW + 10;      // (the macros in four columns, 54 a cell: mock-up 14, 11.12)
 const MAPDV = [2, 12, 4, 5, 10, 11, 3];                 // the places a macro reaches: the pad, its routing, the effects, the mix
@@ -463,7 +463,7 @@ function sideTab(x, y, key, hue, on, live, tip, click, menu) {      // menu: its
 function sideBar(x, y, h, inst, glue) {
   gluedPanel(x, y, SBW, h, GREY, glue);
   [["rnd", ML_RND, SRCC[0], "The randomizer", "Four random sources, each given a new number by every note; map one to a knob and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE RANDOMIZER"],
-   ["exp", ML_EXP, SRCC[2], "The expression mapper", "What the hand does to a note, mapped to this track's knobs: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE EXPRESSION MAPPER"],
+   ["exp", ML_EXP, SRCC[2], "The expression mapper", "What the hand does to a note, mapped to this track's knobs: how hard it is struck, the pitch wheel, the mod wheel, pressure", "THE EXPRESSION MAPPER"],
    ["mod", ML_MOD, MOC[1], "The modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of the track for how far it moves it", "THE MODULATORS"]].forEach(([key, layer, hue, name, what, loud], i) => {
     const on = ui.side === key, live = mapsOf().some((m) => (layer === ML_MOD || m[0] === inst) && m[2] === layer && !(m[4] & 1));
     sideTab(x + 2, y + 2 + i * 22, key, hue, on, live, name + ". " + what + (on ? ". Click to put it away" + (live ? ": what it does goes on" : "") : live ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
@@ -513,7 +513,7 @@ function rndStrip(x, y, h, inst, glue) {                // the randomizer, glued
 function expStrip(x, y, h, inst, glue) {                // the expression mapper: each source mapped as a random one is
   const on = !!mapping && mapping.layer === ML_EXP, by = y + DH + 4, rp = clamp(Math.floor((h - DH - 8) / 4), 26, 31), w = EXW - 16, bh = rp >= 30 ? 5 : 3;
   gluedPanel(x, y, EXW, h, on ? SRCC[mapping.src] : GREY, glue);
-  hit(x + 1, y + 1, EXW - 2, h - 2, { tip: "The expression mapper. What the hand does to a note of this track: how hard it is struck, the pitch wheel, the mod wheel and aftertouch. Press a source's MAP, then drag a knob of this track's devices for how far that source moves it; click the knob to switch that off and on; Escape ends. The pitch wheel moves a value both ways about where its knob stands" });
+  hit(x + 1, y + 1, EXW - 2, h - 2, { tip: "The expression mapper. What the hand does to a note of this track: how hard it is struck, the pitch wheel, the mod wheel and pressure. Press a source's MAP, then drag a knob of this track's devices for how far that source moves it; click the knob to switch that off and on; Escape ends. The pitch wheel moves a value both ways about where its knob stands" });
   text(x + 6, y + 3, "EXPRESSION", INK);
   for (let i = 0; i < 4; i++) {
     const ry = by + i * rp, c = SRCC[i], n = mapsOf().filter((m) => m[2] === ML_EXP && m[3] === i).length, me = on && mapping.src === i, bi = i === 1;
@@ -770,7 +770,7 @@ function macBar(x, y, h, glue) {
   if (tr(t).type !== 3) {                               // (an audio track: its macros alone, as before: nothing else of these reaches a sound player)
     const inst = instOf(t, 2);
     [["mod", ML_MOD, MOC[1], "The track's modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of any device of the track for how far it moves it", "THE TRACK'S MODULATORS"],
-     ["exp", ML_EXP, SRCC[2], "The track's expression mapper", "What the hand does to a note, mapped to any knob of any device of the track: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE TRACK'S EXPRESSION MAPPER"],
+     ["exp", ML_EXP, SRCC[2], "The track's expression mapper", "What the hand does to a note, mapped to any knob of any device of the track: how hard it is struck, the pitch wheel, the mod wheel, pressure", "THE TRACK'S EXPRESSION MAPPER"],
      ["rnd", ML_RND, SRCC[0], "The track's randomizer", "Four random sources, each given a new number by every note; map one to any knob of any device of the track and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE TRACK'S RANDOMIZER"]].forEach(([key, layer, hue, name, what, loud], i) => {
       const on = trackStrip() === key, liveS = mapsOf().some((m) => m[2] === layer && !(m[4] & 1));
       sideTab(x + 2, y + 24 + i * 22, key, hue, on, liveS, name + ". " + what + (on ? ". Click to put it away" + (liveS ? ": what it does goes on" : "") : liveS ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {

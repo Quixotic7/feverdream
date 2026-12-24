@@ -1507,7 +1507,7 @@ void m_ids_fix(fd_project *p)
 }
 
 /* ------------------------------------------------------------------ mappings (core.h, docs/M0-AUDIT.md 80) */
-const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH" };
+const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "PRESSURE" };
 
 int mm_map_find(const fd_mm *t, uint32_t inst, int param, int layer)
 {
