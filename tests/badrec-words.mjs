@@ -6,6 +6,6 @@
 // between two whole numbers, where the mockup rounds up and C to the even one. Node only: node tests/badrec-words.mjs
 import { VALUES } from "./badrec/values.js";
 VALUES.forEach((q, id) => {
-  if (q.kind === "cont") for (let i = 0; i <= 997; i++) console.log(`${id} ${(i / 997).toFixed(9)}|${q.say(i / 997)}`);
+  if (q.kind === "cont") for (let i = 0; i <= 997; i++) console.log(`${id} ${(i / 997).toFixed(9)}|${q.say(i / 997).replace("-0.0", "0.0")}`);
   else for (let v = q.min; v <= q.max; v++) console.log(`${id} ${v}|${q.say(v)}`);
 });

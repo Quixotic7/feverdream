@@ -2320,7 +2320,7 @@ static void rx_text(const fd_param *p, float v, char *num, char *spoken)
     case U_ROCT: b = 1 + 2 * x, places = 1, strcpy(unit, " OCT"), say = " octaves"; break;
     case U_RLEV:
         if (x < 0.01) strcpy(num, "OFF"), s = "off";
-        else b = 20 * log10(x / 0.8), places = 1, strcpy(unit, " DB"), say = " decibels";
+        else b = 20 * log10(x / 0.8), b = b > -0.05 && b < 0 ? 0 : b, places = 1, strcpy(unit, " DB"), say = " decibels";
         break;
     case U_RFAR:
         if (x < 0.1) strcpy(num, "NEXT"), s = "the next";

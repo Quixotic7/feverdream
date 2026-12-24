@@ -5036,6 +5036,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
     window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
   },
+  // BAD RECEPTION put in view on track t (docs/M0-AUDIT.md 808): its rack, or its large view, on the project that is open. For a look from the console. -> what is drawn of it
+  rad808look: async (t = 6, big = false, preset = 0) => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; select(t, Math.max(0, tr(t).clip));
+    if (!isRadio(t)) { send("w_tracktype", t, 0, 1); await wait(200); send("w_engine", t, 13, preset); await wait(500); }
+    frame1(); const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); if (big) bigToggle("src");
+    await wait(400); frame1();
+    const o = devRects.find((d) => d.kind === "sound"); return { radio: isRadio(t), drawn: !!rx.V, box: o ? [o.x, o.y, o.w, o.h] : null, W, H, FW, faults: drawFaults, V: rx.V ? { a: rx.V.a, m: rx.V.m, r: rx.V.r, q: rx.V.q, st: [...rx.V.st] } : null };
+  },
   // BRACKISH's rack (docs/M0-AUDIT.md 757; docs/BRACKISH-SPEC.md 6.7): the ear, the tank's corner, its water and the whole tank dragged, by mouse and by
   // finger, and a tilt that springs back; DICE, NUDGE, UNDO and KEEP pressed, and with a step chosen DICE, NUDGE and UNDO locked on it and taken off; the
   // step's sign and its words; what a step throws shown on the knobs, and kept; the keys 1 to 0; two tanks held by two fingers, and one slid up on;

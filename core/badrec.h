@@ -39,14 +39,15 @@ enum { RXW_CAN, RXW_HEARD, RXW_SENT, RXW_NOCLIP, RXW_AUDIO, RXW_PLAYS, RXW_TAKEN
 
 /* The picture, asked for as an effect's is (x_fx_view, w_tele_fx) by a slot of its own. RXV_STEP: where in the bar, 0 to
  * 16. RXV_WAY: the way of borrowing at work, RXH_* and one, 0 none; RXV_WHY: RXW_*. RXV_PLAN: the bar's sixteen cells, six
- * numbers each: whose tune, whose beat, whose bits (-1 none), lost, how hard that beat hits there, the tune's note there.
+ * numbers each: whose tune, whose beat, whose bits (-1 none), lost, how hard that beat hits there, and the note of the tune heard
+ * there, 0 its lowest of the bar to 1 its highest (a half where it has but one). RXV_NOTE: each station's own note now, the same way.
  * RXV_KEPT: each kept moment, 0 empty, else its TUNE and one */
 #define RX_SLOT 66
 enum { RXV_LAYOUT, RXV_DID, RXV_WHAT, RXV_MOVED, RXV_THROWN, RXV_UNI, RXV_NUDGES, RXV_UNDO, RXV_OWNUNI, RXV_OWNNUDGES,
        RXV_RUN, RXV_U, RXV_A, RXV_B, RXV_PHI, RXV_M, RXV_R, RXV_C, RXV_LOST, RXV_Q, RXV_STEP, RXV_WA0, RXV_WA1, RXV_WN0, RXV_WN1, RXV_AIR,
        RXV_WAY, RXV_WHY, RXV_LOCKED, RXV_HELD, RXV_BEAT, RXV_BITS,
        RXV_VAL, RXV_HITS = RXV_VAL + RX_NP, RXV_ST = RXV_HITS + RX_NS, RXV_PLACE = RXV_ST + RX_NS, RXV_POW = RXV_PLACE + RX_NS,
-       RXV_KEPT = RXV_POW + RX_NS, RXV_PLAN = RXV_KEPT + RX_NKEPT, RX_VIEW = RXV_PLAN + 16 * 6 };
+       RXV_KEPT = RXV_POW + RX_NS, RXV_PLAN = RXV_KEPT + RX_NKEPT, RXV_NOTE = RXV_PLAN + 16 * 6, RX_VIEW = RXV_NOTE + RX_NS };
 
 /* the air's choices, all drawn from whole numbers: the same on every machine */
 double rx_hash(int32_t a, int32_t b, int32_t c);        /* the mockup's hash, 0 to 1 */

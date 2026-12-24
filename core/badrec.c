@@ -1096,6 +1096,35 @@ const char *rx_idle(const float *v, int id, const char **why)
 }
 
 /* ------------------------------------------------------------------ the picture (badrec.h, RXV_*) */
+/* a bar's hits as the picture has them: which of them is heard at sixteenth i, of a station playing by itself (own), or of a tune in another's beat, whose
+ * hits are b: the tune's of that half bar dealt out on the beat's (the mockup's pick). -1: it has none */
+static int seen_note(const float *a, const float *b, int i, int own)
+{
+    int j, na = 0, nb = 0, n, k = -1, half[8];
+    for (j = i & ~7; j < (i | 7) + 1; j++) {
+        if (a[j] > 0)
+            half[na++] = j;
+        nb += b[j] > 0;
+    }
+    if (!own && na) {
+        for (j = i & ~7, n = -1; j <= i; j++)
+            n += b[j] > 0;
+        n = n < 0 ? 0 : n;
+        return half[na <= nb ? n % na : n * na / (nb ? nb : 1)];
+    }
+    for (j = 0, n = own ? i : i & ~7; j < 16 && k < 0; j++)     /* the last at or before it, round the bar */
+        k = a[(n - j) & 15] > 0 ? (n - j) & 15 : -1;
+    return k;
+}
+static float seen_height(const float *a, const float *pitch, int i)
+{
+    float lo = 999, hi = -1;
+    int j;
+    for (j = 0; j < 16; j++)
+        if (a[j] > 0)
+            lo = pitch[j] < lo ? pitch[j] : lo, hi = pitch[j] > hi ? pitch[j] : hi;
+    return i < 0 || hi <= lo ? 0.5f : (pitch[i] - lo) / (hi - lo);
+}
 int rx_view(int t, float *o)
 {
     static double mem[(offsetof(rad, in) + 7) / 8];
@@ -1148,8 +1177,10 @@ int rx_view(int t, float *o)
     for (i = 0; i < 16; i++) {
         const cell_t c = cell(z, s - s % 16 + i, &x);
         float *p = &o[RXV_PLAN + i * 6];
-        p[0] = (float)c.m, p[1] = (float)c.r, p[2] = (float)c.c, p[3] = (float)c.lost, p[4] = c.r >= 0 ? vel[c.r][i] : 0, p[5] = c.m >= 0 ? pit[c.m][i] : 0;
+        p[0] = (float)c.m, p[1] = (float)c.r, p[2] = (float)c.c, p[3] = (float)c.lost, p[4] = c.r >= 0 ? vel[c.r][i] : 0, p[5] = c.m >= 0 ? seen_height(vel[c.m], pit[c.m], seen_note(vel[c.m], vel[c.r >= 0 ? c.r : c.m], i, c.r == c.m || c.r < 0)) : 0.5f;
     }
+    for (i = 0; i < NS; i++)
+        o[RXV_NOTE + i] = seen_height(vel[i], pit[i], seen_note(vel[i], vel[i], (int)(s & 15), 1));
     return RX_VIEW;
 }
 int rx_cells(int uni, const float *v, long s0, int n, char *out)        /* n sixteenths' choices as text, for the check of them (tools/badrectest.c) */

@@ -70,16 +70,26 @@ static unsigned hears(int t)
     return h[t];
 }
 unsigned rx_hears(int t) { return HEARS[t & (FD_NT - 1)]; }
+static int filled(int k, int c)                         /* clip c of track k's has something in it */
+{
+    const fd_clip *q = &P.t[k].clip[c];
+    return P.t[k].type == TY_AUDIO ? q->au != 0 : P.t[k].seq == SQ_TUMBLE ? q->tn != 0 : q->nn != 0;
+}
+static int stands_on(int k)                             /* the clip it plays; the clock standing and none chosen: the first it could. -1 none */
+{
+    int c = Q.tr[k].clip;
+    if (!Q.playing && (c < 0 || c >= FD_NCA))
+        for (c = 0; c < FD_NCA && !filled(k, c); c++)
+            ;
+    return c >= 0 && c < FD_NCA ? c : -1;
+}
 static int alive(int k)                                 /* it has something to play, or has sounded within the last bar */
 {
-    const int c = Q.tr[k].clip;
+    const int c = P.t[k].type == TY_EMPTY || P.t[k].off & OFF_SEQ ? -1 : stands_on(k);
     if (P.t[k].type == TY_EMPTY)
         return 0;
-    if (c >= 0 && c < FD_NCA && !(P.t[k].off & OFF_SEQ)) {
-        const fd_clip *q = &P.t[k].clip[c];
-        if (P.t[k].type == TY_AUDIO ? q->au != 0 : P.t[k].seq == SQ_TUMBLE ? q->tn != 0 : q->nn != 0)
-            return 1;
-    }
+    if (c >= 0 && filled(k, c))
+        return 1;
     return AIR[k].heard > 0 && Q.tick - AIR[k].heard < BAR;
 }
 int rx_is_to(int t, int k)
@@ -209,8 +219,8 @@ int rx_bar(int k, float *vel, float *pitch)
         return 1;
     }
     {                                                   /* the clock stands: the first bar of the clip that Play would play */
-        const int c = Q.tr[k].clip;
-        const fd_clip *q = c >= 0 && c < FD_NCA && P.t[k].type != TY_AUDIO && P.t[k].seq != SQ_TUMBLE ? &P.t[k].clip[c] : 0;
+        const int c = stands_on(k);
+        const fd_clip *q = c >= 0 && P.t[k].type != TY_AUDIO && P.t[k].seq != SQ_TUMBLE ? &P.t[k].clip[c] : 0;
         for (i = 0; q && i < q->nn; i++) {
             const int at = q->n[i].step - m_clip_start(q), s = at < 0 || at >= q->len ? 99 : at * q_step_ticks(q, 0) / FD_STEP;
             if (s < 16 && (float)q->n[i].vel / 127.0f > vel[s])
