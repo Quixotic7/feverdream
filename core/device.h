@@ -63,7 +63,8 @@ typedef struct fd_fxclass {
  * and makes sound. The same rules hold: all zeros is a fresh one; the calls are made by the thread that makes the
  * sound and take no lock, no memory and no file. */
 #define FD_NINSTV 128           /* the most values an instrument has (the first 32 can be told by a bit of lockmask; all of them by lockw) */
-#define FD_NEACH 64             /* the places of nbend and npress */
+#define FD_NEACH 80             /* the places of nbend and npress: 0 to 63 the MIDI effects', 64 to 79 the sequencer's (docs/M0-AUDIT.md 809). It may grow in a later version with FD_DEVICE_API as
+                                   it is: read the place a note came on, and never size a device's own memory by this number */
 
 typedef struct {
     float rate;                 /* frames a second: the engine's own rate, the same on the Move, the desk host and in a page */

@@ -134,6 +134,8 @@ channel a note's pressure goes out as its key's (`A0`), and its bend stays in.
 An **instrument** from outside that reads them puts `FD_DEV_EACH` in its `flags`. `fd_noteon` then has `chan`, the note's
 place, and `fd_inctx` has `bend`, the track's in semitones, and two rows, `nbend` and `npress`, to be read at that place each
 time it renders: a voice sounds at `pitch + bend + nbend[chan]`, pressed as hard as the harder of `press` and `npress[chan]`.
+The rows are `FD_NEACH` long. That number may grow in a later version (it went from 64 to 80 after beta 31) while
+`FD_DEVICE_API` stays as it is, so read only the place a note came on, and never size a device's own memory by it.
 One without the flag is told the hardest of them in `press`, and does not bend.
 
 **On a kit's pad.** An instrument whose `flags` hold `FD_DEV_PAD` is offered for a pad as well as for a synth track:

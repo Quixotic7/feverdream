@@ -295,7 +295,14 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 #define FD_MIDI_FM1 "FM-1 MIDI IN"                      /* the FM-1 control surface's MIDI jack (core/fm1.h): heard only by a track that names it (the owner's decision 9) */
 /* nch, cond, nrt: a kit's pad's own chance (100 less it), condition and ratchet (less one) on its step, which a kit
  * under LANES plays by (docs/mockups/lanes/NOTES.md); all 0 is a plain step. A note takes its step's when put */
-typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; } fd_note;
+/* sa to sn: the note's shape, a bend and a pressure of its own over the time it sounds (docs/M0-AUDIT.md 809): START and END in
+ * tenths of a semitone, IN and OUT in per cent of the note, CURVE -100 to 100, PRESS START and PRESS END in per cent, TO NEXT.
+ * All zeros is a plain note; IN and OUT kept as 0 are 25 and 40. In the note, so whatever copies a note carries it. Read and
+ * set only by m_shape and m_shape_set (core/shape.c), which know what the zeros mean */
+typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; int16_t sa, sb; uint8_t si, so; int8_t sc; uint8_t sp, sq, sn; } fd_note;
+typedef struct { int16_t a, b; uint8_t i, o; int8_t c; uint8_t p, q, n; } fd_shape;    /* a shape by itself, kept the same way: a track's for new notes */
+/* a shape's eight values in their one order: NOTE_SHAPE's and SHAPE_DEF's d, the file's, the knobs' */
+enum { SH_START, SH_IN, SH_OUT, SH_END, SH_NEXT, SH_CURVE, SH_PRESS0, SH_PRESS1, SH_N };
 #define NOTE_CHANCE(n) (100 - (n)->nch)
 #define NOTE_RATCH(n) (1 + (n)->nrt)
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
@@ -535,6 +542,7 @@ typedef struct {
     uint8_t lay_sel;            /* which of the chosen pad's layers is shown and edited: 0 its first */
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
+    fd_shape defshape;          /* .. and the shape a new note gets when it is put in by hand (SHAPE_DEF, 809) */
     fd_clip clip[FD_NCA];
     /* its timeline (FD_TL_FIELDS): as `tl`, the same memory, the piece a strip has too (P.stl) */
     union { fd_tline tl; struct { FD_TL_FIELDS }; };
@@ -761,13 +769,63 @@ int m_step_locks(const fd_clip *c, int step);
 int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
 void m_step_clear(fd_clip *c, int step);
 int m_inst_pad(const fd_track *k, uint32_t inst);   /* the pad of a kit that device is the own of (what it holds, its routing, a layer of it), or -1 */
-int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);      /* its place, -1: no room. A new one is plain (809) .. */
+int m_note_new(const fd_track *k, fd_clip *c, int step, int pitch, int vel, int len, int micro);     /* .. and with track k's shape for new notes, when a hand puts it in */
 int m_lanes_own(const fd_track *k);                     /* a kit under LANES: each pad's step has its own ratchet, chance and condition */
 int m_pad_note(const fd_clip *c, int s, int pad);       /* pad's note on step s, or -1 */
 const fd_trig *m_trig_eff(const fd_track *k, const fd_clip *c, int s, fd_trig *tmp);      /* a step's values as shown and edited: the chosen pad's under LANES */
 void m_trig_to_notes(fd_clip *c);                       /* STEP to LANES: every pad on a step takes the step's values */
 void m_notes_to_trig(fd_clip *c);                       /* LANES to STEP: each step takes the values of the lowest pad with a note there */   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
+
+/* ---- a note's shape (core/shape.c, docs/M0-AUDIT.md 809) ----
+ * v: the eight values as they are read, by SH_*: START and END in semitones, IN, OUT and both pressures in per cent, CURVE
+ * -100 (slow first) to 100 (fast first), TO NEXT 0 or 1. The same units as the commands' v */
+extern const float M_SHAPE_LO[SH_N], M_SHAPE_HI[SH_N], M_SHAPE_PLAIN[SH_N];       /* what each can be, and a plain note's */
+int m_shaped(const fd_note *n);                         /* 0: a plain note */
+void m_shape(const fd_note *n, float v[SH_N]);
+void m_shape_set(fd_note *n, int d, float v);           /* value d (SH_*) brought in and set; -1 all back to plain. SH_END switches TO NEXT off */
+fd_shape m_shape_of(const fd_note *n);                  /* the note's shape by itself .. */
+void m_shape_give(fd_note *n, const fd_shape *s);       /* .. and given to a note */
+int m_sh_any(const fd_shape *s);                        /* the same three of a shape by itself: a track's defshape */
+void m_sh_read(const fd_shape *s, float v[SH_N]);
+void m_sh_set(fd_shape *s, int d, float v);
+#define FD_SHBYTES 9            /* a shape in NOTE_GROUP a 4, after the note's nine bytes: START low byte first, IN (128 more: TO NEXT), OUT, END low byte first, CURVE, both pressures */
+void m_sh_bytes(const fd_shape *s, uint8_t b[FD_SHBYTES]);
+void m_sh_from(fd_shape *s, const uint8_t b[FD_SHBYTES]);           /* .. each value brought in */
+int m_sh_heard(const fd_shape *s);                      /* 0: it draws no line and presses nothing (plain, or only its IN, OUT or CURVE set) */
+/* the line, x the place in the note, 0 to 1. end: the way to its end in semitones: its END (v[SH_END]), or with TO NEXT the
+ * pitch it goes to less its own (m_pairs). come: another note glided here, so START and IN are not used */
+float m_shape_bend(const fd_note *n, float x, float end, int come);
+float m_shape_press(const fd_note *n, float x);         /* 0 to 1 */
+float m_sh_bend(const fd_shape *s, float x, float end, int come);
+float m_sh_press(const fd_shape *s, float x);
+float m_sh_curve(float u, float c);                     /* c -1 to 1 */
+/* the pairs of a step: which of its notes goes to which pitch of the next chord, the lowest first; TO NEXT or not. Result:
+ * how many (0: no next chord). *to: the step it is on, -1 none; *gap: how many steps on */
+typedef struct { uint8_t from, to; } fd_pair;
+int m_pairs(const fd_clip *c, int step, fd_pair out[FD_CHORD], int *to, int *gap);
+int m_next_chord(const fd_clip *c, int step, int *gap); /* that step alone */
+int m_step_chord(const fd_clip *c, int step, int idx[FD_CHORD]);     /* a step's notes from the lowest, as places in c->n: how many */
+void m_sh_pairs(const uint8_t *a, int n, const uint8_t *b, int m, uint8_t *to);      /* .. of two chords' pitches, each from the lowest */
+/* what a note's shape does on a track: SHH_NONE nothing (a kit, an audio track), SHH_PRESS its pressure alone (BAD RECEPTION, an
+ * instrument from outside that does not take each note), SHH_BOTH. m_shape_why: why it does not bend, in words, or 0 */
+enum { SHH_NONE, SHH_PRESS, SHH_BOTH };
+int m_shape_has(const fd_track *k);
+const char *m_shape_why(const fd_track *k);
+/* why TO NEXT strikes the next chord on that track in place of carrying on, or NX_CARRY. The player asks the same function. Shown
+ * under STRIKES: FD_NX_WORD; said after "Strikes the next chord: ": FD_NX_SAY */
+enum { NX_CARRY, NX_MIDI_FX, NX_OTHER_TRACK, NX_MIDI_OUT, NX_STRUCK, NX_ONE_BEND, NX_N };
+extern const char *const FD_NX_WORD[NX_N], *const FD_NX_SAY[NX_N];
+int m_next_why(const fd_track *k);
+/* what hears a note's pressure on that track: nothing can (PH_NONE), the instrument by itself, a mapping, or nothing yet */
+enum { PH_NONE, PH_OWN, PH_MAPPED, PH_NOT_MAPPED };
+int m_press_heard(const fd_track *k);
+int m_press_param(const fd_track *k);                   /* the value of its instrument the first pressure is mapped to, by its id; -1: it has none that will do */
+#define FD_SEQCH 64             /* the sequencer's places in the notes' row (device.h, FD_NEACH), after the MIDI effects' sixteen each: a shaped note sounds on one of these .. */
+#define FD_NSEQCH 16            /* .. sixteen a track */
+int m_press_any(const fd_track *k);                     /* a note of it, or its shape for new notes, has a pressure */
+
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
 int m_lmode_get(const fd_clip *c, uint32_t inst, int param);          /* LANE_* */
 int m_lmode_set(fd_clip *c, uint32_t inst, int param, int mode);      /* 0: sixteen lanes already play by themselves */
@@ -923,6 +981,7 @@ void u_type_swap(int ts);
 void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
+void u_join_map(int t, int c, const fd_map *m);         /* .. and a mapping just made goes and comes back with it (809) */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */

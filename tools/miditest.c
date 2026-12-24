@@ -414,7 +414,7 @@ static int ig_run1(void *s, const fd_inctx *x, float *l, float *r, int n)
 {
     const ig_t *z = s;
     (void)l, (void)r, (void)n;
-    IG[1].press = x->press, IG[1].bend = x->bend, IG[1].nb = x->nbend[z->chan & (FD_NEACH - 1)], IG[1].np = x->npress[z->chan & (FD_NEACH - 1)];
+    IG[1].press = x->press, IG[1].bend = x->bend, IG[1].nb = x->nbend[z->chan % FD_NEACH], IG[1].np = x->npress[z->chan % FD_NEACH];
     return z->on;
 }
 static const fd_inclass CIG0 = { 0, sizeof(ig_t), ig_on0, ig_off, ig_alloff, ig_run0, 0, 0, 0 }, CIG1 = { 0, sizeof(ig_t), ig_on1, ig_off, ig_alloff, ig_run1, 0, 0, 0 };

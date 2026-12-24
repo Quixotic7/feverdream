@@ -47,6 +47,15 @@ export function applyDelta(model, d) {
   return true;
 }
 
+// A note's shape (docs/M0-AUDIT.md 809), read from the note as the file has it: [step, offset, pitch, velocity, length], then its own chance, condition and
+// ratchet where they are not its step's, then, on a shaped note alone, the eight values in this order: START and END in semitones, IN, OUT and both
+// pressures in per cent, CURVE -100 to 100, TO NEXT 0 or 1. The numbers NOTE_SHAPE's d goes by. A plain note's where it has none; a new array each time
+export const SHAPE = { START: 0, IN: 1, OUT: 2, END: 3, NEXT: 4, CURVE: 5, PRESS0: 6, PRESS1: 7 }, SHAPE_PLAIN = [0, 25, 40, 0, 0, 0, 0, 0];
+const eight = (v) => SHAPE_PLAIN.map((x, i) => (v && Number.isFinite(v[i]) ? v[i] : x));
+export const shaped = (n) => n.length > 8;
+export const shapeOf = (n) => eight(shaped(n) ? n.slice(8, 16) : null);
+export const defShapeOf = (track) => eight(track.defshape);      // .. and a track's shape for new notes, which it has only where that is not a plain one
+
 // the same thing written the same way whatever order its keys were made in: for comparing two copies
 export function canon(v) {
   if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";

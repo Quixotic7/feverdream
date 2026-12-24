@@ -112,7 +112,7 @@ static int g_syncing;
 
 /* commands on their way across: each with the client that sent it, to be told if it was refused */
 #define NCJ 64
-typedef struct { fd_job j; int used, cl; uint8_t small[8192]; } cjob;     /* (a name, a file's path, or the list of what a command is for: every note of a clip is 6912 bytes, every item of the timeline 3520. It was 200, and a list of more
+typedef struct { fd_job j; int used, cl; uint8_t small[16384]; } cjob;    /* (a name, a file's path, or the list of what a command is for: every note of a clip with its shape is 13824 bytes (809), every item of the timeline 3520. It was 200, and a list of more
                                                            than 40 items or 22 notes was refused as none named: 723) */
 static cjob CJ[NCJ];
 static int g_cjn;               /* how many are out */

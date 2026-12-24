@@ -52,7 +52,7 @@ static uint32_t g_rng = 0x2545f491u, g_ev;
  * effect of the engine's own makes of a note has it too, whatever that effect knows of it (z_put, who_of) */
 typedef struct { uint8_t ch, key, up; } zown;             /* up: that note has ended */
 static zown ZW[FD_NT][FD_NMFX][128];
-_Static_assert(FD_NEACH == 16 * FD_NMFX, "a channel of every MIDI effect's place has its place in the row (device.h)");
+_Static_assert(FD_SEQCH == 16 * FD_NMFX && FD_NEACH == FD_SEQCH + FD_NSEQCH, "a channel of every MIDI effect's place has its place in the row (device.h), and the sequencer's sixteen come after them");
 static struct { int bend; uint8_t press; } EV[FD_NT][FD_NEACH];        /* each place's bend (-8192..8191, 0 at rest) and pressure, as it was put out last */
 static uint8_t KP[FD_NT][128];                          /* how hard the keys of the hand's notes are pressed */
 #define EACH_SEMIS 48.0f                                /* a note's bend either way: MPE's own range */

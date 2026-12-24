@@ -246,6 +246,15 @@ static void write_attic(FILE *f, const fd_project *p, int t)
 
 /* the project's own values: everything before its tracks, without the braces */
 static void write_clip(FILE *f, const fd_clip *q, int c);
+/* a shape's eight values in their order (core.h, SH_*): START and END in semitones, a decimal where they have one */
+static void write_shape(FILE *f, const fd_shape *s)
+{
+    float v[SH_N];
+    int i;
+    m_sh_read(s, v);
+    for (i = 0; i < SH_N; i++)
+        fprintf(f, (i == SH_START || i == SH_END) && (i == SH_START ? s->a : s->b) % 10 ? "%s%.1f" : "%s%.0f", i ? "," : "", (double)v[i]);
+}
 static void write_maps(FILE *f, const fd_project *p, int t, int kit);
 /* a timeline's items, its lanes and whether they are folded, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's,
  * or a strip's (515). Its lanes (516): device id (0: the mixer), value id, shown, height; a point: sixteenth, lane, value */
@@ -456,6 +465,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
         }
     }
     write_tl(f, &k->tl);
+    if (m_sh_any(&k->defshape))
+        fprintf(f, "\"defshape\":["), write_shape(f, &k->defshape), fprintf(f, "],");
     fprintf(f, "\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
             k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
     for (i = 0; i < n; i++) {
@@ -517,8 +528,11 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 fprintf(f, "\"notes\":[");
                 for (i = 0; i < q->nn; i++) {
                     fprintf(f, "%s[%d,%d,%d,%d,%d", i ? "," : "", q->n[i].step, q->n[i].micro, q->n[i].pitch, q->n[i].vel, q->n[i].len);
-                    if (q->n[i].nch != 100 - q->t[q->n[i].step].chance || q->n[i].cond != q->t[q->n[i].step].cond || q->n[i].nrt != q->t[q->n[i].step].ratch - 1)      /* its own chance, condition and ratchet (a kit's pad's under LANES), where they are not its step's: a note read without them takes its step's */
+                    const fd_shape sh = m_shape_of(&q->n[i]);
+                    if (m_sh_any(&sh) || q->n[i].nch != 100 - q->t[q->n[i].step].chance || q->n[i].cond != q->t[q->n[i].step].cond || q->n[i].nrt != q->t[q->n[i].step].ratch - 1)      /* its own chance, condition and ratchet (a kit's pad's under LANES), where they are not its step's: a note read without them takes its step's */
                         fprintf(f, ",%d,%d,%d", NOTE_CHANCE(&q->n[i]), q->n[i].cond, NOTE_RATCH(&q->n[i]));
+                    if (m_sh_any(&sh))                  /* its shape after all eight of its own, so a version before 809 reads the note as it is and plays it plain */
+                        fprintf(f, ","), write_shape(f, &sh);
                     fprintf(f, "]");
                 }
                 fprintf(f, "],\"trigs\":[");
@@ -1023,6 +1037,15 @@ static int jarr(const jn *a, double *out, int max)
     for (c = a ? a->child : 0; c && n < max; c = c->next)
         out[n++] = c->num;
     return n;
+}
+
+/* a shape's eight values from element c on: what is out of range is brought in, what is no number is as a plain note has it (809) */
+static void read_shape(const jn *c, fd_shape *s)
+{
+    int i;
+    memset(s, 0, sizeof *s);
+    for (i = 0; i < SH_N && c; i++, c = c->next)
+        m_sh_set(s, i, c->type == 'n' && __builtin_isfinite(c->num) ? (float)(c->num < -1e6 ? -1e6 : c->num > 1e6 ? 1e6 : c->num) : M_SHAPE_PLAIN[i]);
 }
 
 /* QUARTET's sequences read back (write_qseq): 1 where d has them; k's are all emptied first either way */
@@ -1885,6 +1908,14 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
                 q->nch = (uint8_t)(100 - (ch < 1 ? 1 : ch > 100 ? 100 : ch)), q->cond = (uint8_t)((int)w[6] % FD_NCOND), q->nrt = (uint8_t)((rt < 1 ? 1 : rt > 8 ? 8 : rt) - 1);
             } else
                 q->nrt = 255;                       /* (none written: its step's, once the steps are read) */
+            {
+                const jn *e = y->child;
+                fd_shape sh;
+                int k8;
+                for (k8 = 0; e && k8 < 8; k8++)
+                    e = e->next;
+                read_shape(e, &sh), m_shape_give(q, &sh);
+            }
         }
     for (y = jget(x, "trigs") ? jget(x, "trigs")->child : 0; y; y = y->next)
         if (jarr(y, v, 7) == 7 && v[0] >= 0 && v[0] < FD_NS) {
@@ -2107,6 +2138,7 @@ static int parse(fd_project *p, char *text, long sz)
         k->lay_sel = (uint8_t)jnum(tk, "laysel", 0) % FD_NLAY;     /* (m_lay_fix, once the devices are read, keeps it among the layers the pad has) */
         k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % (FD_DEV_MACROS + 1);
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
+        read_shape(jget(tk, "defshape") ? jget(tk, "defshape")->child : 0, &k->defshape);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
             k->deftrig.chance = (uint8_t)v[0], k->deftrig.cond = (uint8_t)v[1], k->deftrig.ratch = (uint8_t)v[2],
             k->deftrig.func = (uint8_t)v[3], k->deftrig.amt = (int8_t)v[4], k->deftrig.flags = (uint8_t)v[5];
