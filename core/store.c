@@ -39,6 +39,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "badrec.h"
 #include "cmd.h"
 #include "core.h"
 #include "elasti_fx.h"
@@ -403,8 +404,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
 {
     const fd_track *k = &p->t[t];
     fd_inst in[FD_NINST];
-    const int n = r_list((fd_project *)p, t, in, FD_NINST);
-    int i;
+    const int n = r_list((fd_project *)p, t, in, FD_NINST), radio = k->type == TY_SYNTH && k->engine == EN_BADREC;
+    int i, kept = 0;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
     if (m_track_colour_of(k, t) != t)                   /* its colour, where it is not its number's (548): a file without it is as it always was, and an older engine passes over it */
@@ -434,10 +435,13 @@ static void write_track(FILE *f, const fd_project *p, int t)
         fprintf(f, "\"mto\":"), wstr(f, k->mto), fprintf(f, ",");
     if (k->afrom || k->mon)                             /* where its own input comes from and when it is heard (docs/M0-AUDIT.md 126) */
         fprintf(f, "\"afrom\":%d,\"mon\":%d,", k->afrom, k->mon);
-    if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110), and a WAVES' (its sounds made tables) */
+    if (radio)                                          /* a BAD RECEPTION's kept sounds, where a station plays one (docs/M0-AUDIT.md 808): the others' places name nothing */
+        for (i = 0; i < RX_NS; i++)
+            kept |= k->sblob[RXB_KEPT + i] != 0;
+    if (k->type == TY_AUDIO || kept || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110), and a WAVES' (its sounds made tables) */
         fprintf(f, "\"sounds\":[");
         for (i = 0; i < 16; i++)
-            fprintf(f, "%s", i ? "," : ""), wstr(f, k->slot[i].path);
+            fprintf(f, "%s", i ? "," : ""), wstr(f, radio && (i >= RX_NS || !k->sblob[RXB_KEPT + i]) ? "" : k->slot[i].path);
         fprintf(f, "],");
         if (k->type == TY_SYNTH) {                      /* an ELASTICAT's slices moved by hand, where any is (docs/M0-AUDIT.md 116) */
             int any = 0;
@@ -2131,7 +2135,7 @@ static int parse(fd_project *p, char *text, long sz)
             for (ci = 0; cn && ci < FD_NCUT; cn = cn->next, ci++)
                 k->cut[ci] = cn->type == 'n' && cn->num > 0 && cn->num < 1 ? (float)cn->num : 0;
         }
-        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {     /* (its sixteen sounds: read once its instrument is, so an ELASTICAT's or a WAVES' are kept: 235) */
+        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES || k->engine == EN_BADREC))) {     /* (its sixteen sounds: read once its instrument is, so an ELASTICAT's or a WAVES' are kept: 235) */
             const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
             int si, sk, sj;
             for (si = 0; sn && si < 16; sn = sn->next, si++)

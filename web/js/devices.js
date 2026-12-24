@@ -11,7 +11,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19, U_BSHAPE = 20, U_BHARD = 21, U_BHEAT = 22, U_BEAR = 23, U_BTILT = 24, U_BRIP = 25, U_BOCT = 26, U_WAYS = 27;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19, U_BSHAPE = 20, U_BHARD = 21, U_BHEAT = 22, U_BEAR = 23, U_BTILT = 24, U_BRIP = 25, U_BOCT = 26, U_WAYS = 27, U_RTUNE = 28, U_ROFF = 29, U_RPACE = 30, U_RSLIP = 31, U_RFAR = 32, U_ROCT = 33, U_RLEV = 34;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -48,6 +48,17 @@ function brackishWord(u, v) {
   if (u === U_BEAR ? v >= FR(0.44) && v <= FR(0.56) : Math.abs(FR(v - 0.5)) < FR(0.02)) return u === U_BEAR ? "MIDDLE" : "LEVEL";
   return (v < 0.5 ? "L" : "R") + Math.round(Math.abs(v - 0.5) * 200);
 }
+// BAD RECEPTION's, the same way (core/devices.c, rx_text)
+function radioWord(u, v) {
+  v = FR(v);
+  if (u === U_RTUNE) return fixed(88 + v * 20, 1);
+  if (u === U_RPACE) { const b = 8 / (0.25 * Math.pow(16, v)); return (b >= 10 ? String(Math.floor(b + 0.5)) : fixed(b, 1)) + " BARS"; }
+  if (u === U_RSLIP) { const b = 0.02 + 3 * v * v; return b < 0.05 ? "AT ONCE" : b < 1 ? fixed(b * 4, 1) + " BEATS" : fixed(b, 1) + " BARS"; }
+  if (u === U_ROCT) return fixed(1 + 2 * v, 1) + " OCT";
+  if (u === U_RLEV) return v < 0.01 ? "OFF" : fixed(20 * Math.log10(v / 0.8), 1) + " DB";
+  if (u === U_RFAR && (v < 0.1 || v > 0.9)) return v < 0.1 ? "NEXT" : "ANYWHERE";
+  return u === U_ROFF && v < 0.02 ? "OFF" : Math.floor(v * 100 + 0.5) + "%";
+}
 // A value in words: what is shown beside a knob, as core/devices.c's par_text words it for the Move's screen.
 export function words(cat, q, v) {
   const r = real(q, v), i = Math.round(v);
@@ -66,6 +77,7 @@ export function words(cat, q, v) {
     case U_BOCT: return i ? signed(i) : "0";
     case U_WAYS: return i + " ST";                      // (it goes both ways: no plus)
     case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP: return brackishWord(q.unit, v);
+    case U_RTUNE: case U_ROFF: case U_RPACE: case U_RSLIP: case U_RFAR: case U_ROCT: case U_RLEV: return radioWord(q.unit, v);
     case U_CENT: return fixed(r) + " CT";
     case U_PCT: return fixed(r) + " %";
     case U_STEPS: return i + " STEPS";

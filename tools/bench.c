@@ -138,7 +138,7 @@ static int instruments(double seconds)
     static const struct { int en; const char *name; } EN[] = {
         { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_PLUCK, "PLUCK" }, { EN_TONE, "FM TONE" }, { EN_ELASTI, "ELASTICAT" },
         { EN_JUNE, "JUNE" }, { EN_QUARTET, "QUARTET" }, { EN_WAVES, "WAVES" }, { EN_STRUM, "STRUM" }, { EN_EVIL, "EVIL GENIUS" },
-        { EN_BRACKISH, "BRACKISH" },
+        { EN_BRACKISH, "BRACKISH" }, { EN_BADREC, "BAD RECEPT" },
     };
     static const int KEYS[8] = { 48, 52, 55, 59, 62, 64, 67, 71 };
     const long blocks = (long)(seconds * FD_SR / 128);

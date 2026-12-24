@@ -48,7 +48,7 @@ enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SA
 #define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
 /* ctl_lists.c */
-enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_KEEP, SH_N };
+enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_KEEP, SH_STN, SH_N };
 enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
 enum { MO_REPLACE, MO_POWER, MO_REMOVE, MO_LOADP, MO_SAVEP, MO_COPY, MO_PASTE, MO_MACMAP, MO_RND, MO_EXP, MO_MACROS, MO_CLEAR };     /* (RANDOM, HAND MAP, MACROS: the track's, from any device on it: docs/DEVICES-PLAN.md 9.2) */
 enum { MD_MAP, MD_MAPS, MD_REPLACE, MD_POWER, MD_REMOVE, MD_COPY, MD_PASTE, MD_N };
@@ -132,6 +132,27 @@ void bk_let_go(void);
 void bk_tick(void);
 int bk_front(int pad);
 int bk_touch_say(void);
+/* ctl_badrec.c */
+void rx_hand(int act, int pad);
+float c_rx_val(int t, int id);
+const char *c_rx_idle(int t, int id, const char **why);
+const char *c_rx_note(int pitch, int said, char *out, int cap);
+int rx_touch_say(void);
+int rx_how_say(const fd_target *g, const char *sp);
+int rx_pad_down(int pad);
+int rx_pad_up(int pad);
+void rx_tick(void);
+enum { RXL_BARS, RXL_SOUND, RXL_SCENE, RXL_TRACK, RXL_N };      /* a station's list (OV_STN) */
+void rx_choose(int k);
+void rx_list_say(void);
+void rx_list_do(int row);
+const char *rx_list_name(int row);
+void rx_list_title(char *out, int cap);
+int rx_list_cur(int row);
+int rx_list_back(void);                                 /* the scenes: back to the station's list. 0: they are not open */
+int rx_busy(void);                                      /* 1: a scene plays for a station (808): every other control waits, as for a render */
+void rx_scene_back(void);                               /* Back or Play: it is called off */
+void rx_scene_asked(int ok, const char *err);
 void press(btn *b);
 
 /* ctl_bend.c */

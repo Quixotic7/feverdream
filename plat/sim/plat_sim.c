@@ -336,6 +336,27 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);
             else if (!strcmp(a, "tempo")) fd_test_cmd2(FC_TEMPO, -1, -1, 0, 0, 0, (float)atof(b), 0);     /* page tempo BPM (805) */
             else if (!strcmp(a, "seek")) fd_test_cmd2(FC_ARR_SEEK, -1, -1, atoi(b), 0, 1, 0, 0);     /* page seek N: the arrangement's playhead to sixteenth N (from 0: 620) */
+            else if (!strcmp(a, "scene")) {              /* page scene T C BARS NAME: clip C of T that long, a note on each of its beats, and its scene's name (808) */
+                int sb = 1, si;
+                char sn[32] = "";
+                sscanf(line, "%*s %*s %*s %*s %d %31[^#\n]", &sb, sn);
+                while (sn[0] && sn[strlen(sn) - 1] == ' ')
+                    sn[strlen(sn) - 1] = 0;
+                fd_test_cmd2(FC_CLIP_LEN, atoi(b) - 1, atoi(c) - 1, sb * 16, 0, 0, 0, 0), fd_test_cmd2(FC_SCENE_NAME, -1, -1, atoi(c) - 1, 0, 0, 0, sn);
+                for (si = 0; si < sb * 4; si++)
+                    fd_test_cmd2(FC_NOTE_PUT, atoi(b) - 1, atoi(c) - 1, si * 4, 60, 100, 24, 0);
+            }
+            else if (!strcmp(a, "nomem")) {              /* page nomem: the recording under way is waited for, and put away as where there is no memory for its copy (808) */
+                fd_cmd nk = { 0 };
+                int nw = 60000;
+                while (!fd_rec_waiting() && nw--)
+                    run(1);
+                nk.op = FC_AUDIO_REC, nk.flags = FD_CF_CONT, nk.c = nk.dv = nk.pad = -1, nk.a = 3, fd_cmd_apply2(&nk, 0, 0, 0, 0);
+            }
+            else if (!strcmp(a, "audio")) {              /* page audio T C: T made an audio track, one of the engine's own sounds in its clip C, a bar long, and launched (808) */
+                fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, 3, 0), fd_test_cmd(FC_PAD_BUILTIN, atoi(b) - 1, -1, 0, 0);
+                fd_test_cmd(FC_AUDIO_CLIP, atoi(b) - 1, atoi(c) - 1, 0, 0), fd_test_cmd(FC_CLIP_LEN, atoi(b) - 1, atoi(c) - 1, 16, 0), fd_test_cmd(FC_LAUNCH, atoi(b) - 1, atoi(c) - 1, 1, 0);
+            }
             else if (!strcmp(a, "dlane")) fd_test_cmd2(FC_ARR_ALANE, atoi(b) - 1, -1, 0, atoi(c), (int)m_src_inst(&P.t[atoi(b) - 1], -1), 0, 0);      /* page dlane T PARAM: a lane of T's instrument's value PARAM (623) */
             else if (!strcmp(a, "point")) {              /* page point T PARAM POS V: a point of T's mixer lane PARAM (0 level ..) at sixteenth POS (623) */
                 int pos = 0;

@@ -500,7 +500,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a); bkAnswer(a);
+  fileAnswer(a); bkAnswer(a); rxAnswer(a); const told = doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -509,7 +509,7 @@ function answered(a) {
   const b = proj.kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id) ? proj.kitBack : null;
   const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
   if (b) kitBackEnd(gone);
-  if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
+  if (!gone && !told && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
@@ -528,8 +528,10 @@ const freshProj = () => ({
   recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
   pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
   missTold: -1,                                         // how many missing sounds have been told of
+  fileWaits: [],                                        // [{ id, q }]: a sound file sent to the engine, kept under its place once it is taken
   // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
+  rxPlace: null,                                        // { t, k, drop }: the station of a BAD RECEPTION the next sound goes to; drop: a sound was let go on it (23-badrec.js, rxTakes)
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
@@ -753,6 +755,7 @@ class StemFile {
 async function songEngine(bytes) {                      // a second engine with the project in it, its sounds too: { x, run, song, lost }
   const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
   const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // given the same commands
+  run.back = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob, FLAG_CONT | FLAG_BACK); };      // (a sound given back to where it was: sendBack)
   if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
   const song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
   return { x, run, song, lost };
@@ -767,7 +770,7 @@ const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
   if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
-  renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
+  renderQ = { ...q, proj, name: q.name || stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
 }
@@ -808,6 +811,7 @@ async function renderLoop(bytes) {
   try {
     const e = await songEngine(bytes), w = "RENDERING " + q.name + "...", many = q.name.startsWith("BARS");
     if (q.proj !== proj) return otherSaid("NOTHING WAS RENDERED");       // (its sounds are asked of the engine, which holds another's by now)
+    if (q.to === "station") return await rxScene(e, q, w);      // a scene, for a station of a BAD RECEPTION (23-badrec.js)
     const parts = []; let buf = new Int16Array(1 << 19), o = 0;
     const flush = () => { if (o) { parts.push(new Blob([buf.slice(0, o)])); o = 0; } }, c16 = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
     const got = await renderFrames(e, q, w, q.to === "wav" ? (l, r, a, b) => { for (let j = a; j < b; j++) { buf[o++] = c16(l[j]); buf[o++] = c16(r[j]); if (o === buf.length) flush(); } } : null);
@@ -932,6 +936,7 @@ async function renderSounds(x, run, song) {
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
+    if (radioT(song.tracks[r.t])) { if (!q || !run.back("w_sample", r.t, r.slot, q.data, q.name, q.ch).ok) lost.push(nameOf(r.ref) || key); continue; }      // (a station's: as long as the project says it is. One that is missing is a gap)
     if (!q || !run("w_sample", r.t, r.slot, q.data, q.name, q.ch, q.rate).ok) { lost.push(nameOf(r.ref) || key); run("w_sample", r.t, r.slot, new Float32Array(64), ""); }      // (silent, and named: an engine plays one of its own sounds where a file is missing)
   }
   for (const [t, l] of zones) {                           // ZONES: each zone's sound by its name

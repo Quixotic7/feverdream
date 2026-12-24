@@ -381,6 +381,10 @@ static void on_cc(int cc, int v)
             arrn_back();
             break;
         }
+        if (rx_busy()) {                                /* a scene for a station: the same (808) */
+            rx_scene_back();
+            break;
+        }
         if (C.del.down) {                               /* Delete held + Play: the selected clip cleared */
             keep("CLEAR CLIP");
             clip(FC_CLIP_OP, 3, 0, 0, 0);               /* emptied, and still the track's clip (the lane owner's: a strip's, 259) */
@@ -822,7 +826,7 @@ static void on_note(int n, int vel)
                     say("%s, held by %s%s%s", u, c_mac_said(g_owner(&g), c_mac_held(&g), w, sizeof w), c_idle(&g, &why) ? ". " : "", c_idle(&g, &why) ? why : "");
                 }
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
-                else say("%s", sp);
+                else if (!rx_how_say(&g, sp)) say("%s", sp);
             } else if (C.pop == POP_ENC)                /* a knob with no job here: the last knob's card does not stand in for it */
                 C.pop = POP_NONE;
         } else if (n == N_VOL_TOUCH && vel)
@@ -878,7 +882,7 @@ static void c_midi_in(const uint8_t p[4])
         return;
     }
     /* a render plays (805): Back and Play call it off and the volume is the hand's; every other press, turn and touch waits. What is let go is let go */
-    if (arrn_busy() && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
+    if ((arrn_busy() || rx_busy()) && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
         return;
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
@@ -1066,11 +1070,12 @@ void c_tick(uint32_t now)
                 say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
         }
     }
-    bk_tick();
+    bk_tick(), rx_tick();
     pl_tick();
     if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
         C.back.held = 1;
-        home();
+        if (rx_busy()) rx_scene_back();
+        else home();
     }
     if (C.shift.down && !C.shift.held && !C.shift.used && now - C.shift.t >= FD_HOLD_MS) {
         C.shift.held = 1;

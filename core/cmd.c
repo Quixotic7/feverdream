@@ -15,6 +15,7 @@
 #include "core.h"
 #include "elasti.h"
 #include "evil.h"
+#include "badrec.h"
 #include "brackish.h"
 #include "june.h"
 #include "multi.h"
@@ -420,7 +421,9 @@ static int lane_take(int h, uint32_t inst, int param, float v, int dv, int id, f
 static struct { int8_t on, t; uint32_t inst; int16_t param; float base; } g_rl[NRL];
 #define ELASTI(i) (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_ELASTI)      /* an ELASTICAT reads sounds of its track's: the first sixteen places (docs/M0-AUDIT.md 103, 110) */
 #define ZONES_T(i) (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_ZONES)
-#define SOUNDS(i) (ELASTI(i) || (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_WAVES))     /* .. and a WAVES makes them tables (docs/DEVICES-PLAN.md 5.3): a synth that holds sixteen sounds */
+#define RADIO(i) (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_BADREC)       /* a BAD RECEPTION's kept sounds: the first eight places, one a station (docs/M0-AUDIT.md 808) */
+#define SOUNDS(i) (ELASTI(i) || RADIO(i) || (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_WAVES))     /* .. and a WAVES makes them tables (docs/DEVICES-PLAN.md 5.3): a synth that holds sixteen sounds */
+#define SPLACE(i, a) ((a) & (RADIO(i) ? RX_NS - 1 : 15))        /* .. and which of its places a command means */
 static void rl_hold(int t, uint32_t inst, int param, float base)
 {
     int i, free_at = -1;
@@ -870,7 +873,7 @@ static void launch_at(int t, int c, int when)
  * A step of undo that is a kit's pad: everything the pad holds, its layers with their devices, values and ids, its
  * routing, and the sounds themselves, taken out of the sampler and held here rather than let go. Undo puts them back
  * and keeps what the pad held instead, for redo. A few are kept at once; one more than that lets the oldest go. */
-typedef struct { uint8_t used, t, pad, n, mute, solo; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
+typedef struct { uint8_t used, t, pad, n, mute, solo, lone; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;      /* lone: no later sound goes on in it (grab_keep) */
 #define NPSN 20
 #define NPSS 4                                          /* .. and of those that hold sounds of their own, which are large (a place that held none costs nothing to keep: 604) */
 static padsnap PSN[NPSN];
@@ -971,9 +974,11 @@ void u_pad_swap(int ps)
         fd_track *tr = &P.t[o->t];
         fd_slot was = tr->slot[o->pad];
         fd_samp ws;
-        const int el = tr->type == TY_SYNTH && tr->engine == EN_ELASTI;
-        if (tr->type == TY_SYNTH && !el)                /* (an audio track's places too: docs/M0-AUDIT.md 132) */
+        const int el = tr->type == TY_SYNTH && tr->engine == EN_ELASTI, radio = tr->type == TY_SYNTH && tr->engine == EN_BADREC;
+        if (tr->type == TY_SYNTH && !el && !radio)      /* (an audio track's places too: docs/M0-AUDIT.md 132) */
             return;
+        if (radio && o->pad < RX_NS)                    /* a radio's: how long it plays of it, or that it plays its track */
+            was.p[SM_START] = (float)tr->sblob[RXB_KEPT + o->pad], tr->sblob[RXB_KEPT + o->pad] = (int16_t)lroundf(o->slot[0].p[SM_START]);
         if (el)                                         /* an ELASTICAT's range goes with its sound: kept where a sampler keeps its start and end */
             was.p[SM_START] = tr->synth[EL_RSTART], was.p[SM_END] = tr->synth[EL_REND];
         q_hush(o->t);
@@ -999,7 +1004,7 @@ void u_pad_swap(int ps)
 /* A track as it was before it became another kind (docs/M0-AUDIT.md 89): the whole of it, and the sounds of the places
  * the change gives other sounds (bit i of mask: place i). A few are kept (docs/M0-AUDIT.md 93), each a step of undo */
 #define NTSN 4
-static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];
+static struct { int used, t, places; uint64_t mask, miss; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];     /* places: of the track only the places in mask are kept, with their sounds (chain_keep, 808); miss: the ones whose files were missing */
 void u_type_drop(int ts)
 {
     int i;
@@ -1009,7 +1014,7 @@ void u_type_drop(int ts)
     for (i = 0; i < FD_NSLOT && TSN.used; i++)
         if (TSN.mask >> i & 1)
             d_samp_free(&TSN.smp[i]);
-    TSN.used = 0, TSN.mask = 0;
+    TSN.used = 0, TSN.mask = 0, TSN.places = 0;
 }
 void u_type_swap(int ts)
 {
@@ -1018,16 +1023,25 @@ void u_type_swap(int ts)
     if (ts < 0 || ts >= NTSN || !TSN.used)
         return;
     t = TSN.t;
-    q_hush(t);
-    tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    if (!TSN.places) {
+        q_hush(t);
+        tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    }
     for (i = 0; i < FD_NSLOT; i++)
         if (TSN.mask >> i & 1) {
+            const uint64_t bit = (uint64_t)1 << i, was = d_slot_missing(t, i) ? bit : 0;
             fd_samp now;
+            if (TSN.places) {
+                const fd_slot sl = P.t[t].slot[i];
+                P.t[t].slot[i] = TSN.trk.slot[i], TSN.trk.slot[i] = sl;
+            }
             d_sample_out(t, i, &now);
             d_sample_in(t, i, &TSN.smp[i]);
-            TSN.smp[i] = now;
+            d_sample_missing(t, i, (TSN.miss & bit) != 0);     /* (a place whose file is missing goes on saying so: 808) */
+            TSN.smp[i] = now, TSN.miss = (TSN.miss & ~bit) | was;
         }
-    q_restart(t);
+    if (!TSN.places)
+        q_restart(t);
 }
 #undef TSN
 /* A mapping read from a kit's, a chain's or a rack's text names its device by place (core.h, FD_MAP_PLACE): the id of
@@ -1128,14 +1142,10 @@ static int fx_rack_load(const fd_cmd *k, int t, const fd_track *rk, fd_reply *r)
         return 1;
     }
 }
-/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
- * in mask, which are taken out of it: the caller gives those places other sounds or none */
-static int track_keep(const fd_cmd *k, int t, uint64_t mask)
+/* A place in TSNS for track t: the whole of it, or (places) only its places in mask; the sounds of those are taken out of the track */
+static int ts_take(int t, uint64_t mask, int places)
 {
     int ts, i;
-    rec_end_on(k);                                      /* a recording on it ends first, cut: the track kept is as the recording left it (B2, 392) */
-    q_hush(t);
-    u_track_devices_gone(t);
     for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
         ;
     if (ts == NTSN) {
@@ -1144,13 +1154,57 @@ static int track_keep(const fd_cmd *k, int t, uint64_t mask)
             ;
         u_type_drop(ts);
     }
-    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].trk = P.t[t], TSNS[ts].mask = 0;
+    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].places = places, TSNS[ts].mask = TSNS[ts].miss = 0;
+    if (places)
+        memcpy(TSNS[ts].trk.slot, P.t[t].slot, sizeof P.t[t].slot);
+    else
+        TSNS[ts].trk = P.t[t];
     for (i = 0; i < FD_NSLOT; i++)
         if (mask >> i & 1) {
+            TSNS[ts].miss |= (uint64_t)(d_slot_missing(t, i) != 0) << i;
             d_sample_out(t, i, &TSNS[ts].smp[i]);
             TSNS[ts].mask |= (uint64_t)1 << i;
         }
     return ts;
+}
+/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
+ * in mask, which are taken out of it: the caller gives those places other sounds or none */
+static int track_keep(const fd_cmd *k, int t, uint64_t mask)
+{
+    rec_end_on(k);                                      /* a recording on it ends first, cut: the track kept is as the recording left it (B2, 392) */
+    q_hush(t);
+    u_track_devices_gone(t);
+    return ts_take(t, mask, 0);
+}
+/* The places whose sounds are lost, name and all, when synth track t gets the instrument `to` and only its values are kept (808): a radio's kept sounds, a WAVES' own.
+ * 0: none are, or the new one is an ELASTICAT that goes on with a WAVES' sounds (named: it brings its own) */
+static uint64_t own_sounds(int t, int to, int named)
+{
+    int i;
+    if (P.t[t].type != TY_SYNTH || P.t[t].engine == to)
+        return 0;
+    for (i = 0; i < RX_NS && RADIO(t); i++)
+        if (rx_kept_len(t, i))
+            return (1u << RX_NS) - 1;
+    for (i = 0; i < 16 && P.t[t].engine == EN_WAVES && (to != EN_ELASTI || named); i++)
+        if (P.t[t].slot[i].path[0] && strcmp(P.t[t].slot[i].path, "builtin:16"))
+            return 0xFFFFu;
+    return 0;
+}
+static void places_none(int t, uint64_t mask)           /* .. they hold none, for the instrument that comes */
+{
+    int i;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (mask >> i & 1)
+            P.t[t].slot[i].path[0] = 0, d_sample_none(t, i);
+}
+/* A synth track's step of undo before it gets another instrument or a preset: its values, and those places as they are, what they say and what they hold (a grab may have
+ * no file yet). Not the whole track: its clip plays on through the undo, and a mute or a take since then stays */
+static void chain_keep(const char *what, int t, uint64_t own)
+{
+    u_push_chain(what, t);
+    if (own)
+        u_chain_sounds(ts_take(t, own, 1)), places_none(t, own);
 }
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
@@ -1171,19 +1225,28 @@ static void pad_keep(const char *what, int t, int pad)
     u_push_pad(what, t, ps);
 }
 /* one place's sound and values become a step of undo; the place keeps its values and is left without its sound */
-static void slot_keep(const char *what, int t, int slot)
+static int slot_keep(const char *what, int t, int slot)     /* -> the step's place in PSN; -1: none was made */
 {
     const int ps = psn_free(d_sample_own(t, slot));
     if (ps < 0) {
         fd_samp gone;
         d_sample_out(t, slot, &gone), d_samp_free(&gone);
-        return;
+        return -1;
     }
     memset(&PSN[ps], 0, sizeof PSN[ps]);
     PSN[ps].used = 2, PSN[ps].t = (uint8_t)t, PSN[ps].pad = (uint8_t)slot, PSN[ps].n = 1;
     PSN[ps].slot[0] = P.t[t].slot[slot];
     d_sample_out(t, slot, &PSN[ps].smp[0]);
     u_push_pad(what, t, ps);
+    return ps;
+}
+static void place_vals(int t, int slot)                 /* what goes with a place's sound and is kept elsewhere: into the place, for the step */
+{
+    fd_track *tr = &P.t[t];
+    if (ELASTI(t))                                      /* an ELASTICAT's range goes with its sound (u_pad_swap) */
+        tr->slot[slot].p[SM_START] = tr->synth[EL_RSTART], tr->slot[slot].p[SM_END] = tr->synth[EL_REND];
+    if (RADIO(t))                                       /* .. and how long a radio's station plays of it */
+        tr->slot[slot].p[SM_START] = (float)tr->sblob[RXB_KEPT + slot];
 }
 /* A sound, a drum synth or a starter sound about to go in place `slot` of track t (docs/M0-AUDIT.md 132): the place as
  * it is becomes a step of undo, on every kind of track that has places. Not for a sound put back (FD_CF_BACK), and not
@@ -1191,17 +1254,42 @@ static void slot_keep(const char *what, int t, int slot)
  * makes one step, which gives back what the place held before the browsing began */
 static void place_keep(const fd_cmd *k, const char *what, int t, int slot)
 {
-    fd_track *tr = &P.t[t];
     if ((k->flags & FD_CF_BACK) || u_place_newest(t, slot))
         return;
-    if (ELASTI(t))                                      /* an ELASTICAT's range goes with its sound (u_pad_swap) */
-        tr->slot[slot].p[SM_START] = tr->synth[EL_RSTART], tr->slot[slot].p[SM_END] = tr->synth[EL_REND];
+    place_vals(t, slot);
     slot_keep(what, t, slot);
+}
+/* The last bars, or a scene, about to go in a place: always a step of its own, and one that no sound tried there afterwards goes on in. What was
+ * just heard cannot be had again (808): one undo of the sound tried after it brings it back */
+static void grab_keep(const char *what, int t, int slot)
+{
+    int ps;
+    place_vals(t, slot);
+    if ((ps = slot_keep(what, t, slot)) >= 0)
+        PSN[ps].lone = 1;
+}
+/* A sound for station `slot` of the radio on track t: is there room beside the others it keeps? All of them together hold no more than an
+ * instrument may (multi.h). 0: no, and r says by how much */
+static int radio_room(int t, int slot, int frames, int ch, fd_reply *r)
+{
+    const int64_t sec = FD_SR * 8;                      /* (a second of two channels) */
+    int64_t all = (int64_t)frames * ch * 4;
+    int i;
+    for (i = 0; i < RX_NS; i++)
+        if (i != slot && rx_kept_len(t, i) && !rx_kept_gone(t, i))
+            all += (int64_t)d_sample_frames(t, i) * d_sample_ch(t, i) * 4;
+    if (all <= MU_PAGE_BYTES)
+        return 1;
+    {
+        char w[sizeof r->err];
+        snprintf(w, sizeof w, "The radio holds %d seconds of kept sound. This needs %d more", (int)(MU_PAGE_BYTES / sec), (int)((all - MU_PAGE_BYTES + sec - 1) / sec));
+        return refuse(r, w);
+    }
 }
 int u_place_newest(int t, int slot)
 {
     const int ps = t >= 0 && t < FD_NT ? u_last_place(t) : -1;
-    return ps >= 0 && ps < NPSN && PSN[ps].used == 2 && PSN[ps].t == t && PSN[ps].pad == slot;
+    return ps >= 0 && ps < NPSN && PSN[ps].used == 2 && !PSN[ps].lone && PSN[ps].t == t && PSN[ps].pad == slot;
 }
 /* the place SAMPLE_EDIT means, or -1 */
 static int edit_place(const fd_cmd *k)
@@ -1209,7 +1297,7 @@ static int edit_place(const fd_cmd *k)
     const char *why = "";
     if (k->t < 0 || k->t >= FD_NT)
         return -1;
-    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : SOUNDS(k->t) ? k->a & 15 : -1;
+    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : SOUNDS(k->t) && !RADIO(k->t) ? k->a & 15 : -1;
 }
 
 /* the sound places of audio track t that are in use, a bit each: what a clip of it plays, what a clip held by a copy plays (390, 397) or a
@@ -1452,6 +1540,8 @@ int fd_cmd_heavy(const fd_cmd *k)
     case FC_PAD_BAKE: case FC_PAD_COPY: case FC_PAD_STACK: case FC_TRACK_COPY: case FC_GRAB: case FC_SOUNDS_CLEAN:
     case FC_PRESET_LOAD: case FC_KIT_LOAD:
         return 1;
+    case FC_PAD_FILE:                                   /* (for a radio's station it is read then: how long it is decides whether it can be kept) */
+        return k->t >= 0 && k->t < FD_NT && RADIO(k->t);
     case FC_CLIP_MOVE: case FC_CLIP_COPY: case FC_CLIP_PUT: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_SCENE_OP: {      /* (an audio clip's to another track: its sound is copied, 604) */
         au_need q[NBR];
         return au_needs(k, 0, 0, q) != 0;
@@ -1513,6 +1603,19 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             if (!fd_host_keep2(p->name, p->pcm, p->ch == 2 ? p->pcm + frames + 4 : 0, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
                 p->ref[0] = 0;
         }
+#ifndef FD_NO_FS
+    } else if (k->op == FC_PAD_FILE && k->t >= 0 && k->t < FD_NT && RADIO(k->t)) {
+        char nm[sizeof P.t[0].slot[0].path];
+        fd_samp s;
+        if (blob && nblob > 0 && nblob < (int)sizeof nm) {
+            name_from(nm, sizeof nm, blob, nblob);
+            if (strncmp(nm, "builtin:", 8) && d_sample_read(nm, &s)) {
+                if (s.r && s.r != s.d + s.n + 4)        /* (a file shorter than it says) */
+                    memmove(s.d + s.n + 4, s.r, sizeof(float) * (size_t)(s.n + 4));
+                p->pcm = s.d, p->frames = s.n, p->ch = s.r ? 2 : 1, p->rate = s.rate, memcpy(p->name, s.name, sizeof p->name);
+            }
+        }
+#endif
     } else if (k->op == FC_PREVIEW && k->a) {           /* a sound to hear once: into memory of its own, at most twenty seconds */
         const int frames = nblob / 4 > FD_SR * 20 ? FD_SR * 20 : nblob / 4;
         if (blob && frames >= 2 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {
@@ -1520,6 +1623,10 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             memset(p->pcm + frames, 0, sizeof(float) * 4);
             p->frames = frames;
         }
+    } else if (k->op == FC_AUDIO_REC && k->a == 1 && k->v == 3) {       /* a scene for a station (808): as long as it is, and a little */
+        const int six = k->t >= 0 && k->t < FD_NT ? rx_scene_bars(k->t, k->c) * 16 : 0, cap = (int)((double)six * 15 / (double)P.bpm * FD_SR) + 1024;
+        if (six && (p->pcm = calloc((size_t)(cap + 4), sizeof(float))))
+            p->frames = cap;
     } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
         int cap = FD_SR * (k->c < 0 ? FD_SND_SECS_AU : FD_SND_SECS);      /* (onto a timeline: four minutes, 593; where there is no room for that, what there is) */
         while (!(p->pcm = malloc(sizeof(float) * (size_t)(cap + 4))) && cap > FD_SR * FD_SND_SECS)
@@ -1533,6 +1640,23 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     } else if (k->op == FC_AUDIO_REC && k->a == 3) {    /* a recording put away: a copy just its size, stored where the host has files */
         const fd_rec *q = rc_get();                     /* it is whole, and nothing of it changes until this command has been */
         const int n = q->sound_n;
+        if (q->sc) {                                    /* (a scene for a station, 808: exactly its bars, both its ends let down where they may not be silent) */
+            const int all = (int)lround((double)q->ln * 15 / (double)q->bpm * FD_SR);
+            int i;
+            if (q->state == RC_DONE && !q->dead && n > 128 && all > 128 && (p->pcm = calloc((size_t)(all + 4), sizeof(float)))) {
+                const int m = n < all ? n : all;
+                memcpy(p->pcm, q->buf, sizeof(float) * (size_t)m);
+                for (i = 0; i < 64; i++) {
+                    p->pcm[m - 1 - i] *= (float)i / 64.0f;
+                    if (q->was)                         /* (something may still have rung as it began) */
+                        p->pcm[i] *= (float)i / 64.0f;
+                }
+                p->frames = all, snprintf(p->name, sizeof p->name, "%s", q->name);
+                if (!fd_host_keep(p->name, p->pcm, all, p->ref, sizeof p->ref))
+                    p->ref[0] = 0;
+            }
+            return;
+        }
 #ifdef __EMSCRIPTEN__
         if (q->state == RC_DONE && !q->dead && n > FD_SR * FD_SND_SECS && n <= q->cap) {       /* (nor is so long a one copied there: the place keeps the memory it was recorded in) */
             if (!fd_host_keep(q->name, q->buf, n, p->ref, sizeof p->ref))
@@ -1700,6 +1824,8 @@ static void bk_named(fd_track *k)
 {
     if (k->type == TY_SYNTH && k->engine == EN_BRACKISH)
         memset(k->sblob, 0, sizeof k->sblob[0] * BK_BLOB);
+    if (k->type == TY_SYNTH && k->engine == EN_BADREC)  /* (its universe is part of its sound and stays; no nudges since) */
+        k->sblob[RXB_NUDGES] = 0;
 }
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
@@ -1711,6 +1837,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     x_settle();                                         /* one thread does everything here: a device the command made has its state before the next sound */
     el_settle();                                        /* .. and an ELASTICAT the copy of the sound it reads (elasti.c) */
     wv_settle();                                        /* .. and a WAVES its tables (waves.c) */
+    rx_settle();                                        /* .. and a BAD RECEPTION where its kept sounds are struck (badrec_kept.c) */
     return i;
 }
 
@@ -3651,11 +3778,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         int slot;
         if (!g_prep || !g_prep->pcm || !g_prep->bars)
             return refuse(r, "Nothing is kept to grab yet");
-        if (tr->type == TY_SYNTH || tr->type == TY_EMPTY)
+        if ((tr->type == TY_SYNTH && !RADIO(t)) || tr->type == TY_EMPTY)
             return refuse(r, "This track has no place for a sound");
-        slot = tr->type == TY_SAMPLER ? 0 : tr->type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = tr->type == TY_SAMPLER ? 0 : tr->type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);
         if (slot < 0)
             return refuse(r, why);
+        if (RADIO(t) && !radio_room(t, slot, g_prep->frames, 2, r))
+            return 0;
         q_hush(t);
         if (tr->type == TY_KIT && slot < FD_NPAD) {     /* the pad as it was is kept for undo; it keeps its routing, its mute and its solo */
             float strip[PS_NP];
@@ -3665,8 +3794,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             memcpy(tr->slot[slot].strip, strip, sizeof strip), tr->slot[slot].sid = sid;
             tr->slot[slot].strip[PS_MODE] = PM_STACK;
             tr->pmute |= mu, tr->psolo |= so;
-        } else                                          /* a sampler's or an audio track's place as it was: a step of undo (docs/M0-AUDIT.md 131, 132) */
-            place_keep(k, "GRAB", t, slot);
+        } else                                          /* a sampler's, an audio track's or a radio's place as it was: a step of undo (docs/M0-AUDIT.md 131, 132) */
+            grab_keep("GRAB", t, slot);
+        if (RADIO(t))                                   /* the last bars become a radio's station (808) */
+            tr->sblob[RXB_KEPT + slot] = (int16_t)(g_prep->bars * 16);
         m_pad_sample(&tr->slot[slot]);
         d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, 2, FD_SR, g_prep->name);
         g_prep->pcm = 0;                                /* the sampler's now */
@@ -3861,6 +3992,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
              * as a kit's chain does (138). The track as it was is one step of undo, its mappings and sounds with it */
             const int chain = k->b & 1, elas = chain && (ty->kind == EN_ELASTI || P.t[t].engine == EN_ELASTI);
             const fd_track *ch = chain && g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
+            const uint64_t own = own_sounds(t, ty->kind, ty->kind == EN_ELASTI && g_prep && (g_prep->ppath[0] || g_prep->has_pool));
             int k_ts = -1, conv = 0;
             if (chain && !ch)
                 return refuse(r, "That is not a Feverdream chain");
@@ -3876,16 +4008,22 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (!chain && !room(cls(ty) - cls(r_type_engine(P.t[t].engine))))
                 return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
             if (chain && !conv)
-                k_ts = track_keep(k, t, elas ? 0xFFFFu : 0);      /* (an ELASTICAT's sixteen sounds kept too) */
+                k_ts = track_keep(k, t, own | (elas ? 0xFFFFu : 0));      /* (an ELASTICAT's sixteen sounds kept too; a radio's and a WAVES' own: 808) */
             else if (!chain)                            /* (a rack onto a track made a synth's for it is LOAD RACK's one step, the track kept above: a PRESET step
                                                          *  too was a second undo that wrote a synth's chain over the kit, docs/M0-AUDIT.md 159) */
-                u_push_chain("PRESET", t);
+                chain_keep("PRESET", t, own);
+            if (chain && !conv)
+                places_none(t, own);
             if (!chain && ty->kind == EN_BRACKISH)
                 bk_keep(t);                             /* (a step of its own history too, 756) */
+            if (!chain && ty->kind == EN_BADREC)
+                rx_keep(t);
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
             else
                 bk_own(t);                              /* (a BRACKISH's own preset: what its steps threw is gone, what swims in it swims on: 755) */
+            if (ty->kind == EN_BADREC && P.t[t].engine == EN_BADREC)
+                rx_own(t);
             {
                 const int was = conv ? -1 : P.t[t].engine;
                 m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);
@@ -3895,7 +4033,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (par[i].id < FD_NSYNV)
                     P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
             if (g_prep->has_blob && ty->blob)            /* its data beside its values: STRUM's edited shapes (docs/DEVICES-PLAN.md 1.1.2) */
+            {
+                int16_t was[RX_BLOB];
+                memcpy(was, P.t[t].sblob, sizeof was);
                 memcpy(P.t[t].sblob, g_prep->pblob, sizeof P.t[t].sblob);
+                if (ty->kind == EN_BADREC)              /* its universe, and its kept moments if it has any; the sounds the stations play are the track's own (808) */
+                    rx_blob_loaded(P.t[t].sblob, was);
+            }
             snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
             bk_named(&P.t[t]);
             if (ty->kind == EN_ELASTI && g_prep->ppath[0]) {            /* ELASTICAT's preset names the sound it reads, as a sampler's does (docs/M0-AUDIT.md 110) */
@@ -4098,7 +4242,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (t2 = 0; t2 < FD_NT; t2++) {
             fd_track *tr = &P.t[t2];
             for (s = 0; s < 16; s++) {
-                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || SOUNDS(t2) || (ZONES_T(t2) && s < tr->nzone);  /* (an ELASTICAT's or a WAVES' sixteen are its own to keep; a ZONES' zones name theirs) */
+                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || (RADIO(t2) ? s < RX_NS && rx_kept_len(t2, s) : SOUNDS(t2)) || (ZONES_T(t2) && s < tr->nzone);  /* (an ELASTICAT's or a WAVES' sixteen are its own to keep; a ZONES' zones name theirs) */
                 if (!used && tr->type == TY_AUDIO)
                     used = au_used(t2) >> s & 1;        /* (what a copied clip or scene plays is in use too: 397, 604) */
                 if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
@@ -5242,7 +5386,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
                 }
                 if (dv == DV_SOUND && !g_putback && !(k->b == -1 && c < 0 && lanes_rec(t)))   /* (turned, and not into a lane: a step of a BRACKISH's own history, 756) */
-                    bk_turn(t, k->a, v);
+                    bk_turn(t, k->a, v), rx_turn(t, k->a, v);
                 if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574; and a step of undo, as its notes' are: 589) */
                     edit(k, t, tr->clip_sel % FD_NCA);
                 dev_set(t, dv, k->a, v);
@@ -5254,8 +5398,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_INST_ACT:                                   /* (docs/M0-AUDIT.md 751) */
+        if (rx_is(t)) {                                 /* a radio's: UNDO, NUDGE and DICE as a BRACKISH's; KEEP puts what is heard on one of its eight pads, RECALL brings it back (808) */
+            static const char *const WHAT[] = { "NUDGE", "DICE", "UNDO SOUND", "KEEP", "KEPT SOUND" };
+            rx_sound to;
+            int did;
+            if (k->a < RXA_NUDGE || k->a > RXA_RECALL)
+                return refuse(r, "No such thing to do to it");
+            if (k->a == RXA_DICE && k->b >= RX_SIDES)
+                return refuse(r, "There are 1023 universes, 1 to 1023");
+            if (k->a >= RXA_KEEP && k->b >= RX_NKEPT)
+                return refuse(r, "It keeps eight, 0 to 7");
+            if (k->a == RXA_NUDGE && k->b >= BK_SEEDS)
+                return refuse(r, "A nudge is 0 to 999999");
+            r->result = did = rx_change(t, k->a, k->b, &to);
+            if (did <= 0)
+                break;
+            u_push_chain(WHAT[k->a - RXA_NUDGE], t);
+            rx_change_to(t, k->a, did, &to);
+            m_mac_apply(&P, t, -1);
+            touch_track(t);
+            break;
+        }
         if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_BRACKISH)
-            return refuse(r, "Only a BRACKISH has dice to throw");
+            return refuse(r, "Only a BRACKISH and a BAD RECEPTION have dice to throw");
         if (k->a < BKA_NUDGE || k->a > BKA_KEEP)
             return refuse(r, "No such thing to do to it");
         if (k->b >= (k->a == BKA_DICE ? BK_SIDES : BK_SEEDS))
@@ -5309,9 +5474,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!room(cls(r_type_engine(k->a)) - cls(r_type_engine(P.t[t].engine))))
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         d_all_off(t);
-        u_push_chain("INSTRUMENT", t);
+        chain_keep("INSTRUMENT", t, own_sounds(t, k->a, 0));
         if (k->a == EN_BRACKISH)
             bk_keep(t);                                 /* (one of its own presets: a step of its own history too, 756) */
+        if (k->a == EN_BADREC)
+            rx_keep(t), rx_own(t);
         {
             const int was = P.t[t].engine;
             m_engine_set(&P.t[t], k->a, k->b);
@@ -5713,8 +5880,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 u_type_drop(ts);
             }
 #define TSN TSNS[ts]
-            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = 0;
+            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = TSN.miss = 0, TSN.places = 0;
             for (i = k->a == TY_KIT || k->a == TY_SAMPLER || k->a == TY_EMPTY ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
+                TSN.miss |= (uint64_t)(d_slot_missing(t, i) != 0) << i;
                 d_sample_out(t, i, &TSN.smp[i]);
                 TSN.mask |= (uint64_t)1 << i;
             }
@@ -5744,14 +5912,22 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_PAD_BUILTIN: {
         const char *why = "";
-        const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
         if (P.t[t].type == TY_SYNTH && !SOUNDS(t))
             return refuse(r, "A synth track has no pads");
         if (slot < 0)
             return refuse(r, why);
-        place_keep(k, "SOUND", t, slot);
+        if (RADIO(t) && k->b >= 16) {                   /* a radio's station plays its track again: a step of its own, so that the sound it had can be had back (808). d 1: the track is given back after sounds that were only tried, which are a step already */
+            if (!P.t[t].sblob[RXB_KEPT + slot])
+                return refuse(r, "That station plays its track already");
+            if (k->d != 1 || !u_place_newest(t, slot))
+                P.t[t].slot[slot].p[SM_START] = (float)P.t[t].sblob[RXB_KEPT + slot], slot_keep("LIVE STATION", t, slot);
+        } else
+            place_keep(k, "SOUND", t, slot);
         m_pad_sample(&P.t[t].slot[slot]);
         d_sample_builtin(t, slot, k->b < 0 ? 0 : k->b > 16 ? 16 : k->b);
+        if (RADIO(t))
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)(k->b >= 16 ? 0 : rx_kept_code(d_sample_frames(t, slot), (float)d_sample_rate(t, slot), P.bpm));
         r->result = slot;
         touch_track(t);
         break;
@@ -5763,11 +5939,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A synth track has no pads");
         if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
             return refuse(r, "That sound could not be taken in");
-        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);
         if (slot < 0)
             return refuse(r, why);
+        if (RADIO(t) && !(k->flags & FD_CF_BACK) && !radio_room(t, slot, g_prep->frames, g_prep->ch, r))
+            return 0;
         r->result = slot;
         place_keep(k, "SOUND", t, slot);
+        if (RADIO(t) && !(k->flags & FD_CF_BACK))       /* a radio's station (808): how long it is, at the tempo there is now. (One put back is as long as the project says) */
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)rx_kept_code(g_prep->frames, k->b >= 8000 && k->b <= 192000 ? (float)k->b : FD_SR, P.bpm);
         m_pad_sample(&P.t[t].slot[slot]);
         d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, k->b >= 8000 && k->b <= 192000 ? (float)k->b : FD_SR, g_prep->name);   /* b: the frames' own rate, if not the engine's */
         g_prep->pcm = 0;                                /* it is the sampler's now */
@@ -5804,9 +5984,37 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A synth track has no pads");
         if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[0].path)
             return refuse(r, "That is not a sound's name");
-        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);
         if (slot < 0)
             return refuse(r, why);
+        if (RADIO(t) && nblob > 8 && !strncmp(blob, "builtin:", 8)) {       /* a radio's station (808) with one of the engine's own sounds: nothing is read */
+            char nm[16];
+            const int own = (name_from(nm, sizeof nm, blob, nblob), atoi(nm + 8));
+            if (own < 0 || own >= FD_NBUILTIN - 1)      /* (the last is what a place that holds nothing says) */
+                return refuse(r, "There is no such sound");
+            r->result = slot;
+            place_keep(k, "SOUND", t, slot);
+            m_pad_sample(&P.t[t].slot[slot]);
+            d_sample_builtin(t, slot, own);
+            name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, nm, (int)strlen(nm));
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)(rx_kept_is(k->b) ? k->b : rx_kept_code(d_sample_frames(t, slot), (float)d_sample_rate(t, slot), P.bpm));
+            touch_track(t);
+            break;
+        }
+        if (RADIO(t)) {                                 /* .. or with a file's: it was read already */
+            if (!g_prep || !g_prep->pcm)
+                return refuse(r, "That sound could not be read");
+            if (!radio_room(t, slot, g_prep->frames, g_prep->ch, r))
+                return 0;
+            r->result = slot;
+            place_keep(k, "SOUND", t, slot);
+            m_pad_sample(&P.t[t].slot[slot]);
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)(rx_kept_is(k->b) ? k->b : rx_kept_code(g_prep->frames, g_prep->rate, P.bpm));     /* (b: what the sound had when it was there last, put back) */
+            d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, g_prep->rate, g_prep->name), g_prep->pcm = 0;
+            name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, blob, nblob);
+            touch_track(t);
+            break;
+        }
         r->result = slot;
         place_keep(k, "SOUND", t, slot);
         m_pad_sample(&P.t[t].slot[slot]);
@@ -6198,6 +6406,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_rec *q = rc_get();
         if (k->a == 1) {                                /* begin */
             int used = 0, slot = -1;
+            if (k->v == 3) {                            /* a scene for a station of a radio (808): once from its start, at once, whatever the clock was doing */
+                const int bars = t >= 0 && t < FD_NT ? rx_scene_bars(t, c) : 0;
+                if (t < 0 || t >= FD_NT || !RADIO(t) || k->pad < 0 || k->pad >= RX_NS)
+                    return refuse(r, "A scene is kept by a station of a BAD RECEPTION");
+                if (c < 0 || c >= FD_NC)
+                    return refuse(r, "No such scene");
+                if (!bars)
+                    return refuse(r, "That scene holds no clip of another track");
+                if (Q.rec || Q.arec || q_counting())
+                    return refuse(r, "Record is on: switch it off first");
+                if (q->state != RC_IDLE)
+                    return refuse(r, q->state == RC_DONE ? "The last recording is still being put away" : "A recording is under way already: end it first");
+                if (!g_prep || !g_prep->pcm || (double)bars * 240 / (double)P.bpm * FD_SR + 512 > (double)g_prep->frames)
+                    return refuse(r, "There was no memory to record into");
+                if (!radio_room(t, k->pad, (int)((double)bars * 240 / (double)P.bpm * FD_SR), 1, r))
+                    return 0;
+                if (!rc_scene(t, c, k->pad, bars * 16, g_prep->pcm, g_prep->frames))
+                    return refuse(r, "There was no memory to record into");
+                g_prep->pcm = 0;
+                r->result = bars;
+                break;
+            }
             if (t < 0 || t >= FD_NT || c < -1 || c >= FD_NC)
                 return refuse(r, "No such clip");
             if (c < 0 && P.t[t].type != TY_AUDIO)
@@ -6267,16 +6497,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             r->result = slot;
         } else if (k->a == 0) {                         /* end */
-            const int rn = q->rn, how = rc_stop();
+            const int rn = q->rn, sc = q->sc, how = rc_stop();
             if (!how)
                 return refuse(r, "Nothing is being recorded");
             r->result = how == 2 ? rec_land() : 0;
+            if (sc)
+                rc_scene_over(0);
             if (rn)
                 rc_render_over(0);
         } else if (k->a == 2) {                         /* drop */
             if (q->state != RC_WAIT && q->state != RC_ON && q->state != RC_END)
                 return refuse(r, q->state == RC_IDLE ? "Nothing is being recorded" : "It is recorded already: undo takes it out of its clip");
             rc_drop();
+            if (q->sc)                                  /* (a scene called off: what played before is there again, and it stands) */
+                rc_scene_over(0);
             if (q->rn)                                  /* (a render called off: stopped, the playhead where it stood) */
                 rc_render_over(0);
         } else if (k->a == 4) {                         /* the land */
@@ -6284,11 +6518,35 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, "Only the engine lands a recording");
             r->result = rec_land();
         } else if (k->a == 3) {                         /* the settle */
-            const int rt = q->t, slot = q->slot, dead = q->dead;
+            const int rt = q->t, slot = q->slot, dead = q->dead, sc = q->sc, six = q->ln;
             float *lent;
             int how;
             if (q->state != RC_DONE)
                 return refuse(r, "No recording waits to be put away");
+            if (sc) {                                   /* a scene is the station's now (808), one step of undo; or is none: called off, or the radio is gone */
+                d_trash(rc_take());
+                r->result = 0;
+                if (dead)
+                    break;
+                if (!RADIO(rt) || !g_prep || !g_prep->pcm || !radio_room(rt, slot, g_prep->frames, 1, r)) {       /* (why is said by who asked for it: ctl_badrec.c) */
+                    if (!RADIO(rt)) rc_scene_lost("", "That track is no radio any more");
+                    else if (!g_prep || !g_prep->pcm) rc_scene_lost("NO MEMORY", "There was no memory for it");
+                    else rc_scene_lost("NO ROOM", r->err);
+                    break;
+                }
+                grab_keep("SCENE KEPT", rt, slot);
+                P.t[rt].sblob[RXB_KEPT + slot] = (int16_t)six;
+                q_hush(rt);
+                m_pad_sample(&P.t[rt].slot[slot]);
+                d_sample_set2(rt, slot, g_prep->pcm, g_prep->frames, 1, FD_SR, g_prep->name);
+                g_prep->pcm = 0;                        /* the sampler's now */
+                if (g_prep->ref[0])
+                    snprintf(P.t[rt].slot[slot].path, sizeof P.t[rt].slot[slot].path, "%s", g_prep->ref);
+                m_ids_fix(&P);
+                touch_track(rt);
+                rc_scenes(1), r->result = 1;
+                break;
+            }
             lent = rc_take();
             how = d_sample_settle(rt, slot, lent, !dead && g_prep ? g_prep->pcm : 0);     /* 2: the place still plays the long memory and there is no copy: the sampler keeps it */
             if (how == 1 || (how == 2 && g_prep && g_prep->ref[0])) {

@@ -16,6 +16,7 @@
 #include "waves.h"
 #include "strum.h"
 #include "evil.h"
+#include "badrec.h"
 #include "brackish.h"
 #include "elasti_fx.h"
 #include "device.h"
@@ -37,7 +38,7 @@ static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", 
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH", "NOTCH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1 BAR", "2 BAR" };      /* (on to two bars, as the other delays go: docs/mockups/fx/NOTES.md) */
-const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS", "BRACKISH" };
+const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS", "BRACKISH", "BAD RECEPTION" };
 const char *const FD_ZT_NAME[ZT_N] = { "STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE" };
 const char *const FD_ZF_NAME[ZF_N] = { "LOW", "HIGH", "ROOT", "VEL LOW", "VEL HIGH", "GROUP", "WHEN", "LOOP", "TUNE", "LEVEL", "PAN", "START", "END", "LOOP START", "LOOP END" };
 const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "PULSE GATE", "DELAY", "REVERB", "LOFI",
@@ -596,6 +597,10 @@ static const fd_dev STRUM_DEV = { "STRUM", "Strum", ST_PAR, ST_NP, ST_PAGE, 4, 1
 #define BK_TAB_VALUES
 #include "brackish_tab.h"
 static const fd_dev BRACKISH_DEV = { "BRACKISH", "Brackish", BK_PAR, BK_NP, BK_PAGE, 5, 0 };
+/* BAD RECEPTION (docs/M0-AUDIT.md 808): a radio whose stations are the song's tracks. Its tables too are the approved mockup's */
+#define RX_TAB_VALUES
+#include "badrec_tab.h"
+static const fd_dev BADREC_DEV = { "BAD RECEPTION", "Bad Reception", RX_PAR, RX_NP, RX_PAGE, 3, 0 };
 /* EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): a whole SID chip a voice, with three PAL modulators. Its lists are evil.h's */
 static const char *const EV_OFFONW[] = { "OFF", "ON" };
 static const char *const EV_CHIPW[] = { "6581", "8580" };
@@ -1599,6 +1604,7 @@ static const fd_devtype TYPES[] = {
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
     { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 3, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (on the Move 5.0% of a block as it comes, 7.5% at its worst) */
+    { DT_BADREC, 1, CAT_INSTRUMENT, &BADREC_DEV, 1, 0, 0, 1, 1, 1, 1, EN_BADREC, "badrec", 0, 0, RX_BLOB },            /* (its cost is an estimate: under 2% of a block; not yet measured on the Move) */
     { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0, 0, 0 },          /* (its cost is a guess: not yet measured on the Move) */
     { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0, 0, 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0, 0, 0 },
@@ -1900,7 +1906,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
-const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : engine == EN_BRACKISH ? DT_BRACKISH : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : engine == EN_BRACKISH ? DT_BRACKISH : engine == EN_BADREC ? DT_BADREC : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -1910,7 +1916,7 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : engine == EN_BRACKISH ? &BRACKISH_DEV : &SYN_DEV; }
+const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : engine == EN_BRACKISH ? &BRACKISH_DEV : engine == EN_BADREC ? &BADREC_DEV : &SYN_DEV; }
 const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : kind >= IN_ECF && kind < IN_UTIL ? &ECF_DEV[kind - IN_ECF] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }
@@ -2290,6 +2296,48 @@ static void bk_text(const fd_param *p, float v, char *num, char *spoken)
     snprintf(spoken, 64, "%s: %s", p->name, s);
 }
 
+/* BAD RECEPTION's, the same way (tests/badrec/values.js) */
+static const char *rx_say(const fd_param *p, int i)
+{
+    static const char *const HOW[] = { "open", "deal", "notes" }, *const GRID[] = { "a sixteenth", "an eighth", "a quarter", "a half", "one bar" }, *const PAT[] = { "one bar", "2 bars", "4 bars", "8 bars" },
+                      *const HIT[] = { "off", "nudge", "dice", "undo" }, *const SET[] = { "hi-fi", "kitchen", "car", "pocket", "phone" };
+    return p->choices == RX_HOW_W ? HOW[i] : p->choices == RX_GRID_W ? GRID[i] : p->choices == RX_PAT_W ? PAT[i] : p->choices == RX_ONHIT_W ? HIT[i] : p->choices == RX_SET_W ? SET[i] : 0;
+}
+static void rx_text(const fd_param *p, float v, char *num, char *spoken)
+{
+    const double x = (double)v;
+    const char *s = 0;                                  /* a word; else the number, and what it is called */
+    const char *say = " percent";
+    double b = floor(x * 100 + 0.5);
+    int places = 0;
+    char unit[8] = "%";
+    switch (p->unit) {
+    case U_RTUNE: b = 88 + x * 20, places = 1, unit[0] = 0, say = ""; break;
+    case U_RPACE: b = 8 / (0.25 * pow(16, x)), places = b < 10, strcpy(unit, " BARS"), say = " bars", b = places ? b : floor(b + 0.5); break;
+    case U_RSLIP:
+        b = 0.02 + 3 * x * x, places = 1;
+        if (b < 0.05) strcpy(num, "AT ONCE"), s = "at once";
+        else if (b < 1) b *= 4, strcpy(unit, " BEATS"), say = " beats";
+        else strcpy(unit, " BARS"), say = " bars";
+        break;
+    case U_ROCT: b = 1 + 2 * x, places = 1, strcpy(unit, " OCT"), say = " octaves"; break;
+    case U_RLEV:
+        if (x < 0.01) strcpy(num, "OFF"), s = "off";
+        else b = 20 * log10(x / 0.8), b = b > -0.05 && b < 0 ? 0 : b, places = 1, strcpy(unit, " DB"), say = " decibels";
+        break;
+    case U_RFAR:
+        if (x < 0.1) strcpy(num, "NEXT"), s = "the next";
+        else if (x > 0.9) strcpy(num, "ANYWHERE"), s = "anywhere";
+        break;
+    default:
+        if (x < 0.02) strcpy(num, "OFF"), s = "off";
+    }
+    if (s)
+        snprintf(spoken, 64, "%s: %s", p->name, s);
+    else
+        snprintf(num, 16, "%.*f%s", places, b, unit), snprintf(spoken, 64, "%s: %.*f%s", p->name, places, b, say);
+}
+
 void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
 {
     const float r = par_real(p, v);
@@ -2308,6 +2356,8 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
             snprintf(spoken, 64, "%s: %s", p->name, ev_say(p, i));
         else if (i >= 0 && i <= (int)p->max && bk_say(p, i))
             snprintf(spoken, 64, "%s: %s", p->name, bk_say(p, i));
+        else if (i >= 0 && i <= (int)p->max && rx_say(p, i))
+            snprintf(spoken, 64, "%s: %s", p->name, rx_say(p, i));
         else
             snprintf(spoken, 64, "%s: %s", p->name, num);
         return;
@@ -2441,6 +2491,9 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         break;
     case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP:
         bk_text(p, v, num, spoken);
+        break;
+    case U_RTUNE: case U_ROFF: case U_RPACE: case U_RSLIP: case U_RFAR: case U_ROCT: case U_RLEV:
+        rx_text(p, v, num, spoken);
         break;
     case U_X:
         snprintf(num, 16, "%d", i), strcpy(unit, "X");

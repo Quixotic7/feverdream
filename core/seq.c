@@ -13,6 +13,7 @@
 
 #include "core.h"
 #include "strum.h"
+#include "badrec.h"
 
 #define CHUNK 32                /* frames between looks at the clock: three quarters of a millisecond */
 #define NEV 1024
@@ -42,8 +43,10 @@ static int g_cyc = -1;                                  /* a lane set free: the 
 static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
 static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
 /* a bake in hand (q_bake): that track's notes are caught here instead of started, and nothing of its sound is touched */
-static struct { int on, t, n, cap; fd_bk *out; } g_bake;
+static struct { int on, t, n, cap; fd_bk *out; rx_note *far; } g_bake;      /* (far: a look ahead's, q_ahead) */
 #define BAKING(t) (g_bake.on && g_bake.t == (t))
+#define FARING(t) (BAKING(t) && g_bake.far)
+static unsigned g_fires = ~0u;                          /* whose notes fire() starts, a bit a track: a radio's come before the others' (BAD RECEPTION, 808) */
 static const fd_seqops *seq_of(int t)
 {
     const fd_seqops *o = OPS[P.t[t].seq % SQ_N];
@@ -126,7 +129,7 @@ static int open_out(int t)                              /* some way of t's sound
         for (u = 0; !(todo >> u & 1); u++)
             ;
         todo &= ~(1u << u), seen |= 1u << u;
-        if (P.t[u].mute)
+        if (P.t[u].mute || rc_scene_out(u))
             continue;
         if (!P.t[u].nomst || !outs_of(u))
             return 1;
@@ -152,6 +155,7 @@ static unsigned carriers(int t)                         /* the tracks t's sound 
     }
     return seen & ~(1u << t);
 }
+static int solo_on(int t) { return P.t[t].solo && !rc_scene_out(t); }
 static int gate(int t, int carry)
 {
     const unsigned mine = below(t) | 1u << t;
@@ -159,11 +163,11 @@ static int gate(int t, int carry)
     if (!open_out(t))
         return 0;
     for (i = 0; i < FD_NT; i++)
-        solo |= P.t[i].solo, own |= (mine >> i & 1) && P.t[i].solo;
+        solo |= solo_on(i), own |= (mine >> i & 1) && solo_on(i);
     if (!solo || own)
         return 1;
     for (i = 0; carry && i < FD_NT; i++)                /* a soloed track's sound comes through this one */
-        if (P.t[i].solo && (carriers(i) >> t & 1))
+        if (solo_on(i) && (carriers(i) >> t & 1))
             return 1;
     return 0;
 }
@@ -425,6 +429,8 @@ void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own
     if (vel) {
         if (own)
             d_note_on(t, pitch, vel, clip >= 0 ? &P.t[t].clip[clip] : 0, step, slide);
+        if (own && rx_all)                              /* a BAD RECEPTION hears it: a station's hit (808) */
+            rx_struck(t, pitch, vel);
         for (u = 0; u < FD_NT; u++)
             if ((fars >> u & 1) && q_plays(u)) {
                 z_on(u, pitch, vel, -1, 0, 0, ZF_TRACK + t, 1, 0, 0);
@@ -461,7 +467,9 @@ static void note_off(int t, int pitch) { z_off(t, pitch, evs_of(t)); }
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
 {
     if (BAKING(t)) {
-        if (g_bake.n < g_bake.cap) {
+        if (g_bake.far && g_bake.n < g_bake.cap)
+            g_bake.far[g_bake.n++] = (rx_note){ tick, len, (int16_t)step, (int8_t)clip, (uint8_t)pitch, (uint8_t)(vel ? vel : 1) };
+        else if (!g_bake.far && g_bake.n < g_bake.cap) {
             fd_bk *e = &g_bake.out[g_bake.n++];
             e->tick = tick, e->len = len, e->pitch = (uint8_t)pitch, e->vel = (uint8_t)vel;
         }
@@ -588,6 +596,8 @@ static void silence(void)
         mo_hush(t);
     ne = 0;
     memset(R, 0, sizeof R);
+    if (rx_all)
+        rx_notes_stop();
 }
 
 /* ------------------------------------------------------------------ the arrangement
@@ -680,7 +690,7 @@ static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
         }
     return n;
 }
-static int fol(int h) { return P.afol >> h & 1; }       /* track (or strip) h follows its arrangement (517) */
+static int fol(int h) { return P.afol >> h & 1 && !rc_scene_on(); }       /* track (or strip) h follows its arrangement (517) */
 static int arr_ix(int h) { return rc_tl(h) ? -1 : m_arr_at(m_tl(&P, h), Q.apos); }      /* the item under the playhead; none while the track is recorded onto (593) */
 static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515; those that follow it, 517) */
 {
@@ -1206,7 +1216,7 @@ static int passes(int t, const fd_trig *g)
                     break;
                 }
     }
-    if (ok && g->chance < 100)
+    if (ok && g->chance < 100 && !FARING(t))            /* (a look ahead: as if it fell well) */
         ok = (int)(rnd() % 100u) < g->chance;
     return ok;
 }
@@ -1470,7 +1480,7 @@ static void do_step(int t)
         p->pos = 0, X[t].pre_valid = 0;
     while (guard-- && m_dead(c, a + p->pos))
         p->pos = (p->pos + 1) % n, X[t].pre_valid = 0;
-    if (tk && !p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
+    if (tk && !p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM && !FARING(t))
         st_top(t);                                      /* STRUM: a step's chord held to here ends with the pass (strum.c) */
     s = a + p->pos;
     g = &c->t[s];
@@ -1614,13 +1624,17 @@ static void fire(int64_t until)
         for (i = 0; i < ne; i++) {
             ev_t e = E[i];
             int j;
-            if (e.tick >= until)
+            if (e.tick >= until || !(g_fires >> e.track & 1))
                 continue;
             g_fx.at = e.tick;                           /* (a bake after the MIDI effects: when it left) */
             E[i] = E[--ne];
             i--;
             if (e.type == 0) {
                 note_off(e.track, e.pitch);
+                continue;
+            }
+            if (rx_all && !g_fx.on && rx_takes(e.type, e.track, e.tick, e.clip, e.step, e.pitch, e.vel, e.len, e.slide)) {
+                again = 1;                              /* a BAD RECEPTION deals this track's notes: its own do not start (808) */
                 continue;
             }
             nslid = 0;
@@ -1652,14 +1666,19 @@ static void fire(int64_t until)
                 const unsigned fars = gate(e.track, 0) ? evs_of(e.track) : 0;     /* the tracks its notes go to as well (docs/M0-AUDIT.md 136) */
                 const int own = q_plays(e.track), far = fars != 0;
                 const int out = P.t[e.track].mo && gate(e.track, 0);      /* and out as MIDI, whether or not its own instrument is on */
-                if (!own && !far && !out)
+                if (!own && !far && !out) {
+                    if (rx_all)
+                        rx_given();                     /* (it is not: what is played by hand next is a hit of its own, 808) */
                     continue;
+                }
                 if (q_tap)
                     q_tap(e.track, e.pitch, e.vel, e.tick);
                 if (own && e.clip >= 0)                 /* a trig: its locks on the track's effects hold from here */
                     x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
                 /* through its MIDI effects (docs/DEVICES-PLAN.md 1.1), to its instrument, the other tracks and out */
                 z_on(e.track, e.pitch, e.vel ? e.vel : 1, e.clip, e.step, e.slide, ZF_CLIP, own, fars, out);
+                if (rx_all)
+                    rx_given();
                 for (j = 0; j < nslid; j++)             /* the notes slid from end now, after the new one has the voice */
                     z_slid(e.track, slid[j], evs_of(e.track));
             }
@@ -1669,10 +1688,54 @@ static void fire(int64_t until)
     }
 }
 
+/* What BAD RECEPTION asks of the queue (badrec.h, 808). A look ahead is a bake (q_bake) from where the track is now, with
+ * what waits in the queue before it */
+int q_ahead(int t, int64_t until, rx_note *out, int cap)
+{
+    const fd_play p0 = Q.tr[t];
+    const uint32_t rng0 = Q.rng;
+    const uint16_t emit0 = g_emit[t];
+    const __typeof__(X[0]) x0 = X[t];
+    __typeof__(LN[0][0]) ln0[FD_NLANE];
+    int i, n = 0;
+    for (i = 0; i < ne && n < cap; i++)
+        if (E[i].type == 1 && E[i].track == t && E[i].tick < until)
+            out[n++] = (rx_note){ E[i].tick, E[i].len, E[i].step, E[i].clip, E[i].pitch, E[i].vel };
+    if (P.t[t].type == TY_AUDIO || P.t[t].seq == SQ_TUMBLE || p0.clip < 0 || (P.t[t].off & OFF_SEQ) || g_bake.on)
+        return n;
+    memcpy(ln0, LN[t], sizeof ln0);
+    g_bake.on = 1, g_bake.t = t, g_bake.n = 0, g_bake.cap = cap - n, g_bake.far = out + n;
+    seq_of(t)->advance(t, until, 0);
+    n += g_bake.n;
+    g_bake.on = 0, g_bake.far = 0;
+    Q.tr[t] = p0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
+    memcpy(LN[t], ln0, sizeof ln0);
+    return n;
+}
+int q_waits(int t, int pitch, int64_t until)
+{
+    int i, n = 0;
+    for (i = 0; i < ne; i++)
+        n += E[i].type == 1 && E[i].track == t && E[i].pitch == pitch && E[i].tick < until;
+    return n;
+}
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end))
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 0 && E[i].track == t && !(stays && stays(t, E[i].pitch, E[i].tick))) {
+            const int pitch = E[i].pitch;
+            E[i--] = E[--ne];
+            note_off(t, pitch);
+        }
+}
+void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len) { push(2, tick, t, clip, step, pitch, vel, len, 0); }
+
 void q_process(float *l, float *r, int frames)
 {
     int done = 0;
     memset(g_emit, 0, sizeof g_emit);
+    rx_look();
     d_block();
     while (done < frames) {
         const int n = frames - done < CHUNK ? frames - done : CHUNK;
@@ -1768,6 +1831,10 @@ void q_process(float *l, float *r, int frames)
                 arr_rec(g_anext), g_anext += FD_STEP;
                 touch_all();
             }
+        }
+        if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
+            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
+            rx_before(Q.tick, t1);
         }
         fire(t1);
         {                                               /* the timeline's lanes of devices' values, while the arrangement plays: under the clips' own lanes (516) */

@@ -591,7 +591,7 @@ void wheel_press(void)
         return;
     }
     if (C.grab) {                                       /* Grab: onto the chosen pad, the sampler or the chosen clip */
-        grab_go(T()->pad_sel & (FD_NPAD - 1));
+        grab_go(c_radio(t) ? C.rx_stn & 7 : T()->pad_sel & (FD_NPAD - 1));
         return;
     }
     if (C.mapv && c_sx_strip() >= 0 && c_shift() && (C.mapv == ML_MAC + 1 || C.mapv == ML_RND + 1)) {     /* a strip's mapping: Shift and a press, macros or random sources (248) */
@@ -821,7 +821,9 @@ static int basics_press(int t)                          /* 1: the press was SCOP
 void back_click(void)
 {
     const int t = C.trk;
+    if (rx_busy()) { rx_scene_back(); return; }         /* a scene plays for a station: called off (808) */
     if (C.ov == OV_BROWSE) { br_back(); return; }
+    if (rx_list_back()) return;                         /* the scenes for one: back to its list */
     if (!C.ov && arr_back()) return;                    /* the arranger: one thing at a time, then out to SESSION (M0-AUDIT 620) */
     if (C.mapv && !C.ov && c_sx_strip() >= 0) {        /* a strip's mapping: Back ends it first, as a track's (248) */
         C.mapv = 0;

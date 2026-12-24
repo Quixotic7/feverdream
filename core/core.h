@@ -50,7 +50,9 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
 enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND, U_DBV, U_FADE, U_TIMES,
-       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT, U_WAYS };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT, U_WAYS,
+       U_RTUNE, U_ROFF, U_RPACE, U_RSLIP, U_RFAR, U_ROCT, U_RLEV };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+/* U_R..: BAD RECEPTION's (badrec.h): 91.8, OFF or a percentage, 11 BARS, 1.6 BEATS, NEXT, 2.0 OCT, OFF or decibels */
 /* U_WAYS: semitones both ways (BEND RANGE): "2 ST", with no plus */
 /* U_DBV: a value that is decibels already (ZONES' zone level), where U_DB is a gain; U_FADE: ms, IN below 0, OUT above (EVIL's FADE); U_TIMES: X1, X2.5 (SCOPE's GAIN) */
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
@@ -167,7 +169,7 @@ enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return
 #define MX_LMUTE MX_NP          /* the mixer's mute as a step locks it (1: muted). Only ever a lock: the mute itself is the track's */
 #define MX_BEND (MX_NP + 1)     /* the pitch wheel as a clip's lane BEND keeps it, 0..1, a half at rest: only ever a lock, on the track's mixer because every track has one (docs/M0-AUDIT.md 796) */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
-enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH, EN_N };
+enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH, EN_BADREC, EN_N };
 /* MULTI's values (multi.c, docs/M0-AUDIT.md 101): its level; semitones up or down; time added to every region's attack;
  * every region's release made shorter or longer (the middle leaves it); a low-pass over them all (full: none) and its
  * resonance; how much the strength of a note matters; how many voices it may sound at once */
@@ -275,7 +277,8 @@ enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_WARP, LM_N };      /* (WARP: as long as
 /* a row an octave of the scale, four octaves up the pads: LY_OCT4 (docs/M0-AUDIT.md 89) */
 /* STRUM's own (docs/DEVICES-PLAN.md 5.4): the bottom row its strings, the three above its chords: LY_STRUM */
 /* BRACKISH's own (docs/M0-AUDIT.md 751): a column a tank, from the bottom struck, shaken, fed, dropped: LY_TANKS */
-enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM, LY_TANKS, LY_N };
+/* BAD RECEPTION's own (docs/M0-AUDIT.md 808): a column a station, from the bottom the kept moments, bits, beat, tune in: LY_RADIO */
+enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM, LY_TANKS, LY_RADIO, LY_N };
 /* A kit's pads have two layouts of their own, kept in the same place (docs/M0-AUDIT.md 50): the left sixteen the shown
  * bank's pads and the right sixteen the chosen pad at sixteen strengths; or all thirty-two the kit's pads, bank 1 on
  * the left and bank 2 on the right. */
@@ -634,10 +637,11 @@ const float *m_au_vals(const fd_track *k, int c);       /* LOOP's values as clip
 int m_preset_n(int engine);
 const char *m_preset_name(int engine, int i);
 void m_engine_set(fd_track *t, int engine, int preset);
-int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own; not a kit's, an audio track's or an outside device's (793) */
+int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own but a BAD RECEPTION's; not a kit's, an audio track's or an outside device's (793) */
 int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
 int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
 int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */
+int m_layout(const fd_track *k);                        /* the layout its pads really have (LY_*): not a kit's */
 void m_engine_layout(fd_track *t, int was);            /* STRUM brings its own pad layout, and another instrument after it leaves it */
 void m_zone_default(float *z, int lo, int hi, int root);       /* ZONES: a new zone's numbers */
 void m_zones_clear(fd_track *t);                       /* .. and a track with none */
@@ -783,7 +787,7 @@ int m_map_find(const fd_track *t, uint32_t inst, int param, int layer);     /* i
 int m_map_find_mod(const fd_track *t, uint32_t inst, int param, int src);
 int m_map_stays(const fd_track *t, uint32_t inst);   /* 1: a mapping on that device survives a kit or a chain loaded (the mix, a MIDI effect, a modulator) */   /* the same for a modulator's (ML_MOD), which is one a slot */
 const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src);     /* 0: that value may follow that source; or why not, in words */
-int m_own_steps(const fd_project *p, int t, uint32_t inst, int param);      /* a value no lane that plays by itself and no macro may hold: BRACKISH's ON HIT (751) */
+int m_own_steps(const fd_project *p, int t, uint32_t inst, int param);      /* a value no lane that plays by itself and no macro may hold: BRACKISH's ON HIT (751), BAD RECEPTION's */
 extern const char *const M_OWN_STEPS;                   /* .. and the words that say so */
 extern const char *const M_MAP_MAC_REACH;               /* m_map_why's "A macro reaches ...": the same pointer, so a caller tells it apart without its words (496) */
 int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src);       /* its place, made if it was not there; -1: no room */
@@ -916,6 +920,7 @@ void u_pads_swap(int t, int a, int b);
  * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
 void u_track_devices_gone(int t);
 void u_push_type(const char *what, int t, int ts);      /* ts: which of the tracks kept aside it is */
+void u_chain_sounds(int ts);                            /* the newest step, a chain's, is undone and redone with the places kept aside as ts (cmd.c chain_keep, 808) */
 void u_type_swap(int ts);
 void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
@@ -938,7 +943,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_MIDI, CAT_MOD, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_BRACKISH = 45, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_BRACKISH = 45, DT_BADREC = 46, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
@@ -1396,9 +1401,18 @@ typedef struct {
     char name[24];
     int rn, ln, was, back;      /* a render (805): 1, or 2 onto a track made for it; the loop's sixteenths; whether the clock ran before it, and where the playhead stood */
     float bpm;                  /* .. and the tempo it began at */
+    int sc;                     /* a scene for a station of a BAD RECEPTION (808): the scene and one; t is the radio, slot the station, c the scene, ln, was, back and bpm as a render's */
 } fd_rec;
 void rc_render(int rn, int n, int was, int back);       /* the recording just begun is a render of the loop */
 void rc_render_over(int laid);                          /* it has ended, laid or not: the clock and the playhead as before it */
+/* A scene for a station of a BAD RECEPTION on the Move (808), played as a render plays the loop: once from its start, out loud and at once, without the radio's own track. */
+int rc_scene(int t, int scene, int slot, int n, float *buf, int cap);   /* n sixteenths of it; 0: something is being recorded */
+void rc_scene_over(int kept);                           /* what played before is there again: it runs on where the scene was kept and the clock ran, else it stands */
+int rc_scene_on(void);                                  /* 1: it plays. No track follows its arrangement meanwhile */
+int rc_scene_out(int t);                                /* 1: it plays, and track t is the radio it is for: as if muted */
+int rc_scenes(int more);                                /* how many were kept; more: one more is */
+void rc_scene_lost(const char *brief, const char *why); /* the last one was whole and could not be kept: why, in eleven letters and in words */
+const char *rc_scene_why(const char **brief);           /* .. asked; "": it was kept, or called off */
 int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
 void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */
@@ -1506,6 +1520,7 @@ void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
 /* a track's sound for the effects that listen to it: after its chain, before its fader (its key: DUCK's and COMP's
  * KEY), and before its chain (SPECTRUM's COMPARE PRE; add 1: more of it, a kit's pads that come in further on) */
+const float *x_key_at(int t, int side);                 /* that sound, this stretch's, for the instrument played after it; 0: not yet played */
 void x_key_put(int t, const float *l, const float *r, int n);
 void x_pre_put(int t, const float *l, const float *r, int n, int add);
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
@@ -1525,6 +1540,7 @@ const float *d_sample_right(int t, int slot);           /* its right channel's f
 /* A sound as a place holds it, for whoever keeps one aside (a step of undo). d: its frames (the left's); r: the
  * right's, inside the same memory, or 0; own: the memory is the sampler's to let go */
 typedef struct { float *d, *r; int n, own; float rate; char name[24]; } fd_samp;
+int d_sample_read(const char *path, fd_samp *out);      /* a sound's file read, for no place yet: 0 it could not be */
 void d_sample_out(int t, int slot, fd_samp *out);       /* the place's sound taken out of it, not let go: the place holds none */
 void d_sample_in(int t, int slot, const fd_samp *in);   /* .. and put into a place, whose own is let go */
 void d_samp_free(fd_samp *s);                           /* one kept aside is wanted no more */

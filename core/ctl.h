@@ -11,7 +11,7 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM, OV_ARRI };     /* OV_ARRI: an arranger item's list, Shift + a press (622) */
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM, OV_ARRI, OV_STN };     /* OV_ARRI: an arranger item's list, Shift + a press (622) */
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND, CUR_PRESS, CUR_READ };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
@@ -212,7 +212,7 @@ typedef struct {
      * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;
      * the row whose sound the pad holds now; and the times things are due: land, the wheel came to rest on a sound;
      * strike, the sound is to be heard once (the clock stopped); off, that note ends; moved, the list last moved */
-    struct { int place, t, slot, changed, loaded, dir, multi, zones, had; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
+    struct { int place, t, slot, changed, loaded, dir, multi, zones, had, waslen; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press. waslen: how much of its sound a radio's station played, 808) */
              uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
     /* The arranger on the Move (docs/mockups/arranger-move/NOTES.md, M0-AUDIT 620). sarr: Session Mode's wheel stands on ARRANGE, the box
@@ -270,6 +270,14 @@ typedef struct {
     uint8_t bk_front[FD_NT], bk_act, bk_t;
     uint32_t bk_at;
     int bk_n, bk_count;
+    /* BAD RECEPTION's kept pads (docs/M0-AUDIT.md 808, core/ctl_badrec.c): the one held, one more; its track; it has kept already; it was full as it was pressed; when.
+     * (its throws by hand are shown by the numbers above) */
+    uint8_t rx_pad, rx_trk, rx_done, rx_full, rx_stn;  /* rx_stn: the station its list, Grab and the sound browser are on, 0 to 7 */
+    uint32_t rx_t;
+    /* a scene for the station (808): 1 its list shows the scenes, 2 one plays and is recorded; it has begun; how many had been kept as it was asked for; the radio, the scene and its bars; the list's scenes */
+    uint8_t rx_sc, rx_play, rx_st, rx_scene, rx_bars, rx_row[FD_NC];
+    uint8_t rx_lt;                                     /* the track its list, STATIONS, was opened on */
+    int rx_were;
 } fd_ctl;
 
 extern fd_ctl C;
@@ -287,6 +295,16 @@ int c_bk_thrown(int t);
 const char *c_bk_title(int t, char *out, int cap);
 int c_bk_step(int t, int step);
 void c_bk_step_say(int step, int n, float v, char *out, int cap);
+int c_radio(int t);                             /* track t's instrument is BAD RECEPTION, and with its own pads; its numbers; a station's name; a kept moment; its name as it is said; its way of borrowing at work (ctl_badrec.c, 808) */
+int c_radio_pads(int t);
+const float *c_rx_view(int t);
+const char *c_rx_station(int t, int k);
+int c_rx_columns(void);
+int c_rx_scene(int *bar, int *of);                      /* 1: a scene plays for a station and is recorded: which bar of how many */
+const char *c_rx_gap(int t, int k, const char **said);
+int c_rx_kept(int t, int k, char *num, int cap);
+const char *c_rx_title(int t, char *out, int cap);
+const char *c_rx_way(int t, char *why, int cap);
 int c_clip_has(int t, int c);                   /* 1: that slot holds a clip: something in it, or made and named with nothing in it yet (570) */
 int c_clip_full(int t, int c);                  /* 1: a clip with something in it */
 int c_ret_page(int bus);                        /* the page of its values a return's effect shows */

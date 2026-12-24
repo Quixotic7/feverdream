@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "core.h"
 #include "tone.h"
 #include "elasti.h"
@@ -383,7 +384,7 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
@@ -414,7 +415,7 @@ static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
 static float XPG[FD_NT][FD_NSLOT];                      /* its share of the last hit (a layer's, docs/M0-AUDIT.md 82): how loud it is heard */
 static in_at *xp(int t, int s);
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_BADREC ? &E_BADREC : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 /* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
  * pulses of any width but a half and STRUM's soft pick leave one, as the real things' would before it (review A6):
@@ -483,6 +484,8 @@ static in_at *inst(int t)
             ev_unbind(q->st);
         if (q->cls == &E_BRACKISH)
             bk_unbind(q->st);
+        if (q->cls == &E_BADREC)
+            rx_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -507,6 +510,8 @@ static in_at *inst(int t)
         ev_bind(q->st, t);                              /* .. and an EVIL GENIUS's: its own shapes, its picture (docs/DEVICES-PLAN.md 5.5) */
     if (c == &E_BRACKISH && q->st)
         bk_bind(q->st, t);                              /* .. and a BRACKISH's: its seed, its tanks' notes, its pressure (docs/M0-AUDIT.md 751) */
+    if (c == &E_BADREC && q->st)
+        rx_bind(q->st, t);                              /* .. and a BAD RECEPTION's: which track is itself, its universe, its key (docs/M0-AUDIT.md 808) */
     return q;
 }
 int d_plan(void)
@@ -2388,6 +2393,7 @@ static unsigned want_outs(int t)                        /* where the project say
     unsigned m = (unsigned)(k->outs & ~(1u << t)) << 1;
     return !k->nomst || !m ? m | 1u : m;
 }
+static uint8_t g_hears[FD_NT];                          /* the tracks each track's radio listens to (BAD RECEPTION, 808) */
 static void order_make(void)                            /* the deepest first: a track before whatever its sound passes through */
 {
     int depth[FD_NT] = { 0 }, t, u, g, d, n = 0;
@@ -2397,7 +2403,7 @@ static void order_make(void)                            /* the deepest first: a 
             if (af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t && depth[af - AF_TRACK] <= depth[t] && depth[t] < 2 * FD_NT)
                 depth[af - AF_TRACK] = depth[t] + 1;
             for (u = 0; u < FD_NT; u++)
-                if (u != t && (g_live[t] >> (u + 1) & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)
+                if (u != t && ((g_live[t] >> (u + 1) & 1) || g_hears[u] >> t & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)       /* (.. and before a radio that listens to it: 808) */
                     depth[t] = depth[u] + 1;
         }
     for (d = 2 * FD_NT; d >= 0; d--)
@@ -2435,6 +2441,21 @@ static int mix_held(int t, float *mx)
     g_lmute[t] = (hm >> MX_LMUTE & 1) && hv[MX_LMUTE] > 0.5f;
     return hm & ((1 << MX_NP) - 1);
 }
+int d_sounds(int t)                                     /* track t gets past its fader, as its modulators and its locks have it (BAD RECEPTION, 808) */
+{
+    float mx[MX_NP];
+    memcpy(mx, &P.t[t].level, sizeof mx);
+    md_mod(t, P.t[t].id_mix, mx, MX_NP), mix_held(t, mx);
+    return q_open(t) && !g_lmute[t] && mx[MX_LEVEL] > 0.0005f;
+}
+void d_rx_brain(int t)                                  /* a radio's choices for the stretch to come, before its notes (808) */
+{
+    const in_at *q = inst(t);
+    if (q->st && q->cls == &E_BADREC) {
+        const fd_inctx x = ctx_of(t);
+        rx_brain(q->st, &x);
+    }
+}
 
 static float *g_stems;                                  /* the stems of a render (d_stems): only a page's second engine, which makes a file, asks for them */
 static int g_stemn, g_stemat;
@@ -2458,6 +2479,9 @@ void d_render(float *l, float *r, int n)
     for (t = 0; t < FD_NT; t++)
         if (g_af[t] != P.t[t].afrom)
             g_af[t] = P.t[t].afrom, moved = 1;
+    for (t = 0; t < FD_NT; t++)
+        if (g_hears[t] != rx_hears(t))
+            g_hears[t] = (uint8_t)rx_hears(t), moved = 1;
     if (moved)
         order_make();
     for (t = 0; t < FD_NT; t++)
@@ -2574,6 +2598,8 @@ void d_render(float *l, float *r, int n)
             x_pre_put(t, tl, tr, n, 0);
             x_insert(t, tl, tr, n);
         }
+        if (rx_all)
+            rx_level(t, tl, tr, n);                     /* a BAD RECEPTION listens to the tracks (808) */
         x_key_put(t, tl, tr, n);                        /* its sound after its chain, before its fader: a key for another's DUCK or COMP */
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
@@ -2788,6 +2814,7 @@ void d_fresh(void)
     g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
     bk_fresh();                                         /* (a BRACKISH of the project before may have the same id as this one's: 755) */
+    rx_fresh();
 }
 void d_init(void)
 {
@@ -2797,7 +2824,7 @@ void d_init(void)
     {
         int t;
         el_forget();                                    /* first: it frees what the states it knew still hold */
-        wv_forget(), st_forget(), ev_forget(), bk_forget();
+        wv_forget(), st_forget(), ev_forget(), bk_forget(), rx_forget();
         for (t = 0; t < FD_NT; t++) {                   /* not on the thread that makes the sound: an instrument's state is simply freed */
             int sl;
             free(PLT[t].st);
@@ -2805,7 +2832,7 @@ void d_init(void)
                 free(XPT[t][sl].st);
         }
         memset(PLT, 0, sizeof PLT), memset(XPT, 0, sizeof XPT), memset(XPN, 0, sizeof XPN);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size), pool_of(E_BADREC.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();
@@ -3075,18 +3102,14 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
 
 /* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept, an audio track's four (593). Or
  * an AIFF file (above) */
-int d_sample_load(int t, int slot, const char *path)
+static int read_sound(const char *path, int au, sample_t *out)       /* au: for an audio track, folded to one channel */
 {
     FILE *f;
     uint8_t h[12], ck[8], fmt[40];
-    sample_t s, old;
+    sample_t s;
     int fmt_tag = 0, ch = 0, bits = 0, rate = 0, have = 0;
     const char *base;
     char file[520];
-    if (!strncmp(path, "builtin:", 8)) {
-        d_sample_builtin(t, slot, atoi(path + 8));
-        return 1;
-    }
     memset(&s, 0, sizeof s);
     if (!fd_host_file(path, file, sizeof file) || !(f = fopen(file, "rb")))      /* the file its reference means, if this host has one */
         return 0;
@@ -3095,7 +3118,7 @@ int d_sample_load(int t, int slot, const char *path)
         return 0;
     }
     if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) {
-        if (!load_aiff(f, h[11] == 'C', &s, P.t[t].type != TY_AUDIO))
+        if (!load_aiff(f, h[11] == 'C', &s, !au))
             free(s.d), s.d = 0;
         memset(h, 0, sizeof h);                         /* (the loop below is the WAV's: it finds nothing more here) */
         fseek(f, 0, SEEK_END);
@@ -3120,12 +3143,12 @@ int d_sample_load(int t, int slot, const char *path)
             uint8_t *raw;
             long i;
             int c, keep2;
-            if (frames > (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS))
-                frames = (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS);
+            if (frames > (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS))
+                frames = (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS);
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));
-            keep2 = ch >= 2 && P.t[t].type != TY_AUDIO;       /* two channels kept as two, but for an audio track's clip, which plays one */
+            keep2 = ch >= 2 && !au;       /* two channels kept as two, but for an audio track's clip, which plays one */
             s.d = calloc(((size_t)frames + 4) * (keep2 ? 2 : 1), sizeof(float));
             if (!raw || !s.d) {
                 free(raw), free(s.d), s.d = 0;
@@ -3168,6 +3191,19 @@ int d_sample_load(int t, int slot, const char *path)
         *strrchr(s.name, '.') = 0;
     if (!strncmp(path, "proj:", 5) && strlen(s.name) > 9 && s.name[strlen(s.name) - 9] == '-')      /* a stored sound's name, without the mark of what it holds */
         s.name[strlen(s.name) - 9] = 0;
+    *out = s;
+    return 1;
+}
+int d_sample_read(const char *path, fd_samp *out) { return read_sound(path, 0, out); }         /* a sound's file into memory that is nobody's yet: its two channels, where it has two */
+int d_sample_load(int t, int slot, const char *path)
+{
+    sample_t s, old;
+    if (!strncmp(path, "builtin:", 8)) {
+        d_sample_builtin(t, slot, atoi(path + 8));
+        return 1;
+    }
+    if (!read_sound(path, P.t[t].type == TY_AUDIO, &s))
+        return 0;
     app_lock();
     old = SAM[t][slot];
     smp_kill(t, slot);

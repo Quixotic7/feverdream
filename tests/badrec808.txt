@@ -1,0 +1,419 @@
+# BAD RECEPTION on the Move (docs/M0-AUDIT.md 808): put on from the list of instruments, its pads a column a station: tuned to,
+# its beat, its bits, and the kept moments, which play no notes: held to keep, tapped to go back. A station that is only a
+# gap is dark and says why. Its three pages: the dial, the bar, the air. A knob touched is its page's picture; a pad held has
+# the screen; the wheel is BRACKISH's (NUDGE let go, DICE held). A step: the pads on it, a lock, ON HIT.
+speech 1
+tap 43                  # stations: track 1 a kit, 3 a synth, 4 a sampler with no sound; the radio on 2
+step 1
+step 5
+step 9
+step 13
+tap 41
+step 1
+step 4
+step 7
+tap 40
+step 3
+step 11
+tap 42
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be; the last by name
+step 7
+cc 49 0
+cc 14 13
+said BAD RECEPTION
+tap 3
+expect eng=13
+expect lay=6
+wait 1300
+
+# ---- the lights: a column a station, in its track's colour; a gap dark; the one whose tune is heard bright, its beat half
+rgb note 68 000000
+rgb note 75 000000
+rgb note 76 271103
+rgb note 77 000000      # this radio
+rgb note 79 172406
+rgb note 80 000000      # nothing there
+rgb note 84 271103
+rgb note 86 6D620C
+rgb note 92 271103
+rgb note 93 000000
+rgb note 94 FFE61E
+rgb note 95 172406
+rgb note 99 000000
+
+# ---- from the chain, its first page
+drew BAD RECEPTION
+drewbig 93.4
+drewbig LEAD
+shot rx-chain
+nosaid values
+note 9 127              # the wheel touched: what is heard, and where it stands
+said Bad Reception. 93.4. Tune of 3, beat of 3
+note 9 0
+cc 3 127                # at the chain a press goes in, as on any device
+wait 500
+cc 3 0
+wait 50
+expect in=1
+expect page=0
+said Bad Reception, dial, page 1 of 3. Bad Reception
+wait 100
+nosaid
+
+# ---- held: tuned to, and heard. The name, how well; and two at once
+pad 28 100
+wait 300
+rgb note 95 FFFFFF
+drewbig KEYS
+nodrewbig LEAD
+shot rx-held
+pad 27 100
+wait 100
+drewbig KEYS
+drewbig LEAD
+drewbig TUNE
+drewbig BEAT
+shot rx-held-two
+pad 27 0
+pad 28 0
+nosaid
+wait 400
+drewbig 93.4
+rgb note 94 FFE61E
+
+# .. of a gap: why
+pad 26 100
+wait 100
+said Tune in 2, BASS. Only static there: That is this radio
+drewbig BASS
+drewbig THIS RADIO
+nodrewbig %
+shot rx-gap
+pad 26 0
+pad 24 100              # (the last column, BITS of what is not there)
+wait 50
+said Only static there: That track is empty
+pad 24 0
+wait 100
+
+# .. and with Shift: said, and nothing is played
+cc 49 127
+pad 27 100
+said Tune in 3, LEAD
+wait 200
+nodrewbig %
+pad 27 0
+pad 20 100
+said Beat of 4, KEYS
+pad 20 0
+pad 9 100
+said Bits of 1, KIT
+pad 9 0
+pad 1 100
+said Kept 1, empty
+pad 1 0
+cc 49 0
+wait 400
+drewbig 93.4
+
+# ---- the kept pads
+pad 1 100
+wait 100
+pad 1 0
+wait 20
+said Kept 1, empty. Hold it to keep what you hear
+rgb note 68 000000
+pad 1 100
+wait 250
+nosaid
+wait 80
+said Kept on pad 1, 93.2     # (TUNE's own place: the needle stands a little nearer to the station LOCK pulls it to)
+rgb note 68 FFFFFF
+wait 1500               # (and its being held on keeps no second)
+nosaid
+pad 1 0
+wait 20
+nosaid
+rgb note 68 1A4925
+note 0 127              # TUNE elsewhere, and a second moment
+cc 71 60
+cc 71 60
+cc 71 60
+wait 50
+said Tune:
+shot rx-tune
+note 0 0
+wait 1500
+nodrewbig 93.4
+pad 2 100
+wait 350
+said Kept on pad 2,
+pad 2 0
+wait 1500
+pad 1 100               # tapped: back
+wait 80
+pad 1 0
+wait 50
+said Kept 1, 93.2
+drewbig KEPT 1
+drewbig 93.2
+shot rx-kept
+wait 1500
+drewbig 93.4
+pad 2 100               # held: a bar that fills, let go before its end nothing is changed; to its end, this moment is there
+wait 600
+drewbig KEPT 2
+shot rx-kept-full
+pad 2 0
+wait 50
+nosaid
+pad 2 100
+wait 1450
+nosaid
+wait 100
+said Kept on pad 2, 93.2
+pad 2 0
+wait 1500
+tap 56                  # Undo: the moment that was there is back
+wait 50
+said UNDO KEEP
+wait 1500
+pad 2 100
+wait 50
+pad 2 0
+wait 50
+said Kept 2,
+nosaid 93.4
+wait 1500
+tap 56
+wait 50
+said UNDO KEPT SOUND
+wait 1500
+drewbig 93.4
+
+# ---- its pages, by the wheel
+cc 14 1
+expect page=1
+said Bad Reception, cross, page 2 of 3
+wait 1300
+drew CROSS
+shot rx-cross
+cc 14 1
+expect page=2
+said Bad Reception, air, page 3 of 3
+wait 1300
+shot rx-air
+cc 14 1                 # there is no fourth
+expect page=2
+
+# ---- the wheel pressed: NUDGE; held: DICE; turned while it is down, neither
+cc 3 127
+wait 200
+nosaid Nudge
+cc 3 0
+wait 30
+said Nudge.
+drewbig NUDGE
+wait 600
+drewbig 4 MOVED
+shot rx-nudge
+wait 1500
+cc 3 127
+wait 250
+nosaid Dice
+wait 100
+said Dice
+drewbig DICE
+wait 500
+drewbig UNIVERSE
+shot rx-dice
+cc 3 0
+wait 50
+nosaid
+wait 1500
+cc 3 127
+wait 60
+cc 14 127
+expect page=1
+said page 2 of 3
+wait 600
+cc 3 0
+wait 50
+nosaid
+tap 56
+wait 50
+said UNDO DICE
+wait 1500
+tap 56
+wait 50
+said UNDO NUDGE
+wait 1500
+
+# ---- its list: KEEP THIS SOUND is always there, on the next free pad
+cc 49 127
+cc 3 127
+wait 50
+said Keep this moment: the place on the dial
+expect ov=11
+shot rx-list
+cc 3 0
+cc 49 0
+cc 3 127
+wait 30
+cc 3 0
+wait 50
+said Kept on pad 3, 93.2
+rgb note 70 1A4925
+wait 1500
+
+# ---- knobs: a value that does nothing says why; HOW, that another way is at work
+expect page=1
+note 1 127              # HOW
+wait 50
+said How a beat is borrowed: notes
+drewbig HOW
+drewbig NOTES
+shot rx-how
+note 1 0
+wait 1500
+pad 28 100              # two at once: a beat is borrowed, and as track 4 is heard by itself too it is done by OPEN
+pad 27 100
+wait 100
+note 1 127
+wait 50
+said How a beat is borrowed: notes. At work now: OPEN. NOTES needs track 4 muted
+drew OPEN NOW
+shot rx-how-open
+cc 72 122               # DEAL, and there is no kept sound to deal
+wait 50
+said How a beat is borrowed: deal. At work now: OPEN. No station is a kept sound
+cc 72 6
+wait 50
+said How a beat is borrowed: notes
+note 1 0
+pad 27 0
+pad 28 0
+wait 1500
+cc 14 1
+note 0 127              # STATIC
+wait 50
+said Static: 40 percent
+note 0 0
+note 2 127              # WHISTLE down: RANGE and GLIDE have nothing to do
+cc 73 100
+cc 73 100
+cc 73 100
+cc 73 100
+wait 50
+said Whistle: off
+note 2 0
+note 3 127
+wait 50
+shot rx-idle
+said Range: 2.0 octaves. Whistle is off
+drew WHISTLE OFF
+note 3 0
+wait 1500
+
+# ---- a step held: a pad of each row on it, white while it is held; by name. A kept pad says no
+hold 5 400
+said Step 5
+pad 27 100
+wait 60
+pad 27 0
+pad 20 100
+pad 20 0
+pad 11 100
+pad 11 0
+wait 20
+expect nn=3
+rgb note 94 FFFFFF
+rgb note 87 FFFFFF
+rgb note 78 FFFFFF
+rgb note 95 172406
+pad 2 100
+wait 20
+said KEPT PADS PLAY NO NOTES
+pad 2 0
+expect nn=3
+wait 1100
+
+# .. and ON HIT, on page 2
+note 20 0
+wait 50
+cc 14 127
+expect page=1
+hold 5 400
+said Step 5: Tune in 3, Beat of 4, Bits of 3
+note 7 127
+wait 50
+said On hit: off
+cc 78 6
+wait 50
+said Step 5, nudges
+rgb cc 78 F2D22E
+cc 78 6
+wait 50
+said Step 5, throws the dice
+rgb cc 78 F07A28
+expect nl=1
+shot rx-step
+note 7 0
+note 20 0
+wait 200
+hold 5 400
+said Step 5, throws the dice. Tune in 3, Beat of 4, Bits of 3
+note 20 0
+wait 1500
+nosaid
+dot 126 58 1            # a mark at the slider: steps lock it
+shot rx-locked
+
+# ---- played: the step that throws has thrown, and nothing is said until the wheel is touched
+tap 85
+said Playing
+wait 2500
+nosaid
+note 9 127
+said Dice
+note 9 0
+shot rx-playing
+tap 85
+wait 3000
+
+# ---- the pads' own list: RADIO. It has no note of its own to bend, there or on any other layout
+cc 49 127
+step 8
+cc 49 0
+said RADIO
+wait 20
+shot rx-layout
+note 0 100
+said This device does not bend
+wait 20
+note 0 0
+wait 1100
+cc 14 120
+said ISO KEY
+tap 51
+wait 50
+expect lay=0
+wait 1200
+
+# ---- NOTES on an audio track: it has no pitch, and HOW says so
+page audio 4 1
+wait 1500
+expect in=1
+expect page=1
+expect play=1
+pad 28 100
+pad 27 100
+wait 1200
+note 1 127
+wait 50
+said How a beat is borrowed: notes. At work now: OPEN. Track 4 is audio: its hits have no pitch
+drew OPEN NOW
+note 1 0
+pad 27 0
+pad 28 0
+tap 85

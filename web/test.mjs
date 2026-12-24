@@ -17,6 +17,7 @@ import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
 import { hsName } from "./js/harmon.js";
 import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
 import { VALUES as BRACKISH } from "../tests/brackish/values.js";
+import { VALUES as RADIO } from "../tests/badrec/values.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -365,6 +366,15 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
       for (const v of q.key === "speed" ? [] : at) { tried++; const a = words(cat, mine, v).replace(" %", "%"), b = q.say(v); if (a !== b) wrong = wrong || q.label + " at " + v + ": the page '" + a + "', the mockup '" + b + "'"; }
     }
     ok("the page words BRACKISH's values as the approved mockup does", !wrong && tried > 19000, wrong || tried + " places");
+  }
+  {   // .. and so are BAD RECEPTION's (808)
+    const y = cat.types.find((q) => q.name === "BAD RECEPTION");
+    let wrong = "", tried = 0;
+    for (const [i, q] of y ? RADIO.entries() : []) {
+      const mine = y.params.find((p) => p.id === i), at = q.kind === "cont" ? Array.from({ length: 998 }, (_, n) => n / 997) : Array.from({ length: q.max - q.min + 1 }, (_, n) => q.min + n);
+      for (const v of at) { tried++; const a = words(cat, mine, v).replace(" %", "%"), b = q.say(v).replace("-0.0", "0.0"); if (a !== b || mine.label !== q.label) wrong = wrong || q.label + " at " + v + ": the page '" + a + "', the mockup '" + b + "'"; }
+    }
+    ok("the page words BAD RECEPTION's values as the approved mockup does", !wrong && tried > 18000, wrong || tried + " places");
   }
   const m = x.model(), ids = [];
   for (const k of m.tracks) for (const d of k.devices) ids.push(d.id);

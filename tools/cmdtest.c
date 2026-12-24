@@ -389,6 +389,13 @@ static void session(void)
     C(FC_INST_ACT, 3, -1, 1, 88, 0, 0);
     C(FC_INST_ACT, 3, -1, 3, 0, 0, 0);
     C(FC_INST_ACT, 3, -1, 4, 0, 0, 0);
+    /* a BAD RECEPTION, the same, and a kept pad brought back (docs/M0-AUDIT.md 808) */
+    C(FC_ENGINE, 4, -1, EN_BADREC, 1, 0, 0);
+    C(FC_INST_ACT, 4, -1, 2, 417, 0, 0);
+    C(FC_INST_ACT, 4, -1, 4, 2, 0, 0);
+    C(FC_INST_ACT, 4, -1, 1, 88, 0, 0);
+    C(FC_INST_ACT, 4, -1, 3, 0, 0, 0);
+    C(FC_INST_ACT, 4, -1, 5, 2, 0, 0);
     /* a clip held and pasted, as the page's copy and paste by the keys (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
     C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
     C(FC_CLIP_PUT, 2, 13, 0, 0, 0, 0);

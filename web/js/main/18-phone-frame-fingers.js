@@ -279,7 +279,7 @@ function touchDown(e) {                                 // true: this finger is 
   if (keyTouchDown(e)) return true;                     // a finger on a phone's keys is a press of its own, however many are down
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
-  if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
+  if (bkFinger(e) || rxFinger(e)) return true;          // a second key of BRACKISH's tanks, held with the first (757), or a radio's pad (808)
   if (pbFinger(e)) return true;                       // .. or of the keys beside the bend strip, or the strip itself (797)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
@@ -304,7 +304,7 @@ function touchMove(e) {                                 // true: this move is th
   if (keyTouchMove(e)) return true;
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (bkFingerMove(e) || pbFingerMove(e)) return true;
+  if (bkFingerMove(e) || rxFingerMove(e) || pbFingerMove(e)) return true;
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
   if (!two) return false;
   if (fingers.size < 2) return true;
@@ -336,7 +336,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e) || pbFingerUp(e)) return true;
+  if (bkFingerUp(e) || rxFingerUp(e, cancelled) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -508,11 +508,12 @@ async function decodeSound(arrayBuffer, own = false, secs = 60) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
-  keepSamples(); keepSoon();
-  (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
+  const q = { t, slot, name, data: data.slice(), ch }, sent = sentId;      // (kept, the file it had is set aside, so an undo finds it: 429, 448)
+  if (!back) { send("w_sample", t, slot, data, name, ch); return keepWhenTaken(q, sent); }
+  keepFile(t, slot, q); keepSamples(); keepSoon();
+  sendBack("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip), or { st }: which station of the radio
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -523,7 +524,9 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
+  const st = !isRadio(t) ? -1 : spot && spot.st >= 0 ? spot.st : rxTakes(t);      // a radio: the station that was chosen for it
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (forProj !== proj) return otherSaid();
@@ -546,13 +549,14 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
       return;
     }
+    if (st >= 0) { putSound(t, st, data, name, ch); return rxLanded(t, st, name + (buf.length > n ? " (ITS FIRST MINUTE)" : "")); }
     const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
     keepSamples(); keepSoon();
     send("w_sample", t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
-  } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
+  } catch (err) { rxMissed(); say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 // A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
 // and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
@@ -560,6 +564,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
 const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 function pickSound(more = false) { pickNew = more; picker.click(); }
+picker.addEventListener("cancel", rxMissed);
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)
@@ -575,7 +580,7 @@ addEventListener("drop", (e) => {
     const T = tr(over), nm = trackName(over);
     if (!isInstrument(files[0].name)) {
       if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over) && !isRadio(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
     }
     const spot0 = T.type === 3 ? audioSpot(over) : null;
     select(over, Math.max(0, Math.min(15, T.clip)));
@@ -586,6 +591,7 @@ addEventListener("drop", (e) => {
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOscTo(o);      // let go on an oscillator: its table
   const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
   if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  if (t >= 0) rxDropAt(t);                              // let go on a station of a radio: that station takes it
   loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on
@@ -774,7 +780,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
-  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7") || (isBrackish(sel.t) && e.key >= "0" && e.key <= "9"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
+  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7") || (bkDoes(0, sel.t) && e.key >= "0" && e.key <= "9"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
     if (!e.repeat) say(sxWho() + " PLAYS NO NOTES: THE KEYS PLAY A TRACK. CHOOSE ONE TO PLAY IT.");
     return;
   }
@@ -789,7 +795,7 @@ addEventListener("keydown", (e) => {
     setInt(2, par.get(16), v); say("CHORD " + stChordName(v) + ".");
     return;
   }
-  if (bkKey(e)) return;                                 // BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE (757)
+  if (bkKey(e) || rxKey(e)) return;                     // BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE (757); BAD RECEPTION: its stations, and the same (808)
   const i = KEYS.indexOf(e.key.toLowerCase());
   const code = e.code || e.key;
   if (i < 0 || e.repeat || held.has(code)) return;
@@ -802,7 +808,7 @@ addEventListener("keydown", (e) => {
   noteFlash();
   send("w_pad", sel.t, pitch, 100);
 });
-addEventListener("keyup", (e) => { bkUp(e.code || e.key); const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
+addEventListener("keyup", (e) => { bkUp(e.code || e.key); rxUp(e.code || e.key); const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
 addEventListener("resize", fit);
 if (document.documentElement.classList.contains("home")) new ResizeObserver(() => fit()).observe(document.body);      // (the safe area may change a moment after the window has: the iPad turned, 701)
 fit();

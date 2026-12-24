@@ -8,16 +8,18 @@
 // it is called with bytes and gives bytes, so the checks run it without a browser.
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-const DT_PADSMP = 21, DT_SAMPLER = 19, DT_ZONES = 28;
+const DT_PADSMP = 21, DT_SAMPLER = 19, DT_ZONES = 28, DT_RADIO = 46;
 
 // ---------------------------------------------------------------- what a project plays
 // Every sound the project names that is in use and is not one of the engine's own: { t, slot, ref }. A kit's pads
 // that hold a sample, a sampler's one sound, and the places of an audio track that a clip plays.
 // An ELASTICAT's sounds by place, "" where a place holds none: its first is the one its device names, the rest the
-// track's list. A place past the first that holds the starter sound holds nothing. [] for any other track
+// track's list. A place past the first that holds the starter sound holds nothing. Of a BAD RECEPTION's (device type
+// 46) the first eight are its stations', and only a station that keeps a sound names one. [] for any other track
 export function poolOf(T) {
-  const d = T && T.type === 0 && T.devices && T.devices.find((x) => x.role === "src" && (x.type === 27 || x.type === 31));      // an ELASTICAT's sixteen, or a WAVES' (its sounds made tables)
+  const d = T && T.type === 0 && T.devices && T.devices.find((x) => x.role === "src" && (x.type === 27 || x.type === 31 || x.type === DT_RADIO));      // an ELASTICAT's sixteen, or a WAVES' (its sounds made tables)
   if (!d) return [];
+  if (d.type === DT_RADIO) return Array.from({ length: 8 }, (_, k) => { const r = (T.sounds || [])[k] || ""; return ((d.blob || [])[2 + k] | 0) > 0 && r !== "builtin:16" ? r : ""; });      // (how long each kept sound is stands beside the values: core/badrec.h, RXB_KEPT)
   return Array.from({ length: 16 }, (_, k) => { const r = k === 0 && d.type === 27 ? d.path || (T.sounds || [])[0] || "" : (T.sounds || [])[k] || ""; return (k > 0 || d.type === 31) && r === "builtin:16" ? "" : r; });
 }
 // a ZONES' instrument (device type 28): each zone names its sound. null for any other track
@@ -29,7 +31,7 @@ export function refsOf(model) {
     if (zs) { (zs.zones || []).forEach((q, slot) => { if (q && q.path) out.push({ t, slot, ref: q.path, zone: true }); }); return; }      // ZONES: zone n's sound, at place n (docs/DEVICES-PLAN.md 4)
     if (T.type === 2) { for (const d of T.devices) if ((d.role === "pad" || d.role === "layer") && d.type === DT_PADSMP && d.path) out.push({ t, slot: d.at, ref: d.path }); }      // (a pad's further layers too: each at a place of its own, 32 to 63)
     else if (T.type === 1) { const d = T.devices.find((x) => x.role === "src" && x.type === DT_SAMPLER); if (d && d.path) out.push({ t, slot: 0, ref: d.path }); }
-    else if (T.type === 0) poolOf(T).forEach((ref, slot) => { if (ref) out.push({ t, slot, ref }); });      // an ELASTICAT's sixteen (docs/M0-AUDIT.md 110)
+    else if (T.type === 0) poolOf(T).forEach((ref, slot) => { if (ref) out.push({ t, slot, ref }); });      // an ELASTICAT's sixteen (docs/M0-AUDIT.md 110), a WAVES', a BAD RECEPTION's kept sounds
     else if (T.type === 3) { const used = new Set(T.clips.filter((q) => q.au).map((q) => q.au[0] - 1)); (T.sounds || []).forEach((ref, slot) => { if (used.has(slot) && ref) out.push({ t, slot, ref }); }); }
   });
   return out.filter((r) => !r.ref.startsWith("builtin:"));

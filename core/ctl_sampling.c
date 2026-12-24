@@ -5,6 +5,7 @@
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
 #include "brackish.h"
+#include "badrec.h"
 
 /* ------------------------------------------------------------------ encoders, Volume, the wheel */
 /* ------------------------------------------------------------------ Sampling Mode (10; docs/M0-AUDIT.md 43) */
@@ -86,6 +87,10 @@ int rec_track_in(int t)
 /* app.c has begun the recording a pad asked for, or the engine refused it */
 void c_rec_asked(int ok, const char *err)
 {
+    if (C.rec_rn == 3) {                                /* a scene for a station (808) */
+        rx_scene_asked(ok, err);
+        return;
+    }
     if (C.rec_rn) {                                     /* a render (805) */
         arrn_asked(ok, err);
         return;
@@ -219,7 +224,7 @@ void rec_watch(void)
     const fd_clip *cl;
     char b[20];
     if (c_rec_busy()) {
-        if (q->rn) {                                    /* a render says it itself (805) */
+        if (q->rn || q->sc) {                           /* a render says it itself (805), and a scene for a station (808) */
             C.rec_seen = 0;
             return;
         }
@@ -276,9 +281,9 @@ void grab_toggle(void)
         grab_leave();
         return;
     }
-    if (ty != TY_KIT && ty != TY_SAMPLER && ty != TY_AUDIO) {
+    if (ty != TY_KIT && ty != TY_SAMPLER && ty != TY_AUDIO && !c_radio(C.trk)) {
         toast("NO PLACE", "FOR A SOUND");
-        say("Grab puts what was just played onto a kit's pad, a sampler or an audio track's clip. Track %d is none of those", C.trk + 1);
+        say("Grab puts what was just played onto a kit's pad, a sampler, an audio track's clip or a station of Bad Reception. Track %d is none of those", C.trk + 1);
         return;
     }
     if (C.sampling)
@@ -319,7 +324,9 @@ void grab_pad(int pad)
             return;
         cmd(FC_PAD_SELECT, C.trk, -1, kp, 0, 0, 0);
         grab_go(kp);
-    } else
+    } else if (c_radio(C.trk))                          /* BAD RECEPTION: its column's station (808) */
+        grab_go(C.rx_stn = (uint8_t)(pad % 8));
+    else
         grab_go(0);
 }
 void grab_turn(int d)
@@ -387,6 +394,7 @@ void c_grab_done(int ok, int bars, const char *err)
     toast("GRABBED", b);
     if (k->type == TY_KIT) say("The last %d bar%s on pad %d", bars, bars == 1 ? " is" : "s are", C.grab_place + 1);
     else if (k->type == TY_AUDIO) say("The last %d bar%s in clip %d", bars, bars == 1 ? " is" : "s are", k->clip_sel + 1);
+    else if (c_radio(t)) say("Station %d keeps what was just heard, %d bar%s", C.grab_place + 1, bars, bars == 1 ? "" : "s");
     else say("The last %d bar%s the sampler's sound", bars, bars == 1 ? " is" : "s are");
 }
 
@@ -1149,11 +1157,13 @@ static void enc_turned(int i, int d)
     par_text(g.p, nv, num, unit, sp);
     if (c_ev_range(&g, nv, num, sp))
         unit[0] = 0;
-    if (nh && !g.trig && g.dv == DV_SOUND && c_brackish(g.track) && g.p->id == BK_ONHIT) {      /* what the steps held do as they play (760) */
+    if (nh && !g.trig && g.dv == DV_SOUND && ((c_brackish(g.track) && g.p->id == BK_ONHIT) || (c_radio(g.track) && g.p->id == RX_ONHIT))) {      /* what the steps held do as they play (760, 808) */
         char w[80];
         c_bk_step_say(hs[0], nh, nv, w, sizeof w);
         say("%s", w);
-    } else if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
+    } else if (!nh && rx_how_say(&g, sp))               /* BAD RECEPTION's HOW (808) */
+        ;
+    else if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
         say("Track %d %s", g.track + 1, sp);
     else if (nh == 1 && g.trig && c_lo() < FD_NT && c_laning(g.track)) {  /* LANES, a step held: whose value it is (docs/mockups/lanes-move, its words; never a strip's, 257) */
         const int st = hs[0] % 16 + 1, own = g.p->id == TG_RATCH || g.p->id == TG_CHANCE || g.p->id == TG_COND, pad = P.t[g.track].pad_sel & (FD_NPAD - 1);

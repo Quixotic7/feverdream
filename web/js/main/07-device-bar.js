@@ -257,16 +257,16 @@ function fitv(s, w) {                                  // a value in the room it
   return n2;
 }
 const chOpen = new Set();                               // the MIDI effects whose CHANCE strip is pulled out, "track:id"
-function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
+function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "", tight = false) {      // what: its name in the Info box, where that is not the engine's; tight: the knob a dot closer to its label, and its words two to it (808)
   if (!p || (noChance && p.label === "CHANCE")) return;
-  const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1);
+  const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1), ky = y + (tight ? 9 : 10);
   const hb = heldBy(dv, p), bd = bandOf(dv, p), mine = bd && bd.mine;      // held by a macro; and its reach under the source in view
   const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
   text(x + ((cw - tw(l)) >> 1), y, l, mine ? bd.c : idle ? GREY : over ? INK : DIM);
-  knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? tcol(sel.t) : INK, n);
+  knob(kx, ky, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? tcol(sel.t) : INK, n);
   if (mapCan(dv, p)) box(kx - 3, y + 8, n + 6, n + 5, INK);      // a source being mapped can reach it: a white box round the knob (11.12)
-  if (bd) band(kx, y + 10, n, bd);
-  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? tcol(sel.t) : INK);
+  if (bd) band(kx, ky, n, bd);
+  text(x + ((cw - tw(v)) >> 1), y + n + (tight ? 10 : 13), v, mine ? bd.c : idle ? GREY : p.lock === 2 ? tcol(sel.t) : INK);
   if (hb >= 0) { const s = String(hb + 1); text(Math.min(kx + n + (bd ? 5 : 2), x + cw - tw(s)), y + 10, s, MACC); }      // a macro's: its colour and its number, whether the macros are open or not
   else lockSign(p, kx + n + 2, y + 10);                  // locked on the chosen step, or somewhere in the clip
 }
