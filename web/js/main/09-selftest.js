@@ -5276,6 +5276,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const scene = async (what, pick = [], bend = true) => { ui.botH = 400; await window.fdSelfTest.shape809look(what, pick, bend, T); apart(); frame1(); };
     let count = 0, group = -1, gap = null; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (gap) { gap.push([m, x]); if (m && m.name === "NOTE_SHAPE") count++; return; } if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; if (m && m.name === "NOTE_GROUP") group = m.k.a; return post.call(this, m, x); };
     const put = (...a) => { gest.begin(); send(...a); gest.begin(); };      // (a step of undo of its own, as another page's or the Move's is)
+    const newInst = async () => { send("w_engine", T, 2, 0); await till(() => tr(T).engine === 2); send("w_engine", T, 0, 0); return till(() => tr(T).engine === 0 && nbDoes().heard === 3); };      // another instrument, that nothing is mapped on yet, nor taken away by hand
     const arrives = () => { const l = gap || []; gap = null; for (const q of l) node.port.postMessage(...q); };      // gap: what is sent to the engine waits there, as on one far away, until this
     const parts = {
       bar: async () => {
@@ -5284,12 +5285,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         selectStrip(0); await wait(120); out.barStrip = showMaster && !hitOf("BEND\n") && !roll() && !lane(); showMaster = false; strip = -1; select(T, C); await wait(120); out.barBack = !!roll() && !!lane() && !!num(0);
       },
       mapping: async () => {                             // a pressure set where nothing hears it: what is said of its mapping is what the command answers, whatever pressures the notes had
-        await scene("plain", []); const maps = () => (model.tracks[T].maps || []).filter((m) => m[2] === ML_EXP && m[3] === 3), told = () => (/^PRESSURE NOW MOVES /.test(heard()) ? "moves" : /NOTHING IS MAPPED TO PRESSURE\.$/.test(heard()) ? "none" : "?" + heard()), px = 9 * FW / cv.getBoundingClientRect().width;
+        await scene("plain", []); await newInst(); const maps = () => (model.tracks[T].maps || []).filter((m) => m[2] === ML_EXP && m[3] === 3), told = () => (/^PRESSURE NOW MOVES /.test(heard()) ? "moves" : /NOTHING IS MAPPED TO PRESSURE\.$/.test(heard()) ? "none" : "?" + heard()), px = 9 * FW / cv.getBoundingClientRect().width;
         const more = async (n) => { away(); const v = val(0, 67)[D.PRESS1], [x, y] = mid(num(D.PRESS1)); await pull([x, y], [x, y - Math.round(n * px + Math.sign(n))], { steps: 8 }); await till(() => val(0, 67)[D.PRESS1] !== v); await wait(250); frame1(); return told(); };
         notesSet(T, C, [nKey(0, 67)]); out.hadSome = nbDoes().heard === 3 && !maps().length && val(4, 60)[D.PRESS1] === 50; const w = await more(4); out.hadSome = out.hadSome && w === (maps().length ? "moves" : "none"); out.hadSaid = w;
         if (!maps().length) { for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0) && is(0, 67, D.PRESS1, 0)); out.firstSaid = await more(4) === "moves"; } out.hasOne = maps().length === 1 && nbDoes().heard === 2;
         for (const m of maps()) send("w_map", T, m[0], m[1], m[2], m[3], 4, 0); await till(() => !maps().length && nbDoes().heard === 3); const w2 = await more(4); out.handTook = w2 === "none" && !maps().length; if (!out.handTook || !out.hadSome) out.tookSaw = [w, w2, maps().length].join(" | ");      // (a hand took it away: none is made again, and it is said)
-        send("w_engine", T, 2, 0); await till(() => tr(T).engine === 2); send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0);      // (another instrument: what the hand did is forgotten)
       },
       ends: async () => {
         await scene("plain", [[0, 67]]);
@@ -5341,7 +5341,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.low = out.low !== false && out.lowSaw[0] === "400:8"; ui.botH = 400; frame1();
       },
       lane: async () => {
-        await scene("plain", []); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
+        await scene("plain", []); await newInst(); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
         out.laneName = ((h) => !!h && h.y >= L().y && h.y + h.h <= L().y + L().h)(hitOf("The first lane is the notes' pressure")); const m0 = (model.tracks[T].maps || []).length, was = text1();
         await pull([X(4, 0.75), y(0)], [X(4, 0.75), y(1)], { hold: true }); out.right = await till(() => [56, 60, 65].every((p) => is(4, p, D.PRESS1, 100) && is(4, p, D.PRESS0, 0))) && /^PRESS END 100%, 3 NOTES\.$/.test(heard()); if (!out.right) out.rightSaw = [val(4, 60).join(), heard()]; ev("pointerup", X(4, 0.75), y(1)); frame1();
         out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes().heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
