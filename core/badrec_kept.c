@@ -285,10 +285,18 @@ int rx_kept_which(const rx_kept *K, long s, double at, int *n)  /* which of the 
         ;
     return i;
 }
-void rx_kept_bar(const rx_kept *K, long s, float *vel)  /* how hard it is struck at the sixteen sixteenths from s on, for the picture */
+static float BAR[FD_NT][NS][16];                        /* the bar at hand, for the picture: worked out where the sound is made, which alone may read the hits, and read by whoever draws */
+const float *rx_kept_bar(int t, int k) { return BAR[t & (FD_NT - 1)][k & (NS - 1)]; }
+void rx_kept_draw(int t, int k, long s)                 /* how hard it is struck at the sixteen sixteenths from s on */
 {
+    const rx_kept *K = rx_kept_of(t, k);
+    float vel[16] = { 0 };
     double at;
     int i;
+    if (!K) {
+        memset(BAR[t][k], 0, sizeof BAR[t][k]);
+        return;
+    }
     for (at = rx_kept_next(K, (double)s - 0.25, &i); at < (double)s + 15.75; ) {
         const int q = (int)(at + 0.25 - (double)s);
         if (q >= 0 && q < 16 && K->h[i].v > vel[q])
@@ -298,4 +306,5 @@ void rx_kept_bar(const rx_kept *K, long s, float *vel)  /* how hard it is struck
         else
             at += K->h[i].at - K->h[i - 1].at;
     }
+    memcpy(BAR[t][k], vel, sizeof vel);
 }

@@ -106,8 +106,8 @@ void rx_tell(int k, double at, float v, float len, float gap, int pitch)
 typedef struct { float v[RX_NP]; int uni, nudges, dice; } thrown_t;
 typedef struct { double u, q, phi, bad, strong, clear, da, db; int a, b, two; } aim_t;
 typedef struct { int m, r, c, lost; } cell_t;
-typedef struct { uint8_t on, st, buf, kind; int p, left; float g, to, gl, gr; double at; } piece_t;         /* kind: 0 a hit of a kept sound's, read from frame `at` on; 1 bits, from the scrap */
-typedef struct { double at, was, next, told, soon; float g, gw, heard; int on, hit; long turn, stop; uint8_t ends; } kept_t;        /* a kept sound, played straight: badrec.c, kept() */
+typedef struct { uint8_t on, st, buf, kind; int p, left; float g, to, gl, gr; double at; } piece_t;         /* kind: 0 a hit of a kept sound's, read from frame `at` on; 1 bits, from the scrap, or of a kept sound (buf 2) as well from where it lies */
+typedef struct { double at, was, next, told, soon, bits; float g, gw, heard; int on, hit; long turn, stop; uint8_t ends; } kept_t;        /* a kept sound, played straight: badrec.c, kept(). bits: the frame it stood at when it was struck last */
 typedef struct {
     int track, ready, was, playing, thought, idle;
     double sr, bpm, beats, step;                        /* step: a sixteenth in frames */
@@ -286,6 +286,8 @@ static void tear(rad *z, int k, double gain, double len, double pan)
     q = piece_new(z);
     q->on = 1, q->kind = 1, q->st = (uint8_t)k, q->buf = (uint8_t)b, q->to = (float)(gain * z->mg[k]), q->gl = (float)fmin(1, 1 - pan), q->gr = (float)fmin(1, 1 + pan);
     q->left = (int)fmin(len, SCRAP - 560);
+    if (z->kp[k])                                       /* (-1: struck on this very line, and not there yet) */
+        q->buf = 2, q->at = z->recat[k][b] ? z->kv[k].bits : -1;
 }
 /* DEAL: the tune's hits of this half bar, in their order, dealt out on the beat's (the mockup's pick). h: the beat's hit, l: for how many sixteenths, gone: how many
  * of them have passed already, because a hand has only now moved the needle here; -1: the beat hits now */
@@ -318,15 +320,19 @@ static void deal(rad *z, const hit_t *h, double l, double gain, double gone)
 }
 
 /* ------------------------------------------------------------------ the choices, made at each line of the grid */
-static void station_look(rad *z)                        /* what each station is: a gap has no signal at all */
+static void stations(rad *z)                            /* what each station is: a gap has no signal at all */
 {
     const int t = z->track > 0 ? z->track - 1 : 0;
     int k;
     for (k = 0; k < NS; k++)
         z->is[k] = (uint8_t)rx_station_is(t, k), z->open[k] = z->is[k] < RXS_SELF;
-    for (k = 0; k < NS; k++)
+}
+static void station_look(rad *z)                        /* .. and on the sound's own thread, its kept sounds asked for */
+{
+    int k;
+    for (stations(z), k = 0; k < NS; k++)
         if (z->is[k] == RXS_KEPT)
-            rx_kept_look(t, k);
+            rx_kept_look(z->track > 0 ? z->track - 1 : 0, k);
 }
 static void kept_look(rad *z)                           /* .. and the sounds that are kept: asked again whenever anything may have changed them */
 {
@@ -603,6 +609,15 @@ static void kept(rad *z)                                /* the grid's 32 frames 
             q->on = 1, q->turn = turn, q->stop = to, q->ends = j + 1 >= K->nh || time > to - from + 2.5 * inc;       /* (slower: it never runs into its next hit) */
         }
         q->next = b + 1e-7;
+        if (!z->recat[k][z->recbuf[k]])
+            q->bits = q->at, z->recat[k][z->recbuf[k]] = SCRAP;
+        if (z->c.m != k && z->sg[k] == 0) {             /* nobody hears it: it goes on, unread */
+            const double left = (double)q->stop - q->at - inc * (TICK - 1);
+            q->at += inc * TICK, q->g = q->g + TICK / 24.0f < 1 ? q->g + TICK / 24.0f : 1, q->gw = q->gw > TICK / 128.0f ? q->gw - TICK / 128.0f : 0;
+            q->heard = q->g * (!q->ends || left >= 64 ? 1 : left <= 0 ? 0 : (float)(left / 64));
+            memset(l, 0, sizeof z->in[k][0]), memset(r, 0, sizeof z->in[k][1]);
+            continue;
+        }
         for (i = 0; i < TICK; i++) {
             float x, y, g = q->g;
             if (q->ends) {
@@ -620,8 +635,10 @@ static void kept(rad *z)                                /* the grid's 32 frames 
 static inline float soft(float v) { return v > 0.7f ? 0.7f + 0.28f * bent((v - 0.7f) / 0.28f) : v < -0.7f ? -0.7f + 0.28f * bent((v + 0.7f) / 0.28f) : v; }
 static void piece(rad *z, piece_t *o, float *l, float *r, int n)
 {
-    const int16_t *a = z->scrap[o->st][o->buf][0], *b = z->scrap[o->st][o->buf][1];
-    const rx_kept *K = o->kind ? 0 : z->kp[o->st];
+    const int own = !o->kind || o->buf == 2;            /* of a kept sound */
+    const int16_t *a = own ? 0 : z->scrap[o->st][o->buf][0], *b = own ? 0 : z->scrap[o->st][o->buf][1];
+    const rx_kept *K = own ? z->kp[o->st] : 0;
+    const float gl = o->gl * (o->kind ? 1 : (float)z->s.duck), gr = o->gr * (o->kind ? 1 : (float)z->s.duck);
     const float up = 1.0f / (o->kind ? 60 : 90), dn = 1.0f / (o->kind ? 500 : 900);
     int i;
     for (i = 0; i < n; i++) {
@@ -636,13 +653,18 @@ static void piece(rad *z, piece_t *o, float *l, float *r, int n)
                 return;
             }
         }
-        if (!o->kind) {                                 /* a kept sound's hit: read where it lies, round its end */
+        if (own) {                                      /* read where it lies, round its end */
             float x, y;
             if (!K) {
                 o->on = 0;
                 return;
             }
-            read2(K, o->at, &x, &y), l[i] += x * o->g * (float)z->s.duck, r[i] += y * o->g * (float)z->s.duck, o->at += (double)K->rate / z->sr, o->at -= o->at >= K->use ? K->use : 0;
+            if (o->at < 0)
+                o->at = z->kv[o->st].bits;
+            read2(K, o->at, &x, &y);
+            if (o->kind)                                /* bits: in 16 bits, as a live station's are kept, so that a faint tail is silence for both */
+                x = (float)(int)(x * SCRAP_UNIT) / SCRAP_UNIT, y = (float)(int)(y * SCRAP_UNIT) / SCRAP_UNIT;
+            l[i] += x * o->g * gl, r[i] += y * o->g * gr, o->at += (double)K->rate / z->sr, o->at -= o->at >= K->use ? K->use : 0;
             continue;
         }
         l[i] += (float)a[o->p] * (1 / SCRAP_UNIT) * o->g * o->gl, r[i] += (float)b[o->p] * (1 / SCRAP_UNIT) * o->g * o->gr, o->p++;
@@ -747,8 +769,8 @@ static void after(rad *z)                               /* the grid is full: wha
     const double lv = val(z, RX_LEVEL);
     int k;
     for (k = 0; k < NS; k++) {                          /* each station's mean since Play, while it sounds; it begins as if it were right */
-        const double e = (double)square(z->in[k][0], z->in[k][1]) / (2 * TICK), from = 0.5 * z->sr / TICK;
-        if (e > 1e-5 && !z->kp[k])                      /* (a kept sound's is known) */
+        const double e = z->kp[k] ? 0 : (double)square(z->in[k][0], z->in[k][1]) / (2 * TICK), from = 0.5 * z->sr / TICK;       /* (a kept sound's is known) */
+        if (e > 1e-5)
             z->pw[k] += e, z->npw[k]++, z->mg[k] = clamp(sqrt(EVEN / ((EVEN * from + z->pw[k]) / (from + z->npw[k]))), 0.25, 4);
     }
     if (!z->idle && z->s.lev > 0.001) {                 /* the slow volume */
@@ -803,6 +825,7 @@ static void enter(rad *z, const fd_inctx *x)            /* every call that has t
             z->v[i] = within(i, x->v[i]);
         anew(z), station_look(z);
     }
+    kept_look(z);                                       /* (before anything asks for them: a command may have let one go) */
     for (i = 0; i < RX_NP; i++) {                       /* a value turned lies over everything thrown */
         const float v = within(i, x->v[i]);
         if (z->v[i] == v)
@@ -937,7 +960,7 @@ static int rx_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     rad *z = state;
     int i = 0, k, m;
-    enter(z, x), kept_look(z);
+    enter(z, x);
     while (i < n) {
         if (z->at >= TICK) {
             if (!z->thought)
@@ -1289,6 +1312,12 @@ static float seen_height(const float *a, const float *pitch, int i)
             lo = pitch[j] < lo ? pitch[j] : lo, hi = pitch[j] > hi ? pitch[j] : hi;
     return i < 0 || hi <= lo ? 0.5f : (pitch[i] - lo) / (hi - lo);
 }
+long rx_bar_of(int t)
+{
+    const rad *z = RST[t & (FD_NT - 1)];
+    const long s = z && z->ready && !(z->idle && z->on < 0.0005) && z->last > 0 ? z->last : 0;
+    return s - s % 16;
+}
 int rx_view(int t, float *o)
 {
     static double mem[(offsetof(rad, in) + 7) / 8];
@@ -1306,7 +1335,7 @@ int rx_view(int t, float *o)
         memset(N, 0, sizeof mem), N->dial.n = -1, N->track = t + 1, N->beat = N->bits = -1, N->nheld = 0, N->lk = 0, N->off = 0, N->last = -1, N->on = 0, N->idle = 1, N->hand = N->pull = 0, N->way = -1;
         for (i = 0; i < RX_NP; i++)
             N->v[i] = within(i, k->synth[i]);
-        N->uni = k->sblob[RXB_UNI], N->step = 15 / (P.bpm > 1 ? (double)P.bpm : 120) * FD_SR, rx_universe(N->uni & (RX_SIDES - 1), &N->dial), station_look(N), z = N;
+        N->uni = k->sblob[RXB_UNI], N->step = 15 / (P.bpm > 1 ? (double)P.bpm : 120) * FD_SR, rx_universe(N->uni & (RX_SIDES - 1), &N->dial), stations(N), z = N;
     }
     q = top(z), awake = !(z->idle && z->on < 0.0005);
     if (awake)
@@ -1316,7 +1345,7 @@ int rx_view(int t, float *o)
             memcpy(N, z, offsetof(rad, in)), N->nheld = 0, N->lk = 0, N->pull = N->hand = 0;
             if (N->dial.n != uni_of(z))
                 rx_universe(uni_of(z), &N->dial);
-            station_look(N);
+            stations(N);
         }
         aim(N, 0, &x), N->c = cell(N, 0, &x), N->x = x, way_of(N), z = N, s = 0, q = top(z);
     }
@@ -1333,9 +1362,7 @@ int rx_view(int t, float *o)
     for (i = 0; i < NS; i++) {
         o[RXV_HITS + i] = z->hits[i], o[RXV_ST + i] = (float)rx_station_is(t, i), o[RXV_PLACE + i] = (float)z->dial.place[i], o[RXV_POW + i] = (float)z->dial.pow[i];
         if (o[RXV_ST + i] == RXS_KEPT) {
-            const rx_kept *K = rx_kept_of(t, i);
-            if (K)
-                rx_kept_bar(K, s - s % 16, vel[i]);
+            memcpy(vel[i], rx_kept_bar(t, i), sizeof vel[i]);
         } else if (o[RXV_ST + i] != RXS_MISSING)
             rx_bar(i, vel[i], pit[i]);
     }

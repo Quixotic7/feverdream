@@ -359,7 +359,27 @@ static int pick_of(int m, int r, int s)                 /* radio.js's pick(): th
             return i;
     return -1;
 }
-static int check_deal(int uni, int bars, int *dealt)    /* a universe played: every note of every station against what the approved mockup's rule says */
+/* a sound to keep, made here, and given to a station */
+static float *g_pcm;                                    /* the sound that is given: left, then right */
+static int g_pn;
+static float *pcm_new(int n) { free(g_pcm), g_pcm = calloc((size_t)n * 2, sizeof *g_pcm), g_pn = n; return g_pcm; }
+static int keep_snd(int t, int k, int ch, int rate, int flags, const char *name)       /* the sound into station k. -1000: refused, `why` says */
+{
+    const size_t n = 24 + sizeof *g_pcm * (size_t)g_pn * (size_t)ch;
+    char *b = calloc(1, n);
+    int r;
+    snprintf(b, 24, "%s", name), memcpy(b + 24, g_pcm, n - 24), r = full(FC_PAD_SAMPLE, flags, t, -1, -1, k, rate, ch, 0, b, (int)n), free(b);
+    return r;
+}
+static void tone(int at, int len, double hz, double top, int slow)     /* a note: it falls away (2: soon), or 1: comes up in a fifth of a second */
+{
+    int i;
+    for (i = 0; i < len && at + i < g_pn; i++) {
+        const double t = (double)i / FD_SR, e = slow == 1 ? (t < 0.2 ? t / 0.2 : 1) * (i > len - 2000 ? (len - i) / 2000.0 : 1) : exp(-t * (slow ? 45 : 14)) * (1 - exp(-i / 30.0));
+        g_pcm[at + i] += (float)(top * e * sin(2 * M_PI * hz * t)), g_pcm[g_pn + at + i] = g_pcm[at + i];
+    }
+}
+static int check_deal(int uni, int bars, unsigned kept, int *dealt)     /* a universe played: every note of every station against what the approved mockup's rule says. kept: those stations are kept sounds, struck where their tracks are */
 {
     static rx_now N[4000];
     static int seen[60000];
@@ -369,6 +389,13 @@ static int check_deal(int uni, int bars, int *dealt)    /* a universe played: ev
     song(), universe_to(uni), val_to(RX_HOW, RXH_NOTES), val_to(RX_RECEP, 0.3f), val_to(RX_BORROW, 1), val_to(RX_LENGTH, 0.4f), val_to(RX_GRID, (float)(uni % 4));
     val_to(RX_TUNE, (float)rx_hash(uni, 3, 77)), val_to(RX_REACH, 0.8f);
     val_to(RX_DRIFT, 0), val_to(RX_FADE, 0);           /* (the needle stands: a cell that changes in the middle of a sixteenth has a check of its own, t_change) */
+    for (k = 0; k < T; k++)
+        if (kept >> k & 1) {
+            for (pcm_new((int)g_len), i = 0; i < g_nhit; i++)
+                if (g_hit[i].k == k)
+                    tone(g_hit[i].s * STEP117, STEP117, 900, 0.5, 2);
+            keep_snd(T, k, 2, 0, 0, "BEAT");
+        }
     q_tap = tap, w_play(1), w_render(128), from0 = Q.tick - q_song_tick();
     for (s = 0, i = 1; s < steps; i++) {
         if ((long)i * 128 >= (long)s * STEP117 + 128)   /* (the choices of a sixteenth stay as they are till the next: nobody touches it) */
@@ -396,7 +423,7 @@ static int check_deal(int uni, int bars, int *dealt)    /* a universe played: ev
             }
             if (row >= 0 && N[s].way == RXH_NOTES && moved && at / 8 == 0 && s < 8 && row_of(k, row >= 0 ? g_hit[row].s : 0) >= 0 && g_hit[row].s >= 8)
                 continue;                               /* (the tune rests in the song's first half bar: nothing has been played that could be again) */
-            *dealt += moved && hit;
+            *dealt += moved && hit && (!kept || (kept >> N[s].r & 1));
             if ((row >= 0) != (n == 1) || right != n) {
                 if (!bad++)
                     snprintf(d, sizeof d, "; universe %d, sixteenth %d, station %d (%s; tune %d beat %d): %d notes, %d of them right, not %d", uni, s, k, moved ? "dealt" : "its own", N[s].m, N[s].r, n, right, row >= 0);
@@ -410,9 +437,14 @@ static void t_deal(void)
     int u, bad = 0, dealt = 0;
     d[0] = 0;
     for (u = 1; u <= 80; u++)
-        bad += check_deal(u * 12, 8, &dealt);
+        bad += check_deal(u * 12, 8, 0, &dealt);
     snprintf(line, sizeof line, "80 universes of 8 bars, %d notes dealt; %d sixteenths wrong%s", dealt, bad, d);
     ok("NOTES deals the approved mockup's notes, and every other one is its own track's", dealt > 1000 && !bad, line);
+    d[0] = 0;
+    for (bad = dealt = 0, u = 1; u <= 60; u++)
+        bad += check_deal(u * 16 + 3, 8, 0x25u << u % 2, &dealt);
+    snprintf(line, sizeof line, "60 universes of 8 bars, three stations of each a kept sound; %d notes dealt on its beat; %d sixteenths wrong%s", dealt, bad, d);
+    ok("NOTES deals a live track's notes on a kept sound's beat", dealt > 200 && !bad, line);
 }
 
 /* ------------------------------------------------------------------ the device */
@@ -827,6 +859,198 @@ static void held(void)
 }
 static int way(void) { rx_now w; rx_now_of(T, &w); return w.way; }
 static int since(int t, int from) { int i, n = 0; for (i = from; i < g_ntap; i++) n += TAP[i].t == t; return n; }
+/* ---- kept sounds, in the whole engine (the spec's section 6) */
+static void station_in(int k)                           /* one of the approved mockup's stations as the sound to keep */
+{
+    pcm_new((int)g_len), memcpy(g_pcm, g_st + k * 2 * g_len, sizeof *g_pcm * (size_t)g_len * 2);
+}
+static int near_hit(const rx_kept *K, double at, double most) { int i; for (i = 0; i < K->nh; i++) if (fabs(K->h[i].at - at) < most) return i; return -1; }
+static void t_found(void)
+{
+    static const float HARD[8] = { 1, 0.5f, 0.25f, 1, 0.12f, 1, 0.5f, 1 };
+    const rx_kept *K;
+    char list[300] = "", lost[200] = "", line[900];
+    int i, k, good, miss = 0, all = 0, more = 0, slow, code[5];
+    song(), pcm_new(16 * STEP117);
+    for (i = 0; i < 8; i++)
+        tone(i * 2 * STEP117, 2 * STEP117, 220, 0.6 * (double)HARD[i], 0);
+    keep_snd(T, 0, 2, 0, 0, "EIGHT"), K = rx_kept_of(T, 0), good = K && K->nh == 8 && K->len == 16 && K->use == 16 * STEP117;
+    for (i = 0; K && i < K->nh; i++)
+        good &= fabs(K->h[i].at - 2 * i) < 0.02 && fabs((double)K->h[i].gap - 2) < 0.02 && !K->h[i].skip, snprintf(list + strlen(list), sizeof list - strlen(list), "%.2f(%.2f) ", K->h[i].at, (double)K->h[i].v);
+    for (i = 0; K && i < K->nh; i++)                    /* (as hard as it rises over what there was: the faintest, after a loud one, is the weakest) */
+        good &= i == 4 || K->h[i].v > K->h[4].v + 0.2f;
+    pcm_new(16 * STEP117), tone(0, 5 * STEP117, 220, 0.4, 1), tone(8 * STEP117, 5 * STEP117, 330, 0.4, 1), keep_snd(T, 1, 2, 0, 0, "SLOW"), K = rx_kept_of(T, 1);
+    slow = K && K->nh == 2 ? K->h[1].skip : -1, good &= slow > FD_SR / 14 && slow < FD_SR / 7;     /* (half its top after a tenth of a second) */
+    for (k = 0; k < 8; k++) {                           /* the approved mockup's stations: where its notes are written, a hit is found; how many more there are is told */
+        if (k == 3 || k == 7)                           /* (its chords and its drone have no strikes but their beginnings) */
+            continue;
+        station_in(k), keep_snd(T, 2, 2, 0, 0, "ONE"), K = rx_kept_of(T, 2);
+        for (i = 0; i < g_nhit; i++)
+            if (g_hit[i].k == k && (all++, !K || near_hit(K, g_hit[i].s, 0.12) < 0))
+                miss++, snprintf(lost + strlen(lost), sizeof lost - strlen(lost), " %d at %d", k, g_hit[i].s);
+        for (i = 0; K && i < K->nh; i++)
+            more += row_of(k, (int)lround(K->h[i].at) % 32) < 0;
+    }
+    code[0] = rx_kept_code(16 * STEP117, FD_SR, 117.6f), code[1] = rx_kept_code(16 * STEP117, FD_SR, 125), code[2] = rx_kept_code(100, FD_SR, 120), code[3] = rx_kept_code(FD_SR * 20, FD_SR, 120), code[4] = rx_kept_code(48000 * 2, 48000, 120);
+    good &= code[0] == 16 && code[1] == 17 && code[2] == 1 && code[3] == RX_MAXSTEPS + 1200 && code[4] == 16;
+    snprintf(line, sizeof line, "%s; a slow note from %d frames on; the approved mockup's notes: %d of %d not found (station%s), %d hits where none is written; lengths %d %d %d %d %d", list, slow, miss, all, lost, more, code[0], code[1], code[2], code[3], code[4]);
+    ok("a kept sound is struck where it is struck, as hard, and is as long as it was", good && miss * 10 <= all && more * 10 <= all, line);
+}
+/* it keeps its pitch and its time at any tempo: eight ticks a bar, the radio on them alone, their beginnings and their waves counted */
+static void alone(void)                                 /* one kept station and nothing else to hear */
+{
+    static const int OFF[] = { RX_STATIC, RX_WHISTLE, RX_BLEED, RX_BORROW, RX_DRIFT, RX_FADE, RX_DIRT };
+    int i;
+    for (i = 0; i < 7; i++)
+        val_to(OFF[i], 0);
+    val_to(RX_RECEP, 1), val_to(RX_LOCK, 1), val_to(RX_REACH, 1), val_to(RX_SET, 0), val_to(RX_LEVEL, 0.8f);
+}
+static float *g_out;                                    /* the left side of what came out */
+static long g_no;
+static void hear(double seconds)
+{
+    long i, n = (long)(seconds * FD_SR / 128);
+    free(g_out), g_out = malloc(sizeof *g_out * 128 * (size_t)n), g_no = n * 128;
+    for (i = 0; i < n; i++)
+        memcpy(g_out + 128 * i, w_render(128), 128 * sizeof *g_out);
+}
+static double strength(long at, long n, double hz)      /* how much of that pitch there is */
+{
+    double a = 0, b = 0;
+    long i;
+    for (i = 0; i < n && at + i < g_no; i++)
+        a += (double)g_out[at + i] * cos(2 * M_PI * hz * (double)i / FD_SR), b += (double)g_out[at + i] * sin(2 * M_PI * hz * (double)i / FD_SR);
+    return sqrt(a * a + b * b) / (double)n;
+}
+static void t_tempo(void)
+{
+    static const float BPM[] = { 70, 117.6f, 140, 200 };
+    char line[600] = "";
+    int b, rate, good = 1;
+    for (rate = 0; rate < 2; rate++)
+        for (b = 0; b < 4; b++) {
+            const double step = FD_SR * 15 / (double)BPM[b];
+            double worst = 0, pitch = 99, loudest = 0;
+            long i, was = -9999;
+            int n = 0;
+            song(), alone(), pcm_new(16 * STEP117);
+            for (i = 0; i < 8; i++)
+                tone((int)i * 2 * STEP117, 2 * STEP117, 880, 0.5, 2);
+            keep_snd(T, 0, 2, rate ? 48000 : 0, 0, "TICKS"), P.t[T].sblob[RXB_KEPT] = 16, val_to(RX_TUNE, 0.001f), w_bpm(BPM[b]), rx_settle(), w_play(1);
+            hear(16 * step / FD_SR * 2.2);
+            for (i = 0; i < g_no; i++)
+                loudest = fmax(loudest, fabs((double)g_out[i]));
+            for (i = (long)(15.5 * step); i < (long)(31.5 * step) && i < g_no; i++)       /* its second time round: the slow volume has settled */
+                if (fabs((double)g_out[i]) > loudest * 0.15 && i - was > step * 1.2) {
+                    const double off = fmod((double)i + step, 2 * step) - step;
+                    const double hz = rate ? 880 * 48000.0 / FD_SR : 880;
+                    worst = fmax(worst, fabs(off)), n++, was = i;
+                    pitch = fmin(pitch, strength(i + 100, 3000, hz) / fmax(1e-9, fmax(strength(i + 100, 3000, hz * 1.06), strength(i + 100, 3000, hz / 1.06))));
+                }
+            w_play(0);
+            good &= n == 8 && worst < 200 && pitch > 2;
+            snprintf(line + strlen(line), sizeof line - strlen(line), "%s%g: %d, %.0f frames off at most", b || rate ? "; " : "", (double)BPM[b], n, worst);
+        }
+    ok("at any tempo it is struck on its sixteenths, at its own pitch", good, line);
+}
+/* DEAL on a live track's beat: a sound of 32 notes, each its own pitch; which one is heard at each of the beat's hits, against the approved rule */
+static void t_dealt(void)
+{
+    char line[400], first[160] = "";
+    int uni, wrong = 0, n = 0;
+    for (uni = 0; uni < 30; uni++) {
+        static rx_now N[256];
+        long s, i;
+        const int m = uni % 7;
+        song(), alone(), universe_to(100 + uni * 13), val_to(RX_BORROW, 1), val_to(RX_RECEP, 0.35f), val_to(RX_HOW, uni & 1 ? RXH_DEAL : RXH_NOTES), val_to(RX_LENGTH, 0.5f), val_to(RX_GRID, (float)(uni % 4)), val_to(RX_TUNE, (float)rx_hash(uni, 5, 5));
+        pcm_new((int)g_len);
+        for (i = 0; i < g_nhit; i++)
+            if (g_hit[i].k == m)
+                tone(g_hit[i].s * STEP117, STEP117, 400 * pow(2, g_hit[i].s / 14.0), 0.5, 0);
+        keep_snd(T, m, 2, 0, 0, "PITCHES"), roll(0.05);
+        g_no = 64L * STEP117 / 128 * 128, free(g_out), g_out = malloc(sizeof *g_out * (size_t)g_no);
+        for (w_play(1), s = i = 0; i < g_no / 128; i++) {
+            memcpy(g_out + 128 * i, w_render(128), 128 * sizeof *g_out);
+            if ((i + 1) * 128 >= s * STEP117 + 128 && s < 64)
+                rx_now_of(T, &N[s++]);
+        }
+        w_play(0);
+        for (s = 0; s < 63; s++) {
+            const int S = (int)(s % 32);
+            int j, best = -1, want;
+            double top = 0;
+            if (N[s].way != RXH_DEAL || N[s].m != m || row_of(N[s].r, S) < 0 || N[s + 1].m != N[s].m || N[s + 1].r != N[s].r)
+                continue;
+            want = pick_of(m, N[s].r, S);
+            for (j = 0; j < 32; j++) {
+                const double q = row_of(m, j) < 0 ? 0 : strength(s * STEP117 + 150, 2400, 400 * pow(2, j / 14.0));
+                if (q > top)
+                    top = q, best = j;
+            }
+            n++;
+            if (want < 0 || best != g_hit[want].s)
+                if (!wrong++)
+                    snprintf(first, sizeof first, "; universe %d, sixteenth %ld, tune %d on beat %d: its note at %d is heard, not that at %d", 100 + uni * 13, s, m, N[s].r, best, want < 0 ? -1 : g_hit[want].s);
+        }
+    }
+    snprintf(line, sizeof line, "30 universes, %d hits of a live beat, %d of them on another note%s", n, wrong, first);
+    ok("DEAL deals a kept sound's notes on a live track's beat, as the approved mockup does", n > 60 && !wrong, line);
+}
+/* what a project, undo, a copy and the rules make of them */
+static int kept_is(int k, const char *name, int len) { return rx_kept_len(T, k) == len && (!len || (rx_kept_of(T, k) && !strncmp(d_sample_name(T, k), name, strlen(name)))); }
+static int undo(int back) { return C(FC_UNDO, -1, -1, back, 0, 0, 0); }
+static void bar_of(double hz) { int i; for (pcm_new(16 * STEP117), i = 0; i < 4; i++) tone(i * 4 * STEP117, 4 * STEP117, hz, 0.5, 0); }
+static void t_kept_rules(void)
+{
+    char *a, *b, line[900], full1[90], full2[90], none[90], twice[90], *q;
+    size_t na, nb;
+    int i, pic, good, back, saved, big, miss, clean, copy, stay, grab, builtin, n0, n1;
+    /* undo and redo: a sound, another over it, the track again */
+    song(), bar_of(300), keep_snd(T, 0, 2, 0, 0, "ONE"), good = kept_is(0, "ONE", 16) && rx_is_to(T, 0) == RXS_KEPT;
+    pcm_new(32 * STEP117), tone(0, STEP117, 500, 0.5, 0), keep_snd(T, 1, 2, 0, 0, "TWO"), good &= kept_is(1, "TWO", 32);
+    C(FC_PAD_BUILTIN, T, -1, 0, 16, 0, 0), good &= kept_is(0, "", 0) && rx_is_to(T, 0) != RXS_KEPT;
+    good &= C(FC_PAD_BUILTIN, T, -1, 0, 16, 0, 0) == -1000, snprintf(twice, sizeof twice, "%s", why);
+    undo(0), back = kept_is(0, "ONE", 16) && kept_is(1, "TWO", 32), undo(0), back &= kept_is(1, "", 0) && kept_is(0, "ONE", 16), undo(0), back &= kept_is(0, "", 0);
+    undo(1), back &= kept_is(0, "ONE", 16), undo(1), back &= kept_is(1, "TWO", 32), undo(1), back &= kept_is(0, "", 0) && kept_is(1, "TWO", 32), undo(0), back &= kept_is(0, "ONE", 16);
+    /* the dice, a preset and its own steps back leave the stations as they are; a copy of the track has them */
+    C(FC_INST_ACT, T, -1, RXA_DICE, 77, 0, 0), stay = kept_is(0, "ONE", 16), C(FC_INST_ACT, T, -1, RXA_NUDGE, 7, 0, 0), C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), stay &= kept_is(1, "TWO", 32), w_engine(T, EN_BADREC, 4), stay &= kept_is(0, "ONE", 16) && kept_is(1, "TWO", 32);
+    C(FC_TRACK_COPY, 3, -1, T, 0, 0, 0), copy = rx_is_to(3, 0) == RXS_KEPT && rx_kept_of(3, 0) && rx_kept_of(3, 1) && rx_kept_of(3, 1)->nh == rx_kept_of(T, 1)->nh && rx_kept_of(3, 1)->len == 32;
+    /* the last bar that was heard, taken at another tempo than the song has afterwards */
+    song(), w_bpm(120), C(FC_TRACK_MUTE, 0, -1, 0, 0, 0, 0), w_play(1), roll(6.2), i = C(FC_GRAB, T, -1, 5, 2, 0, 0), grab = i == 2 && rx_kept_len(T, 5) == 32 && rx_kept_of(T, 5) && rx_kept_of(T, 5)->nh > 4, w_bpm(90), grab &= rx_kept_len(T, 5) == 32;
+    roll(0.5), undo(0), grab &= rx_kept_len(T, 5) == 0, w_play(0), C(FC_TRACK_MUTE, 0, -1, 1, 0, 0, 0);
+    /* saved and opened: a sound of the library by its name; one whose file is not there is a gap, and stays named */
+    song(), builtin = C(FC_PAD_BUILTIN, T, -1, 2, 3, 0, 0) != -1000 && rx_is_to(T, 2) == RXS_KEPT, n0 = rx_kept_len(T, 2), n1 = rx_kept_of(T, 2) ? rx_kept_of(T, 2)->nh : -1;
+    a = st_to_text(&P, &na), saved = strstr(a, "builtin:3") != 0, song(), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na);
+    saved &= builtin && n0 > 0 && rx_kept_len(T, 2) == n0 && rx_is_to(T, 2) == RXS_KEPT && rx_kept_of(T, 2) && rx_kept_of(T, 2)->nh == n1, b = st_to_text(&P, &nb), saved &= na == nb && !memcmp(a, b, na), free(b);
+    q = strstr(a, "builtin:3"), memcpy(q, "gone1.wav", 9), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na);
+    miss = rx_is_to(T, 2) == RXS_MISSING && !rx_kept_of(T, 2) && rx_kept_len(T, 2) == n0, b = st_to_text(&P, &nb), miss &= strstr(b, "gone1.wav") != 0, w_play(1), roll(0.5), w_play(0);
+    free(a), free(b);
+    /* a project whose radio keeps nothing names no sounds; clean lets go of what no station plays */
+    song(), a = st_to_text(&P, &na), q = strstr(a, "\"type\":46"), miss &= q && !strstr(q, "\"sounds\""), free(a);
+    bar_of(300), keep_snd(T, 0, 2, 0, 0, "KEPT"), C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0), clean = kept_is(0, "KEPT", 16);
+    /* its bar in the picture, at rest and while it plays */
+    song(), alone(), val_to(RX_TUNE, 0.001f), bar_of(300), keep_snd(T, 0, 2, 0, 0, "BAR"), pic = 1;
+    for (i = 0; i < 2; i++) {
+        const float *v = (i ? w_play(1) : 0, roll(1), x_fx_view(T, RX_SLOT, 0));
+        int j;
+        for (j = 0; j < 16; j++)
+            pic &= v[1 + RXV_ST] == RXS_KEPT && v[1 + RXV_PLAN + j * 6] == 0 && (v[1 + RXV_PLAN + j * 6 + 4] > 0) == (j % 4 == 0);
+    }
+    w_play(0);
+    /* the limit: 32 MB, 95 seconds of two channels */
+    song(), pcm_new(60 * FD_SR), g_pcm[1000] = 0.5f, big = keep_snd(T, 0, 2, 0, 0, "A") == 0 && keep_snd(T, 1, 2, 0, 0, "B") == -1000, snprintf(full1, sizeof full1, "%s", why), big &= !rx_kept_len(T, 1) && kept_is(0, "A", RX_MAXSTEPS);
+    big &= keep_snd(T, 1, 1, 0, 0, "B") == 1 && keep_snd(T, 0, 2, 0, 0, "C") == 0;       /* (one channel fits, and the same station's own room counts as free) */
+    big &= keep_snd(T, 2, 1, 0, 0, "D") == -1000, snprintf(full2, sizeof full2, "%s", why);
+    song(), none[0] = 0, w_engine(T, EN_SUB, 0), good &= C(FC_PAD_BUILTIN, T, -1, 0, 3, 0, 0) == -1000, snprintf(none, sizeof none, "%s", why);
+    snprintf(line, sizeof line, "a sound, another, the track again: %s; undone and redone %s; dice, nudge and presets %s; a copy of the track %s", good ? "right" : "WRONG", back ? "right" : "WRONG", stay ? "leave them" : "CHANGE THEM", copy ? "has them" : "LACKS THEM");
+    ok("a station's sound comes, goes, and is had back", good && back && stay && copy, line);
+    ok("the last bars become a station, whatever the tempo is after", grab, "two bars at 120 are 32 sixteenths at 90 too; undone, it plays its track");
+    snprintf(line, sizeof line, "opened again %s; a sound that is not there %s; clean %s", saved ? "the same" : "ANOTHER", miss ? "is a gap, and stays named" : "WRONG", clean ? "leaves a station its sound" : "TOOK A STATION'S SOUND");
+    ok("its bar in the picture is where it is struck", pic, "a strike a beat, at rest and while it plays");
+    ok("a project keeps them by name", saved && miss && clean, line);
+    snprintf(line, sizeof line, "%s. %s. %s. On a synth: %s", full1, full2, twice, none);
+    ok("what the radio cannot hold is refused in words", big && !strcmp(full1, "The radio holds 95 seconds of kept sound. This needs 25 more") && full2[0] && twice[0] && none[0], line);
+}
 /* ---- played, stopped and played again: the same bits, in the class by itself */
 static int one_again(rig *g, const char *name)
 {
@@ -887,7 +1111,7 @@ static void t_hang(void)                                /* anything at all, 20,0
     g_seed = 4711, song(), w_play(1);
     for (i = 0; i < 20000; i++) {
         t = (int)any(8);
-        switch (any(26)) {
+        switch (any(27)) {
         case 0: case 1: C(FC_TRACK_MUTE, t, -1, (int)any(4) > 0, 0, 0, 0); break;
         case 2: C(FC_TRACK_SOLO, t, -1, any(4) == 0, 0, 0, 0); break;
         case 3: w_set(t, DV_MIX, MX_LEVEL, any(3) ? 0.7f : 0); break;
@@ -904,6 +1128,14 @@ static void t_hang(void)                                /* anything at all, 20,0
         case 22: if (any(6) == 0) w_engine(t, t == T ? (any(2) ? EN_BADREC : EN_SUB) : EN_SUB, 0), w_set(t, DV_SOUND, t == T ? 90 : SY_AS, 1); break;
         case 23: C(FC_ROUTE, -1, -1, t * 4 + 1 + 2 * (int)any(2), any(3) ? 32 : (int)any(8) * 4 + 2 * (int)any(2), (int)any(3), 0); break;
         case 24: { const int z = 1 + (int)any(MZ_N - 1); C(FC_MIDI_FX, t, -1, any(2) ? 1 : 0, any(2) ? -1 : 0, any(3) || z == MZ_GRIII ? 0 : z, 0); break; }        /* (GRIII plays on by itself when every clip has stopped) */
+        case 25:                                        /* a station's sound comes, changes and goes while it plays */
+            if (P.t[T].engine != EN_BADREC)
+                break;
+            if (any(3) == 0) C(FC_PAD_BUILTIN, T, -1, (int)any(8), any(3) ? 16 : (int)any(16), 0, 0);
+            else if (any(6) == 0) C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);
+            else if (any(3) == 0) C(FC_GRAB, T, -1, (int)any(8), 1, 0, 0);
+            else pcm_new(500 + (int)any(90000)), tone((int)any(9000), 9000, 300, 0.5, 2), tone(g_pn / 2, 9000, 300, 0.5, 2), keep_snd(T, (int)any(8), 1 + (int)any(2), any(3) ? 0 : 48000, 0, "ANY");
+            break;
         default: w_bpm(60 + (float)any(140)); break;
         }
         blocks((long)any(24));
@@ -995,7 +1227,7 @@ static int export(const char *path)
         const float *o = w_render(128);
         int16_t w[256];
         for (j = 0; j < 256; j++)
-            w[j] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[j])) * 32767);
+            w[j] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[(j & 1) * 128 + j / 2])) * 32767);
         fwrite(w, 2, 256, f);
     }
     fclose(f);
@@ -1029,7 +1261,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

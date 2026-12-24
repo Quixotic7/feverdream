@@ -445,11 +445,11 @@ void rx_look(void)
     if (!all && !rx_all)
         return;
     g_now = Q.tick;
-    {                                                   /* its kept sounds, one a block: found before Play wants them */
+    {                                                   /* its kept sounds, one a block of each radio's: found before Play wants them */
         static unsigned turn;
-        turn++, t = (int)(turn >> 3 & (FD_NT - 1));
-        if (all >> t & 1)
-            rx_kept_look(t, (int)(turn & (NS - 1)));
+        for (turn++, t = 0; t < FD_NT; t++)
+            if (all >> t & 1)
+                rx_kept_look(t, (int)(turn & (NS - 1))), rx_kept_draw(t, (int)(turn & (NS - 1)), rx_bar_of(t));
     }
     for (t = 0; t < FD_NT; t++) {
         HEARS[t] = all >> t & 1 ? hears(t) : 0;

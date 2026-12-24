@@ -61,7 +61,7 @@ export class Ref extends Radio {
     for (const o of this.vo) {
       if (!o.on) continue; const A = this.st[o.st], up = 1 / (o.kind ? 60 : 90), dn = 1 / (o.kind ? 500 : 900);
       if (!o.kind) { for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } l[i] += A.l[o.p] * o.g * duck; r[i] += A.r[o.p] * o.g * duck; if (++o.p >= N) o.p -= N; } continue; }
-      for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } bl[i] += kept((A.sl || A.l)[o.p % N]) * o.g * o.gl; br[i] += kept((A.sr || A.r)[o.p % N]) * o.g * o.gr; o.p++; }
+      for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } bl[i] += kept(A.l[o.p % N]) * o.g * o.gl; br[i] += kept(A.r[o.p % N]) * o.g * o.gr; o.p++; }
     }
     const set = SETEQ[v("set")], clr = cl(x.clear), hpT = Math.max(set[0], 20 + 260 * Math.pow(1 - clr, 2.2)), lpT = Math.min(set[1], 2300 * Math.pow(8.2, Math.pow(clr, 0.8)));
     this.hp += (hpT - this.hp) * half(0.02); this.lp += (lpT - this.lp) * half(0.02);

@@ -115,7 +115,9 @@ double rx_kept_next(const rx_kept *K, double p, int *i);        /* round and rou
 double rx_kept_last(const rx_kept *K, double p, int *i);        /* .. the last before it */
 int rx_kept_half(const rx_kept *K, long s, int *which, double *when, int cap);     /* its hits in the half bar that sixteenth lies in: how many */
 int rx_kept_which(const rx_kept *K, long s, double at, int *n);  /* which of them the one at `at` is, and of how many */
-void rx_kept_bar(const rx_kept *K, long s, float *vel);
+void rx_kept_draw(int t, int k, long s);
+const float *rx_kept_bar(int t, int k);                 /* how hard it is struck at this bar's sixteen steps, for the picture: any thread may ask */
+long rx_bar_of(int t);                                  /* the sixteenth of the song that bar begins at */
 void rx_beats(int r, double at, int *i, int *n);        /* a live station's hits in the half bar at hand: how many, and which of them the one at that sixteenth of the clock is (badrec_notes.c) */
 extern void (*rx_count)(int r, double at, int *i, int *n);      /* (the check of the radio alone gives its own) */
 
