@@ -176,12 +176,12 @@ static void fin(fd_zout *ctx, const fd_znote *n)
         return;
     }
     if (n->vel) {
-        const int was = *c;
-        if (*c && !n->slide)                            /* the same pitch again: what sounds ends first, one key one note */
+        const int was = *c, slide = n->slide && !(was && ch >= FD_SEQCH);      /* (a shaped note is struck on a pitch that sounds, as in seq.c: here a MIDI effect brought it there) */
+        if (*c && !slide)                               /* the same pitch again: what sounds ends first, one key one note */
             q_deliver(t, p, key_of(t, p), 0, -1, 0, 0, ZOWN[t][p], ZFAR[t][p], ZOUT[t][p]);
         if (*c < 255)                                   /* (a slide onto the pitch sounding is one more maker of it: the note slid from ends after, seq.c) */
             ++*c;
-        if (*c > 1 && n->slide)
+        if (*c > 1 && slide)
             return;                                     /* (a slide onto a pitch that sounds: it sounds on, not begun twice) */
         if (!was)
             g_held[t]++;
@@ -193,7 +193,7 @@ static void fin(fd_zout *ctx, const fd_znote *n)
             key = gl_key(t, p, &ch), set_key(t, p, key);
         }
         md_each_on(t, key, ch);                         /* (its bend is there before it: 807) */
-        q_deliver(t, p, key, n->vel, n->clip, n->step, n->slide, ctx->own, ctx->fars, ctx->out);
+        q_deliver(t, p, key, n->vel, n->clip, n->step, slide, ctx->own, ctx->fars, ctx->out);
         return;
     }
     if (*c > 1) {                                       /* another note that came to this pitch still sounds */

@@ -8,7 +8,7 @@
  * sound card.
  *
  *   node tools/shapemodel.mjs | fd-shapetest DIR [part ..]     DIR: an empty folder, to write MULTI's and ZONES' sound into.
- *   A part is one of main's PARTS, or `rest`: all but the six that take seconds, which the Makefile runs side by side */
+ *   A part is one of main's PARTS, or `rest`: all but the ten that take seconds, which the Makefile runs side by side */
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -20,6 +20,9 @@
 #include "glide.h"
 #include "multi.h"
 #include "june.h"
+#include "quartet.h"
+#include "waves.h"
+#include "evil.h"
 #include "scenes.h"
 
 static int failed;
@@ -146,9 +149,22 @@ static void wav(const char *path)
     }
     fclose(f);
 }
+static const char *SINE = "sine";                       /* what the files of MULTI's and ZONES' sound are called: another name for each part that runs at the same time */
+static void region(int t, const char *which, const char *more)     /* a MULTI's one sound, over all the keys */
+{
+    const fd_cmd k = { FC_PAD_FILE, 0, 0, (int8_t)t, -1, -1, -1, 0, 0, 0, 0 };
+    char s[900];
+    fd_reply r;
+    FILE *f;
+    snprintf(s, sizeof s, "%s/%s%s.sfz", DIR, SINE, which);
+    if ((f = fopen(s, "w")))
+        fprintf(f, "<region> sample=%s.wav lokey=0 hikey=127 pitch_keycenter=60 %s\n", SINE, more), fclose(f);
+    fd_cmd_apply(&k, s, (int)strlen(s), &r);
+    mu_follow(), frames(2048, 128), mu_follow();
+}
 static void engine(int t, int e)
 {
-    char p[700], s[900];
+    char p[700];
     if (e == SAMPLER) {
         C(FC_TRACK_TYPE, t, TY_SAMPLER, 0, 0, 0), sine(t);
         w_set(t, DV_SOUND, SM_MODE, 1), w_set(t, DV_SOUND, SM_LOOP, 1);
@@ -157,20 +173,12 @@ static void engine(int t, int e)
     C(FC_TRACK_TYPE, t, TY_SYNTH, 0, 0, 0), C(FC_ENGINE, t, e, 0, 0, 0);
     if (e == EN_ELASTI)
         sine(t);
-    if (e == EN_MULTI) {
-        const fd_cmd k = { FC_PAD_FILE, 0, 0, (int8_t)t, -1, -1, -1, 0, 0, 0, 0 };
-        fd_reply r;
-        FILE *f;
-        snprintf(s, sizeof s, "%s/sine.sfz", DIR);
-        if ((f = fopen(s, "w")))
-            fputs("<region> sample=sine.wav lokey=0 hikey=127 pitch_keycenter=60 loop_mode=loop_continuous loop_start=441 loop_end=88199\n", f), fclose(f);
-        fd_cmd_apply(&k, s, (int)strlen(s), &r);
-        mu_follow(), frames(2048, 128), mu_follow();
-    }
+    if (e == EN_MULTI)
+        region(t, "", "loop_mode=loop_continuous loop_start=441 loop_end=88199");
     if (e == EN_ZONES) {
         const fd_cmd k = { FC_ZONE, 0, 0, (int8_t)t, -1, -1, -1, 1, 0, 127, 0 };
         fd_reply r;
-        snprintf(p, sizeof p, "%s/sine.wav", DIR);
+        snprintf(p, sizeof p, "%s/%s.wav", DIR, SINE);
         fd_cmd_apply(&k, p, (int)strlen(p), &r);
         C(FC_ZONE, t, 0, 0, ZF_ROOT, 60), C(FC_ZONE, t, 0, 0, ZF_LOOP, 1), C(FC_ZONE, t, 0, 0, ZF_LE, 1);
         mu_follow(), frames(2048, 128), mu_follow();
@@ -660,6 +668,44 @@ static void keys(void)
     ok("nothing hangs", !all_off(), all_off());
 }
 
+/* a clip launched ends what glides. Any other place stays its note's until that ends: one that only lends it a key, as a hand holds it or the clip before has not ended it yet, and that of a shaped one landed on */
+static void lent(void)
+{
+    char d[200];
+    float nb[FD_NEACH], np[FD_NEACH];
+    int i, k, bad = 0, seen = 0, key, left;
+    for (k = 0; k < 3; k++) {                           /* a hand's note; one of the clip's, whose end comes after the launch; one that was landed on, with a pressure of its own */
+        const int p = k == 2 ? 72 : 60;
+        fresh(EN_SUB), CC(FC_CLIP_OP, 0, 1, 0, 0, 0, 0), CC(FC_CLIP_LEN, 0, 1, 16, 0, 0, 0);
+        note(0, 0, 0, 60, 4), note(0, 0, 4, 72, 12), next_on(0, 0, 0);
+        if (k == 1)
+            note(0, 0, 8, 60, 14);
+        if (k == 2)
+            shape(0, 0, 4, 72, NB_PRESS0, 50);
+        for (i = 0; i < 16; i++) {                      /* as many as there are places, in two chords: a place let go too soon is taken by one of them */
+            const int s = i / 8, q = 32 + 5 * (i % 8) + s;
+            note(0, 1, s, q, 8), shape(0, 1, s, q, NB_START, -3), shape(0, 1, s, q, NB_IN, 100);
+        }
+        go(), upto(8.5);
+        if (!k)
+            C(FC_PAD, 0, 60, 100, 0, 0), upto(9);
+        key = z_key(0, p), K(FC_LAUNCH, 0, 1, -1, 1, 0, 0, 0);
+        while (pos() < 12) {
+            const int q = z_key(0, p), c = q >= 0 ? md_each_of(0, q) : 0;
+            md_each_row(0, nb, np);
+            if (q >= 0 && q != p)
+                seen++, bad += c < FD_SEQCH || fabs(q + (double)nb[c] - p) > 1e-4;
+            frames(32, 32);
+        }
+        bad += key < 0 || key == p;
+        C(FC_PAD, 0, 60, 0, 0, 0), w_play(0), frames(FD_SR * 4, 128), left = all_off() != 0, bad += left;
+    }
+    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 4, 72, 12), next_on(0, 0, 0), note(0, 0, 8, 60, 8), go(), upto(9);
+    key = z_key(0, 60), w_play(0), frames(FD_SR * 4, 128), bad += key < 0 || key == 60 || all_off();      /* Stop ends that note, and lets its place go */
+    snprintf(d, sizeof d, "%d stretches looked at, %d wrong", seen, bad);
+    ok("a clip launched leaves a note that has not ended the place that makes up for its key", !bad && seen > 450, d);
+}
+
 /* ------------------------------------------------------------------ 7: steady to the ear. How far what is heard moves in a stretch */
 static double heard_step(double until, double *top)     /* the largest step of any sounding place's pitch, from its first stretch on */
 {
@@ -1126,6 +1172,55 @@ static void locks(void)
         *(k < at ? &before : &after) += (double)(A[k] - B[k]) * (A[k] - B[k]), all += k < at ? 0 : (double)A[k] * A[k];
     snprintf(d, sizeof d, "before it %.1e, after it %.1f dB, %d landed", before, 10 * log10(after / all + 1e-12), nla);
     ok("a chord landed on brings its step's locks to the voices that go on", before == 0 && after > all * 0.05 && nla >= 6 && nst == 3, d);
+}
+
+/* SLIDE onto the pitch already sounding: a shaped note is struck there, on every instrument, so its line is heard and what glides on from it lands. The very same as without SLIDE */
+static void slides(void)
+{
+    static const struct { const char *name; int e, id; float v; int mfx; } W[] = {
+        { "SUB", EN_SUB, -1, 0, 0 }, { "FM", EN_FM, -1, 0, 0 }, { "TONE", EN_TONE, -1, 0, 0 }, { "JUNE", EN_JUNE, -1, 0, 0 }, { "JUNE in UNISON", EN_JUNE, JU_ASSIGN, JU_UNISON, 0 }, { "QUARTET", EN_QUARTET, -1, 0, 0 },
+        { "WAVES", EN_WAVES, -1, 0, 0 }, { "WAVES in MONO", EN_WAVES, WV_MODE, WV_MONO, 0 }, { "EVIL GENIUS", EN_EVIL, -1, 0, 0 }, { "EVIL GENIUS in MONO", EN_EVIL, EV_VMODE, 1, 0 }, { "STRUM", EN_STRUM, -1, 0, 0 },
+        { "PLUCK", EN_PLUCK, -1, 0, 0 }, { "BRACKISH", EN_BRACKISH, -1, 0, 0 }, { "MULTI", EN_MULTI, -1, 0, 0 }, { "ZONES", EN_ZONES, -1, 0, 0 }, { "a sampler", SAMPLER, -1, 0, 0 },
+        { "SUB, two notes a SCALE makes one", EN_SUB, -1, 0, 1 }, { "FM, the same", EN_FM, -1, 0, 1 } };
+    char d[500] = "", e[300] = "";
+    int i, k, way, bad = 0, other = 0;
+    for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++)
+        for (way = 0; way < 2; way++) {                 /* its line's own END; TO NEXT */
+            uint32_t h[2];
+            int st[2], la[2];
+            float top[2];
+            for (k = 0; k < 2; k++) {
+                const int p = W[i].mfx ? 61 : 60;       /* (C sharp is C in C major: the two are one pitch behind the SCALE) */
+                fresh(W[i].e);
+                if (W[i].id >= 0)
+                    w_set(0, DV_SOUND, W[i].id, W[i].v);
+                if (W[i].mfx)
+                    C(FC_MIDI_FX, 0, 1, -1, MZ_SCALE, 0);
+                note(0, 0, 0, 60, 6), note(0, 0, 4, p, 4), note(0, 0, 8, 67, 4);
+                if (!W[i].mfx)
+                    note(0, 0, 0, 72, 7);               /* (and what else sounds goes on, where a slide would end it) */
+                shape(0, 0, 4, p, NB_START, -5), shape(0, 0, 4, p, way ? NB_NEXT : NB_END, way ? 1 : 7);
+                if (k)
+                    CL()->t[4].flags |= TF_SLIDE;
+                go(), upto(4), LOUD = 0, HEARD = 0, upto(15), h[k] = HEARD, st[k] = nst, la[k] = nla, top[k] = LOUD;
+            }
+            if (h[0] != h[1] || st[0] != st[1] || la[0] != la[1] || !(top[0] > 1e-4f))
+                bad++, snprintf(d + strlen(d) % 400, 90, "%s%s: %d and %d struck, %d and %d landed on. ", W[i].name, way ? ", TO NEXT" : "", st[0], st[1], la[0], la[1]);
+        }
+    ok("a shaped note that slides onto the pitch already sounding is struck: to the last bit as without SLIDE, on every instrument", !bad, d);
+    for (k = 0; k < 2; k++) {                           /* .. and a plain one goes on as it did: it is one voice that sounds on */
+        uint32_t h[2];
+        int s;
+        for (s = 0; s < 2; s++) {
+            fresh(EN_SUB), note(0, 0, 0, 60, 6), note(0, 0, 4, k ? 64 : 60, 4);
+            if (k) shape(0, 0, 4, 64, NB_END, 7);       /* (nor is a shaped one struck that slides onto another pitch) */
+            if (s) CL()->t[4].flags |= TF_SLIDE;
+            go(), upto(4), HEARD = 0, upto(10), h[s] = HEARD;
+        }
+        other += h[0] != h[1];
+    }
+    snprintf(e, sizeof e, "%d of 2 are slides still", other);
+    ok(".. a plain note there, and a shaped one onto another pitch, slide as they did", other == 2, e);
 }
 
 /* ------------------------------------------------------------------ 13: the file */
@@ -1712,9 +1807,137 @@ static void undos(void)
     snprintf(d + strlen(d), 160, "%d steps, %d of another instrument with sounds of its own, %d of a mapping made; %d times back or forth", steps, kept, maps, moves);
     ok("another instrument and a pressure's mapping, undone and redone in any order: each time the song as it was", !bad && kept > 50 && maps > 30 && moves > 500, d);
 }
+/* ------------------------------------------------------------------ 17: a sound that dies away under a held key */
+/* an instrument from outside, one voice: a sine that has gone in a third of a second, its key held or not. Then it says no voice sounds, as device.h asks */
+typedef struct { int on, pitch, chan; float level; double at; } pluck_t;
+static void pk_on(void *state, const fd_inctx *x, const fd_noteon *n) { pluck_t *z = state; (void)x; z->on = 1, z->pitch = n->pitch, z->chan = n->chan, z->level = 1; }
+static void pk_off(void *state, const fd_inctx *x, int pitch) { (void)state, (void)x, (void)pitch; }
+static void pk_all(void *state) { memset(state, 0, sizeof(pluck_t)); }
+static int pk_run(void *state, const fd_inctx *x, float *l, float *r, int n)
+{
+    pluck_t *z = state;
+    int i;
+    for (i = 0; i < n && z->on; i++) {
+        const float v = 0.5f * z->level * (float)sin(2 * M_PI * z->at);
+        z->at += 440 * pow(2, (z->pitch - 69 + x->bend + x->nbend[z->chan]) / 12) / x->rate, l[i] += v, r[i] += v;
+        z->on = (z->level *= 0.9995f) > 0.0005f;
+    }
+    return z->on;
+}
+static const fd_inclass PLUCKED = { 0, sizeof(pluck_t), pk_on, pk_off, pk_all, pk_run, 0, 0, 0 };
+static int outside(void)                                /* its engine's number */
+{
+    static const fd_devdesc D = { FD_DEVICE_API, "test.plucked", "PLUCKED", "Plucked", 1, 0, 0, 0, &PLUCKED, 1, FD_DEV_EACH | FD_DEV_SHAPE, 0 };
+    char why[160];
+    if (!r_type_uid(D.uid))
+        r_register(&D, why, sizeof why);
+    return r_type_uid(D.uid) ? r_type_uid(D.uid)->kind : EN_SUB;
+}
+/* a looped line of four chords, each to the next, against the same without it: a voice is not carried on once nothing is heard of it, so what is heard goes on
+ * being heard. Every built-in sound, and settings of its own for each instrument: no sustain, one voice for every key, a recording that ends. Four of them at a
+ * time, on the even tracks as it is and on the odd ones TO NEXT */
+typedef struct { int e, preset; const char *name; void (*set)(int t); } sound;
+static void to_june(int t) { w_set(t, DV_SOUND, JU_S, 0), w_set(t, DV_SOUND, JU_D, 0.3f), w_set(t, DV_SOUND, JU_VCABY, 0), w_set(t, DV_SOUND, JU_CHORUS, 0), w_set(t, DV_SOUND, JU_HISS, 0); }      /* (its chorus hisses, which is no note) */
+static void to_uni(int t) { to_june(t), w_set(t, DV_SOUND, JU_ASSIGN, JU_UNISON); }
+static void to_wave(int t) { w_set(t, DV_SOUND, WV_E1S, 0), w_set(t, DV_SOUND, WV_E1D, 0.3f); }
+static void to_mono(int t) { to_wave(t), w_set(t, DV_SOUND, WV_MODE, WV_MONO); }
+static void to_legato(int t) { to_wave(t), w_set(t, DV_SOUND, WV_MODE, WV_LEGATO); }
+static void to_quart(int t) { w_set(t, DV_SOUND, QT_AS, 0), w_set(t, DV_SOUND, QT_AD, 0.3f); }
+static void to_qlone(int t) { to_quart(t), w_set(t, DV_SOUND, QT_MTRIG, 0); }
+static void to_evil(int t) { int n; for (n = 0; n < 3; n++) w_set(t, DV_SOUND, EV_ENV(n, EVE_S), 0), w_set(t, DV_SOUND, EV_ENV(n, EVE_D), 7); }
+static void to_emono(int t) { to_evil(t), w_set(t, DV_SOUND, EV_VMODE, EVV_MONO); }
+static void to_sub(int t) { w_set(t, DV_SOUND, SY_AS, 0), w_set(t, DV_SOUND, SY_AD, 0.3f); }
+static void to_samp(int t) { w_set(t, DV_SOUND, SM_SUS, 0), w_set(t, DV_SOUND, SM_DEC, 0.3f); }
+static void to_end(int t) { w_set(t, DV_SOUND, SM_LOOP, 0), w_set(t, DV_SOUND, SM_END, 0.2f); }
+static void to_multi(int t) { region(t, "-dies", "loop_mode=loop_continuous loop_start=441 loop_end=88199 ampeg_decay=0.2 ampeg_sustain=0"); }
+static void to_mend(int t) { region(t, "-ends", "loop_mode=no_loop end=26000"); }
+static void to_zones(int t) { w_set(t, DV_SOUND, ZN_SUS, 0), w_set(t, DV_SOUND, ZN_DEC, 0.3f); }
+static void to_zend(int t) { C(FC_ZONE, t, 0, 0, ZF_LOOP, 0), C(FC_ZONE, t, 0, 0, ZF_END, 0.2f), mu_follow(), frames(2048, 128), mu_follow(); }
+static double bar_of(const double *e, int n) { return 10 * log10(*e / n + 1e-15); }
+static void four_sounds(const sound *s, int n, int *bad, float *deep, char *say)
+{
+    static float stem[FD_NSTEM * 2 * 128];
+    static const int CH[4][3] = { { 60, 63, 67 }, { 56, 60, 65 }, { 58, 65, 70 }, { 62, 67, 70 } };
+    int i, k, b, q, silent[4] = { 0 };
+    float most[4] = { 0 };
+    fresh(EN_SUB);
+    for (i = 0; i < 2 * n; i++) {
+        const sound *a = &s[i / 2];
+        if (a->preset >= 0)
+            C(FC_TRACK_TYPE, i, TY_SYNTH, 0, 0, 0), w_engine(i, a->e, a->preset);
+        else
+            engine(i, a->e);
+        if (a->set)
+            a->set(i);
+        CC(FC_CLIP_LEN, i, 0, 16, 0, 0, 0);
+        for (k = 0; k < 16; k += 4) {
+            for (q = 0; q < 3; q++)
+                note(i, 0, k, CH[k / 4][q], 3);         /* (a step short of the next, so without it every chord is struck with no key down) */
+            if (i & 1)
+                next_on(i, 0, k);
+        }
+    }
+    go();
+    for (i = 1; i < 2 * n; i++)
+        K(FC_LAUNCH, i, 0, -1, 1, 0, 0, 0);
+    w_play(0), w_play(1), T0 = q_grid0();
+    for (b = 0; b < 10; b++) {
+        double e[2 * 4] = { 0 };
+        int m = 0;
+        while (pos() < 16 * (b + 1)) {
+            d_stems(stem, 128), mu_service(), w_render(128), d_stems(0, 0), m += 256;
+            for (i = 0; i < 2 * n; i++)
+                for (k = 0; k < 256; k++)
+                    e[i] += (double)stem[256 * i + k] * stem[256 * i + k];
+        }
+        for (i = 0; i < n; i++) {
+            const double plain = bar_of(&e[2 * i], m), next = bar_of(&e[2 * i + 1], m);
+            if (plain > -80 && plain - next > most[i])
+                most[i] = (float)(plain - next);
+            silent[i] += plain > -80 && next < plain - 40;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        *deep = most[i] > *deep ? most[i] : *deep;
+        if (silent[i] && ++*bad < 4)
+            snprintf(say + strlen(say), 90, "%s: %d bars of ten silent. ", s[i].name, silent[i]);
+    }
+}
+static void dies(int part)                              /* a quarter of them: 1 to 4 */
+{
+    static const int E[7] = { EN_SUB, EN_FM, EN_JUNE, EN_WAVES, EN_QUARTET, EN_EVIL, EN_TONE };
+    static const sound OWN[] = { { EN_SUB, -1, "SUB, no sustain", to_sub }, { EN_JUNE, -1, "JUNE, no sustain", to_june }, { EN_JUNE, -1, "JUNE in UNISON, no sustain", to_uni }, { EN_WAVES, -1, "WAVES, no sustain", to_wave },
+        { EN_WAVES, -1, "WAVES in MONO, no sustain", to_mono }, { EN_WAVES, -1, "WAVES in LEGATO, no sustain", to_legato }, { EN_QUARTET, -1, "QUARTET, no sustain", to_quart }, { EN_QUARTET, -1, "QUARTET, no sustain, its envelopes struck with no key down alone", to_qlone }, { EN_EVIL, -1, "EVIL GENIUS, no sustain", to_evil },
+        { EN_EVIL, -1, "EVIL GENIUS in MONO, no sustain", to_emono }, { SAMPLER, -1, "a sampler, no sustain", to_samp }, { SAMPLER, -1, "a sampler whose sound ends", to_end }, { EN_MULTI, -1, "MULTI, no sustain", to_multi },
+        { EN_MULTI, -1, "MULTI whose sound ends", to_mend }, { EN_ZONES, -1, "ZONES, no sustain", to_zones }, { EN_ZONES, -1, "ZONES whose sound ends", to_zend }, { 0, -1, "an instrument from outside that is plucked", 0 } };
+    static sound S[512];
+    static char mine[16];
+    const int own = (int)(sizeof OWN / sizeof OWN[0]);
+    char d[500] = "", p[700], name[200];
+    int i, k, n = 0, all = 0, bad = 0;
+    float deep = 0;
+    snprintf(mine, sizeof mine, "dies%d", part), SINE = mine;
+    snprintf(p, sizeof p, "%s/%s.wav", DIR, SINE), wav(p);
+    for (i = 0; i < own; i++)
+        S[n++] = OWN[i];
+    S[own - 1].e = outside();
+    for (i = 0; i < 7; i++)
+        for (k = 0; k < m_preset_n(E[i]) && n < 512; k++)
+            S[n++] = (sound){ E[i], k, m_preset_name(E[i], k), 0 };
+    for (i = 4 * (part - 1); i < n; i += 16)
+        k = n - i < 4 ? n - i : 4, all += k, four_sounds(&S[i], k, &bad, &deep, d);
+    snprintf(d + strlen(d), 160, "%d sounds of %d, %d of them; at the most %.1f dB under the same without it", all, n, bad, (double)deep);
+    snprintf(name, sizeof name, "a loop of chords, all TO NEXT, never falls silent where it is heard without: ten bars of every built-in sound, %d of 4", part);
+    ok(name, !bad && all > 50 && n > 240, d);
+}
+static void dies1(void) { dies(1); }
+static void dies2(void) { dies(2); }
+static void dies3(void) { dies(3); }
+static void dies4(void) { dies(4); }
+
 int main(int argc, char **argv)
 {
-    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "airs", airs, 1 }, { "airchance", airchance, 1 }, { "beats", beats, 0 }, { "undos", undos, 0 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 },
+    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "airs", airs, 1 }, { "airchance", airchance, 1 }, { "dies1", dies1, 1 }, { "dies2", dies2, 1 }, { "dies3", dies3, 1 }, { "dies4", dies4, 1 }, { "beats", beats, 0 }, { "undos", undos, 0 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 }, { "lent", lent, 0 }, { "slides", slides, 0 },
         { "steady", steady, 0 }, { "played", played, 0 }, { "hits", hits, 0 }, { "instruments", instruments, 0 }, { "middle", middle, 0 }, { "tumbles", tumbles, 0 }, { "locks", locks, 0 }, { "file", file, 0 }, { "copies", copies, 0 }, { "presses", presses, 0 } };
     int i, k;
     DIR = argc > 1 ? argv[1] : ".";

@@ -274,7 +274,7 @@ build/tools/fd-shapetest: tools/shapetest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/shapetest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/shape-multi-fs.o -lm
 shape-test: build/tools/fd-shapetest
 	@d=$(CURDIR)/build/shapetest-$$$$; mkdir -p $$d && node tools/shapemodel.mjs 2000 > $$d/model.txt || exit 1; \
-	for p in "model loop" lands chance airs airchance rest; do (build/tools/fd-shapetest $$d $$p < $$d/model.txt > "$$d/$$p.out" 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
+	for p in "model loop" lands chance airs airchance dies1 dies2 dies3 dies4 rest; do (build/tools/fd-shapetest $$d $$p < $$d/model.txt > "$$d/$$p.out" 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
 	cat $$d/*.out; [ ! -e $$d/failed ]
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools

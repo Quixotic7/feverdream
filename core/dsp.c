@@ -386,7 +386,7 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
 extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
-/* a note struck at that key still sounds, its key held (d_held) */
+/* a note struck at that key still sounds, its key held, and it has not died away (d_held) */
 #define QUIET_ENV 0.001f        /* an envelope under this has died away: -60 dB */
 int fm_held(const void *state, int key), mu_held(const void *state, int key), ju_held(const void *state, int key), qt_held(const void *state, int key), wv_held(const void *state, int key), ev_held(const void *state, int key), tn_held(const void *state, int key);
 void bk_bind(void *state, int t);
@@ -414,6 +414,7 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
+static int g_said[FD_NT];                               /* how many voices each one said were sounding, as it last rendered; at least one from a note's start */
 /* a kit's pads' instruments from outside, a place each (below, xp) */
 static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
@@ -2051,6 +2052,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                 x = ctx_of(t);
                 q->cls->note_on(q->st, &x, &on);
                 md_bend_for(-1);
+                g_said[t] += !g_said[t];                /* (it sounds from now, before it has rendered) */
             }
         }
     } else if (tr->type == TY_KIT) {
@@ -2107,7 +2109,8 @@ int d_held(int t, int key)
         return 0;
     }
     return q->cls == &E_FM ? fm_held(q->st, key) : q->cls == &E_MULTI ? mu_held(q->st, key) : q->cls == &E_JUNE ? ju_held(q->st, key) : q->cls == &E_QUARTET ? qt_held(q->st, key)
-         : q->cls == &E_WAVES ? wv_held(q->st, key) : q->cls == &E_EVIL ? ev_held(q->st, key) : q->cls == &E_TONE ? tn_held(q->st, key) : 1;
+         : q->cls == &E_WAVES ? wv_held(q->st, key) : q->cls == &E_EVIL ? ev_held(q->st, key) : q->cls == &E_TONE ? tn_held(q->st, key)
+         : k->engine < EN_N || g_said[t] > 0;           /* (one from outside says how many voices sound, each time it makes some) */
 }
 void d_all_off(int t)
 {
@@ -2597,7 +2600,7 @@ void d_render(float *l, float *r, int n)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
                 md_bend_for(t);
-                g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                g_voices += g_said[t] = q->cls->render(q->st, &x, tl, tr, n);
                 md_bend_for(-1);
                 {
                     const float tg = out_trim(k->engine);

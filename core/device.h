@@ -103,7 +103,7 @@ typedef struct fd_inclass {
     void (*note_on)(void *state, const fd_inctx *x, const fd_noteon *n);
     void (*note_off)(void *state, const fd_inctx *x, int pitch);
     void (*all_off)(void *state);                       /* every note let go; what sounds may ring out */
-    /* n frames added to l and r; returns how many voices are sounding */
+    /* n frames added to l and r; returns how many voices are sounding, 0 once nothing is heard: a note that glides on to the next chord is then struck there (docs/M0-AUDIT.md 809) */
     int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
     /* 0, or: a step with locks and no note; the notes sounding take the values */
     void (*lock)(void *state, uint32_t lockmask, const float *lockv);

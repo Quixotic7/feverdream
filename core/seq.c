@@ -1771,6 +1771,8 @@ static void fire(int64_t until)
                 if (e.type == 1 && e.clip >= 0 && (landed_on(&e) || gl_due(e.track, e.clip, e.step)))
                     e.slide = 0;                        /* (a step that is landed on needs none) */
             }
+            if (e.slide && (e.fl & EF_SHAPE) && z_key(e.track, e.pitch) >= 0)
+                e.slide = 0;                            /* (a shaped note that slides onto its own pitch is struck: what sounds there has no line of its own to go by, 809) */
             nslid = 0;
             for (j = 0; j < ne; j++)                    /* the same note again: its old end is now (a slide's, after it, below) */
                 if (E[j].type == 0 && E[j].track == e.track && E[j].pitch == e.pitch) {

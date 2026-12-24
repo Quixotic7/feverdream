@@ -40,6 +40,7 @@ typedef struct {
     float dsync, dclk;                                  /* the delay's SYNC point a frame ago, and the gap between its last two rising edges, in samples (0 none yet) */
     uint32_t dsince;
     qenv fe, ae;
+    float open;                                         /* how far the amplifiers have been open lately: it falls 60 dB in a sixth of a second */
     float out[QO_N];                                    /* the outputs, as they were the frame before */
     float cutk;                                         /* the first filter's cutoff now, in CUTOFF's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
     float dl[2][DLN], dlp[2], dtime[2], dcx[2], dcy[2], dfx[2];         /* dcx, dcy: what keeps a steady offset out of the delay's loop (review D4) */
@@ -457,14 +458,14 @@ static void qt_off(void *state, const fd_inctx *x, int pitch)
     if (!z->aon || (int)V(QT_AMODE) == QA_REC)
         vo_off(z, b, pitch);
 }
-/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+/* the note struck at that key still sounds, its key held, and the amplifiers have not closed, by the envelopes or a cable (dsp.c d_held: 809). The arpeggio strikes by itself */
 int qt_held(const void *state, int key)
 {
     const quartet_t *z = state;
     int k, in = 0;
     for (k = 0; k < z->nhk; k++)
         in |= z->hk[k] == key;
-    return in;
+    return in && (z->aon || z->ae.stage == 0 || z->open > 0.001f);
 }
 static void qt_all_off(void *state)
 {
@@ -862,6 +863,10 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             amp[0] = has[QI_OIN1] ? in[QI_OIN1] : fmode == QT_SERIES ? o2 : fmode == QT_PARALLEL ? (o1 + o2) * 0.5f : o1;
             amp[1] = has[QI_OIN2] ? in[QI_OIN2] : fmode == QT_SERIES ? o2 : fmode == QT_PARALLEL ? (o1 + o2) * 0.5f : o2;
             cv[0] = (vca == QV_DRONE ? 1 : vca == QV_SPLIT ? fenv : aenv) + in[QI_CV1], cv[1] = (vca == QV_DRONE ? 1 : aenv) + in[QI_CV2];      /* VCA MODE (9.17 #3) */
+            {
+                const float o = cv[0] > cv[1] ? cv[0] : cv[1];
+                z->open = o > z->open ? o : z->open * 0.99906f;
+            }
             for (s = 0; s < 2; s++)
                 amp[s] *= cv[s] < 0 ? 0 : cv[s] > 1.5f ? 1.5f : cv[s];
             /* the delay: two sides, SPACING between their times, the feedback through a gentle filter. At MIX nothing,

@@ -325,14 +325,14 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
         qd_pool_glide_note(&s->pool, slot, &s->owner, 0, 0, held);
 }
 static void tn_off(void *state, const fd_inctx *x, int pitch) { tn_state *s = state; (void)x; if (s->ready) qd_pool_note_off(&s->pool, 0, pitch & 127); }
-/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+/* the note struck at that key still sounds, its key held, and has not fallen 60 dB under full (dsp.c d_held: 809). One that has not made its first block has no level yet */
 int tn_held(const void *state, int key)
 {
     const tn_state *s = state;
     int i;
     for (i = 0; i < s->pool.nvoice && s->ready; i++) {
         const qd_pool_voice_t *v = &s->pool.v[i];
-        if ((qd_pool_sounding(&s->pool, i) && v->q.gate && v->q.note == key) || (v->pend && !v->pend_off && v->pend_note == key))
+        if ((qd_pool_sounding(&s->pool, i) && v->q.gate && v->q.note == key && (!v->q.env_out || qd_quad_voice_level(&v->q) > 32)) || (v->pend && !v->pend_off && v->pend_note == key))
             return 1;
     }
     return 0;

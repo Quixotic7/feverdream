@@ -194,8 +194,11 @@ void gl_again(int t, const gl_note *n)
     int i;
     for (i = 0; i < FD_NSEQCH; i++) {
         place *g = &G[t][i];
-        if (g->on == GO_SHAPE && g->air && !g->left_told && g->clip == n->clip && g->ts == n->step)
+        if (g->on == GO_SHAPE && g->air && !g->left_told && g->clip == n->clip && g->ts == n->step) {
             z_left(t, g->pitch), g->left_told = 1;      /* (its landing's step has begun: every one of the chord leaves before the first lands, or one that comes to where another was would end with it) */
+            if (g->own && !d_held(t, g->key))           /* .. and one that has died away ends before the first is struck: an instrument with one envelope strikes that only when no key is down */
+                lose(t, g);
+        }
         if (g->on == GO_SHAPE && g->next && !goes_to(g, n) && ((g->clip == n->clip && g->step == n->step && g->wp == n->wp) || (!g->air && g->pitch == n->pitch)))
             lose(t, g);
     }
@@ -322,15 +325,16 @@ void gl_cut(int t)
 {
     int i;
     for (i = 0; i < FD_NSEQCH && gl_on[t]; i++)
-        if (G[t][i].on == GO_SHAPE)
-            lose(t, &G[t][i]);
-        else if (G[t][i].on)
-            let(t, &G[t][i]);
+        if (G[t][i].on == GO_SHAPE && G[t][i].next)
+            lose(t, &G[t][i]);                          /* (any other goes as its note does: that one's end is on its way, or it is a hand's, struck beside its key) */
 }
 void gl_rest(int t)
 {
     int i;
     gl_cut(t);
+    for (i = 0; i < FD_NSEQCH && gl_on[t]; i++)         /* (no note of the track sounds any more: core/midifx.c) */
+        if (G[t][i].on)
+            let(t, &G[t][i]);
     for (i = 0; i < FD_NSEQCH && g_row[t]; i++)
         G[t][i].left = 0, z_seq_rest(t, FD_SEQCH + i);
 }
