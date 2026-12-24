@@ -22,6 +22,7 @@ export const tidy = (name) => String(name || "").replace(/[^A-Za-z0-9 \-]/g, "")
 export const sameName = (a, b) => String(a).toUpperCase() === String(b).toUpperCase();
 const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== undefined) o[k] = d[k]; return o; };
 
+const DT_RADIO = 46;                                    // BAD RECEPTION's kind (core.h): its universe and its kept moments stand beside its values, and go with its preset
 // The preset of a device of track t: place -1 its instrument, 0..3 the effect there. A track's instrument is its synth,
 // its sampler, or on a kit the device on pad `pad` (a sampler pad or a drum synth); an audio track has none to save.
 // cat: the catalog. place: -1 the instrument, 0 to 3 an effect, 64 to 67 a MIDI effect. Returns { name, kind: "instrument", "sampler", "pad", "effect" or "midi", device: the kind's name, text,
@@ -42,7 +43,7 @@ export function presetOf(model, t, place, cat, name, pad = 0) {
   const ref = kind !== "effect" && kind !== "midi" && kind !== "mod" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
   const pool = kind === "instrument" && d.type === 27 ? poolOf(T) : null;      // an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111)
   const refs = pool ? pool.map((r, slot) => ({ slot, ref: r })).filter((q) => q.slot > 0 && q.ref && !/^(builtin|drum):/.test(q.ref)) : [];
-  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, dw: 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
+  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, dw: 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p", ...(d.type === DT_RADIO ? ["blob"] : [])]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
 }
 // what a preset's text says it is, without loading it: { name, type, uid, path: the sound it names, if it names one } or null
 export function presetInfo(text) {

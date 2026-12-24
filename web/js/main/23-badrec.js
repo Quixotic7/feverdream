@@ -18,7 +18,14 @@ const RXB = { MOM: 10, VMOM: 26 };                      // where the kept moment
 const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map() };
 const isRadio = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "badrec"; };
 const rxMhz = (v) => wordsOf(CAT, par.get(RXP.TUNE).q, v);      // a place on the dial, 0 to 1, in the radio's own numbers
-const rxStation = (k) => names[k] || "TRACK " + (k + 1);        // a station is called what its track is
+// the sound station k of the radio on track t keeps: { n: how long (core/badrec.h, RXB_KEPT), path, name }; null: it plays its track
+function rxKept(t, k) {
+  const T = model && model.tracks[t], d = radioT(T) && find(T.devices, "src"), n = d ? (d.blob || [])[2 + k] | 0 : 0, path = n > 0 ? (T.sounds || [])[k] || "" : "";
+  return n > 0 ? { n, path, name: path && path !== "builtin:16" ? soundName(CAT, path) : "NO SOUND" } : null;
+}
+const rxLong = (t, k) => { const q = rxKept(t, k); return q ? q.n : 0; };
+const rxLongW = (t, k) => { const n = rxLong(t, k); return n > 128 ? "THE FIRST 8 BARS OF IT" : n % 16 ? n + (n === 1 ? " SIXTEENTH" : " SIXTEENTHS") : n / 16 + (n === 16 ? " BAR" : " BARS"); };
+const rxStation = (k, t = sel.t) => { const q = rxKept(t, k); return q ? q.name : names[k] || "TRACK " + (k + 1); };      // a station is called what its track is, or the sound it keeps
 // its notes are no pitches but what is done with a station: "TUNE 3", said "Tune in 3". ("": none of its own)
 const rxNote = (p, said) => (p >= 24 ? (said ? "Tune in " : "TUNE ") + (((p - 60) % 8 + 8) % 8 + 1) : p >= 0 && p < 16 ? (said ? ["Bits of ", "Beat of "] : ["BITS ", "BEAT "])[p >> 3] + ((p & 7) + 1) : "");
 
@@ -62,7 +69,7 @@ function rxIdle(id) {
 const RX_GAP = ["", "", "That is this radio", "This radio plays into that track", "That is a radio too", "That track is empty", "Its sound is missing"];
 const RX_WHY = [() => "", (n) => "NOTES needs track " + n + " muted", (n) => "Track " + n + "'s notes go elsewhere", (n) => "Track " + n + " plays no clip", (n) => "Track " + n + " is audio: it has no notes", (n) => "Track " + n + " has a device that plays by itself", (n) => "Another radio moves track " + n + "'s notes", (n) => "Track " + n + "'s instrument is off"];
 const rxGap = (V, k) => !!V && V.st[k] >= RXS.SELF;
-const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]]);
+const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]] + (V.st[k] === RXS.MISSING ? ": " + rxStation(k) : ""));
 
 // ---- DICE, NUDGE, UNDO and KEEP, and the kept moments (BK_ACTS: the two instruments' blocks are the same four)
 const rxCan = (k) => (k === "undo" ? lockStep >= 0 || !!(rx.V && rx.V.undo > 0) : k === "keep" ? lockStep < 0 : true);
@@ -99,6 +106,7 @@ function rxTick() {
       else if (m) say((q.k === "keep" ? "Kept on pad " : "Kept ") + n + ", " + rxMhzOf(q.t, m.tune));
     }
   }
+  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t))) proj.rxPlace = null;      // (another track chosen: the station waits for a sound no longer)
   if (rx.keep && !rx.keep.done && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
   let press = 0, t = -1;
   for (const h of rx.down.values()) if (h.kind === "in") { if (!h.slid) h.lean = Math.min(0.78, 0.45 + 0.165 * (t0 - h.t0) / 1000); press = Math.max(press, h.lean); t = h.t; }      // (a hand that stays leans in: two seconds from 0.45 to 0.78)
@@ -163,8 +171,8 @@ function rxKey(e) {
 const RX_PADW = { in: "Tune in ", beat: "Beat of ", bits: "Bits of ", kept: "Kept " }, RX_PADH = { in: "TUNE IN", beat: "BEAT", bits: "BITS", kept: "KEPT" };
 function rxPadHit(kind, k, x, y, w, h, V) {             // a press on a pad, wherever it is drawn
   const m = kind === "kept" ? rxMoment(sel.t, k) : null, gap = kind !== "kept" && rxGap(V, k) ? "\n- Only static there: " + rxGapWhy(V, k) : "";
-  const words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
-  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + gap, rxPad: [kind, k], hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
+  const own = kind !== "kept" && rxKept(sel.t, k), words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) + (own ? ", a kept sound, " + rxLongW(sel.t, k).toLowerCase() : "") : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
+  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxHelp("STATION") : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
 }
 
 // ---- the picture and the dial
@@ -179,9 +187,69 @@ function rxPic(x, y, w, h, V, at) {                     // drag it across, and t
 }
 const rxCols = () => [0, 1, 2, 3, 4, 5, 6, 7].map(tcol);
 function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the needle goes where it is pressed, and follows
-  const p = par.get(RXP.TUNE), ox = OX;
+  const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
   if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
-  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE"), rxDial: true, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: pmenu(2, p), par: p, pdv: 2 });
+  const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(sel.t, at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+}
+
+// ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
+const rxPlaced = (t) => (proj.rxPlace && proj.rxPlace.t === t && isRadio(t) ? proj.rxPlace.k : -1);      // the station the next sound goes to; -1: none is chosen
+function rxTakes(t) {                                   // .. asked for by a sound on its way: with none chosen it is not guessed, and what to do is said
+  const k = rxPlaced(t);
+  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR RIGHT-CLICK THE PAD, CHOOSE A SOUND, AND LOAD IT THEN.");
+  return k;
+}
+function rxDropAt(t) {                                  // something let go over a pad, or a station's number on the dial: that station takes it
+  if (t !== sel.t || showMaster || !isRadio(t)) return;
+  const r = under(mouse, (q) => q.rxPad || q.rxDial), k = !r ? -1 : r.rxPad ? (r.rxPad[0] === "kept" ? -1 : r.rxPad[1]) : r.rxDial(mouse);
+  if (k >= 0) proj.rxPlace = { t, k };
+}
+function rxLanded(t, k, label) { whenDone(() => { if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
+function rxStationMenu(pt, k) {                         // a station's list: what it plays
+  const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
+  openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
+    ...[1, 2, 4, 8].map((b) => ({ label: "KEEP THE LAST " + b + (b === 1 ? " BAR" : " BARS"), tip: "What was just heard, " + b + (b === 1 ? " bar" : " bars") + " of it, becomes this station's own sound. While it plays the bars end on the bar line last passed. About thirty-five seconds are kept: fewer bars are taken below 64 beats a minute, or when less has played" + undo,
+      pick: () => { grabWait = { t, place: k, c: -1, bars: grabFits(b), was: grabSig(t, k), at: performance.now() }; send("w_grab", t, k, b); } })),
+    { sep: true },
+    { label: "A SOUND...", tip: "A sound file for this station: " + (PHONE ? "choose one on this device" : "load one from the browser's samples, or let one go on its pad") + ". It plays eight bars of it at most" + undo,
+      pick: () => { proj.rxPlace = { t, k }; if (PHONE) return pickSound(); ui.bopen = true; browseTo("SAMPLES"); keep(); say("THE NEXT SOUND YOU LOAD GOES TO " + st + ": DOUBLE-CLICK ONE IN THE BROWSER."); } },
+    { label: "A SCENE...", tip: "A scene is played through out of hearing, without this radio, and its sound becomes this station's. A list asks which" + undo, pick: () => setTimeout(() => rxSceneMenu(pt, t, k), 0) },
+    { sep: true },
+    { label: "THE TRACK ITSELF", on: !kept, tip: "This station plays track " + (k + 1) + ", " + own + ", as it plays now" + (kept ? undo : ""),
+      pick: () => { if (!kept) return say(st + " PLAYS " + own + " ALREADY."); send("w_builtin", t, k, 16); whenDone(() => say(st + " PLAYS " + own + " AGAIN. UNDO BRINGS ITS SOUND BACK.")); } }]);
+}
+// how long scene k is, in bars: its longest clip, to the bar line after it, eight at most. 0: no clip in it but track t's own
+const RX_STEP = [16, 8, 4, 2, 4 / 3, 1, 2 / 3, 0.5];    // how many sixteenths a step lasts at each RATE (17-routes-lower.js, SPEEDS)
+const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T, i) => (i !== t && slotUsed(i, k) ? clipOf(model, i, k).len * RX_STEP[(clipOf(model, i, k).speed ?? 5) & 7] : 0))) / 16 - 0.01), 0, 8);
+function rxSceneMenu(pt, t, k) {
+  const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
+  if (!rows.length) return say("NO SCENE HOLDS A CLIP YET.");
+  openMenu(pt.x, pt.y, "A SCENE FOR STATION " + (k + 1), rows.map(({ i, n }) => ({ label: (i + 1) + (snames[i] ? " " + snames[i] : ""), tip: "Scene " + (i + 1) + (snames[i] ? ", " + snames[i] : "") + ": " + n + (n === 1 ? " bar" : " bars") + ", as every track but this radio plays it. A muted track is not in it",
+    pick: () => renderAsk({ to: "station", t, st: k, k: i, a: 0, n: n * 16, name: (snames[i] || "SCENE " + (i + 1)).toUpperCase() }) })));
+}
+// The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
+// rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
+async function rxScene({ x, run, song, lost }, q, words) {
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), D = new Float32Array(n * 2), stems = x.w_stems(1), no = " NOTHING WAS KEPT.";
+  let peak = 0;
+  run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
+  for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
+    if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
+    x.w_render(128);
+    if (at + 128 > n) {
+      const f = new Float32Array(x.memory.buffer, stems, 2560);
+      for (let j = Math.max(0, n - at), m = Math.min(128, 2 * n - at); j < m; j++) { let l = 0, r = 0; for (let c = 0; c < 2560; c += 256) l += f[c + j], r += f[c + 128 + j]; D[at + j - n] = l; D[at + j] = r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
+    }
+    if (i % 500 === 499) { say(words + " " + Math.round(at / n * 50) + " PERCENT"); await new Promise((d) => setTimeout(d, 0)); }
+  }
+  if (peak < 1e-4) return say("NOTHING SOUNDS IN " + q.name + ": ITS TRACKS ARE MUTED, OR EMPTY." + no + lackWords(lost));
+  await new Promise((d) => setTimeout(d, 250));         // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
+  if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
+  if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
+  if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
+  putSound(q.t, q.st, D, q.name.slice(0, 23), 2);
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); });
 }
 
 // ---- values

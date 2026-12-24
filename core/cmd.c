@@ -1540,6 +1540,7 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             if (!fd_host_keep2(p->name, p->pcm, p->ch == 2 ? p->pcm + frames + 4 : 0, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
                 p->ref[0] = 0;
         }
+#ifndef FD_NO_FS
     } else if (k->op == FC_PAD_FILE && k->t >= 0 && k->t < FD_NT && RADIO(k->t)) {
         char nm[sizeof P.t[0].slot[0].path];
         fd_samp s;
@@ -1551,6 +1552,7 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
                 p->pcm = s.d, p->frames = s.n, p->ch = s.r ? 2 : 1, p->rate = s.rate, memcpy(p->name, s.name, sizeof p->name);
             }
         }
+#endif
     } else if (k->op == FC_PREVIEW && k->a) {           /* a sound to hear once: into memory of its own, at most twenty seconds */
         const int frames = nblob / 4 > FD_SR * 20 ? FD_SR * 20 : nblob / 4;
         if (blob && frames >= 2 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {

@@ -14,7 +14,7 @@ import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
 import { zoeFrame, zoeLook, zoeState, zoeSwatch, zoeTick } from "./zoetrope.js";
 import { ZOE_LOOPS } from "./zoetab.js";
 import { BK_SLOT, BK_SLOT_ALL, STEPSIGN, actIcon as bkIcon, beats as bkBeats, bkRead, bkReadAll, little as bkLittle, tank as bkTank } from "./brackish.js";
-import { RXS, RX_SLOT, rxDial, rxFollow, rxOrder, rxPicture, rxRead } from "./badrec.js";
+import { RXS, RX_SLOT, rxDial, rxFollow, rxLabel, rxOrder, rxPicture, rxRead } from "./badrec.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { Fm1Relay } from "./fm1relay.js";
@@ -2126,6 +2126,7 @@ async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 // a track that reads one sound from its first place: a sampler, or a synth track whose instrument is ELASTICAT (docs/M0-AUDIT.md 103)
 const smpLike = (T) => !!T && (T.type === 1 || (T.type === 0 && (T.devices ? T.devices.some((d) => d.role === "src" && d.type === 27) : T.engine === 5)));     // a sampler, or an ELASTICAT (device type 27, instrument 5): of the project's track, or of the engine's word on it
 // the place of its sixteen an ELASTICAT's SAMPLE value names (docs/M0-AUDIT.md 110): what is shown, and what a load fills. 0 for any other track
+const radioT = (T) => !!T && T.type === 0 && !!T.devices && T.devices.some((d) => d.role === "src" && d.type === 46);      // a BAD RECEPTION (device type 46): its stations may keep sounds, in its first eight places
 const poolSlot = (t) => { const d = model && model.tracks[t] && model.tracks[t].type === 0 && find(model.tracks[t].devices, "src"); if (!d || d.type !== 27) return 0; const v = (d.p || {})[115]; return Math.max(0, Math.min(15, Math.round(v === undefined ? 1 : v) - 1)); };
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 let keepHeld = false;                                   // (a self-test with the owner's kept sounds out of the maps: the store is not written meanwhile, 451)
@@ -2156,7 +2157,7 @@ function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.cle
 // only that mark. A file no place names any longer is set aside, not forgotten
 let sampRev = -1, sampOf = null;
 const sampTold = new Set();                             // "t:slot:name": said once that it could not be told which sound it is
-const placeWords = (t, slot) => tr(t).type === 2 ? (slot < 16 ? "PAD " + (slot + 1) : "A LAYER") + " OF " + trackName(t) : tr(t).type === 1 ? trackName(t) : "SOUND " + (slot + 1) + " OF " + trackName(t);
+const placeWords = (t, slot) => tr(t).type === 2 ? (slot < 16 ? "PAD " + (slot + 1) : "A LAYER") + " OF " + trackName(t) : tr(t).type === 1 ? trackName(t) : (radioT(model.tracks[t]) ? "STATION " : "SOUND ") + (slot + 1) + " OF " + trackName(t);
 function samplesFollow() {
   if (!model || (model === sampOf && model.rev === sampRev) || (!userSamples.size && !samplesAside.size)) return;      // (a whole project carries no rev: it runs after every one that arrives, 447)
   sampOf = model; sampRev = model.rev;
@@ -2256,7 +2257,7 @@ async function feedBundle(b) {
 // Unused sounds, let go. The engine empties the places nothing plays and its host deletes the stored files nothing
 // names; this page lets go of its own copies of them. A file the project only points at is never touched.
 function cleanSounds() {
-  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T) && !wavesLike(T)) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
+  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T) && !wavesLike(T) && !(radioT(T) && poolOf(T)[q.slot])) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
   send("w_clean");
   for (const q of stale) userSamples.delete(q.t + ":" + q.slot);
   samplesAside.clear();                                 // (the files set aside, which no place names: let go too, BETA-18-REVIEW-6 S7)
@@ -3029,6 +3030,7 @@ const freshProj = () => ({
   missTold: -1,                                         // how many missing sounds have been told of
   // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
+  rxPlace: null,                                        // { t, k }: the station of a BAD RECEPTION the next sound goes to (23-badrec.js, rxTakes)
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
@@ -3252,6 +3254,7 @@ class StemFile {
 async function songEngine(bytes) {                      // a second engine with the project in it, its sounds too: { x, run, song, lost }
   const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
   const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // given the same commands
+  run.back = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob, FLAG_CONT | FLAG_BACK); };      // (a sound given back to where it was: sendBack)
   if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
   const song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
   return { x, run, song, lost };
@@ -3266,7 +3269,7 @@ const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
   if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
-  renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
+  renderQ = { ...q, proj, name: q.name || stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
 }
@@ -3307,6 +3310,7 @@ async function renderLoop(bytes) {
   try {
     const e = await songEngine(bytes), w = "RENDERING " + q.name + "...", many = q.name.startsWith("BARS");
     if (q.proj !== proj) return otherSaid("NOTHING WAS RENDERED");       // (its sounds are asked of the engine, which holds another's by now)
+    if (q.to === "station") return await rxScene(e, q, w);      // a scene, for a station of a BAD RECEPTION (23-badrec.js)
     const parts = []; let buf = new Int16Array(1 << 19), o = 0;
     const flush = () => { if (o) { parts.push(new Blob([buf.slice(0, o)])); o = 0; } }, c16 = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
     const got = await renderFrames(e, q, w, q.to === "wav" ? (l, r, a, b) => { for (let j = a; j < b; j++) { buf[o++] = c16(l[j]); buf[o++] = c16(r[j]); if (o === buf.length) flush(); } } : null);
@@ -3431,6 +3435,7 @@ async function renderSounds(x, run, song) {
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
+    if (radioT(song.tracks[r.t])) { if (!q || !run.back("w_sample", r.t, r.slot, q.data, q.name, q.ch).ok) lost.push(nameOf(r.ref) || key); continue; }      // (a station's: as long as the project says it is. One that is missing is a gap)
     if (!q || !run("w_sample", r.t, r.slot, q.data, q.name, q.ch, q.rate).ok) { lost.push(nameOf(r.ref) || key); run("w_sample", r.t, r.slot, new Float32Array(64), ""); }      // (silent, and named: an engine plays one of its own sounds where a file is missing)
   }
   for (const [t, l] of zones) {                           // ZONES: each zone's sound by its name
@@ -6137,7 +6142,7 @@ function tagMenu(it) {
 }
 function sampleMenu(it) {
   const r = markOf(it.mk).r;
-  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
+  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + (rxPlaced(shownT()) >= 0 ? "STATION " + (rxPlaced(shownT()) + 1) : loName()), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
     ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
     { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) },
     ...(it.ref && it.ref.place === 0 ? libMenu(it.ref.rel, false, it.label) : [])]);
@@ -6161,6 +6166,7 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
     return void audioInto(t, takeSpot(t), label, (at) => send("w_builtin", t, at, i), "builtin:" + i);
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
+  if (isRadio(t)) { const k = rxTakes(t); if (k >= 0) { send("w_builtin", t, k, i); rxLanded(t, k, label); } return; }
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   send("w_builtin", t, T.type === 2 ? pad : poolSlot(t), i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
 }
@@ -6274,7 +6280,8 @@ async function loadMoveKit(rel, label, t) {
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-  if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+  else if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
   const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
@@ -6299,11 +6306,14 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   const T = tr(t), nm = names[t] || "TRACK " + (t + 1);
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (isZones(t)) return zonesAdd(t, [{ path, name: path.slice(path.lastIndexOf("/") + 1) }]);
-  if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
     return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
+  if (st >= 0) { send("w_padfile", t, st, path); return rxLanded(t, st, label); }
   const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
   say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, slot) + " OF " : " ON ") + nm);
@@ -6427,7 +6437,8 @@ function browserItems(cat) {
   } else if (cat === "SAMPLES") {
     list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", pin: true, load: (t) => {
       if (tr(t).type === 4) return say(nm(t) + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+      else if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
       picker.click();
     } });
     PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
@@ -6594,6 +6605,7 @@ function browserDrop(it, t, s) {
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
     atSpot(q, () => loadOn(it, t, at)); return;
   }
+  if (it.kind === "sample") rxDropAt(t);                 // let go on a station of a radio: that station takes it
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A
@@ -13273,6 +13285,57 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rad808Result = out; console.log("BAD RECEPTION page check", JSON.stringify(out));
     return out;
   },
+  // BAD RECEPTION's kept sounds (docs/M0-AUDIT.md 808; docs/BAD-RECEPTION-SPEC.md 6): a station's list from its pads, its button in the rack and its number on
+  // the dial; the last bars, a starter sound, a file of two channels and a scene kept by it, its name and length on the page; a sound with no station chosen
+  // refused in words; one let go on a pad or a number; the track again, and undo; more than it holds refused; saved and opened, its files with it; a file that
+  // is gone named, and found again; the project's second engine, clean, and a preset of it with its universe. -> fdSelfTest.rad808keptResult
+  rad808kept: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 6, src = () => find(model.tracks[T].devices, "src"), long = (k) => ((src().blob || [])[2 + k]) | 0, path = (k) => (model.tracks[T].sounds || [])[k] || "", first = (h) => (h.tip || "").split("\n")[0], inBig = (h) => h.y >= SY && h.y < TABY, big = () => bigKey === "src";
+    const pad = (kind, k) => hits.filter((h) => inBig(h) === big() && h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k)[0], dial = () => hits.filter((h) => inBig(h) === big() && h.rxDial)[0], see = () => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); };
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(), o = { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true }; menu = null; cv.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true })); frame1(); cv.dispatchEvent(new MouseEvent("contextmenu", { ...o, button: 2 })); frame1(); }, on = (h) => rclick(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []), pick = async (w) => { const q = menu && menu.items.find((i) => i.label === w); menu = null; if (!q) return false; q.pick(); await wait(60); frame1(); return true; }, WHOLE = "KEEP THE LAST 1 BAR,KEEP THE LAST 2 BARS,KEEP THE LAST 4 BARS,KEEP THE LAST 8 BARS,A SOUND...,A SCENE...,THE TRACK ITSELF";
+    const number = (k) => { const d = dial(); return [d.x + Math.round(rx.V.place[k] / 8 * d.w), d.y + d.h - 13]; }, sine = (n, ch, hz = 220) => { const f = new Float32Array(n * ch); for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) f[c * n + i] = 0.4 * Math.sin(i * hz * (c + 1) * 2 * Math.PI / 44100) * Math.exp(-(i % 11025) / 3000); return f; }, file = (nm, n, ch) => new File([wavFloat(sine(n, ch), 44100, ch)], nm + ".wav", { type: "audio/wav" });
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, 5); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); send("w_bpm", 240); await till(() => isRadio(T) && par.get(RXP.LEVEL) && Math.abs(S.state[1] - 240) < 0.1); frame1(); see();
+    out.shown = await till(() => !!rx.V && !!dial()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808keptResult = out; }
+    // ---- its list, from the rack's button, the dial's number and the large view's three rows; a KEPT pad has none, and between two numbers it is TUNE's own
+    on(pad("in", 1)); out.rackList = rows().join() === WHOLE && menu.title === "STATION 2: " + names[1]; rclick(...number(2)); out.dialList = rows().join() === WHOLE && menu.title === "STATION 3: " + names[2]; { const d = dial(); rclick(d.x + 40, d.y + 5); out.dialOwn = !!menu && rows().join() !== WHOLE; }
+    bigToggle("src"); await wait(120); frame1(); out.bigList = ["in", "beat", "bits"].every((kind) => { on(pad(kind, 4)); return rows().join() === WHOLE && menu.title === "STATION 5: " + names[4] && menu.items[menu.items.length - 1].on === true; }); on(pad("kept", 4)); out.keptNone = !menu; menu = null;
+    out.deal0 = !rx.V.st.includes(RXS.KEPT) && hits.some((h) => (h.tip || "").includes("No station is a kept sound"));
+    // ---- the last bars: a second each at 240 to the minute
+    send("w_scene", 0); await till(() => S.state[0] > 0); await wait(3400); frame1(); on(pad("in", 3)); await pick("KEEP THE LAST 2 BARS"); out.grab = await till(() => long(3) === 32 && userSamples.has(T + ":3"), 8000); send("w_play", 0); await till(() => !(S.state[0] > 0)); await till(() => rx.V.st[3] === RXS.KEPT);
+    out.grabSaid = heard(); out.grabWords = /^STATION 4 OF .* KEEPS WHAT WAS JUST HEARD: 2 BARS\./.test(heard()); const q3 = userSamples.get(T + ":3"); out.grabLong = !!q3 && q3.ch === 2 && Math.abs(q3.data.byteLength / 8 - 88200) < 400; const nm3 = rxStation(3); out.name = nm3 !== names[3] && nm3.length > 1 && soundName(CAT, path(3)) === nm3;
+    frame1(); out.padSays = first(pad("in", 3)) === "Tune in 4, " + nm3 + ", a kept sound, 2 bars"; on(pad("in", 3)); out.listSays = menu.title === "STATION 4: " + nm3 + ", 2 BARS" && !menu.items[menu.items.length - 1].on; menu = null; out.deal1 = !hits.some((h) => (h.tip || "").includes("No station is a kept sound"));
+    // ---- the track again, and the sound had back
+    on(pad("beat", 3)); await pick("THE TRACK ITSELF"); out.live = await till(() => long(3) === 0) && rxStation(3) === names[3] && await till(() => /^STATION 4 PLAYS .* AGAIN\./.test(heard())); send("w_undo", 0); out.back = await till(() => long(3) === 32 && rx.V.st[3] === RXS.KEPT) && rxStation(3) === nm3; await wait(1500); out.fileBack = userSamples.has(T + ":3");
+    // ---- a sound: with no station chosen it is not guessed; chosen, the browser's next one goes there; let go on a pad or a number, that one
+    const kick = () => sampleItem("KICK", { builtin: 0 }, ""), was = JSON.stringify([src().blob, model.tracks[T].sounds]); proj.rxPlace = null; loadOn(kick(), T); await loadFile(file("NOWHERE", 22050, 1)); await wait(200); out.noGuess = JSON.stringify([src().blob, model.tracks[T].sounds]) === was && /WHICH STATION\?/.test(heard());
+    ui.bopen = false; browseTo("SOUNDS"); frame1(); frame1(); on(pad("bits", 5)); await pick("A SOUND..."); out.browser = ui.bopen && bcat === "SAMPLES" && rxPlaced(T) === 5; frame1(); loadOn(kick(), T); out.starter = await till(() => long(5) > 0 && path(5) === "builtin:0") && rxStation(5) === soundName(CAT, "builtin:0") && await till(() => /^STATION 6 OF .* KEEPS KICK: \d+ SIXTEENTHS?\.$/.test(heard())); out.starterSaid = heard();
+    { const h = pad("in", 6); mouse = { x: h.x + 5, y: h.y + 5 }; browserDrop(kick(), T, -1); out.padDrop = await till(() => long(6) > 0 && path(6) === "builtin:0"); const [x, y] = number(7); mouse = { x, y }; browserDrop(kick(), T, -1); out.dialDrop = await till(() => long(7) > 0 && path(7) === "builtin:0"); mouse = { x: 2, y: H - 2 }; }
+    // ---- a file: two channels, a bar and a half at this tempo; a longer one gives its first eight bars
+    proj.rxPlace = { t: T, k: 4 }; await loadFile(file("TWOSIDES", 66150, 2)); out.file = await till(() => long(4) === 24 && /^page:TWOSIDES/.test(path(4))) && (userSamples.get(T + ":4") || {}).ch === 2 && await till(() => / KEEPS TWOSIDES: 24 SIXTEENTHS\.$/.test(heard())); await loadFile(file("LONGER", 44100 * 10, 1)); out.eight = await till(() => long(4) === 128 + 2400) && rxLongW(T, 4) === "THE FIRST 8 BARS OF IT";
+    // ---- more than it holds: refused, in words, and the station keeps what it had
+    { const had = path(4); for (const k of [0, 1]) { proj.rxPlace = { t: T, k }; putSound(T, k, sine(44100 * 40, 2, 100 + k), "BIG" + k, 2); await till(() => long(k) > 0); } putSound(T, 2, sine(44100 * 30, 2), "BIG2", 2); out.full = await till(() => /The radio holds 95 seconds of kept sound\. This needs \d+ more/i.test(heard())) && long(2) === 0; out.fullSaid = heard(); for (const k of [0, 1]) { send("w_builtin", T, k, 16); await till(() => long(k) === 0); } out.stays = path(4) === had; }
+    // ---- a scene: every track but the radio, as long as its longest clip, and what rings over its end at its beginning
+    on(pad("in", 2)); await pick("A SCENE..."); out.scenes = rows().length > 0 && /^A SCENE FOR STATION 3$/.test(menu.title); { const n = rxSceneBars(T, 0) * 16; await pick(rows()[0]); out.scene = await till(() => long(2) === n && userSamples.has(T + ":2"), 60000); const q = userSamples.get(T + ":2"), d = q ? new Float32Array(q.data) : []; out.sceneLong = !!q && q.ch === 2 && d.length === Math.round(n * 15 / 240 * 44100) * 2; out.scenePeak = +d.reduce((m, v) => Math.max(m, Math.abs(v)), 0).toFixed(3); out.sceneSounds = out.scenePeak > 0.02; out.sceneSaid = await till(() => /^STATION 3 OF .* KEEPS .*: \d+ BARS?\.$/.test(heard())); out.sceneIdle = await till(() => !rendering); }
+    // ---- saved, opened, its files with it; the second engine has them all, as long as they were; clean leaves them
+    { const bytes = await stProject(), refs = refsOf(model).filter((r) => r.t === T), L = JSON.stringify((src().blob || []).slice(0, 10)); out.refs = refs.map((r) => r.slot).join() === "2,3,4"; const e = await songEngine(bytes); out.second = e.lost.length === 0; const at = e.x.w_save(), J = fromSnapshot(utf8.decode(new Uint8Array(e.x.memory.buffer, at, e.x.w_savelen()))); out.secondLong = JSON.stringify(find(J.tracks[T].devices, "src").blob.slice(0, 10)) === L;
+      const got = new Map(); for (const r of refs) { const q = userSamples.get(r.t + ":" + r.slot); got.set(r.t + ":" + r.slot, { file: fileFor(q.name, new Float32Array(q.data)), bytes: wavFloat(new Float32Array(q.data), 44100, q.ch) }); } const b = bundle(bytes, got, "x"); out.bundled = b.lost.filter((r) => r.t === T).length === 0 && b.kept >= 3;
+      cleanSounds(); await wait(300); out.clean = [2, 3, 4].every((k) => userSamples.has(T + ":" + k) && long(k) > 0); }
+    // ---- a file that is gone: a gap that says which; found again, it is as long as it was
+    { const bytes = await stProject(), had = userSamples.get(T + ":4"), n4 = long(4), nm = nameOf(path(4)); userSamples.delete(T + ":4"); samplesAside.clear(); await stPort({ load: bytes.slice(), name: "", why: "restore" }, (d) => (d.loaded !== undefined && d.why === "restore" ? d.loaded : undefined), 8000); await wait(400); select(T, 5); await wait(300); if (!big()) bigToggle("src"); frame1(); out.missing = await till(() => rx.V && rx.V.st[4] === RXS.MISSING) && long(4) === n4; frame1(); const h = pad("in", 4); out.missingSays = !!h && h.tip.includes("Its sound is missing: " + nm) && rxStation(4) === nm;
+      out.listed = missingList().some((r) => r.t === T && r.slot === 4); await findSounds([new File([wavFloat(new Float32Array(had.data), 44100, had.ch)], nm + ".wav")]); out.found = await till(() => rx.V.st[4] === RXS.KEPT) && long(4) === n4; }
+    // ---- a preset of the radio has its universe, and leaves the stations' sounds alone
+    { send("w_instact", T, 2, 417); await till(() => src().blob[0] === 417); const p = presetOf(model, T, -1, CAT, "MINE"); send("w_instact", T, 2, 88); await till(() => src().blob[0] === 88); const n = [2, 3, 4].map(long).join(); loadPreset(p, T); out.preset = await till(() => src().blob[0] === 417) && [2, 3, 4].map(long).join() === n; }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808keptResult = out; console.log("BAD RECEPTION'S KEPT SOUNDS page check", JSON.stringify(out));
+    return out;
+  },
   // BAD RECEPTION put in view on track t (docs/M0-AUDIT.md 808): its rack, or its large view, on the project that is open. For a look from the console. -> what is drawn of it
   rad808look: async (t = 6, big = false, preset = 0) => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
@@ -14245,7 +14308,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20387,9 +20450,9 @@ function padsResync() {
   resyncAt = 0;
   if (engine) return;
   model.tracks.forEach((T, t) => {
-    if ((T.type !== 2 && T.type !== 3 && !smpLike(T)) || !T.devices) return;
+    if ((T.type !== 2 && T.type !== 3 && !smpLike(T) && !radioT(T)) || !T.devices) return;
     const src = smpLike(T) ? find(T.devices, "src") : null;
-    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen
+    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen, a radio's kept sounds
       : T.type === 3 ? new Set((T.sounds || []).map((r, k) => /^page:/.test(r || "") ? k : -1).filter((k) => k >= 0))    // an audio track's sixteen (docs/M0-AUDIT.md 132)
       : smpLike(T) ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
       : new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
@@ -20418,7 +20481,7 @@ function grabSig(t, place) {                            // what the place holds,
   if (!T) return "";
   if (T.type === 2) return padSig(t, place);
   if (T.type === 1) { const d = T.devices && find(T.devices, "src"); return JSON.stringify(d ? [d.id, d.type, d.path] : 0); }
-  return String((T.sounds || [])[place] || "");
+  return String((T.sounds || [])[place] || "") + (radioT(T) ? rxLong(t, place) : "");
 }
 function grabMenu(pt, t, place, c = -1) {
   const T = tr(t), where = T.type === 2 ? "PAD " + (place + 1) : T.type === 1 ? "THE SAMPLER" : "CLIP " + (c + 1), what = T.type === 2 ? "this pad's sound" : T.type === 1 ? "the sampler's sound" : "this clip's sound";
@@ -20442,6 +20505,7 @@ function grabWatch() {                                  // the grabbed sound has
     send("w_audioclip", q.t, q.c, 0, q.place, 0); select(q.t, q.c); fitWhenKnown(q.t, q.c);
     return say(bars + (q.bars === 1 ? " IS" : " ARE") + " IN CLIP " + (q.c + 1) + " OF " + trackName(q.t) + "." + kept + " ONE UNDO GIVES THE CLIP BACK WHAT IT PLAYED AND THE PLACE WHAT IT HELD.");
   }
+  if (isRadio(q.t)) return say("STATION " + (q.place + 1) + " OF " + trackName(q.t) + " KEEPS WHAT WAS JUST HEARD: " + rxLongW(q.t, q.place) + "." + kept + " UNDO BRINGS BACK WHAT IT HAD.");
   say("GRABBED " + bars + " ONTO " + (tr(q.t).type === 2 ? "PAD " + (q.place + 1) : "THE SAMPLER") + " OF " + trackName(q.t) + "." + kept + (tr(q.t).type === 2 ? " UNDO BRINGS BACK WHAT THE PAD HELD." : " UNDO BRINGS BACK THE SOUND IT HAD."));
 }
 // Sampling into a kit's pad (docs/M0-AUDIT.md 128), as the Move's Sampling Mode does: the input, one side of it, the
@@ -22578,7 +22642,9 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
+  const st = isRadio(t) ? rxTakes(t) : -1;             // a radio: the station that was chosen for it
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (forProj !== proj) return otherSaid();
@@ -22601,6 +22667,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
       return;
     }
+    if (st >= 0) { putSound(t, st, data, name, ch); return rxLanded(t, st, name + (buf.length > n ? " (ITS FIRST MINUTE)" : "")); }
     const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
@@ -22630,7 +22697,7 @@ addEventListener("drop", (e) => {
     const T = tr(over), nm = trackName(over);
     if (!isInstrument(files[0].name)) {
       if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over) && !isRadio(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
     }
     const spot0 = T.type === 3 ? audioSpot(over) : null;
     select(over, Math.max(0, Math.min(15, T.clip)));
@@ -22641,6 +22708,7 @@ addEventListener("drop", (e) => {
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOscTo(o);      // let go on an oscillator: its table
   const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
   if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  if (t >= 0) rxDropAt(t);                              // let go on a station of a radio: that station takes it
   loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on
@@ -23857,7 +23925,14 @@ const RXB = { MOM: 10, VMOM: 26 };                      // where the kept moment
 const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map() };
 const isRadio = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "badrec"; };
 const rxMhz = (v) => wordsOf(CAT, par.get(RXP.TUNE).q, v);      // a place on the dial, 0 to 1, in the radio's own numbers
-const rxStation = (k) => names[k] || "TRACK " + (k + 1);        // a station is called what its track is
+// the sound station k of the radio on track t keeps: { n: how long (core/badrec.h, RXB_KEPT), path, name }; null: it plays its track
+function rxKept(t, k) {
+  const T = model && model.tracks[t], d = radioT(T) && find(T.devices, "src"), n = d ? (d.blob || [])[2 + k] | 0 : 0, path = n > 0 ? (T.sounds || [])[k] || "" : "";
+  return n > 0 ? { n, path, name: path && path !== "builtin:16" ? soundName(CAT, path) : "NO SOUND" } : null;
+}
+const rxLong = (t, k) => { const q = rxKept(t, k); return q ? q.n : 0; };
+const rxLongW = (t, k) => { const n = rxLong(t, k); return n > 128 ? "THE FIRST 8 BARS OF IT" : n % 16 ? n + (n === 1 ? " SIXTEENTH" : " SIXTEENTHS") : n / 16 + (n === 16 ? " BAR" : " BARS"); };
+const rxStation = (k, t = sel.t) => { const q = rxKept(t, k); return q ? q.name : names[k] || "TRACK " + (k + 1); };      // a station is called what its track is, or the sound it keeps
 // its notes are no pitches but what is done with a station: "TUNE 3", said "Tune in 3". ("": none of its own)
 const rxNote = (p, said) => (p >= 24 ? (said ? "Tune in " : "TUNE ") + (((p - 60) % 8 + 8) % 8 + 1) : p >= 0 && p < 16 ? (said ? ["Bits of ", "Beat of "] : ["BITS ", "BEAT "])[p >> 3] + ((p & 7) + 1) : "");
 
@@ -23901,7 +23976,7 @@ function rxIdle(id) {
 const RX_GAP = ["", "", "That is this radio", "This radio plays into that track", "That is a radio too", "That track is empty", "Its sound is missing"];
 const RX_WHY = [() => "", (n) => "NOTES needs track " + n + " muted", (n) => "Track " + n + "'s notes go elsewhere", (n) => "Track " + n + " plays no clip", (n) => "Track " + n + " is audio: it has no notes", (n) => "Track " + n + " has a device that plays by itself", (n) => "Another radio moves track " + n + "'s notes", (n) => "Track " + n + "'s instrument is off"];
 const rxGap = (V, k) => !!V && V.st[k] >= RXS.SELF;
-const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]]);
+const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]] + (V.st[k] === RXS.MISSING ? ": " + rxStation(k) : ""));
 
 // ---- DICE, NUDGE, UNDO and KEEP, and the kept moments (BK_ACTS: the two instruments' blocks are the same four)
 const rxCan = (k) => (k === "undo" ? lockStep >= 0 || !!(rx.V && rx.V.undo > 0) : k === "keep" ? lockStep < 0 : true);
@@ -23938,6 +24013,7 @@ function rxTick() {
       else if (m) say((q.k === "keep" ? "Kept on pad " : "Kept ") + n + ", " + rxMhzOf(q.t, m.tune));
     }
   }
+  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t))) proj.rxPlace = null;      // (another track chosen: the station waits for a sound no longer)
   if (rx.keep && !rx.keep.done && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
   let press = 0, t = -1;
   for (const h of rx.down.values()) if (h.kind === "in") { if (!h.slid) h.lean = Math.min(0.78, 0.45 + 0.165 * (t0 - h.t0) / 1000); press = Math.max(press, h.lean); t = h.t; }      // (a hand that stays leans in: two seconds from 0.45 to 0.78)
@@ -24002,8 +24078,8 @@ function rxKey(e) {
 const RX_PADW = { in: "Tune in ", beat: "Beat of ", bits: "Bits of ", kept: "Kept " }, RX_PADH = { in: "TUNE IN", beat: "BEAT", bits: "BITS", kept: "KEPT" };
 function rxPadHit(kind, k, x, y, w, h, V) {             // a press on a pad, wherever it is drawn
   const m = kind === "kept" ? rxMoment(sel.t, k) : null, gap = kind !== "kept" && rxGap(V, k) ? "\n- Only static there: " + rxGapWhy(V, k) : "";
-  const words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
-  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + gap, rxPad: [kind, k], hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
+  const own = kind !== "kept" && rxKept(sel.t, k), words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) + (own ? ", a kept sound, " + rxLongW(sel.t, k).toLowerCase() : "") : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
+  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxHelp("STATION") : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
 }
 
 // ---- the picture and the dial
@@ -24018,9 +24094,69 @@ function rxPic(x, y, w, h, V, at) {                     // drag it across, and t
 }
 const rxCols = () => [0, 1, 2, 3, 4, 5, 6, 7].map(tcol);
 function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the needle goes where it is pressed, and follows
-  const p = par.get(RXP.TUNE), ox = OX;
+  const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
   if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
-  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE"), rxDial: true, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: pmenu(2, p), par: p, pdv: 2 });
+  const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(sel.t, at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+}
+
+// ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
+const rxPlaced = (t) => (proj.rxPlace && proj.rxPlace.t === t && isRadio(t) ? proj.rxPlace.k : -1);      // the station the next sound goes to; -1: none is chosen
+function rxTakes(t) {                                   // .. asked for by a sound on its way: with none chosen it is not guessed, and what to do is said
+  const k = rxPlaced(t);
+  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR RIGHT-CLICK THE PAD, CHOOSE A SOUND, AND LOAD IT THEN.");
+  return k;
+}
+function rxDropAt(t) {                                  // something let go over a pad, or a station's number on the dial: that station takes it
+  if (t !== sel.t || showMaster || !isRadio(t)) return;
+  const r = under(mouse, (q) => q.rxPad || q.rxDial), k = !r ? -1 : r.rxPad ? (r.rxPad[0] === "kept" ? -1 : r.rxPad[1]) : r.rxDial(mouse);
+  if (k >= 0) proj.rxPlace = { t, k };
+}
+function rxLanded(t, k, label) { whenDone(() => { if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
+function rxStationMenu(pt, k) {                         // a station's list: what it plays
+  const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
+  openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
+    ...[1, 2, 4, 8].map((b) => ({ label: "KEEP THE LAST " + b + (b === 1 ? " BAR" : " BARS"), tip: "What was just heard, " + b + (b === 1 ? " bar" : " bars") + " of it, becomes this station's own sound. While it plays the bars end on the bar line last passed. About thirty-five seconds are kept: fewer bars are taken below 64 beats a minute, or when less has played" + undo,
+      pick: () => { grabWait = { t, place: k, c: -1, bars: grabFits(b), was: grabSig(t, k), at: performance.now() }; send("w_grab", t, k, b); } })),
+    { sep: true },
+    { label: "A SOUND...", tip: "A sound file for this station: " + (PHONE ? "choose one on this device" : "load one from the browser's samples, or let one go on its pad") + ". It plays eight bars of it at most" + undo,
+      pick: () => { proj.rxPlace = { t, k }; if (PHONE) return pickSound(); ui.bopen = true; browseTo("SAMPLES"); keep(); say("THE NEXT SOUND YOU LOAD GOES TO " + st + ": DOUBLE-CLICK ONE IN THE BROWSER."); } },
+    { label: "A SCENE...", tip: "A scene is played through out of hearing, without this radio, and its sound becomes this station's. A list asks which" + undo, pick: () => setTimeout(() => rxSceneMenu(pt, t, k), 0) },
+    { sep: true },
+    { label: "THE TRACK ITSELF", on: !kept, tip: "This station plays track " + (k + 1) + ", " + own + ", as it plays now" + (kept ? undo : ""),
+      pick: () => { if (!kept) return say(st + " PLAYS " + own + " ALREADY."); send("w_builtin", t, k, 16); whenDone(() => say(st + " PLAYS " + own + " AGAIN. UNDO BRINGS ITS SOUND BACK.")); } }]);
+}
+// how long scene k is, in bars: its longest clip, to the bar line after it, eight at most. 0: no clip in it but track t's own
+const RX_STEP = [16, 8, 4, 2, 4 / 3, 1, 2 / 3, 0.5];    // how many sixteenths a step lasts at each RATE (17-routes-lower.js, SPEEDS)
+const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T, i) => (i !== t && slotUsed(i, k) ? clipOf(model, i, k).len * RX_STEP[(clipOf(model, i, k).speed ?? 5) & 7] : 0))) / 16 - 0.01), 0, 8);
+function rxSceneMenu(pt, t, k) {
+  const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
+  if (!rows.length) return say("NO SCENE HOLDS A CLIP YET.");
+  openMenu(pt.x, pt.y, "A SCENE FOR STATION " + (k + 1), rows.map(({ i, n }) => ({ label: (i + 1) + (snames[i] ? " " + snames[i] : ""), tip: "Scene " + (i + 1) + (snames[i] ? ", " + snames[i] : "") + ": " + n + (n === 1 ? " bar" : " bars") + ", as every track but this radio plays it. A muted track is not in it",
+    pick: () => renderAsk({ to: "station", t, st: k, k: i, a: 0, n: n * 16, name: (snames[i] || "SCENE " + (i + 1)).toUpperCase() }) })));
+}
+// The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
+// rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
+async function rxScene({ x, run, song, lost }, q, words) {
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), D = new Float32Array(n * 2), stems = x.w_stems(1), no = " NOTHING WAS KEPT.";
+  let peak = 0;
+  run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
+  for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
+    if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
+    x.w_render(128);
+    if (at + 128 > n) {
+      const f = new Float32Array(x.memory.buffer, stems, 2560);
+      for (let j = Math.max(0, n - at), m = Math.min(128, 2 * n - at); j < m; j++) { let l = 0, r = 0; for (let c = 0; c < 2560; c += 256) l += f[c + j], r += f[c + 128 + j]; D[at + j - n] = l; D[at + j] = r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
+    }
+    if (i % 500 === 499) { say(words + " " + Math.round(at / n * 50) + " PERCENT"); await new Promise((d) => setTimeout(d, 0)); }
+  }
+  if (peak < 1e-4) return say("NOTHING SOUNDS IN " + q.name + ": ITS TRACKS ARE MUTED, OR EMPTY." + no + lackWords(lost));
+  await new Promise((d) => setTimeout(d, 250));         // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
+  if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
+  if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
+  if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
+  putSound(q.t, q.st, D, q.name.slice(0, 23), 2);
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); });
 }
 
 // ---- values

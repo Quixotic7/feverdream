@@ -523,7 +523,9 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
+  const st = isRadio(t) ? rxTakes(t) : -1;             // a radio: the station that was chosen for it
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (forProj !== proj) return otherSaid();
@@ -546,6 +548,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
       return;
     }
+    if (st >= 0) { putSound(t, st, data, name, ch); return rxLanded(t, st, name + (buf.length > n ? " (ITS FIRST MINUTE)" : "")); }
     const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
@@ -575,7 +578,7 @@ addEventListener("drop", (e) => {
     const T = tr(over), nm = trackName(over);
     if (!isInstrument(files[0].name)) {
       if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over) && !isRadio(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
     }
     const spot0 = T.type === 3 ? audioSpot(over) : null;
     select(over, Math.max(0, Math.min(15, T.clip)));
@@ -586,6 +589,7 @@ addEventListener("drop", (e) => {
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOscTo(o);      // let go on an oscillator: its table
   const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
   if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  if (t >= 0) rxDropAt(t);                              // let go on a station of a radio: that station takes it
   loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on

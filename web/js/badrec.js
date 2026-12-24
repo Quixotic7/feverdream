@@ -146,6 +146,11 @@ export function rxPicture(g, W, H, V, A, t, col, o = {}) {
 // A gap (this radio's own track, one it plays into, another radio, a track that is empty) is a dark hill with a grey number. reach, tune: the values as heard
 const digit = (g, x, y, n, c) => SILK[16 + n].forEach((b, i) => { for (let j = 0; j < 7; j++) if (b >> j & 1) rect(g, x + i, y + j, 1, 1, c); });
 export const rxReach = (v) => 0.35 + 0.95 * v;
+export function rxLabel(W, H, V, x, y) {                 // the station whose number on the dial is at x, y; -1: none is. Two dots more than it is all round, for a finger
+  let best = -1, far = 8;
+  if (V && y >= H - 21) for (let k = 0; k < NS; k++) { const d = Math.abs(x - Math.round(V.place[k] / NS * W)); if (d < far) { far = d; best = k; } }
+  return best;
+}
 export function rxDial(g, W, H, V, reachV, tune, col) {
   const reach = rxReach(reachV), base = H - 9, h = H - 15, sm = (d) => { d = cl((d - 0.12) / (reach - 0.12)); return 1 - d * d * (3 - 2 * d); }, gap = (k) => V.st[k] >= RXS.SELF;
   rect(g, 0, 0, W, H, WELL);
