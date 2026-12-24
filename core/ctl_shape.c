@@ -160,6 +160,10 @@ static int same(int d, const nb_it *l, int n)           /* one value for all of 
             return 0;
     return 1;
 }
+static int alike(int d, const nb_it *l, int n)          /* .. what the card and the words go by. END's value is the next chord too where TO NEXT is on, so there that counts as well */
+{
+    return same(d, l, n) && (d != NB_END || same(NB_NEXT, l, n));
+}
 static const char *who(int st, char *o, int cap)        /* "all 3 notes", "G4", "no notes" */
 {
     const fd_clip *c = c_clip();
@@ -203,7 +207,7 @@ static void card_say(int d)
     if (no_bend(d)) snprintf(more, sizeof more, ". This instrument does not bend");
     else if (w != NX_CARRY) snprintf(more, sizeof more, ". Strikes the next chord: %s", FD_NX_SAY[w]);
     else if (unheard(d, l, n)) snprintf(more, sizeof more, ". Nothing is mapped to pressure");
-    say("%s: %s%s%s", KN[d].said, d == NB_END && l[0].v[NB_NEXT] > 0.5f ? "the next chord" : same(d, l, n) ? words(d, l[0].v[d], v, sizeof v) : "the notes differ",
+    say("%s: %s%s%s", KN[d].said, d == NB_END && l[0].v[NB_NEXT] > 0.5f ? "the next chord" : alike(d, l, n) ? words(d, l[0].v[d], v, sizeof v) : "the notes differ",
         l[0].step < 0 ? ", for new notes" : "", more);
 }
 
@@ -287,6 +291,8 @@ void nb_turn(int d, int clicks)
         return;
     }
     card_up(d), C.pop_turn_until = C.now + 900u;
+    if (KN[d].kind == NK_BOOL && !C.del.down)           /* a switch: six clicks, as every other on the Move */
+        C.acc[d] += clicks, clicks = C.acc[d] / 6, C.acc[d] -= clicks * 6;
     if (C.del.down)                                     /* (the hand that touched it with Delete held turns it a little too) */
         C.del.used = 1, set_all(d, 0, 1);
     else if (clicks)
@@ -306,6 +312,30 @@ int nb_pad(int st, int pitch)                           /* a step held, a pad of
     if (C.nb_sel || n == 1) say("Only %s", c_note_name(C.trk, pitch, 1, nm, sizeof nm));
     else say("All %d notes", n);
     return 1;
+}
+/* An undo or redo, whoever asked for it, that changed the pitches of the steps held: the one chosen may be another note's
+ * now, so all are chosen again. Looked at before each thing pressed or turned, and once a tick */
+void nb_look(void)
+{
+    static unsigned turns;
+    static uint8_t was[16][16];                         /* a bit a pitch, of each step held, as at the last look */
+    uint8_t is[16][16];
+    const int turned = turns != u_turns;
+    const fd_clip *c;
+    int hs[16], idx[FD_CHORD], i, j, n;
+    turns = u_turns;
+    if (!C.nb_sel)
+        return;
+    c = c_clip(), memset(is, 0, sizeof is);
+    for (i = held_now(hs); i-- > 0;)
+        for (n = m_step_notes(c, hs[i], idx), j = 0; j < n; j++)
+            is[i][c->n[idx[j]].pitch >> 3 & 15] |= (uint8_t)(1 << (c->n[idx[j]].pitch & 7));
+    if (turned && memcmp(is, was, sizeof is)) {
+        nb_all();
+        if (held_now(hs) && (n = m_step_notes(c, hs[0], 0)) > 1)
+            say("All %d notes", n);
+    }
+    memcpy(was, is, sizeof was);
 }
 void nb_added(int st, int pitch)                        /* .. and a dark pad: its note put in, said */
 {
@@ -547,8 +577,7 @@ int c_nb_card(gfx *s)
         return 1;
     }
     off = no_bend(d) && !no_next(d), toN = d == NB_END && l[0].v[NB_NEXT] > 0.5f && !off;
-    for (one = same(d, l, n), i = 1; i < n; i++)
-        one &= (l[i].v[NB_NEXT] > 0.5f) == (l[0].v[NB_NEXT] > 0.5f);
+    one = alike(d, l, n);
     g_fill(s, 0, 0, GW, 9, 1);
     g_tiny(s, 3, 2, KN[d].name, 0, 1);
     snprintf(b, sizeof b, "K%d", d + 1);

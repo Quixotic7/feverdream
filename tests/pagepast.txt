@@ -1,0 +1,23 @@
+# A page gives a track another instrument while the Move stands on a page the new one has not: the Move is on the new one's last page, says its name
+# and number, and the wheel goes on from there. (It stood on "page 7 of 5" with no name, and three clicks back did nothing that was seen)
+speech 1
+page type 2 2
+wait 1200
+tap 42
+tap 3
+cc 14 6
+wait 1200
+said Page 7 of 7
+expect page=6
+page type 2 0
+wait 300
+note 9 127
+note 9 0
+said Sub synth, LFO, page 5 of 5
+nosaid (null)
+expect page=4
+wait 1200
+drew LFO
+cc 14 127
+said Sub synth, AMP, page 4 of 5
+expect page=3

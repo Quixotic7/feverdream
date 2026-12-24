@@ -99,6 +99,32 @@ static void set(int id, int raw)            /* a value, as FIZZ counts it */
     w_set(1, DV_SOUND, id, p->kind == K_CONT ? ((float)raw / 100 - p->min) / (p->max - p->min) : (float)raw);
 }
 
+/* a chord of eight notes through COMB+ on a state of its own, by the instrument's own calls; the state is then left as it is, its voices sounding: that
+ * is how a track lets go of one. (It is kept, for a state given back may not be read: a check that reads one says so by a wrong sound, not by a crash) */
+enum { FRAMES = 32 * 300 };
+static void *gone[16];
+static int ngone;
+static void comb_chord(float *out)
+{
+    static const float REST[FD_NEACH];
+    static float v[FD_NSYNV], l[32], r[32];
+    fd_inctx x = { .rate = FD_SR, .bpm = 120, .v = v, .nbend = REST, .npress = REST };
+    void *st = gone[ngone++] = calloc(1, E_TONE.state_size);
+    int i, k;
+    tn_preset(0, v);
+    v[QD_QP_FTYPE] = QD_QF_COMBP, v[QD_QP_RESO] = 0.7f, v[QD_QP_ESUS] = 100;
+    for (i = 0; i < 8; i++) {
+        const fd_noteon n = { .pitch = 45 + 3 * i, .vel = 100 };
+        E_TONE.note_on(st, &x, &n);
+    }
+    for (i = 0; i < FRAMES; i += 32) {
+        memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+        E_TONE.render(st, &x, l, r, 32);
+        for (k = 0; k < 32; k++)
+            out[i + k] = l[k];
+    }
+}
+
 int main(void)
 {
     char d[400];
@@ -276,6 +302,19 @@ int main(void)
         snprintf(d, sizeof d, "left and right apart by %.3f with one voice, %.3f in unison; peak %.3f", one, wide, (double)peak(0.1, 0.4));
         ok("UNISON with SPREAD puts its voices across the left and the right", one < 0.001 && wide > 0.05 && peak(0.1, 0.4) < 1.0f, d);
         hush();
+    }
+    /* ---- the comb's lines (FILTER at COMB+): eight chords of eight notes let go of while they sound (another instrument on the track: nothing asks their
+     * states again, and their memory is given back). The next chord has its lines as the first one had */
+    {
+        static float first[FRAMES], now[FRAMES];
+        int same = 0, k;
+        double loud = 0;
+        for (i = 0; i < 9; i++)
+            comb_chord(i ? now : first);
+        for (k = 0; k < FRAMES; k++)
+            same += first[k] == now[k], loud += (double)now[k] * now[k];
+        snprintf(d, sizeof d, "%d of %d frames the same, rms %.4f", same, FRAMES, sqrt(loud / FRAMES));
+        ok("FILTER at COMB+: a ninth chord sounds as the first did, after eight of them were let go in the middle of their notes", same == FRAMES && loud > 0, d);
     }
     sound(0);
     for (i = 0; i < 12; i++)

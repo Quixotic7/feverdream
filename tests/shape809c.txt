@@ -12,7 +12,7 @@ tap 3
 tap 3
 said Bend page, C3
 note 4 100
-cc 75 1
+cc 75 6
 said To the next chord: on
 nosaid Strikes
 wait 50
@@ -30,12 +30,12 @@ drew STRIKES
 drew MIDI FX
 nodrew ON
 shot shape-strikes
-cc 75 127               # OFF: a plain card
+cc 75 122               # OFF: a plain card
 nosaid Strikes
 wait 50
 drew OFF
 nodrew STRIKES
-cc 75 1
+cc 75 6
 said Strikes the next chord
 note 4 0
 note 16 0
@@ -60,7 +60,7 @@ page note 1 9 90 4
 page note 1 13 20 4
 hold 9 400
 note 4 100
-cc 75 1
+cc 75 6
 said To the next chord: on. Strikes the next chord: it is more than 48 semitones away
 wait 50
 drew STRIKES
@@ -76,7 +76,7 @@ said To the next chord: on
 nosaid Strikes
 wait 50
 drew ON
-cc 75 127               # off for C3 alone: they differ, and the other's reason stands under it
+cc 75 122               # off for C3 alone: they differ, and the other's reason stands under it
 said To the next chord: off
 note 4 0
 pad 8 100
@@ -236,7 +236,7 @@ note 4 100
 said This instrument does not bend
 wait 50
 drew NO BEND
-cc 75 127
+cc 75 122
 shape 1 60 4 1          # (what the note had, it keeps)
 note 4 0
 note 6 100

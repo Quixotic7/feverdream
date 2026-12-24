@@ -58,13 +58,13 @@ drew K5
 drew OFF
 drew NO NEXT CHORD
 shot tumble-next
-cc 75 1
+cc 75 6
 said To the next chord: off. Tumble has no next chord
 wait 50
 drew OFF
 nodrew ON
 shape 0 0 4 1
-cc 75 127
+cc 75 122
 shape 0 0 4 1
 note 4 0
 cc 119 127
@@ -156,7 +156,7 @@ note 3 0
 shape 0 0 3 1
 shape 0 0 4 0
 note 4 100
-cc 75 1                 # .. and off it stays, however knob 5 is turned
+cc 75 6                 # .. and off it stays, however knob 5 is turned
 shape 0 0 4 0
 note 4 0
 wait 1200

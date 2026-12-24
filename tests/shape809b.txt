@@ -31,7 +31,7 @@ shape 0 0 0 3
 note 0 0
 note 4 100
 said To the next chord: off, for new notes
-cc 75 1
+cc 75 6
 said To the next chord: on, for new notes
 shape 0 0 4 1
 note 4 0

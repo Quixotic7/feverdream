@@ -1,0 +1,259 @@
+# BEND's hands, after a second reader's look (docs/M0-AUDIT.md 809): the choice of one note, also over an undo, and what the cards and the words are
+# where the notes differ in TO NEXT.
+# Track 1 a SUB in C minor, its pads as in tests/shape809.txt: C3 (60) is 8, D#3 (63) 15, G3 (67) 22, F3 (65) 16.
+page type 1 0
+wait 1200
+page note 1 1 60 4
+page note 1 1 63 4
+page note 1 1 67 4
+page note 1 5 65 4
+speech 1
+
+# ---- the choice ends with the hold, whatever is open as the step is let go: the page list on Capture ..
+hold 1 400
+tap 3
+tap 3
+said Bend page, all 3 notes
+pad 22 100
+wait 20
+pad 22 0
+said Only G3
+cc 52 127
+wait 500
+said Pages
+note 16 0
+wait 100
+cc 52 0
+wait 100
+expect trig=2
+wait 1200
+hold 1 400
+said all 3 notes
+wait 50
+drewbig ALL 3
+rgb note 75 FFFFFF      # each of them white
+rgb note 82 FFFFFF
+rgb note 89 FFFFFF
+
+# ---- .. Loop Mode ..
+pad 22 100
+wait 20
+pad 22 0
+said Only G3
+cc 58 127
+wait 60
+cc 58 0
+wait 100
+note 16 0
+wait 100
+cc 58 127
+wait 60
+cc 58 0
+wait 1200
+expect trig=2
+hold 1 400
+said all 3 notes
+wait 50
+drewbig ALL 3
+
+# ---- .. or nothing
+pad 22 100
+wait 20
+pad 22 0
+note 16 0
+wait 1200
+hold 1 400
+said all 3 notes
+note 16 0
+wait 1200
+
+# ---- Plus and Minus: the choice goes with its note
+page note 1 3 62 4      # D3 and D#3: a semitone up, D3 is where D#3 was
+page note 1 3 63 4
+hold 3 400
+pad 15 100
+wait 20
+pad 15 0
+said Only D#3
+tap 55
+said Note: D#3
+wait 50
+drewbig E3
+note 0 100
+cc 71 2
+note 0 0
+shape 3 64 0 2          # E3, which was D#3
+shape 3 63 0 0
+cc 54 127               # .. and down
+wait 30
+cc 54 0
+wait 50
+note 0 100
+said Start: 2 semitones above
+cc 71 1
+note 0 0
+shape 3 63 0 3
+shape 3 62 0 0
+cc 49 127               # with Shift an octave: C3 chosen, C4 above it. C3 comes to where C4 was, and is chosen still
+note 18 0
+cc 49 0
+wait 1200
+page note 1 9 60 4
+page note 1 9 72 4
+hold 9 400
+pad 8 100
+wait 20
+pad 8 0
+said Only C3
+cc 49 127
+tap 55
+cc 49 0
+note 1 100
+cc 72 1
+note 1 0
+shape 9 72 1 30
+shape 9 84 1 25
+note 24 0
+wait 1200
+page note 1 11 0 4      # the lowest note there is goes no lower: the choice stays on it. (Its pad is the first, four octaves down)
+page note 1 11 14 4
+tap 54
+tap 54
+tap 54
+tap 54
+hold 11 400
+pad 1 100
+wait 20
+pad 1 0
+said Only C-2
+cc 49 127               # (with Shift too: D-1 goes an octave down, C-2 stays)
+tap 54
+cc 49 0
+note 0 100
+said Start: on the note's pitch
+cc 71 4
+note 0 0
+shape 11 0 0 4
+shape 11 2 0 0
+note 26 0
+tap 55
+tap 55
+tap 55
+tap 55
+wait 1200
+
+# ---- END where one of the notes goes on to the next chord and the first does not: they differ, on the card and in words
+page shape 1 1 63 4 1
+hold 1 400
+note 3 100
+said End: the notes differ
+wait 50
+drew END
+drew VARIES
+note 3 0
+note 4 100
+said To the next chord: the notes differ
+note 4 0
+page shape 1 1 60 4 1   # .. the first does: what the card says
+page shape 1 1 63 4 0
+note 3 100
+said End: the next chord
+wait 50
+drew NEXT
+note 3 0
+note 16 0
+
+# ---- the other knobs count their own value alone: START, OUT and the pressure are one value here, though TO NEXT differs
+hold 1 400
+page shape 1 1 60 4 0
+page shape 1 1 63 4 1
+note 0 100
+said Start: on the note's pitch
+wait 50
+drew START
+nodrew VARIES
+note 0 0
+note 2 100
+said Out: 40% of the note
+wait 50
+drew 40%
+nodrew VARIES
+note 2 0
+note 6 100
+said Pressure at the start:
+nosaid differ
+wait 50
+nodrew VARIES
+note 6 0
+note 3 100              # .. END's card, whose value may be the next chord, counts it
+wait 50
+drew VARIES
+note 3 0
+note 16 0
+wait 1200
+
+# ---- an undo or a redo that changes the step's pitches chooses all of its notes again: the one chosen may be another note's
+page note 1 13 62 4
+page note 1 13 63 4
+hold 13 400
+pad 14 100
+wait 20
+pad 14 0
+said Only D3
+note 0 100
+cc 71 2
+note 0 0
+shape 13 62 0 2
+shape 13 63 0 0
+tap 56                  # .. of a value: the choice stays
+said UNDO BEND
+shape 13 62 0 0
+note 0 100
+cc 71 2
+note 0 0
+shape 13 62 0 2
+shape 13 63 0 0
+wait 1200
+tap 55                  # D3 to D#3, D#3 to E3; back. D#3 is not what was chosen
+said Note: D#3
+tap 56
+said All 2 notes
+wait 1300
+drewbig ALL 2
+note 0 100
+said Start: the notes differ
+cc 71 1
+note 0 0
+shape 13 62 0 3
+shape 13 63 0 1
+tap 56
+pad 15 100              # a redo too
+wait 20
+pad 15 0
+said Only D#3
+tap 55
+tap 56
+said All 2 notes
+pad 15 100
+wait 20
+pad 15 0
+said Only D#3
+cc 49 127
+tap 56
+cc 49 0
+said All 2 notes
+wait 1300
+drewbig ALL 2
+pad 15 100              # and one of a page's. D#3 is the lower of the two now
+wait 20
+pad 15 0
+said Only D#3
+page undo 0
+wait 50
+said All 2 notes
+wait 1300
+drewbig ALL 2
+note 0 100
+said Start: the notes differ
+note 0 0
+note 28 0

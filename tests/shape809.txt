@@ -263,6 +263,9 @@ drew K5
 drew OFF
 rgb cc 75 1A0B02
 rgb note 84 2A2A2A
+cc 75 5                 # a switch takes six clicks, as every other on the Move
+nosaid chord
+shape 1 60 4 0
 cc 75 1
 said To the next chord: on
 wait 50
@@ -274,11 +277,14 @@ shape 1 63 4 1
 rgb note 83 286EFF      # F3, on all its pads
 rgb note 88 286EFF
 rgb note 76 2A2A2A      # (F2 is not it)
-cc 75 1                 # on already: nothing more
+cc 75 6                 # on already: nothing more
+said To the next chord: on
+cc 75 123
+nosaid off
 cc 75 127
 said To the next chord: off
 shape 1 60 4 0
-cc 75 2
+cc 75 8
 said To the next chord: on
 note 4 0
 wait 1200

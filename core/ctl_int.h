@@ -158,6 +158,7 @@ void press(btn *b);
 /* ctl_shape.c */
 void nb_open(void);
 void nb_all(void);
+void nb_look(void);
 void nb_touch(int d, int on);
 void nb_turn(int d, int clicks);
 int nb_pad(int st, int pitch);
