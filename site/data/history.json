@@ -2,6 +2,34 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 30,
+   "tag": "beta-30",
+   "day": "2026-12-23",
+   "title": "Each note can have its own bend and pressure, for MIDI effects you make yourself, and MIDI OUT can send MPE.",
+   "summary": [
+    "Each note can have its own bend and pressure",
+    "for MIDI effects you make yourself",
+    "and MIDI OUT can send MPE."
+   ],
+   "points": [
+    "A MIDI effect from outside can bend and press each note by itself, up to 48 semitones each way. Before, a bend moved every note on the track.",
+    "Fever Dream's synths and samplers follow it, and an instrument made outside can ask for it too.",
+    "On a track with such an effect, pressing a pad harder changes only that pad's note.",
+    "For makers: put FD_TAKE_EACH in takes and FD_DEV_EACH in flags, and each note has its own channel, 1 to 15. The guide, with a short example, is devices/README.md.",
+    "MPE is the last choice after the sixteen channels, on the Move and in the browser. Notes go out on channels 2 to 16, each with its own bend and pressure.",
+    "The synth at the other end is told that MPE is coming, and how far a bend reaches.",
+    "This has been tested on computers and built for the Move, but not yet played on one. Tell us how yours does.",
+    "MPE goes out, but does not come in: a controller's bend is still one value for the track.",
+    "Bends for each note are not recorded in clips.",
+    "More than 15 notes at once share channels, so some of them bend together.",
+    "Drum kits do not bend.",
+    "A device that asks for this does not load in beta 29 or earlier. Devices made before still load here as they are.",
+    "Two tracks that play each other's notes can, rarely, leave a note on. This is older than this beta.",
+    "Projects stay in format 6, as in beta 29."
+   ],
+   "download": true
+  },
+  {
    "n": 29,
    "tag": "beta-29",
    "day": "2026-12-23",
