@@ -381,6 +381,10 @@ static void on_cc(int cc, int v)
             arrn_back();
             break;
         }
+        if (rx_busy()) {                                /* a scene for a station: the same (808) */
+            rx_scene_back();
+            break;
+        }
         if (C.del.down) {                               /* Delete held + Play: the selected clip cleared */
             keep("CLEAR CLIP");
             clip(FC_CLIP_OP, 3, 0, 0, 0);               /* emptied, and still the track's clip (the lane owner's: a strip's, 259) */
@@ -878,7 +882,7 @@ static void c_midi_in(const uint8_t p[4])
         return;
     }
     /* a render plays (805): Back and Play call it off and the volume is the hand's; every other press, turn and touch waits. What is let go is let go */
-    if (arrn_busy() && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
+    if ((arrn_busy() || rx_busy()) && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
         return;
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
@@ -1070,7 +1074,8 @@ void c_tick(uint32_t now)
     pl_tick();
     if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
         C.back.held = 1;
-        home();
+        if (rx_busy()) rx_scene_back();
+        else home();
     }
     if (C.shift.down && !C.shift.held && !C.shift.used && now - C.shift.t >= FD_HOLD_MS) {
         C.shift.held = 1;

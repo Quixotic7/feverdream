@@ -100,6 +100,10 @@ static int radio_rgb(int pad, int rgb[3])
     const int t = C.trk, r = pad / 8, k = pad % 8;
     const uint8_t *c = r ? m_track_rgb(k) : GREEN;
     int i, f;
+    if (c_rx_scene(&i, &f)) {                           /* a scene plays for a station: its column red, as what is recorded into is */
+        rgb[0] = k == (C.rx_stn & 7) ? 255 : 0, rgb[1] = rgb[2] = 0;
+        return 1;
+    }
     if (c_rx_columns() && !C.sampling) {                /* a station's list, the sounds for it, Grab: every pad is its column's station, the one they are about white */
         c = m_track_rgb(k);
         for (i = 0; i < 3; i++)

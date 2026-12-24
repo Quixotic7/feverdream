@@ -67,7 +67,7 @@ function rxIdle(id) {
 }
 // why a station is only a gap in the air, and why its notes cannot be moved, so that OPEN is at work (core/badrec.h, RXS_* and RXW_*; the engine's words)
 const RX_GAP = ["", "", "That is this radio", "This radio plays into that track", "That is a radio too", "That track is empty", "Its sound is missing"];
-const RX_WHY = [() => "", (n) => "NOTES needs track " + n + " muted", (n) => "Track " + n + "'s notes go elsewhere", (n) => "Track " + n + " plays no clip", (n) => "Track " + n + " is audio: it has no notes", (n) => "Track " + n + " has a device that plays by itself", (n) => "Another radio moves track " + n + "'s notes", (n) => "Track " + n + "'s instrument is off"];
+const RX_WHY = [() => "", (n) => "NOTES needs track " + n + " muted", (n) => "Track " + n + "'s notes go elsewhere", (n) => "Track " + n + " plays no clip", (n) => "Track " + n + " is audio: its hits have no pitch", (n) => "Track " + n + " has a device that plays by itself", (n) => "Another radio moves track " + n + "'s notes", (n) => "Track " + n + "'s sequencer is off"];
 const rxGap = (V, k) => !!V && V.st[k] >= RXS.SELF;
 const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]] + (V.st[k] === RXS.MISSING ? ": " + rxStation(k) : ""));
 
@@ -223,9 +223,13 @@ function rxStationMenu(pt, k) {                         // a station's list: wha
     { label: "THE TRACK ITSELF", on: !kept, tip: "This station plays track " + (k + 1) + ", " + own + ", as it plays now" + (kept ? undo : ""),
       pick: () => { if (!kept) return say(st + " PLAYS " + own + " ALREADY."); send("w_builtin", t, k, 16); whenDone(() => say(st + " PLAYS " + own + " AGAIN. UNDO BRINGS ITS SOUND BACK.")); } }]);
 }
-// how long scene k is, in bars: its longest clip, to the bar line after it, eight at most. 0: no clip in it but track t's own
+// how long scene k is, in bars, as the engine counts it (core/badrec_kept.c, rx_scene_bars): its longest clip with something in it, at its rate and
+// feel, to the bar line after it, eight at most. 0: no clip in it but track t's own
 const RX_STEP = [16, 8, 4, 2, 4 / 3, 1, 2 / 3, 0.5];    // how many sixteenths a step lasts at each RATE (17-routes-lower.js, SPEEDS)
-const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T, i) => (i !== t && slotUsed(i, k) ? clipOf(model, i, k).len * RX_STEP[(clipOf(model, i, k).speed ?? 5) & 7] : 0))) / 16 - 0.01), 0, 8);
+const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T, i) => {
+  const q = i !== t && tr(i).used >> k & 1 ? clipOf(model, i, k) : null;
+  return q ? q.len * RX_STEP[(q.speed ?? 5) & 7] * (q.feel ? 4 / 3 : 1) : 0;
+})) / 16 - 0.01), 0, 8);
 function rxSceneMenu(pt, t, k) {
   const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
   if (!rows.length) return say("NO SCENE HOLDS A CLIP YET.");

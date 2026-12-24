@@ -43,6 +43,18 @@ int rx_kept_len(int t, int k)
     const int c = t >= 0 && t < FD_NT && k >= 0 && k < NS && rx_is(t) ? P.t[t].sblob[RXB_KEPT + k] : 0;
     return c <= 0 ? 0 : c > RX_MAXSTEPS ? RX_MAXSTEPS : c;
 }
+int rx_scene_bars(int t, int scene)                     /* how long a scene is, in bars: its longest clip, to the bar line after it, eight at most. 0: no clip in it but track t's own */
+{
+    int64_t most = 0;
+    int i;
+    for (i = 0; scene >= 0 && scene < FD_NC && i < FD_NT; i++) {
+        const fd_clip *c = &P.t[i].clip[scene];
+        const int64_t n = i == t || !c->used || m_clip_empty(c) ? 0 : (int64_t)c->len * q_step_ticks(c, 0);
+        most = n > most ? n : most;
+    }
+    most = (most + FD_BAR - FD_BAR / 100) / FD_BAR;
+    return most > RX_MAXSTEPS / 16 ? RX_MAXSTEPS / 16 : (int)most;
+}
 int rx_any_kept(int t)
 {
     int k, n = 0;

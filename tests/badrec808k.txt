@@ -82,10 +82,203 @@ pad 7 0
 said Station 7, GRAB 1, a kept sound, 2 bars
 cc 14 127
 said A scene, kept by this station
+page scene 3 3 2 BRIDGE # (two scenes: the first, and one of two bars on track 3)
 cc 3 127
 wait 20
 cc 3 0
-said Play the scene, then keep the last bars
+said Scene 1, 1 bar. It plays once, 2 seconds. Press to start
+wait 200
+drewbig SCENE 1
+drewbig 3 BRIDGE
+pad 6 100               # a pad still chooses the station
+pad 6 0
+said Station 6, BASS
+pad 7 100
+pad 7 0
+cc 14 1
+said Scene 3, BRIDGE, 2 bars. It plays once, 4 seconds. Press to start
+wait 200
+shot rk-scenes
+tap 51                  # Back: the station's own list again
+said A scene, kept by this station
+tap 86                  # Record on: refused, in words, and nothing plays
+wait 50
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Record is on. Switch it off first
+expect toast=RECORD/IS ON
+expect play=0
+tap 86
+wait 1200
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+said Scene 3, BRIDGE plays once, for station 7
+wait 300
+expect play=1
+expect rst=2
+drewbig BAR 1/2
+rgb note 74 FF0000      # its column red, the others dark
+rgb note 98 FF0000
+rgb note 73 000000
+shot rk-scene
+said
+pad 6 100               # everything else waits
+pad 6 0
+cc 14 3
+cc 71 5
+tap 86
+tap 43
+expect trk=2
+expect rec=0
+said                    # .. in silence
+wait 2100
+drewbig BAR 2/2
+wait 1900
+said Station 7 keeps Scene 3, BRIDGE, 2 bars
+expect toast=STATION 7/BRIDGE
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, BRIDGE, a kept sound, 2 bars
+tap 56                  # undone: the bars it had
+wait 200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+
+# .. called off by Back, by Play, by a tempo set on a page: nothing is kept
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Scene 1 plays once, for station 7
+wait 300
+expect play=1
+tap 51
+wait 100
+said Not kept. Nothing changed
+expect toast=NOT KEPT/
+expect play=0
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+expect play=1
+tap 85
+wait 100
+nosaid Stopped
+expect toast=NOT KEPT/
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+page tempo 110
+wait 100
+said Not kept. Nothing changed
+expect play=0
+page tempo 120
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+
+# .. while the song plays: it runs on afterwards
+tap 85
+wait 300
+expect play=1
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 2300
+# (the recorder's own words for a clip are not said)
+nosaid RECORDED
+expect toast=STATION 7/SCENE 1
+expect play=1
+expect rst=0
+tap 85
+wait 200
+expect play=0
+tap 56
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
 
 # ---- a sound: tried as the wheel rests on it, struck on its station with the clock stopped; Back gives the station what it had
 cc 14 127

@@ -293,14 +293,15 @@ static void t_choices(void)
 
 /* ------------------------------------------------------------------ in the whole engine: eight tracks, the last one's a radio */
 static char why[80];
-static int full(int op, int flags, int t, int c, int dv, int a, int b, int dd, float v, const void *blob, int nb)
+static int fullp(int op, int flags, int t, int c, int dv, int pad, int a, int b, int dd, float v, const void *blob, int nb)
 {
-    const fd_cmd k = { (uint16_t)op, (uint16_t)flags, 0, (int16_t)t, (int16_t)c, (int16_t)dv, -1, a, b, dd, v };
+    const fd_cmd k = { (uint16_t)op, (uint16_t)flags, 0, (int16_t)t, (int16_t)c, (int16_t)dv, (int16_t)pad, a, b, dd, v };
     fd_reply r;
     const int done = fd_cmd_apply(&k, blob, nb, &r);
     snprintf(why, sizeof why, "%s", r.err);
     return done ? r.result : -1000;
 }
+static int full(int op, int flags, int t, int c, int dv, int a, int b, int dd, float v, const void *blob, int nb) { return fullp(op, flags, t, c, dv, -1, a, b, dd, v, blob, nb); }
 #define C(op, t, c, a, b, dd, v) full(op, 0, t, c, -1, a, b, dd, v, 0, 0)
 #define T 7
 #define STEPS(n) ((double)(n) * STEP117 / FD_SR)
@@ -1112,6 +1113,121 @@ static void t_kept_rules(void)
     snprintf(line, sizeof line, "%s. %s. %s. On a synth: %s", full1, full2, twice, none);
     ok("what the radio cannot hold is refused in words", big && !strcmp(full1, "The radio holds 95 seconds of kept sound. This needs 25 more") && full2[0] && twice[0] && none[0], line);
 }
+/* ---- a scene for a station, as the Move does it (805's recorder): played once from its start, out loud, without the radio's own track */
+#define SCENE(t, scene, k) fullp(FC_AUDIO_REC, 0, t, scene, -1, k, 1, RS_MIX, 0, 3, 0, 0)
+static void scene_song(void)                            /* what plays is clip 1, a track on its timeline among them; scene 3 is a clip of two bars, one of a bar in triplets, and one of the radio's own */
+{
+    int i;
+    song(), w_bpm(118), snprintf(P.scene[2], sizeof P.scene[2], "BRIDGE");
+    for (i = 1; i < 4; i++)
+        C(FC_TRACK_MUTE, i, -1, 0, 0, 0, 0);
+    C(FC_CLIP_LEN, 1, 2, 32, 0, 0, 0), C(FC_CLIP_LEN, 2, 2, 12, 0, 0, 0), C(FC_CLIP_LEN, T, 2, 64, 0, 0, 0), P.t[2].clip[2].feel = 1;
+    for (i = 0; i < 32; i += 3)
+        put(1, 2, i, 50 + i % 7, 100, 1);
+    put(2, 2, 0, 72, 110, 2), put(2, 2, 6, 74, 110, 2), put(T, 2, 0, 62, 120, 30);
+    val_to(RX_LEVEL, 1), val_to(RX_RECEP, 0.1f);
+}
+static int as_was(const char *text, size_t n)           /* the project, to the letter */
+{
+    size_t m;
+    char *b = st_to_text(&P, &m);
+    const int same = m == n && !memcmp(text, b, n);
+    free(b);
+    return same;
+}
+static double air_top(void)                             /* the loudest there is over a hundredth of a second, right now */
+{
+    double top = 0;
+    int i, j;
+    for (i = 0; i < 4; i++) {
+        const float *o = w_render(128);
+        for (j = 0; j < 256; j++)
+            top = fmax(top, fabs((double)o[j]));
+    }
+    return top;
+}
+static void t_scene(void)
+{
+    static const char *const HOW[] = { "dropped", "ended", "stopped", "begun again", "the tempo changed", "Record on", "the radio gone" };
+    const fd_rec *q = rc_get();
+    float *want;
+    char *text, line[900], bad[600] = "", no[6][90];
+    size_t nt;
+    int i, n, m, res, on, clean, stood, kept, name, off = 0, ran, back, solo, only, bars, hits = 0;
+    double apart = 0, top = 0, alone_top;
+    /* what it is to be: the same with the radio muted. And with the others muted instead, silence: nothing of the radio is in it, though it is the only one that sounds */
+    w_init(), scene_song(), C(FC_TRACK_MUTE, T, -1, 1, 0, 0, 0), SCENE(T, 2, 6);
+    while (rc_scene_on())
+        w_render(128);
+    fd_rec_settle(), n = d_sample_frames(T, 6), want = malloc(sizeof *want * (size_t)n), memcpy(want, d_sample_data(T, 6), sizeof *want * (size_t)n);
+    scene_song(), C(FC_TRACK_MUTE, 1, -1, 1, 0, 0, 0), C(FC_TRACK_MUTE, 2, -1, 1, 0, 0, 0), w_play(1), roll(1), alone_top = air_top(), w_play(0), roll(2), SCENE(T, 2, 6), roll(0.1), alone_top = air_top() < 1e-6 ? alone_top : -1, C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0), fd_rec_settle();
+    /* with the clock standing, and the radio loud and soloed, and the master's DRIVE and GLUE up, which the station passes when it plays: once, at once; nothing of the project changes until the station has it */
+    w_init(), scene_song(), w_set(0, DV_SMIX0 + 2, 1, 0.7f), w_set(0, DV_SMIX0 + 2, 2, 0.8f), bars = rx_scene_bars(T, 2), C(FC_ARR_SEEK, -1, -1, 1, 0, 0, 0), C(FC_TRACK_SOLO, T, -1, 1, 0, 0, 0), m = Q.apos, text = st_to_text(&P, &nt);
+    res = SCENE(T, 2, 4), on = Q.playing && q->state == RC_ON && Q.tr[1].clip == 2 && Q.tr[4].clip == -1 && q_song_tick() == 0, roll(1), clean = as_was(text, nt), on &= Q.tr[1].clip == 2;
+    for (i = 0; i < 4000 && rc_scene_on(); i++)
+        w_render(128);
+    stood = !Q.playing && Q.apos == m && Q.tr[1].clip == 0 && Q.tr[4].clip == 0 && Q.tr[T].clip == 0, clean &= as_was(text, nt), fd_rec_settle();
+    kept = kept_is(4, "BRIDGE", 32) && d_sample_frames(T, 4) == n && d_sample_ch(T, 4) == 1 && q->state == RC_IDLE && rx_is_to(T, 4) == RXS_KEPT && rx_kept_of(T, 4) && rx_kept_of(T, 4)->nh > 7;
+    for (i = 0; kept && i < 11; i++)                    /* (it begins on the scene's first frame: where the notes are, one every three sixteenths, are its hits, to a hundredth; not each is a rise) */
+        for (m = 0; m < rx_kept_of(T, 4)->nh; m++)
+            if (fabs(rx_kept_of(T, 4)->h[m].at - 3 * i) < 0.02) { hits += i ? 1 : 100; break; }
+    for (i = 0; kept && i < n; i++)
+        apart = fmax(apart, fabs((double)d_sample_data(T, 4)[i] - want[i])), top = fmax(top, fabs((double)want[i]));
+    undo(0), back = !rx_kept_len(T, 4) && as_was(text, nt), undo(1), back &= kept_is(4, "BRIDGE", 32), undo(0);
+    snprintf(line, sizeof line, "%d bars of it (%d), %d of its 11 notes where they are; %s, and the project meanwhile %s; %d frames, %g from the same with the radio muted and nothing on the master (the loudest %.2f; the radio alone %.3f before, nothing in it); then it %s; undone and redone %s", res, bars, hits % 100 + hits / 100, on ? "at once" : "NOT AT ONCE",
+             clean ? "as it was" : "CHANGED", n, apart, top, alone_top, stood ? "stands where it stood" : "DOES NOT STAND", back ? "right" : "WRONG");
+    ok("a scene becomes a station: played once from its start, without the radio, which is loud and soloed", res == 2 && bars == 2 && on && clean && kept && stood && back && apart < 1e-6 && top > 0.05 && hits > 107 && alone_top > 0.005, line), free(text);
+    /* with the clock running, one track on its timeline: it runs on with what played, and the track is on its timeline again */
+    scene_song(), name = SCENE(T, 0, 0) == 2, C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0), fd_rec_settle(), P.scene[0][0] = 0;
+    pcm_new(6 * STEP117), tone(0, 4000, 300, 0.5, 2), name &= keep_snd(T, 0, 1, 0, 0, "BEFORE") == 0;      /* (the station had a sound of six sixteenths: an undo gives it back as long as it was) */
+    put(3, 1, 0, 48, 100, 4), C(FC_ARR_LAY, 3, -1, 0, 64, 1, 0), C(FC_ARR_BACK, 3, -1, 0, 0, 0, 0), w_play(1), roll(1.3), C(FC_LAUNCH, 1, 2, 1, 0, 0, 0), roll(0.2), m = Q.apos, i = P.afol >> 3 & 1, text = st_to_text(&P, &nt);
+    res = SCENE(T, 0, 0), only = Q.tr[3].clip == 0 && Q.tr[1].clip == 0, roll(0.5), only &= Q.tr[3].clip == 0 && as_was(text, nt);
+    while (rc_scene_on())
+        w_render(128);
+    ran = i && Q.playing && Q.tr[1].clip == 2 && Q.apos == m && Q.tr[3].clip == 1 && q_song_tick() < FD_STEP / 4, roll(0.6), ran &= Q.apos > m && Q.tr[3].clip == 1, fd_rec_settle(), name &= kept_is(0, "SCENE 1", 32);
+    undo(0), name &= kept_is(0, "BEFORE", 6), undo(1), name &= kept_is(0, "SCENE 1", 32), solo = P.t[T].solo == 0, w_play(0), free(text);
+    snprintf(line, sizeof line, "%s; afterwards %s; named %s", only ? "every track from its session" : "NOT THE SCENE", ran ? "the clip and the timeline that played, from where they were" : "SOMETHING ELSE", d_sample_name(T, 0));
+    ok(".. with the clock running: the song runs on with what played before", res == 2 && only && ran && name && solo, line);
+    /* called off, by whatever: nothing is kept, there is nothing to undo of it, and it stands with what played before */
+    for (i = 0; i < 7; i++) {
+        int u0, st;
+        scene_song(), keep_snd(T, 2, 1, 0, 0, "OLD"), C(FC_LAUNCH, 1, 2, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 2, 0, 0, 0), m = Q.apos, u0 = u_depth(), text = st_to_text(&P, &nt), w_play(1), roll(0.1);
+        SCENE(T, 0, 2), roll(1);
+        if (i == 0) C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0);
+        else if (i == 1) C(FC_AUDIO_REC, T, -1, 0, 0, 0, 0);
+        else if (i == 2) C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        else if (i == 3) C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        else if (i == 4) w_bpm(100), blocks(4), w_bpm(118);
+        else if (i == 5) C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        else w_engine(T, EN_SUB, 0);
+        blocks(4), roll(i == 6 ? 5 : 0), st = q->state, fd_rec_settle(), C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        if (st != RC_DONE || q->state != RC_IDLE || Q.tr[1].clip != 2 || (i < 6 && (Q.playing || Q.apos != m || u_depth() != u0 || !kept_is(2, "OLD", rx_kept_len(T, 2)) || !as_was(text, nt))) || (i == 6 && P.t[T].engine != EN_SUB))
+            off++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s: %d, %d, clip %d, playing %d at %d (%d), %d steps (%d)", HOW[i], st, q->state, Q.tr[1].clip, Q.playing, Q.apos, m, u_depth(), u0);
+        w_play(0), free(text);
+    }
+    snprintf(line, sizeof line, "dropped, ended, stopped, begun again, another tempo, Record on, the radio gone%s", off ? bad : ": nothing kept, nothing changed");
+    ok(".. called off: nothing is kept, and the song stands where it stood", !off, line);
+    /* how long a scene is: the page's own count is tried by the same numbers (web/js/main/09-selftest.js, rad808kept) */
+    for (i = 0, off = 0, bad[0] = 0; i < 10; i++) {
+        static const int L[10][4] = { { 16, 5, 0, 1 }, { 17, 5, 0, 2 }, { 16, 5, 1, 2 }, { 12, 5, 1, 1 }, { 16, 3, 0, 2 }, { 24, 4, 0, 2 }, { 32, 7, 0, 1 }, { 48, 6, 1, 3 }, { 256, 5, 0, 8 }, { 48, 2, 0, 8 } };
+        fd_clip *c = &P.t[1].clip[9];
+        w_new(), w_engine(T, EN_BADREC, 0), put(1, 9, 0, 60, 100, 1), C(FC_CLIP_LEN, 1, 9, L[i][0], 0, 0, 0), c->speed = (uint8_t)L[i][1], c->feel = (uint8_t)L[i][2];
+        if (rx_scene_bars(T, 9) != L[i][3] || c->len != L[i][0])
+            off++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %d steps, rate %d, feel %d: %d bars, not %d", c->len, c->speed, c->feel, rx_scene_bars(T, 9), L[i][3]);
+    }
+    w_new(), w_engine(T, EN_BADREC, 0), full(FC_CLIP_NAME, 0, 1, 9, -1, 0, 0, 0, 0, "MADE", 5), only = P.t[1].clip[9].used && !rx_scene_bars(T, 9), put(T, 9, 0, 60, 100, 1), only &= !rx_scene_bars(T, 9);
+    snprintf(line, sizeof line, "ten lengths, by rate and feel%s; a clip with nothing in it, and the radio's own, %s", off ? bad : ": right", only ? "count for nothing" : "COUNT");
+    ok(".. as long as its longest clip, to the bar line", !off && only, line);
+    /* refused, in words */
+    scene_song(), C(FC_RECORD, -1, -1, 1, 0, 0, 0), n = SCENE(T, 0, 0) == -1000, snprintf(no[0], sizeof no[0], "%s", why), C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    n &= SCENE(T, 5, 0) == -1000, snprintf(no[1], sizeof no[1], "%s", why), C(FC_CLIP_LEN, T, 5, 16, 0, 0, 0), put(T, 5, 0, 62, 100, 1), n &= SCENE(T, 5, 0) == -1000 && !strcmp(why, no[1]);
+    n &= SCENE(2, 0, 0) == -1000, snprintf(no[2], sizeof no[2], "%s", why), n &= SCENE(T, 0, 0) == 2 && SCENE(T, 2, 0) == -1000, snprintf(no[3], sizeof no[3], "%s", why), C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0);
+    n &= SCENE(T, 0, 0) == -1000, snprintf(no[4], sizeof no[4], "%s", why), fd_rec_settle();
+    pcm_new(60 * FD_SR), keep_snd(T, 1, 2, 0, 0, "A"), keep_snd(T, 3, 1, 0, 0, "B"), w_bpm(20), n &= SCENE(T, 0, 0) == -1000, snprintf(no[5], sizeof no[5], "%s", why), n &= q->state == RC_IDLE && !Q.playing;
+    snprintf(line, sizeof line, "%s. %s. %s. %s. %s. %s", no[0], no[1], no[2], no[3], no[4], no[5]);
+    ok(".. refused in words", n && !strcmp(no[0], "Record is on: switch it off first") && !strcmp(no[1], "That scene holds no clip of another track") && !strncmp(no[5], "The radio holds 95 seconds", 26), line);
+    w_new(), w_bpm(117.6f), free(want);
+}
 /* ---- played, stopped and played again: the same bits, in the class by itself */
 static int one_again(rig *g, const char *name)
 {
@@ -1185,6 +1301,49 @@ static void t_change(void)
     }
     snprintf(d, sizeof d, "%d ways out, each in short notes and in the middle of a long one%s", rows - 1, bad);
     ok("every way out of NOTES ends the dealt notes, and its own go on where they should", !wrong, d);
+}
+/* why NOTES is not at work, though it is chosen: the panel, the large view and the Move say it by the number given here (badrec.h, RXW_*) */
+static void t_why(void)
+{
+    static const struct { const char *what; int why; } ROW[] = { { "muted, by its clip", RXW_CAN }, { "heard by itself", RXW_HEARD }, { "its notes sent on", RXW_SENT }, { "its clip stopped", RXW_NOCLIP }, { "an audio track", RXW_AUDIO },
+        { "an arp", RXW_PLAYS }, { "another radio's already", RXW_TAKEN }, { "its sequencer off", RXW_OFF }, { "an audio track heard by itself", RXW_AUDIO } };
+    const int rows = (int)(sizeof ROW / sizeof ROW[0]), n = 16 * STEP117;
+    char bad[600] = "", line[800];
+    int i, j, wrong = 0;
+    for (i = 0; i < rows; i++) {
+        const float *v;
+        if (ROW[i].why == RXW_AUDIO) {
+            float *x = malloc(sizeof *x * (size_t)n);
+            bare(), C(FC_TRACK_TYPE, 2, -1, 3, 0, 0, 0);
+            for (j = 0; j < n; j++)
+                x[j] = (float)(0.6 * exp(-(double)(j % (4 * STEP117)) / FD_SR * 9) * sin(2 * M_PI * 110 * j / FD_SR));
+            d_sample_set2(2, 0, x, n, 1, FD_SR, "STRIKES"), C(FC_AUDIO_CLIP, 2, 0, 0, 0, 0, 0), C(FC_CLIP_LEN, 2, 0, 16, 0, 0, 0), C(FC_LAUNCH, 2, 0, 1, 0, 0, 0), C(FC_TRACK_MUTE, 2, -1, i != rows - 1, 0, 0, 0);
+            for (j = 0; j < 16; j += 4)
+                put(0, 0, j, 40, 127, 0.5f);
+            val_to(RX_BORROW, 1), val_to(RX_HOW, RXH_NOTES), w_play(1), roll(STEPS(1)), C(FC_PAD, T, -1, 62, 127, 0, 0), C(FC_PAD, T, -1, 60, 127, 0, 0), roll(STEPS(16));
+        } else
+            held(4);
+        switch (ROW[i].why) {
+        case RXW_HEARD: C(FC_TRACK_MUTE, 2, -1, 0, 0, 0, 0); break;
+        case RXW_SENT: C(FC_TRACK_MUTE, 2, -1, 0, 0, 0, 0), w_set(2, DV_MIX, MX_LEVEL, 0), C(FC_ROUTE, -1, -1, 2 * 4 + 1, 5 * 4 + 0, 2, 0); break;
+        case RXW_NOCLIP: C(FC_LAUNCH, 2, -1, 1, 0, 0, 0); break;
+        case RXW_PLAYS: C(FC_MIDI_FX, 2, -1, 1, -1, MZ_ARP, 0); break;
+        case RXW_TAKEN:                                 /* (a radio on a lower track, set as this one is, with the same two pads held) */
+            w_engine(5, EN_BADREC, 0);
+            for (j = 0; j < RX_NP; j++)
+                w_set(5, DV_SOUND, j, P.t[T].synth[j]);
+            C(FC_PAD, 5, -1, 62, 127, 0, 0), C(FC_PAD, 5, -1, 60, 127, 0, 0);
+            break;
+        case RXW_OFF: C(FC_DEVICE_POWER, 2, -1, 0, 0, 0, 0); break;
+        default: break;
+        }
+        roll(0.02), v = x_fx_view(T, RX_SLOT, 0);
+        if (!v || (int)v[1 + RXV_WHY] != ROW[i].why || (int)v[1 + RXV_WAY] != (ROW[i].why ? RXH_OPEN : RXH_NOTES) + 1 || (int)v[1 + RXV_M] != 2)
+            wrong++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s: reason %d, way %d, station %d", ROW[i].what, v ? (int)v[1 + RXV_WHY] : -1, v ? (int)v[1 + RXV_WAY] : -1, v ? (int)v[1 + RXV_M] : -1);
+        C(FC_PAD, T, -1, 62, 0, 0, 0), C(FC_PAD, T, -1, 60, 0, 0, 0), C(FC_PAD, 5, -1, 62, 0, 0, 0), C(FC_PAD, 5, -1, 60, 0, 0, 0), q_tap = 0, w_play(0), blocks(20);
+    }
+    snprintf(line, sizeof line, "nine ways for a tune's track to be%s", wrong ? bad : ": each has its own reason, an audio track that it has no pitch, however it is heard");
+    ok("why NOTES cannot move a station's notes is told as it is", !wrong, line);
 }
 static void t_hang(void)                                /* anything at all, 20,000 times: then every clip stops, and every track must fall silent */
 {
@@ -1344,7 +1503,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

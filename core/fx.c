@@ -2858,6 +2858,11 @@ void x_mix(float *l, float *r, int n)
             g_rmeter[bus] = pk > g_rmeter[bus] ? pk : g_rmeter[bus] * 0.985f;
         }
     }
+    if (rc_scene_on() && n <= MAXN) {                   /* a scene for a station (808): as the tracks and returns give it, since the station's own track passes the master's effects again */
+        static float pre[2][MAXN];
+        memcpy(pre[0], l, sizeof(float) * (size_t)n), memcpy(pre[1], r, sizeof(float) * (size_t)n);
+        rc_feed(pre[0], pre[1]);
+    }
     {                                                   /* the master: DRIVE into the ceiling, GLUE holding the peaks */
         const float dr = x_smix_now(2, 1), glue = x_smix_now(2, 2);     /* (the master's modulators and its clip's locks, 230, 248) */
         const float drive = 1.0f + dr * dr * 8.0f;

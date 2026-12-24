@@ -86,8 +86,8 @@ const char *c_rx_title(int t, char *out, int cap)       /* the name of what is h
 /* its way of borrowing at work, where that is not the one chosen, and why (badrec.h, RXW_*). 0: it is the one chosen. The words are the page's (web/js/main/23-badrec.js, RX_WHY) */
 const char *c_rx_way(int t, char *why, int cap)
 {
-    static const char *const WAY[] = { "OPEN", "DEAL", "NOTES" }, *const WHY[] = { "", "NOTES needs track %d muted", "Track %d's notes go elsewhere", "Track %d plays no clip", "Track %d is audio: it has no notes",
-                             "Track %d has a device that plays by itself", "Another radio moves track %d's notes", "Track %d's instrument is off" };
+    static const char *const WAY[] = { "OPEN", "DEAL", "NOTES" }, *const WHY[] = { "", "NOTES needs track %d muted", "Track %d's notes go elsewhere", "Track %d plays no clip", "Track %d is audio: its hits have no pitch",
+                             "Track %d has a device that plays by itself", "Another radio moves track %d's notes", "Track %d's sequencer is off" };
     const float *v = c_rx_view(t);
     const int way = v ? (int)v[RXV_WAY] - 1 : -1, w = v ? (int)v[RXV_WHY] & 7 : 0;
     if (way < 0 || way > 2 || way == (int)lroundf(c_rx_val(t, RX_HOW)))
@@ -219,8 +219,10 @@ int rx_pad_up(int pad)
     C.rx_pad = 0;
     return 1;
 }
+static void scene_tick(void);
 void rx_tick(void)
 {
+    scene_tick();
     if (C.rx_pad && !C.rx_done && C.now - C.rx_t >= (C.rx_full ? RX_PUT : FD_HOLD_MS)) {
         C.rx_done = 1;
         if (C.rx_trk == C.trk)
@@ -232,7 +234,30 @@ void rx_tick(void)
  * The radio's list, STATIONS: the last bars, a sound, a scene, or the track itself, for one station; the page's list by the same names. While it is
  * open, and in Grab and the sound browser, every pad is its column's station: pressed, that is the one it is about */
 static const char *const RXL_NAME[RXL_N] = { "LAST BARS", "A SOUND", "A SCENE", "THE TRACK" };
-const char *rx_list_name(int row) { return RXL_NAME[row & 3]; }
+static int scenes(void) { return C.ov == OV_STN && C.rx_sc == 1; }     /* the list shows the scenes there are */
+static const char *scene_name(int c, char *out, int cap)
+{
+    if (P.scene[c][0]) snprintf(out, (size_t)cap, "%d %s", c + 1, P.scene[c]);
+    else snprintf(out, (size_t)cap, "SCENE %d", c + 1);
+    return out;
+}
+static const char *scene_said(int c, char *out, int cap)
+{
+    if (P.scene[c][0]) snprintf(out, (size_t)cap, "Scene %d, %s", c + 1, P.scene[c]);
+    else snprintf(out, (size_t)cap, "Scene %d", c + 1);
+    return out;
+}
+const char *rx_list_name(int row)
+{
+    static char b[24];
+    return scenes() ? scene_name(C.rx_row[clampi(row, 0, FD_NC - 1)], b, sizeof b) : RXL_NAME[row & 3];
+}
+void rx_list_title(char *out, int cap)
+{
+    if (scenes()) snprintf(out, (size_t)cap, "SCENE FOR %d", (C.rx_stn & 7) + 1);
+    else snprintf(out, (size_t)cap, "%d %.12s", (C.rx_stn & 7) + 1, c_rx_station(C.trk, C.rx_stn));
+}
+int rx_list_cur(int row) { return scenes() ? CUR_DO : row == RXL_TRACK ? (rx_kept_len(C.trk, C.rx_stn) ? CUR_DO : CUR_USE) : CUR_OPEN; }
 int c_rx_columns(void) { return c_radio(C.trk) && C.mode == MODE_NOTE && (C.grab || C.ov == OV_STN || C.ov == OV_BROWSE); }
 void rx_choose(int k)
 {
@@ -246,16 +271,108 @@ void rx_choose(int k)
 }
 void rx_list_say(void)
 {
+    if (scenes()) {
+        const int c = C.rx_row[C.ov_sel % FD_NC], n = rx_scene_bars(C.trk, c), sec = (int)((double)n * 240 / (double)P.bpm + 0.5);
+        char a[40];
+        say("%s, %d bar%s. It plays once, %d second%s. Press to start", scene_said(c, a, sizeof a), n, n == 1 ? "" : "s", sec, sec == 1 ? "" : "s");
+        return;
+    }
     static const char *const SAY[RXL_N] = { "The last bars: what was just heard, kept by this station", "A sound: one from the library, kept by this station", "A scene, kept by this station", "The track itself" };
     say("%s%s", SAY[C.ov_sel & 3], C.ov_sel == RXL_TRACK && !rx_kept_len(C.trk, C.rx_stn) ? ", in use" : "");
+}
+/* A SCENE: played once from its start, out loud and without this radio, recorded and kept by the station (rec.c, rc_scene), as RENDER does with the loop (805). Back
+ * or Play calls it off and nothing is changed; every other control waits. The page plays it out of hearing in a second engine, which there is no room for here */
+int rx_busy(void) { return C.rx_sc == 2; }
+static void scene_start(int row)
+{
+    char a[40];
+    if (Q.rec || Q.arec || q_counting()) {
+        toast("RECORD", "IS ON");
+        say("Record is on. Switch it off first");
+        return;
+    }
+    if (C.rec_ask || rc_get()->state != RC_IDLE) {
+        toast("WAIT", "");
+        say("A recording is under way. End it first");
+        return;
+    }
+    C.rx_scene = C.rx_row[clampi(row, 0, FD_NC - 1)], C.rx_bars = (uint8_t)rx_scene_bars(C.trk, C.rx_scene), C.rx_st = (uint8_t)C.trk;
+    C.ov = OV_NONE, C.rx_sc = 2, C.rx_play = 0, C.rx_were = rc_scenes(0), C.toast_until = 0, C.pop = POP_NONE;
+    C.rec_ask = 1 + RS_MIX, C.rec_t = C.trk, C.rec_c = C.rx_scene, C.rec_slot = C.rx_stn & 7, C.rec_pad = -1, C.rec_rn = 3;      /* (its memory is taken outside the lock, as any recording's: app.c) */
+    say("%s plays once, for station %d", scene_said(C.rx_scene, a, sizeof a), C.rec_slot + 1);
+}
+void rx_scene_asked(int ok, const char *err)            /* app.c has begun it, or the engine refused it */
+{
+    C.rec_rn = 0;
+    if (ok) {
+        C.rx_play = 1;
+        return;
+    }
+    C.rx_sc = 0;
+    toast("NOT KEPT", "");
+    say("%s", err && err[0] ? err : "The scene could not be recorded");
+}
+static void scene_off(void)
+{
+    C.rx_sc = 0;
+    toast("NOT KEPT", "");
+    say("Not kept. Nothing changed");
+}
+void rx_scene_back(void)
+{
+    if (!rx_busy() || !C.rx_play)                       /* (its memory is being taken: a moment) */
+        return;
+    if (rc_get()->sc && rc_get()->state != RC_DONE)     /* (whole already: it is the station's in a moment) */
+        cmdq(FC_AUDIO_REC, C.rx_st, -1, -1, 2, 0, 0, 0, 0, 0);
+}
+static void scene_tick(void)
+{
+    char a[16], n[48];
+    const int k = C.rx_stn & 7;
+    if (!rx_busy() || !C.rx_play || rc_get()->sc)
+        return;
+    if (rc_scenes(0) == C.rx_were) {                    /* called off here; or stopped, the tempo changed or Record switched on, on a page */
+        scene_off();
+        return;
+    }
+    C.rx_sc = 0;
+    snprintf(a, sizeof a, "STATION %d", k + 1), toast(a, c_rx_station(C.rx_st, k));
+    say("Station %d keeps %s, %d bar%s", k + 1, scene_said(C.rx_scene, n, sizeof n), C.rx_bars, C.rx_bars == 1 ? "" : "s");
+}
+int c_rx_scene(int *bar, int *of)
+{
+    const int64_t at = rc_scene_on() ? q_song_tick() / FD_BAR + 1 : C.rx_play ? C.rx_bars : 1;
+    *of = C.rx_bars, *bar = at < 1 ? 1 : at > *of ? *of : (int)at;
+    return rx_busy();
+}
+int rx_list_back(void)
+{
+    if (!scenes())
+        return 0;
+    C.rx_sc = 0, C.ov_n = RXL_N, C.ov_sel = RXL_SCENE;
+    rx_list_say();
+    return 1;
 }
 void rx_list_do(int row)
 {
     const int t = C.trk, k = C.rx_stn & 7;
     char a[16];
-    if (row == RXL_SCENE) {                             /* (the page plays the scene in an engine of its own; there is no second one here) */
-        toast("PLAY IT", "LAST BARS");
-        say("Play the scene, then keep the last bars");
+    if (scenes()) {
+        scene_start(row);
+        return;
+    }
+    if (row == RXL_SCENE) {
+        int i, n = 0;
+        for (i = 0; i < FD_NC; i++)
+            if (rx_scene_bars(t, i))
+                C.rx_row[n++] = (uint8_t)i;
+        if (!n) {
+            toast("NO SCENE", "HOLDS A CLIP");
+            say("No scene holds a clip of another track yet");
+            return;
+        }
+        C.rx_sc = 1, C.ov_n = n, C.ov_sel = 0;
+        rx_list_say();
         return;
     }
     C.ov = OV_NONE;

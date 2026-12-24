@@ -129,7 +129,7 @@ static int open_out(int t)                              /* some way of t's sound
         for (u = 0; !(todo >> u & 1); u++)
             ;
         todo &= ~(1u << u), seen |= 1u << u;
-        if (P.t[u].mute)
+        if (P.t[u].mute || rc_scene_out(u))
             continue;
         if (!P.t[u].nomst || !outs_of(u))
             return 1;
@@ -155,6 +155,7 @@ static unsigned carriers(int t)                         /* the tracks t's sound 
     }
     return seen & ~(1u << t);
 }
+static int solo_on(int t) { return P.t[t].solo && !rc_scene_out(t); }
 static int gate(int t, int carry)
 {
     const unsigned mine = below(t) | 1u << t;
@@ -162,11 +163,11 @@ static int gate(int t, int carry)
     if (!open_out(t))
         return 0;
     for (i = 0; i < FD_NT; i++)
-        solo |= P.t[i].solo, own |= (mine >> i & 1) && P.t[i].solo;
+        solo |= solo_on(i), own |= (mine >> i & 1) && solo_on(i);
     if (!solo || own)
         return 1;
     for (i = 0; carry && i < FD_NT; i++)                /* a soloed track's sound comes through this one */
-        if (P.t[i].solo && (carriers(i) >> t & 1))
+        if (solo_on(i) && (carriers(i) >> t & 1))
             return 1;
     return 0;
 }
@@ -689,7 +690,7 @@ static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
         }
     return n;
 }
-static int fol(int h) { return P.afol >> h & 1; }       /* track (or strip) h follows its arrangement (517) */
+static int fol(int h) { return P.afol >> h & 1 && !rc_scene_on(); }       /* track (or strip) h follows its arrangement (517) */
 static int arr_ix(int h) { return rc_tl(h) ? -1 : m_arr_at(m_tl(&P, h), Q.apos); }      /* the item under the playhead; none while the track is recorded onto (593) */
 static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515; those that follow it, 517) */
 {

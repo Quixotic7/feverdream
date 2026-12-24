@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "device.h"
 #include "evil.h"
 #include "june.h"
@@ -485,6 +486,42 @@ static double loud(double hz, double from, double secs) /* how much of one frequ
     }
     return 4 * sqrt(re * re + im * im) / (double)n;
 }
+/* BAD RECEPTION (808): it plays no note, it receives what track 2 holds, and how well is how hard TUNE IN 2 is pressed. how: 0 at rest, 1 the track's pressure and bend, 2 the note's own,
+ * 3 another note's; two: TUNE IN 3 is held over it */
+static void tuned(int how, int bent, int hard, int two)
+{
+    with(EN_BADREC), src(RX_RECEP, 0.1f);
+    C(FC_TRACK_TYPE, 1, TY_SYNTH, 0, 0, 0), C(FC_TRACK_TYPE, 2, TY_SYNTH, 0, 0, 0), C(FC_PAD, 1, 48, 100, 0, 0), C(FC_PAD, 2, 55, 100, 0, 0);
+    E.own = 1;
+    if (how == 1 && bent) bend(0, 0);
+    if (how == 1 && hard) C(FC_EXPR, 0, XS_PRESS, 0, 0, 1);
+    if (how > 1) E.bend = bent ? -2048 : 0, E.press = hard ? 127 : 0, E.other = how == 3;
+    if (two) E.pitch = two == 1 ? 61 : 62;
+    rec(0.3), nout = 0;
+    C(FC_PAD, 0, 61, 40, 0, 0), rec(0.3);
+    if (two) C(FC_PAD, 0, 62, 40, 0, 0);
+    rec(0.5), C(FC_PAD, 0, 61, 0, 0, 0), rec(0.4), C(FC_PAD, 0, 62, 0, 0, 0), rec(0.2);
+}
+static void radio(void)
+{
+    char d[200];
+    double moved, own, beside, bent;
+    tuned(1, 0, 1, 0), memcpy(A1, OUT, sizeof A1);
+    tuned(0, 0, 0, 0), memcpy(A2, OUT, sizeof A2), moved = apart(A1, A2);
+    tuned(2, 0, 1, 0), own = apart(A1, OUT);
+    tuned(3, 0, 1, 0), beside = apart(A2, OUT);
+    tuned(2, 1, 0, 0), bent = apart(A2, OUT);
+    snprintf(d, sizeof d, "apart by %g; %g from the note at rest, whose own is apart by %g; bent by itself %g", own, beside, moved, bent);
+    ok("BAD RECEPTION: a station is received as well as its note is pressed by itself: as by the track, to the bit; with another pressed as at rest, and a bend does nothing", moved > 0.01 && own == 0 && beside == 0 && bent == 0, d);
+    tuned(0, 0, 0, 1), memcpy(A1, OUT, sizeof A1), tuned(2, 0, 1, 1), memcpy(A2, OUT, sizeof A2), own = apart(A1, A2);
+    tuned(2, 0, 1, 2), moved = 0, beside = 0;
+    for (long i = 0; i < nout; i++) {                   /* until the first is let go (0.8 s) the second one's own is not heard, and then it is */
+        const double q = fabs((double)A1[i] - OUT[i]);
+        if (i < (long)(0.79 * FD_SR)) beside = q > beside ? q : beside; else moved = q > moved ? q : moved;
+    }
+    snprintf(d, sizeof d, "the first one's %g; the second one's %g while the first is held, %g after", own, beside, moved);
+    ok("BAD RECEPTION: of two held it is the first one's that counts, and the second one's once the first is let go", own > 0.01 && beside == 0 && moved > 0.001, d);
+}
 static double hz(double pitch) { return 440 * pow(2, (pitch - 69) / 12); }
 static void each(void)
 {
@@ -495,6 +532,8 @@ static void each(void)
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
         double own, beside, moved;
         int npar, hit = 0, off = 0, near = 0, first = -1, chance = 0;
+        if (e == EN_BADREC)                             /* (it plays no note of its own: radio(), below) */
+            continue;
         lone(e, 1, -1, 1, 0), memcpy(A1, OUT, sizeof A1);
         lone(e, 0, -1, 0, 0), memcpy(A2, OUT, sizeof A2), moved = apart(A1, A2);
         lone(e, 2, -1, 1, 0), own = apart(A1, OUT);
@@ -526,6 +565,7 @@ static void each(void)
         snprintf(d, sizeof d, "%d of %d are heard; %d not the same (the first %d), %d heard on another note; %d are noise", hit, npar + 1, off, first, near, chance);
         ok(n, hit && !off && !near && chance < 3, d);
     }
+    radio();
     {   /* a key over a held one, and back: in every way of playing one note at a time, and with QUARTET's ARP and SEQ, whose steps are of the keys held and ring on past them */
         static const struct { int e, id; float v; const char *say; } WAY[] = { { EN_SUB, -1, 0, "SUB" }, { EN_EVIL, EV_VMODE, 1, "EVIL GENIUS in MONO" }, { EN_WAVES, WV_MODE, 1, "WAVES in MONO" }, { EN_WAVES, WV_MODE, 2, "WAVES in LEGATO" },
             { EN_QUARTET, -1, 0, "QUARTET" }, { EN_QUARTET, QT_AMODE, QA_ARP, "QUARTET's ARP" }, { EN_QUARTET, QT_AMODE, QA_SEQ, "QUARTET's SEQ" } };
@@ -553,7 +593,7 @@ static void each(void)
     for (e = SAMPLER; e < EN_N; e++) {                  /* two keys, the lower bent two semitones up a while after it began: it is up there and no more where it was, and the other has not moved */
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
         double was[4], is[4];
-        if (e == EN_ELASTI)
+        if (e == EN_ELASTI || e == EN_BADREC)
             continue;
         with(e), E.own = E.now = 1, E.pitch = KEY, E.bend = 341;       /* 341 / 8191 of 48: 2.00 semitones */
         if (e == EN_QUARTET)

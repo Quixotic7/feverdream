@@ -102,6 +102,7 @@ int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in t
 typedef struct { double at; float v, len, gap; int frame, skip; } rx_khit;       /* in sixteenths of its own; the frame it begins at, and how many more until a slow note has arrived */
 typedef struct { const float *d, *r; int n, code; float rate;                    /* the sound it was found in */
                  int len, use, nh; double per; float mg; rx_khit h[RX_NKHIT]; } rx_kept;       /* sixteenths, and frames, that it plays; frames a sixteenth; how much louder it is made */
+int rx_scene_bars(int t, int scene);                    /* how many bars a scene is, for a station of track t's radio: 1 to 8. 0: it holds no clip but the radio's */
 int rx_kept_len(int t, int k);                          /* how many sixteenths of kept sound station k plays. 0: its track, live */
 int rx_kept_gone(int t, int k);                         /* .. and that sound is missing */
 int rx_any_kept(int t);                                 /* how many stations are kept sounds */

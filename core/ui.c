@@ -3756,6 +3756,23 @@ static void draw_grab(gfx *s)
         else g_rect(s, x, 46, 12, 12, 1);
     }
 }
+/* A scene plays for a station of BAD RECEPTION and is recorded (808): which bar of how many, a box each, the one that plays filling up */
+static int draw_rx_scene(gfx *s)
+{
+    int i, bar, of;
+    char b[16];
+    if (!c_rx_scene(&bar, &of))
+        return 0;
+    snprintf(b, sizeof b, "SCENE FOR %d", (C.rx_stn & 7) + 1), title_bar(s, b);
+    snprintf(b, sizeof b, "BAR %d/%d", bar, of), g_textc(s, 64, 14, b, 1, 3);
+    for (i = 0; i < of; i++) {
+        const int x = 64 - of * 15 / 2 + 1 + i * 15, w = i < bar - 1 ? 12 : i > bar - 1 ? 0 : (int)(q_song_tick() % FD_BAR * 12 / FD_BAR);
+        g_rect(s, x, 46, 12, 12, 1);
+        if (w > 0)
+            g_fill(s, x, 46, w, 12, 1);
+    }
+    return 1;
+}
 /* The mapping view (docs/M0-AUDIT.md 99): the source on the bar, and under each knob's name how far its value follows
  * it, a bar from the middle to the right or to the left. A value that cannot follow anything is greyed */
 /* A track's macros (docs/mockups/move-screen 15), a page as any device's: the track's name in the header, and under each
@@ -5210,6 +5227,8 @@ void ui_draw(gfx *s, uint32_t now)
         touch_bar(s, C.pop_v, -1, -1);
         return;
     }
+    if (draw_rx_scene(s))                               /* (a scene for a station has it as well, under the same two: 808) */
+        return;
     if (C.sampling) {                                   /* Sampling Mode has the screen (under a message and the volume's card) */
         draw_sampling(s);
         corner(s);
@@ -5358,6 +5377,13 @@ void ui_words(char *out, int cap)
     if (C.ov == OV_PAGES) {
         snprintf(out, (size_t)cap, C.pl_pg < 0 ? "Pages. %s, front" : "Pages. %s, page %d of %d, %s", c_dev_at(C.pl_t, C.pl_dv)->say, C.pl_pg + 1, c_pl_npage(C.pl_t, C.pl_dv), c_pl_name(C.pl_t, C.pl_dv, C.pl_pg));
         return;
+    }
+    {
+        int bar, of;
+        if (c_rx_scene(&bar, &of)) {                    /* (808) */
+            snprintf(out, (size_t)cap, "A scene plays once for station %d, bar %d of %d. Back or Play calls it off", (C.rx_stn & 7) + 1, bar, of);
+            return;
+        }
     }
     if (C.ov) {
         c_ov_item(C.ov_sel, b, sizeof b);

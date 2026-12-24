@@ -147,6 +147,12 @@ void rx_choose(int k);
 void rx_list_say(void);
 void rx_list_do(int row);
 const char *rx_list_name(int row);
+void rx_list_title(char *out, int cap);
+int rx_list_cur(int row);
+int rx_list_back(void);                                 /* the scenes: back to the station's list. 0: they are not open */
+int rx_busy(void);                                      /* 1: a scene plays for a station (808): every other control waits, as for a render */
+void rx_scene_back(void);                               /* Back or Play: it is called off */
+void rx_scene_asked(int ok, const char *err);
 void press(btn *b);
 
 /* ctl_bend.c */

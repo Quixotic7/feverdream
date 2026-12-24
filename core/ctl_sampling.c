@@ -87,6 +87,10 @@ int rec_track_in(int t)
 /* app.c has begun the recording a pad asked for, or the engine refused it */
 void c_rec_asked(int ok, const char *err)
 {
+    if (C.rec_rn == 3) {                                /* a scene for a station (808) */
+        rx_scene_asked(ok, err);
+        return;
+    }
     if (C.rec_rn) {                                     /* a render (805) */
         arrn_asked(ok, err);
         return;
@@ -220,7 +224,7 @@ void rec_watch(void)
     const fd_clip *cl;
     char b[20];
     if (c_rec_busy()) {
-        if (q->rn) {                                    /* a render says it itself (805) */
+        if (q->rn || q->sc) {                           /* a render says it itself (805), and a scene for a station (808) */
             C.rec_seen = 0;
             return;
         }

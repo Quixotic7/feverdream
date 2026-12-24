@@ -118,7 +118,7 @@ typedef struct {
     double actAt; int hasact, loose;
     uint32_t lk; long lkend; float lv[RX_NP];           /* a step's locks, until its end */
     /* the hands */
-    int nheld, held[16]; float heldv[16];               /* the notes held, the oldest first */
+    int nheld, held[16]; float heldv[16]; uint8_t heldc[16];    /* the notes held, the oldest first; the place each one's own pressure is at (807), 0 none */
     int beat, bits, bitnow;
     double hand, pull, pullTo;
     /* the clock: frames since Play, or since it stopped; anchor: the frame the song's beginning lies on */
@@ -172,7 +172,7 @@ static void hands(rad *z)                               /* what is held pulls th
     const double dt = TICK;
     if (z->nheld) {
         const int k = rx_station(z->held[0]), gap = !z->open[k];
-        const double press = gap ? 0 : clamp(fmax((double)z->heldv[0], (double)z->press), 0, 1);       /* (a gap has nothing to receive) */
+        const double press = gap ? 0 : clamp(fmax((double)z->heldv[0], (double)fmaxf(z->press, md_each_press(z->track - 1, z->heldc[0]))), 0, 1);       /* (a gap has nothing to receive) */
         z->pullTo = z->dial.place[k] + z->dial.side[k] * 0.3 * pow(1 - press, 1.5);
         z->pull += (1 - z->pull) * (1 - exp(-dt / (0.012 * z->sr))), z->hand += (press - z->hand) * (1 - exp(-dt / ((press > z->hand ? 0.25 : 0.12) * z->sr)));
     } else if (z->pull > 0 || z->hand > 0) {
@@ -846,7 +846,7 @@ static void enter(rad *z, const fd_inctx *x)            /* every call that has t
         float pos;
         if (!z->was || fabs(a - z->anchor) > 0.01)
             z->anchor = a;
-        z->off = (P.afol >> t & 1) && q_arr_pos(&pos) ? lround((double)pos - x->beats * 4) : 0;
+        z->off = (P.afol >> t & 1) && !rc_scene_on() && q_arr_pos(&pos) ? lround((double)pos - x->beats * 4) : 0;
     }
     z->playing = z->was = x->playing != 0, z->beats = x->beats, z->press = (float)clamp((double)x->press, 0, 1);
 }
@@ -909,7 +909,7 @@ static void rx_on(void *state, const fd_inctx *x, const fd_noteon *n)
         if (i == z->nheld && i < 16)
             z->held[z->nheld++] = n->pitch;
         if (i < 16)
-            z->heldv[i] = v, z->hand = fmax(z->hand, z->open[rx_station(n->pitch)] ? 0.3 : 0);
+            z->heldv[i] = v, z->heldc[i] = (uint8_t)n->chan, z->hand = fmax(z->hand, z->open[rx_station(n->pitch)] ? 0.3 : 0);
         return;
     }
     if (w >> RX_ONHIT & 1)                              /* the other rows act only by their own step */
@@ -928,7 +928,7 @@ static void rx_off(void *state, const fd_inctx *x, int pitch)
         ;
     if (i < z->nheld)
         for (z->nheld--; i < z->nheld; i++)
-            z->held[i] = z->held[i + 1], z->heldv[i] = z->heldv[i + 1];
+            z->held[i] = z->held[i + 1], z->heldv[i] = z->heldv[i + 1], z->heldc[i] = z->heldc[i + 1];
     if (pitch == RXN_BEAT + z->beat && z->beat >= 0)
         z->beat = -1;
     if (pitch == RXN_BITS + z->bits && z->bits >= 0)

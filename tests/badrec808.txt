@@ -398,3 +398,22 @@ said ISO KEY
 tap 51
 wait 50
 expect lay=0
+wait 1200
+
+# ---- NOTES on an audio track: it has no pitch, and HOW says so
+page audio 4 1
+wait 1500
+expect in=1
+expect page=1
+expect play=1
+pad 28 100
+pad 27 100
+wait 1200
+note 1 127
+wait 50
+said How a beat is borrowed: notes. At work now: OPEN. Track 4 is audio: its hits have no pitch
+drew OPEN NOW
+note 1 0
+pad 27 0
+pad 28 0
+tap 85

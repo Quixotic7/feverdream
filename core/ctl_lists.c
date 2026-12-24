@@ -480,7 +480,7 @@ const char *c_ov_title(void)
     if (C.ov == OV_NAME && C.nm_for == NM_TRACK)
         return "TRACK NAME";
     if (C.ov == OV_STN) {                               /* BAD RECEPTION's station it is about (808) */
-        snprintf(tb, sizeof tb, "%d %.12s", (C.rx_stn & 7) + 1, c_rx_station(C.trk, C.rx_stn));
+        rx_list_title(tb, sizeof tb);
         return tb;
     }
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
@@ -564,7 +564,7 @@ int c_ov_cur(int row)
         const int at = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         return row == at ? CUR_USE : CUR_DO;
     }
-    case OV_STN: return row == RXL_TRACK ? (rx_kept_len(C.trk, C.rx_stn) ? CUR_DO : CUR_USE) : row == RXL_SCENE ? CUR_DO : CUR_OPEN;
+    case OV_STN: return rx_list_cur(row);
     case OV_SHEET: return C.sheet[row % 16] == SH_ZADD || C.sheet[row % 16] == SH_STN ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] == SH_SAVEF || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
     case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
     case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
@@ -1152,7 +1152,7 @@ void ov_open(int ov)
         C.sheet[C.ov_n++] = SH_PASTE;
         break;
     case OV_STN:
-        C.ov_n = RXL_N, C.ov_sel = rx_kept_len(C.trk, C.rx_stn) ? RXL_BARS : RXL_TRACK;
+        C.rx_sc = 0, C.ov_n = RXL_N, C.ov_sel = rx_kept_len(C.trk, C.rx_stn) ? RXL_BARS : RXL_TRACK;
         rx_choose(C.rx_stn), ov_say();
         return;
     case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */

@@ -1560,6 +1560,10 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             memset(p->pcm + frames, 0, sizeof(float) * 4);
             p->frames = frames;
         }
+    } else if (k->op == FC_AUDIO_REC && k->a == 1 && k->v == 3) {       /* a scene for a station (808): as long as it is, and a little */
+        const int six = k->t >= 0 && k->t < FD_NT ? rx_scene_bars(k->t, k->c) * 16 : 0, cap = (int)((double)six * 15 / (double)P.bpm * FD_SR) + 1024;
+        if (six && (p->pcm = calloc((size_t)(cap + 4), sizeof(float))))
+            p->frames = cap;
     } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
         int cap = FD_SR * (k->c < 0 ? FD_SND_SECS_AU : FD_SND_SECS);      /* (onto a timeline: four minutes, 593; where there is no room for that, what there is) */
         while (!(p->pcm = malloc(sizeof(float) * (size_t)(cap + 4))) && cap > FD_SR * FD_SND_SECS)
@@ -1573,6 +1577,23 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     } else if (k->op == FC_AUDIO_REC && k->a == 3) {    /* a recording put away: a copy just its size, stored where the host has files */
         const fd_rec *q = rc_get();                     /* it is whole, and nothing of it changes until this command has been */
         const int n = q->sound_n;
+        if (q->sc) {                                    /* (a scene for a station, 808: exactly its bars, both its ends let down where they may not be silent) */
+            const int all = (int)lround((double)q->ln * 15 / (double)q->bpm * FD_SR);
+            int i;
+            if (q->state == RC_DONE && !q->dead && n > 128 && all > 128 && (p->pcm = calloc((size_t)(all + 4), sizeof(float)))) {
+                const int m = n < all ? n : all;
+                memcpy(p->pcm, q->buf, sizeof(float) * (size_t)m);
+                for (i = 0; i < 64; i++) {
+                    p->pcm[m - 1 - i] *= (float)i / 64.0f;
+                    if (q->was)                         /* (something may still have rung as it began) */
+                        p->pcm[i] *= (float)i / 64.0f;
+                }
+                p->frames = all, snprintf(p->name, sizeof p->name, "%s", q->name);
+                if (!fd_host_keep(p->name, p->pcm, all, p->ref, sizeof p->ref))
+                    p->ref[0] = 0;
+            }
+            return;
+        }
 #ifdef __EMSCRIPTEN__
         if (q->state == RC_DONE && !q->dead && n > FD_SR * FD_SND_SECS && n <= q->cap) {       /* (nor is so long a one copied there: the place keeps the memory it was recorded in) */
             if (!fd_host_keep(q->name, q->buf, n, p->ref, sizeof p->ref))
@@ -6321,6 +6342,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_rec *q = rc_get();
         if (k->a == 1) {                                /* begin */
             int used = 0, slot = -1;
+            if (k->v == 3) {                            /* a scene for a station of a radio (808): once from its start, at once, whatever the clock was doing */
+                const int bars = t >= 0 && t < FD_NT ? rx_scene_bars(t, c) : 0;
+                if (t < 0 || t >= FD_NT || !RADIO(t) || k->pad < 0 || k->pad >= RX_NS)
+                    return refuse(r, "A scene is kept by a station of a BAD RECEPTION");
+                if (c < 0 || c >= FD_NC)
+                    return refuse(r, "No such scene");
+                if (!bars)
+                    return refuse(r, "That scene holds no clip of another track");
+                if (Q.rec || Q.arec || q_counting())
+                    return refuse(r, "Record is on: switch it off first");
+                if (q->state != RC_IDLE)
+                    return refuse(r, q->state == RC_DONE ? "The last recording is still being put away" : "A recording is under way already: end it first");
+                if (!g_prep || !g_prep->pcm || (double)bars * 240 / (double)P.bpm * FD_SR + 512 > (double)g_prep->frames)
+                    return refuse(r, "There was no memory to record into");
+                if (!radio_room(t, k->pad, (int)((double)bars * 240 / (double)P.bpm * FD_SR), 1, r))
+                    return 0;
+                if (!rc_scene(t, c, k->pad, bars * 16, g_prep->pcm, g_prep->frames))
+                    return refuse(r, "There was no memory to record into");
+                g_prep->pcm = 0;
+                r->result = bars;
+                break;
+            }
             if (t < 0 || t >= FD_NT || c < -1 || c >= FD_NC)
                 return refuse(r, "No such clip");
             if (c < 0 && P.t[t].type != TY_AUDIO)
@@ -6390,16 +6433,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             r->result = slot;
         } else if (k->a == 0) {                         /* end */
-            const int rn = q->rn, how = rc_stop();
+            const int rn = q->rn, sc = q->sc, how = rc_stop();
             if (!how)
                 return refuse(r, "Nothing is being recorded");
             r->result = how == 2 ? rec_land() : 0;
+            if (sc)
+                rc_scene_over(0);
             if (rn)
                 rc_render_over(0);
         } else if (k->a == 2) {                         /* drop */
             if (q->state != RC_WAIT && q->state != RC_ON && q->state != RC_END)
                 return refuse(r, q->state == RC_IDLE ? "Nothing is being recorded" : "It is recorded already: undo takes it out of its clip");
             rc_drop();
+            if (q->sc)                                  /* (a scene called off: what played before is there again, and it stands) */
+                rc_scene_over(0);
             if (q->rn)                                  /* (a render called off: stopped, the playhead where it stood) */
                 rc_render_over(0);
         } else if (k->a == 4) {                         /* the land */
@@ -6407,11 +6454,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, "Only the engine lands a recording");
             r->result = rec_land();
         } else if (k->a == 3) {                         /* the settle */
-            const int rt = q->t, slot = q->slot, dead = q->dead;
+            const int rt = q->t, slot = q->slot, dead = q->dead, sc = q->sc, six = q->ln;
             float *lent;
             int how;
             if (q->state != RC_DONE)
                 return refuse(r, "No recording waits to be put away");
+            if (sc) {                                   /* a scene is the station's now (808), one step of undo; or is none: called off, or the radio is gone */
+                d_trash(rc_take());
+                r->result = 0;
+                if (dead || !RADIO(rt) || !g_prep || !g_prep->pcm || !radio_room(rt, slot, g_prep->frames, 1, r))
+                    break;
+                P.t[rt].slot[slot].p[SM_START] = (float)P.t[rt].sblob[RXB_KEPT + slot], slot_keep("SCENE KEPT", rt, slot);
+                P.t[rt].sblob[RXB_KEPT + slot] = (int16_t)six;
+                q_hush(rt);
+                m_pad_sample(&P.t[rt].slot[slot]);
+                d_sample_set2(rt, slot, g_prep->pcm, g_prep->frames, 1, FD_SR, g_prep->name);
+                g_prep->pcm = 0;                        /* the sampler's now */
+                if (g_prep->ref[0])
+                    snprintf(P.t[rt].slot[slot].path, sizeof P.t[rt].slot[slot].path, "%s", g_prep->ref);
+                m_ids_fix(&P);
+                touch_track(rt);
+                rc_scenes(1), r->result = 1;
+                break;
+            }
             lent = rc_take();
             how = d_sample_settle(rt, slot, lent, !dead && g_prep ? g_prep->pcm : 0);     /* 2: the place still plays the long memory and there is no copy: the sampler keeps it */
             if (how == 1 || (how == 2 && g_prep && g_prep->ref[0])) {

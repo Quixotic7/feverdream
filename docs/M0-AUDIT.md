@@ -20256,7 +20256,7 @@ Limits: MPE coming in from a controller is not taken note by note; a track that 
 Test: `bend-test` (every instrument: a note bent by itself is to the bit the note bent by the track, and with another bent the note at rest; the same for pressure on every value it can be mapped to; of two keys one bends); `extmidi-test` (channels, twenty notes, through each of the engine's own, two devices in a row,
 nine ways to rest, MPE of one track and two, fifteen hundred keys by chance, nonsense on every channel); `tests/fixtures/each.txt`, which the native library and the page's engine both put out message for message; `each807`.
 
-## 808. BAD RECEPTION: a radio whose stations are the song's own tracks
+## 808. BAD RECEPTION: a radio whose stations are the song's own tracks (from the beta after 30 on)
 
 An instrument with no sound of its own but the air: static, whistles, a needle on a dial. Its eight stations are the project's eight tracks. Between two stations it takes the notes of one and the beat of the other. Type 46, engine `EN_BADREC`, three pages of eight values (by id: never renumber), 8 presets, 1,023 universes. Nothing in it is a recording, and nothing is taken from another program.
 
@@ -20276,25 +20276,35 @@ An instrument with no sound of its own but the air: static, whistles, a needle o
 **HOW a beat is borrowed**
 - **OPEN**: the tune's track is let through where the beat hits.
 - **DEAL**: a kept sound's own notes, cut out and put on the beat.
-- **NOTES**: the tune's track is played again, by the same instrument, with its notes on the other's hits. Its own are held back whole for as long. It needs a track whose fader ends at nothing (muted, left out by a solo, its level at 0), so that it is heard through the radio alone; if it does not, or plays no clip, is audio, sends its notes on, or has a device that plays by itself, OPEN is at work and the reason is told.
+- **NOTES**: the tune's track is played again, by the same instrument, with its notes on the other's hits. Its own are held back whole for as long. It needs a track whose fader ends at nothing (muted, left out by a solo, its level at 0), so that it is heard through the radio alone; if it does not, or plays no clip, sends its notes on, has a device that plays by itself, or is audio, whose hits have no pitch, OPEN is at work and the reason is told, at HOW in the page and on the Move.
 - A dealt note goes into the sequencer's queue with its end. Every way out lets go of the track first (`leave`): the mute, a solo, the pads, HOW, STOP, another clip, another instrument, the track cleared, power, another project, an arp, a route.
 
-**Kept sounds.** A station can keep a sound of its own in place of its track: the last 1 to 8 bars, a file, or, in the page, a scene played through out of hearing. It is played under the song at any tempo, at its own pitch; its hits are found in it. A radio holds 95 seconds; more is refused in words. Eight bars of a long one are played. How long each is stands in the blob (`RXB_KEPT`), the sounds in the track's first eight places, as WAVES' are. Undo gives back what a station had, as long as it was.
+**Kept sounds.** A station can keep a sound of its own in place of its track: the last 1 to 8 bars, a file, or a scene. It is played under the song at any tempo, at its own pitch; its hits are found in it. A radio holds 95 seconds; more is refused in words. Eight bars of a long one are played. How long each is stands in the blob (`RXB_KEPT`), the sounds in the track's first eight places, as WAVES' are. Undo gives back what a station had, as long as it was.
+
+**A scene for a station**
+- As long as its longest clip with something in it, at that clip's rate and feel, to the bar line, eight bars at most (`rx_scene_bars`; the page counts the same). Without the radio's own track, whatever its mute and solo, and without a muted one. Before the master's effects: the station passes them when it plays.
+- **In the page** it is played twice, out of hearing, in a second engine, and the second time is kept, so that what rings over its end is at its beginning. Two channels.
+- **On the Move** as RENDER does it (805), with the same recorder: once from its start, at once, out loud. Its sound is one channel, and what rings over its end is not in it. STATIONS, A SCENE: the wheel picks among the scenes that hold a clip, a pad still chooses the station, a press starts. SCENE FOR 7, BAR 1/2, its column red. Back or Play calls it off and nothing is changed; every other control waits. Then the song stands where it stood, or runs on if it ran. One step of undo, SCENE KEPT.
+- Refused in words while Record is on, or with no room among the 95 seconds. A stop, another tempo or Record on from a page ends it with nothing kept.
+- **The engine:** `AUDIO_REC` c the scene, pad the station, b 3, v 3. `rc_scene`, `rc_scene_over`, `scene_step` (`core/rec.c`): it plays by the play heads alone, so nothing of the project is changed meanwhile, the timeline's tracks included (`fol`, `solo_on` and `open_out` in `core/seq.c`). `x_mix` hands the recorder the sound before the master's effects.
+
+**A note's own pressure** (807): a pad held on the radio gives the harder of its velocity, the track's pressure and its own place's. The oldest pad held counts. `rx_on` keeps the place, `md_each_press` reads it.
 
 **The hand.** The dial; four rows of pads, a column a station: TUNE IN, BEAT, BITS (all three are notes, so a clip plays them) and KEPT, eight moments to go back to. DICE, NUDGE, UNDO, KEEP and 60 steps back, as BRACKISH has them (756); ON HIT on a step throws the same at the same place in the song. TUNE, SLIP, LEVEL and ON HIT are never thrown. What does nothing is grey and says why, in the same words in the rack, in the large view and on the Move.
 
 **Hooks in the engine**
 - `core/seq.c`: `fire` asks `rx_takes` before a clip's note and tells `rx_given` after; `q_deliver` tells `rx_struck`; `q_process` calls `rx_look`, `rx_clock`, a first `fire` for the radio's own track, `rx_before`, then `fire` for all; `silence` calls `rx_notes_stop`. New: `q_ahead` (a look at the notes to come, by a bake), `q_let_go`, `q_deal`.
-- `core/dsp.c`: `g_hears`, `rx_level` before `x_key_put`, `d_sounds`, `d_rx_brain`, `d_sample_read`. `core/fx.c`: `x_key_at`. `core/cmd.c`: `INST_ACT`, the places' commands. With no radio in the project `rx_all` is 0 and none of it runs.
+- `core/dsp.c`: `g_hears`, `rx_level` before `x_key_put`, `d_sounds`, `d_rx_brain`, `d_sample_read`. `core/fx.c`: `x_key_at`, and `x_mix`'s one line for a scene. `core/cmd.c`: `INST_ACT`, the places' commands. With no radio in the project `rx_all` is 0 and none of it runs.
 - `core/device.h`, `core/midifx.c` and `core/mod.c` are as they were.
 
-**An older version** keeps the instrument as text and is silent on that track. If it saves the project, the pads' layout is the scale's afterwards and a kept sound has lost its name: a gap called NO SOUND, never another sound in its place. Its file stays in the folder.
+**An older version** (beta 30 and before) keeps the instrument as text and is silent on that track. If it saves the project, the pads' layout is the scale's afterwards and a kept sound has lost its name: a gap called NO SOUND, never another sound in its place. Its file stays in the folder.
 
-**No bend:** it has no note of its own to bend, and says so; `bend-test` checks that a bend leaves it as it is. `held-test` leaves it out: its values are choices of the air, not a held note's.
+**No bend:** it has no note of its own to bend, and says so; `bend-test` checks that a bend leaves it as it is, and that a note's own pressure is, to the last bit, the track's. `held-test` leaves it out: its values are choices of the air, not a held note's.
 
 **What is known**
 - A kept sound's hit that is struck into a ringing sound can be missed: of the mockup's 68 notes 4 are.
 - A library loop of another tempo is as long as it is to the nearest sixteenth, so it may be 15 of them, not a bar.
 - Early hits count for a borrowed cell up to a quarter of a sixteenth before it.
+- Not checked on a Move: what it costs there, and the memory for a scene, taken while the song plays.
 
-Tests: `make badrec-test` (in `check`): against the mockup, block sizes, an export made twice, words, file, name, pads, picture, history, ON HIT, every value heard while it is turned, hits of each kind, 80 universes of NOTES note for note, how long a dealt note is, 14 ways out of it in short notes and in the middle of a long one, kept sounds at four tempos, 400 songs of routes, and 20,000 random things done with nothing left sounding. `scene_badrec` is the golden `badrec`; no other changed. The Move's scripts `badrec808` and `badrec808k`. The page: `rad808` and `rad808kept`; its words in `web-test`; two pages on one engine in `host-test`. 156 breakages of the code, each caught: 53 by `badrec-test`, 40 by the two scripts, 59 by the page, 4 by the other three.
+Tests: `make badrec-test` (in `check`): against the mockup, block sizes, an export made twice, words, file, name, pads, picture, history, ON HIT, every value heard while it is turned, hits of each kind, 80 universes of NOTES note for note, how long a dealt note is, 14 ways out of it in short notes and in the middle of a long one, kept sounds at four tempos, a scene kept (the same to the last bit as with the radio muted and nothing on the master; with the clock running; called off seven ways; refused), each reason NOTES is not at work, 400 songs of routes, and 20,000 random things done with nothing left sounding. `scene_badrec` is the golden `badrec`; no other changed. The Move's scripts `badrec808` and `badrec808k`. The page: `rad808` and `rad808kept`; its words in `web-test`; two pages on one engine in `host-test`. 210 breakages of the code, each caught: 81 by `badrec-test`, 56 by the two scripts, 65 by the page, 4 by `bend-test`, 4 by the other three.

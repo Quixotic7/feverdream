@@ -1399,9 +1399,16 @@ typedef struct {
     char name[24];
     int rn, ln, was, back;      /* a render (805): 1, or 2 onto a track made for it; the loop's sixteenths; whether the clock ran before it, and where the playhead stood */
     float bpm;                  /* .. and the tempo it began at */
+    int sc;                     /* a scene for a station of a BAD RECEPTION (808): the scene and one; t is the radio, slot the station, c the scene, ln, was, back and bpm as a render's */
 } fd_rec;
 void rc_render(int rn, int n, int was, int back);       /* the recording just begun is a render of the loop */
 void rc_render_over(int laid);                          /* it has ended, laid or not: the clock and the playhead as before it */
+/* A scene for a station of a BAD RECEPTION on the Move (808), played as a render plays the loop: once from its start, out loud and at once, without the radio's own track. */
+int rc_scene(int t, int scene, int slot, int n, float *buf, int cap);   /* n sixteenths of it; 0: something is being recorded */
+void rc_scene_over(int kept);                           /* what played before is there again: it runs on where the scene was kept and the clock ran, else it stands */
+int rc_scene_on(void);                                  /* 1: it plays. No track follows its arrangement meanwhile */
+int rc_scene_out(int t);                                /* 1: it plays, and track t is the radio it is for: as if muted */
+int rc_scenes(int more);                                /* how many were kept; more: one more is */
 int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
 void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */

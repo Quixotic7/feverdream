@@ -274,6 +274,9 @@ typedef struct {
      * (its throws by hand are shown by the numbers above) */
     uint8_t rx_pad, rx_trk, rx_done, rx_full, rx_stn;  /* rx_stn: the station its list, Grab and the sound browser are on, 0 to 7 */
     uint32_t rx_t;
+    /* a scene for the station (808): 1 its list shows the scenes, 2 one plays and is recorded; it has begun; how many had been kept as it was asked for; the radio, the scene and its bars; the list's scenes */
+    uint8_t rx_sc, rx_play, rx_st, rx_scene, rx_bars, rx_row[FD_NC];
+    int rx_were;
 } fd_ctl;
 
 extern fd_ctl C;
@@ -296,6 +299,7 @@ int c_radio_pads(int t);
 const float *c_rx_view(int t);
 const char *c_rx_station(int t, int k);
 int c_rx_columns(void);
+int c_rx_scene(int *bar, int *of);                      /* 1: a scene plays for a station and is recorded: which bar of how many */
 const char *c_rx_gap(int t, int k, const char **said);
 int c_rx_kept(int t, int k, char *num, int cap);
 const char *c_rx_title(int t, char *out, int cap);

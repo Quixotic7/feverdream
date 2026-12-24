@@ -19,6 +19,7 @@
  * Afterwards a thread that may take the time puts the recording away (the settle, again a command): a copy just its
  * size, stored where the host has files, takes the place of the long memory it was recorded in. Until then that
  * memory is the recorder's, lent to the sampler, and nobody else lets it go. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -112,6 +113,61 @@ void rc_render_over(int laid)
     q_arr_seek16(R.back);
 }
 
+/* A scene for a station (808). What plays meanwhile is the play heads' alone: nothing of the project is changed, and what each played before is kept here */
+static int8_t g_heads[FD_NT + 3];
+static int g_scenes;
+int rc_scenes(int more) { return g_scenes += more; }
+int rc_scene_on(void) { return R.sc && (R.state == RC_ON || R.state == RC_END); }
+int rc_scene_out(int t) { return rc_scene_on() && R.t == t; }
+int rc_scene(int t, int scene, int slot, int n, float *buf, int cap)
+{
+    const int was = Q.playing, back = Q.apos;
+    int i;
+    if (R.state != RC_IDLE || !buf)
+        return 0;
+    q_play(0);                                          /* (what waited to start is what plays: as Stop does) */
+    if (!rc_start(t, scene, slot, RS_MIX, 0, buf, cap))
+        return 0;
+    R.sc = scene + 1, R.ln = n, R.was = was, R.back = back, R.bpm = P.bpm;
+    if (P.scene[scene][0]) snprintf(R.name, sizeof R.name, "%s", P.scene[scene]);
+    else snprintf(R.name, sizeof R.name, "SCENE %d", scene + 1);
+    for (i = 0; i < FD_NT + 3; i++) {
+        fd_play *p = i < FD_NT ? &Q.tr[i] : &Q.sx[i - FD_NT];
+        const fd_clip *c = i < FD_NT ? &P.t[i].clip[scene] : &P.sclip[i - FD_NT][scene];
+        g_heads[i] = p->clip, p->queued = -1, p->clip = (int8_t)(c->used && !m_clip_empty(c) ? scene : -1);
+    }
+    q_play(1);
+    R.start = Q.tick, R.end = Q.tick + (int64_t)n * FD_STEP;
+    return 1;
+}
+void rc_scene_over(int kept)
+{
+    const int on = kept && R.was;
+    int i;
+    q_play(0);
+    for (i = 0; i < FD_NT + 3; i++) {
+        fd_play *p = i < FD_NT ? &Q.tr[i] : &Q.sx[i - FD_NT];
+        p->clip = g_heads[i], p->queued = -1;
+    }
+    q_arr_seek16(R.back);
+    if (on)
+        q_play(1);
+}
+static void scene_step(int64_t t1)                      /* it ends on its last bar line, or is none: stopped, begun again, the tempo changed or Record switched on, on a page */
+{
+    int ok;
+    if (R.state != RC_ON)
+        return;
+    ok = Q.playing && q_grid0() == R.start && P.bpm == R.bpm && !Q.rec && !Q.arec && R.n + 64 <= R.cap;
+    if (ok && R.end >= t1)
+        return;
+    if (ok && R.n >= 64)
+        R.sound_n = R.n, R.state = RC_DONE;
+    else
+        ok = 0, rc_drop();
+    rc_scene_over(ok);
+}
+
 /* A recording into a kit's pad (docs/M0-AUDIT.md 98) keeps no bars: it begins as it is asked for and ends as it is told */
 void rc_free(void)
 {
@@ -129,6 +185,10 @@ int rc_stop(void)
     }
     if (R.state != RC_ON && R.state != RC_END)
         return 0;
+    if (R.sc) {                                         /* (a scene is whole or none) */
+        rc_drop();
+        return 3;
+    }
     if (R.rn) {                                         /* (a render ends at the loop's end, or is none) */
         R.end = -1;
         return 2;
@@ -205,6 +265,10 @@ static void land(int64_t at)
 void rc_step(int64_t t1, int at)
 {
     g_cl = g_inl ? g_inl + at : 0, g_cr = g_inr ? g_inr + at : 0;
+    if (R.sc) {
+        scene_step(t1);
+        return;
+    }
     if (R.c < 0 && R.state != RC_IDLE) {                /* onto a timeline (593) */
         int64_t w;
         switch (R.state) {
@@ -267,7 +331,7 @@ void rc_tap(const float *l, const float *r, int n)
     if (R.src == RS_TRACK) {                            /* the track's own input: the mix, or what dsp.c handed over for this stretch */
         const int mix = P.t[R.t & (FD_NT - 1)].afrom == AF_MIX;
         a = mix ? l : g_tl, b = mix ? r : g_tr;
-    } else if (R.src > RS_TRACK)                        /* a track as it left its fader */
+    } else if (R.src > RS_TRACK || (R.sc && g_tl))      /* a track as it left its fader; a scene, before the master's effects (x_mix, 808) */
         a = g_tl, b = g_tr;
     g_tl = g_tr = 0;
     ring_write(l, r, n);
