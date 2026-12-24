@@ -3162,7 +3162,7 @@ function pasteSteps(to) {
   const at = to != null ? to : Math.min(...lockSet), top = stepTop(t, c), n = cb.steps.filter((o) => at + o.off < top).length, own = cb.t === t, pad = padCtx(t), byPad = !!pad && cb.steps.some((o) => o.pad !== undefined);
   const lost = cb.steps.reduce((a, o) => a + (at + o.off < top && own && byPad && o.pad !== pad.pitch ? o.locks.length : 0), 0);     // (another pad's own locks on a kit: they stay behind)
   const moved = own ? 0 : cb.steps.reduce((a, o) => a + (at + o.off < top ? o.locks.length : 0), 0);     // (from another track or strip: each carried to the same kind of device here, or dropped: 261, 266)
-  send("w_mark", t, c); for (const m of stepsPut(cb.steps, t, c, at, top, own, pad ? { ...pad, q: clipOf(model, t, c), lanes: (model.tracks[t].seq | 0) === 1 } : null, own ? -1 : engT(cb.t))) send(...m);      // (lanes: a kit under LANES, whose pads keep their own values)
+  send("w_mark", t, c); for (const m of stepsPut(cb.steps, t, c, at, top, own, pad ? { ...pad, q: clipOf(model, t, c), lanes: (model.tracks[t].seq | 0) === 1 } : null, own ? -1 : engT(cb.t), !nbend.old)) send(...m);      // (lanes: a kit under LANES, whose pads keep their own values)
   say("PASTED " + (n > 1 ? n + " STEPS FROM STEP " : "ONE STEP AT STEP ") + (at + 1) + (byPad ? padOfWords(pad) + " IN " : " OF ") + clipName(t, c).toUpperCase() + (n < cb.steps.length ? ". " + (cb.steps.length - n) + " PAST THE CLIP'S END " + (cb.steps.length - n > 1 ? "WERE" : "WAS") + " LEFT" : "")
     + (lost ? ". " + lost + (lost > 1 ? " LOCKS" : " LOCK") + " STAYED BEHIND: THEY NAME ANOTHER PAD'S DEVICES" : "") + (moved ? ". " + (moved > 1 ? "ITS LOCKS GO" : "ITS LOCK GOES") + " ONTO THE SAME KIND OF DEVICE HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED" : "") + ". UNDO PUTS IT BACK.");
 }
@@ -13379,7 +13379,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const chosen = () => nbChosen(T, C).map((n) => n[0] + ":" + n[2]).sort().join(" "), RH = () => G().RH;
     const undo = async (was) => { gest.begin(); send("w_undo", 0); return till(() => text1() === was); }, redo = async (is1) => { send("w_undo", 1); return till(() => text1() === is1); };
     const scene = async (what, pick = [], bend = true) => { ui.botH = 400; await window.fdSelfTest.shape809look(what, pick, bend, T); apart(); frame1(); };
-    let count = 0; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; return post.call(this, m, x); };
+    let count = 0, group = -1; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; if (m && m.name === "NOTE_GROUP") group = m.k.a; return post.call(this, m, x); };
     const put = (...a) => { gest.begin(); send(...a); gest.begin(); };      // (a step of undo of its own, as another page's or the Move's is)
     const parts = {
       bar: async () => {
@@ -13475,6 +13475,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         await scene("one", [[0, 67], [0, 63]]); focusOn("clip"); gridFocus = false; lastPick = "notes"; const s67 = val(0, 67).join(), was = text1(), n0 = notes().length; key("c", CMD1); key("v", CMD1); out.paste = await till(() => notes().length === n0 + 2 && nbChosen(T, C).some((n) => n[2] === 67 && n[0] !== 0 && shapeOf(n).join() === s67)); if (!out.paste) out.pasteSaw = [heard(), notes().length, n0]; await undo(was);
         notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; notesMove(T, C, 24, (p) => p + 1, false); out.move = await till(() => shapeOf(nbIn(notes(), 1, 68) || []).join() === s67); await undo(was); notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; key("Delete"); out.del = await till(() => notes().length === n0 - 2); key("z", CMD1); out.undo = await till(() => text1() === was);
         const q = clipOf(model, T, C); for (const m of stepsPut(stepsTake(q, [0]), T, C, 2, 16, true)) send(...m); out.steps = await till(() => shapeOf(nbIn(notes(), 2, 67) || []).join() === s67);
+        { const w = NBWHY.map((v) => v.join(":")).join("|"), n1 = notes().length; nbWhyIs(undefined); notesPaste(10); out.oldPaste = await till(() => notes().length === n1 + 2 && !!nbIn(notes(), 10, 67)) && group === 3; if (!out.oldPaste) out.oldPasteSaw = [heard(), group, notes().length, n1]; nbWhyIs(w); }
       },
       notes: async () => {                               // NOTES: a shaped note has its line in its bar, in the paper's colour; one without has none
         await scene("one", [], false); const k = cv.width / FW, g1 = () => { frame1(); return hits.find((h) => (h.tip || "").includes("Click to put a note here") || h.w > 200 && h.menu && h.dbl && h.y > TABY); };
@@ -21429,7 +21430,7 @@ function notesPaste(at = -1) {                          // at: the step the firs
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
   if (q.notes.some((n) => n[0] + by >= room || n[0] + by < 0)) return say("THEY DO NOT FIT THERE: THE CLIP HAS " + room + " STEPS. MAKE IT LONGER, OR PASTE THEM EARLIER.");
-  if (send("w_notegroup", t, c, 4, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0]), ...shapeOf(n)])) === false) return;      // (each with its own shape, a plain one plain: 809)
+  if (send("w_notegroup", t, c, nbend.old ? 3 : 4, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0]), ...shapeOf(n)])) === false) return;      // (each with its own shape, a plain one plain: 809; a host from before it knows 3 alone)
   const c2 = noteClipNo(t, c), keys = q.notes.map((n) => nKey(n[0] + by, n[2]));
   if (same) { q.next = s0 + q.span; q.c = c2; }
   whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });

@@ -5200,7 +5200,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const chosen = () => nbChosen(T, C).map((n) => n[0] + ":" + n[2]).sort().join(" "), RH = () => G().RH;
     const undo = async (was) => { gest.begin(); send("w_undo", 0); return till(() => text1() === was); }, redo = async (is1) => { send("w_undo", 1); return till(() => text1() === is1); };
     const scene = async (what, pick = [], bend = true) => { ui.botH = 400; await window.fdSelfTest.shape809look(what, pick, bend, T); apart(); frame1(); };
-    let count = 0; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; return post.call(this, m, x); };
+    let count = 0, group = -1; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; if (m && m.name === "NOTE_GROUP") group = m.k.a; return post.call(this, m, x); };
     const put = (...a) => { gest.begin(); send(...a); gest.begin(); };      // (a step of undo of its own, as another page's or the Move's is)
     const parts = {
       bar: async () => {
@@ -5296,6 +5296,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         await scene("one", [[0, 67], [0, 63]]); focusOn("clip"); gridFocus = false; lastPick = "notes"; const s67 = val(0, 67).join(), was = text1(), n0 = notes().length; key("c", CMD1); key("v", CMD1); out.paste = await till(() => notes().length === n0 + 2 && nbChosen(T, C).some((n) => n[2] === 67 && n[0] !== 0 && shapeOf(n).join() === s67)); if (!out.paste) out.pasteSaw = [heard(), notes().length, n0]; await undo(was);
         notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; notesMove(T, C, 24, (p) => p + 1, false); out.move = await till(() => shapeOf(nbIn(notes(), 1, 68) || []).join() === s67); await undo(was); notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; key("Delete"); out.del = await till(() => notes().length === n0 - 2); key("z", CMD1); out.undo = await till(() => text1() === was);
         const q = clipOf(model, T, C); for (const m of stepsPut(stepsTake(q, [0]), T, C, 2, 16, true)) send(...m); out.steps = await till(() => shapeOf(nbIn(notes(), 2, 67) || []).join() === s67);
+        { const w = NBWHY.map((v) => v.join(":")).join("|"), n1 = notes().length; nbWhyIs(undefined); notesPaste(10); out.oldPaste = await till(() => notes().length === n1 + 2 && !!nbIn(notes(), 10, 67)) && group === 3; if (!out.oldPaste) out.oldPasteSaw = [heard(), group, notes().length, n1]; nbWhyIs(w); }
       },
       notes: async () => {                               // NOTES: a shaped note has its line in its bar, in the paper's colour; one without has none
         await scene("one", [], false); const k = cv.width / FW, g1 = () => { frame1(); return hits.find((h) => (h.tip || "").includes("Click to put a note here") || h.w > 200 && h.menu && h.dbl && h.y > TABY); };

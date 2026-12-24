@@ -2682,6 +2682,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   y.w_noteput(1, 0, 0, 63, 90, 48); y.w_noteedit(1, 0, 0, 63, 3, 7); y.w_noteshape(1, 0, 0, 63, SHAPE.START, -2.5); y.w_noteshape(1, 0, 0, 63, SHAPE.PRESS1, 80); y.w_shapedef(1, SHAPE.END, 5);
   const of = (s, p) => Q().notes.find((n) => n[0] === s && n[2] === p) || [], cb = stepsTake(Q(), [0]); run(stepsPut(cb, 1, 0, 8, 16, true));
   ok("a step copied and pasted: each note with its own shape, its offset, its length and its velocity, a plain one plain", of(8, 63).slice(1).join() === of(0, 63).slice(1).join() && shapeOf(of(8, 63)).join() === "-2.5,25,40,0,0,0,0,80" && !shaped(of(8, 60)) && of(8, 60)[3] === 100, JSON.stringify(of(8, 63)) + " " + JSON.stringify(of(8, 60)));
+  ok("for a host from before 809 no command it does not know", stepsPut(cb, 1, 0, 8, 16, true, null, -1, false).map((m) => m[0]).join() === "w_stepclear,w_noteput,w_noteput,w_noteedit," + "w_trig,".repeat(7).slice(0, -1), stepsPut(cb, 1, 0, 8, 16, true, null, -1, false).map((m) => m[0]).join());
   const kit = stepsPut(cb, 0, 1, 8, 16, true); run(kit); const kn = clipOf(y.model(), 0, 1).notes.filter((n) => n[0] === 8);
   ok("onto a kit's step they are plain", kn.length === 2 && kn.every((n) => !shaped(n)), JSON.stringify(kn));
 }

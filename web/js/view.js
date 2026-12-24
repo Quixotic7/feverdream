@@ -148,7 +148,7 @@ export function stepsCut(q, t, c, steps, pad) {
 // lock is then carried to the same kind of device there by the engine (w_lockcarry, from `from`, the engine's address of
 // where they were copied), or dropped (docs/M0-AUDIT.md 261, 266).
 // kit: { pitch, ids, q } on a kit: what was taken for a pad goes onto that pad of clip q; its locks only onto the pad they were taken from
-export function stepsPut(cb, t, c, at, top, locks, kit, from = -1) {
+export function stepsPut(cb, t, c, at, top, locks, kit, from = -1, shapes = true) {      // shapes: false for a host from before 809, which does not know them
   const lk = (s, inst, param, v) => (locks ? ["w_lockput", t, c, s, inst, param, v] : ["w_lockcarry", t, c, s, inst, param, v, from]);
   const out = [];
   for (const o of cb) {
@@ -164,7 +164,7 @@ export function stepsPut(cb, t, c, at, top, locks, kit, from = -1) {
     }
     out.push(["w_stepclear", t, c, s]);
     const notes = t < 0 && o.notes.length ? [[60, o.notes[0][1], o.notes[0][2], o.notes[0][3]]] : o.notes;     // (a return's or the master's step: one note at its one row, 60, as its tools put it, 278; BETA-18-REVIEW-2 T5, 319)
-    if (t < 0) for (const [p, v, l, m] of notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
+    if (t < 0 || !shapes) for (const [p, v, l, m] of notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
     else if (notes.length) out.push(["w_notegroup", t, c, 4, 0, notes.map(([p, v, l, m, ...own]) => [s, m, p, v, Math.max(1, l), ...(own.length > 2 ? [100 - own[0], own[1], own[2] - 1] : [0, 0, 0]), ...shapeOf([0, 0, 0, 0, 0, 0, 0, 0, ...own.slice(3)])])]);      // (a track's, each whole, with its own shape: 809)
     trig(o.notes.length > 0);       // (after the notes: the first of them gave the step the track's own. A step with no note: only what is not a new step's)
     if (!o.notes.length) [[0, o.ghost[0]], [1, o.ghost[1]], [3, o.ghost[2]]].forEach(([f, v]) => { if (v) out.push(["w_noteedit", t, c, s, -1, f, v]); });
