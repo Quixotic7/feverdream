@@ -368,11 +368,16 @@ function notesPaste(at = -1) {                          // at: the step the firs
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
   if (q.notes.some((n) => n[0] + by >= room || n[0] + by < 0)) return say("THEY DO NOT FIT THERE: THE CLIP HAS " + room + " STEPS. MAKE IT LONGER, OR PASTE THEM EARLIER.");
-  if (send("w_notegroup", t, c, 3, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0])])) === false) return;
+  if (send("w_notegroup", t, c, 4, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0]), ...shapeOf(n)])) === false) return;      // (each with its own shape, a plain one plain: 809)
   const c2 = noteClipNo(t, c), keys = q.notes.map((n) => nKey(n[0] + by, n[2]));
   if (same) { q.next = s0 + q.span; q.c = c2; }
   whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });
   say(q.notes.length + " NOTES ARE PASTED AT STEP " + (s0 + 1) + ".");
+}
+function notesOwn() {                                   // an item's clip became its own as its notes were changed (362): the notes chosen in it stay chosen there (809)
+  const o = proj.ownTo; if (!o || sel.t !== o.t || sel.c !== o.to) return;
+  if (proj.noteMany && proj.noteMany.t === o.t && proj.noteMany.c === o.from) proj.noteMany = { ...proj.noteMany, c: o.to };
+  if (proj.selNote && proj.selNote.t === o.t && proj.selNote.c === o.from) proj.selNote = { ...proj.selNote, c: o.to };
 }
 const noteLetGo = () => { proj.selNote = null; }, notesLetGo = () => { proj.noteMany = null; };      // none chosen in the clip: the note, several
 let noteHand = null;      // a note being moved or stretched, drawn where it would land
@@ -478,7 +483,9 @@ function drawClip() {
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
   // each note as the project has it: its step, how far off the step it starts (m, in 24ths of a step), its length in
   // 24ths (lu) and, for what counts in whole steps, in steps (l)
-  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1 });
+  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1, sh: shaped(q) ? shapeOf(q) : SHAPE_PLAIN });      // (sh: its shape, 809)
+  const bend = nbOn(t); if (bend) nbend.drawn = drawnN;   // BEND in place of NOTES (24-note-bends.js)
+  notesOwn();
   // what the clip is, on the left
   const IW = 88, pages = Math.ceil(len / 16);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
@@ -492,23 +499,24 @@ function drawClip() {
     (i) => { ui.cside = i; keep(); say(i ? "HOW " + clipName(t, c) + " LAUNCHES: ITS MODE, LAUNCH AT AND FOLLOW." : "THE CLIP: PLAY, RATE, DIRECTION, LENGTH, TOOLS AND FUNCTIONS."); }, col);
   if (cside === 1) drawLaunch(t, c, y0, y0 + room - 2, col, ox, name);
   else {
-  button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
+  const nbAt = bend && !PHONE ? [95, 65, 49, 34].find((q) => room - 2 - q >= nbTall(2, 16)) || 34 : 999;      // (BEND's numbers stand where FUNCTIONS is, all eight; where the column is too low for them what is over them gives way, from the bottom: 809)
+  if (nbAt > 34) button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
-  {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
+  if (nbAt > 34) {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
     const sp = isx ? (sclipOf(strip, c).speed ?? 5) & 7 : S.steps[2] & 7, nm = SPEEDS[sp];
     button(49, y0 + 34, 36, 13, nm, sp !== 5, { tip: "Rate " + nm.toLowerCase() + ": a step of this clip lasts " + STEPLEN[sp] + ". Sixteen steps are still a page. Click to choose",
       click: () => openMenu(ox + 49, y0 + 48, "RATE", SPEEDS.map((w, k) => ({ label: w, on: k === sp, tip: "A step lasts " + STEPLEN[k], pick: () => { send("w_set", t, 1, 8, k); say(cnm + " OF " + name + " PLAYS AT " + w + ": A STEP LASTS " + STEPLEN[k].toUpperCase() + "."); } }))) }, col);
     const gr = Math.max(0, Math.min(2, ui.grid | 0));
-    if (!isx) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
+    if (!isx && nbAt > 65) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
       click: () => { ui.grid = (gr + 1) % 3; keep(); say("GRID: " + ["SIXTEENTHS", "THIRTY-SECONDS", "OFF"][ui.grid] + "."); } }, col);
   }
-  {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
+  if (nbAt > 49) {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
     const dir = (clipOf(model, t, c).dir | 0) % 4;
     button(3, y0 + 49, 82, 13, DIRN[dir], dir !== 0, { tip: "Direction: this clip's steps play " + DIRWORD[dir] + ". Click to choose",
       click: () => openMenu(ox + 3, y0 + 63, "DIRECTION", DIRN.map((w, k) => ({ label: w, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(cnm + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) }, col);
   }
-  text(3, y0 + 67, "LENGTH");
-  {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
+  if (nbAt > 65) text(3, y0 + 67, "LENGTH");
+  if (nbAt > 65) {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
     const Q = clipOf(model, t, c), byPage = !clipLoopsToEnd(Q, len), words = (E) => say(cnm + " OF " + name + ": " + (E % 16 ? E + " STEPS." : E / 16 + (E === 16 ? " PAGE." : " PAGES.")));
     button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it", click: () => { if (len <= 16) return say(cnm + " OF " + name + " IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."); words(clipEnd(t, c, len - 16)); } });
     button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps: the clip's end. Drag up or right for more, down or left for less" + (byPage ? ", a page at a time: its loop does not reach its end" : ""), start: () => len,
@@ -516,9 +524,10 @@ function drawClip() {
       end: () => { if (lenSaid > 0) words(lenSaid); lenSaid = 0; } });
     button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => { if (len + 16 > 256) return say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); words(clipEnd(t, c, len + 16)); } });
   }
-  button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
+  if (nbAt > 65) button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
     click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
-  if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
+  if (nbAt < 999) nbNumbers(t, c, col, 3, y0 + nbAt, 80, 2, Math.max(14, Math.min(18, Math.floor((room - 2 - nbAt - 9) / 4))));
+  else if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
   }
   if (isx) return drawClipLanes(t, c, y0, y1, IW, col);  // a return's or the master's: its lanes of locks where the notes would be
   if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own
@@ -530,7 +539,12 @@ function drawClip() {
   const sivs = ssrc === 1 ? null : SCALE_IV[ssc] || SCALE_IV[0], scName = sivs ? NOTEN[sroot] + " " + (SCALEN[ssc] || "") : "";
   let smask = 0xfff;
   if (sivs) { smask = 0; for (const iv of sivs) smask |= 1 << (sroot + iv) % 12; }
-  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0, yg = isKit ? y0 : y0 + 19;
+  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0;
+  // what stands over the roll: SCALE, its three choices and the scale; NOTES and BEND; ROWS and its two. Where that is too wide the word ROWS goes first, then the word SCALE;
+  // where it still is (a phone held upright), NOTES, BEND and ROWS have a row of their own under it, with the words back (809)
+  const SL = ["GLOBAL", "TRACK", "OFF"], NL = ["NOTES", "BEND"], RL = ["ALL", "SCALE"], ofW = (l) => l.map((q) => tw(q) + 9), all = (l) => l.reduce((a, b) => a + b, 0), sw = ofW(SL), nw = ofW(NL), rws = ofW(RL), wS = tw("SCALE") + 5, wR = tw("ROWS") + 5;
+  const can = nbCan(t), wSc = all(sw) + 4 + (ssrc === 2 ? tw(NOTEN[sroot]) + 9 + 1 + tw(SCALEN[ssc] || "") + 9 + 4 : ssrc === 0 ? tw(scName) + 6 : 0), wTop = wSc + all(nw) + 12 + all(rws), rTop = W - 2 - IW - 3;
+  const two2 = can && wTop > rTop, scaleW = !can || (two2 ? wSc : wTop) + wS <= rTop, rowsW = !can || (two2 ? all(nw) + 6 + all(rws) : wTop + wS) + wR <= rTop, nbUp = bend && PHONE ? NBPHONE : 0, yg = isKit ? y0 : y0 + 19 + (two2 ? 14 : 0) + nbUp;
   let rowList = null;                                   // ROWS: SCALE. The scale's notes, and a row of its own for each pitch a note outside it already has
   if (only) { const out = new Set(); for (const n of notes) if (!(smask >> n.p % 12 & 1)) out.add(n.p); rowList = []; for (let p = 127; p >= 0; p--) if (smask >> p % 12 & 1 || out.has(p)) rowList.push(p); }
   const KW = isKit ? 58 : isBrackish(t) || isRadio(t) ? 46 : 30, RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = Math.min(y1 - yg - RUL - 40, LHs.reduce((a, b) => a + b, 0)), gx = IW + KW, gy = yg + RUL, vy = y1 - VH;
@@ -647,11 +661,11 @@ function drawClip() {
     }
   }
   if (!isKit) {                                         // the bar over the roll
-    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), sl = ["GLOBAL", "TRACK", "OFF"], sw = sl.map((l) => tw(l) + 9), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
-    const corners = (x, w) => { for (const [cx, cy] of [[x, by], [x, by + 10], [x + w - 1, by], [x + w - 1, by + 10]]) rect(cx, cy, 1, 1, PAPER); };
+    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
+    const corners = (x, w, y = by) => { for (const [cx, cy] of [[x, y], [x, y + 10], [x + w - 1, y], [x + w - 1, y + 10]]) rect(cx, cy, 1, 1, PAPER); };
     let bx = IW + 3;
-    text(bx, by + 2, "SCALE"); bx += tw("SCALE") + 5;
-    segBar(bx, by, sw, sl, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
+    if (scaleW) { text(bx, by + 2, "SCALE"); bx += wS; }
+    segBar(bx, by, sw, SL, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
       (i) => { if (i === cur) return; send("w_set", t, 0, 4, SRC[i]); proj.rollKey = -1; say(i === 0 ? name + " FOLLOWS THE PROJECT'S SCALE: " + pj + "." : i === 1 ? name + " HAS A SCALE OF ITS OWN: " + (ssrc === 2 ? scName : pj) + "." : name + " HAS NO SCALE: EVERY ROW IS A LANE."); }, col);
     corners(bx, sw[0] + sw[1] + sw[2]); bx += sw[0] + sw[1] + sw[2] + 4;
     if (ssrc === 2) {                                   // its own: the root and the scale are buttons, with the lists the top of the page has
@@ -662,13 +676,15 @@ function drawClip() {
         click: () => openMenu(ox + sx0, by + 13, "THE TRACK'S SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === ssc, pick: () => { send("w_set", t, 0, 2, i); say(name + "'S SCALE: " + rn + " " + nm + "."); } }))) }, col);
       bx = sx0 + snw + 4;
     } else if (ssrc === 0) { text(bx + 2, by + 2, scName, DIM); bx += tw(scName) + 6; }
-    const rl = ["ALL", "SCALE"], rws = rl.map((l) => tw(l) + 9), rwid = rws[0] + rws[1], lw = tw("ROWS") + 5;
-    const rx = Math.max(bx + lw, Math.min(gx + gwid + 1, W - 8) - rwid);
+    const rwid = all(rws), nwid = can ? all(nw) + 6 : 0, lw = rowsW ? wR : 0, b2 = two2 ? by + 14 : by, nx0 = two2 ? IW + 3 : bx + (can ? 6 : 0);
+    const rx = Math.max(nx0 + nwid + lw, Math.min(gx + gwid + 1, W - 8) - rwid), nx = two2 ? nx0 : rx - lw - nwid;
+    if (can) { segBar(nx, b2, nw, NL, bend ? 1 : 0, ["Notes: a drag moves a note, its ends change its length, and a click on an empty place puts one there", "BEND\n" + helpText("roll:bend") + (nbDoes(t).bends ? "" : "\n# HERE\n- This instrument does not bend")], (i) => { if (!!i !== bend) nbMode(t, !!i); }, col); corners(nx, all(nw), b2); }
+    if (nbUp) nbNumbers(t, c, col, IW + 3, yg - nbUp, W - IW - 8, 4, 17);      // (a phone: the numbers over the roll, four a row)
     if (rx + rwid <= W - 2) {
-      text(rx - lw, by + 2, "ROWS");
-      segBar(rx, by, rws, rl, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
+      if (lw) text(rx - lw, b2 + 2, "ROWS");
+      segBar(rx, b2, rws, RL, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
         (i) => { if (i && !sivs) return say("WITH NO SCALE, EVERY ROW IS SHOWN."); if (i === only) return; ui.scRows = ui.scRows || []; ui.scRows[t] = i; keep(); say(i ? "ROWS: ONLY THE NOTES OF " + scName + "." : "ROWS: EVERY SEMITONE."); }, col);
-      corners(rx, rwid);
+      corners(rx, rwid, b2);
     }
   }
   // The notes, each where it starts and as long as it is, to a twenty-fourth of a step (docs/M0-AUDIT.md 56). A note
@@ -682,11 +698,14 @@ function drawClip() {
   if (handAll && handAll.copy) for (const n of notes) if (isMany(n)) {      // (several being copied: they stay, dimmer, and their copies are drawn where they would land)
     const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (r >= 0 && r < vis) rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.5));
   }
+  const drawn = [];                                     // (each note where its bar is, for the lines of its shape: 809)
   for (const n of notes) {
     const all = handAll && isMany(n), held = all || (hand && !hand.many && hand.s === n.s && hand.p === n.p), u = all ? posOf(n) + hand.du : held ? hand.u : posOf(n), lu = held && !all ? hand.lu : n.lu, r = rowOf(all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p) - top;
     const xa = Math.round(xOf(u)), xb = Math.max(xa + 3, Math.round(xOf(u + lu)));
+    drawn.push({ n, u, p: all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p });
     if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid) continue;
     const y = gy + r * RH, w = xb - xa;
+    if (bend) { rect(xa + 1, y, w - 1, RH - 1, fade(col, 0.36)); continue; }      // (dim: the lines over them carry the colour)
     rect(xa + 1, y, w - 1, RH - 1, held ? INK : play >= n.s && play < n.s + n.l ? INK : col);
     if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
     if ((isMany(n) || (chosen && chosen.s === n.s && chosen.p === n.p)) && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
@@ -705,6 +724,9 @@ function drawClip() {
     }
   }
   { const dim = (s0, s1) => { const u0 = Math.max(s0, sx), u1 = Math.min(s1, sx + cols); if (u1 > u0) dith(sxOf(u0) + 1, gy, (u1 - u0) * cw - 1, ghei, "d50", WELL); }; dim(0, lpA); dim(lpB, len); }     // outside the loop: dimmer, as hollow pages in the page strip
+  const dur = 15000 / Math.max(1, S.state[1]) * stepLen16(S.steps[2] & 7), Gb = { t, c, q: Ql, col, notes, len, lpB, gx, gy, gwid, ghei, RH, top, rowList, ox, xOf, posOf, bend, proj, dur: S.state[0] > 0 && play >= 0 ? dur : 0,
+    on: (n) => isMany(n) || (!many && !!chosen && chosen.s === n.s && chosen.p === n.p) };
+  nbClock(Gb, S.state[0] > 0 ? play : -1, dur); nbDraw(Gb, drawn);      // the notes' lines, and in BEND what is taken hold of (24-note-bends.js)
   g.restore();
   const noteAt = (px, py) => {                          // the note under a point, and its ends
     const lx = px - ox, pitch = pitchOf(top + Math.floor((py - gy) / RH));
@@ -746,7 +768,8 @@ function drawClip() {
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteSaid(qp, t)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
   const parts = (v) => (v % 24 ? (v / 24).toFixed(2).replace(/0$/, "") : String(v / 24)) + (v === 24 ? " step" : " steps");
-  hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
+  if (bend) nbRollHit(Object.assign(Gb, { inG, noteAt, box: (p, more) => ({ u0: noteU(p.x), r0: noteR(p.y), base: more ? nbChosen(t, c).map((n) => nKey(n[0], n[2])) : [] }), boxTo: noteBoxTake, boxNone: () => { noteHand = null; proj.noteBox = null; }, menu: () => notesMenu(mouse) }));
+  else hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
     tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
         + (hz === 2 ? ". Drag its end to make it longer or shorter" : hz === 1 ? ". Drag its start: its end stays" : ". Drag it to another step or pitch; drag an end for its length; double-click or Delete takes it out")
       : qn + ", step " + (qs + 1) + ", empty. Click to put a note here; drag to draw a box and choose the notes it covers",
@@ -796,11 +819,11 @@ function drawClip() {
     const xa = Math.round(xOf(Math.min(proj.noteBox.u0, proj.noteBox.u1))), xb = Math.round(xOf(Math.max(proj.noteBox.u0, proj.noteBox.u1))), ya = gy + Math.round((Math.min(proj.noteBox.r0, proj.noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(proj.noteBox.r0, proj.noteBox.r1) - top) * RH);
     const x0 = Math.max(gx, xa), x1 = Math.min(gx + gwid, xb), y1 = Math.max(gy, ya), y2 = Math.min(gy + ghei, yb); if (x1 > x0 && y2 > y1) { dith(x0, y1, x1 - x0, y2 - y1, "d12", INK); box(x0, y1, x1 - x0, y2 - y1, INK); }
   }
-  if (inG && !hov && !drag && !many && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
+  if (inG && !hov && !drag && !many && !bend && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
   const has = new Array(cols).fill(0), hv0 = new Array(len).fill(0);
   for (const n of notes) if (n.s < len) hv0[n.s] = Math.max(hv0[n.s], n.v);
   for (let i = 0; i < cols; i++) has[i] = hv0[(sx + i) % len];
-  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1 });
+  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1, press: bend ? Gb : null });
   // where the view is, and moving it
   if (vis < rows) scrollBar(W - BARW(), gy, ghei, true, rollTop, vis, rows, (v) => { rollTop = v; }, GREY, "Scroll the notes up and down");
   if (bigBars) { if (cols < vlen) scrollBar(gx, y1, gwid, false, rollX, cols, vlen, (v) => { rollX = v; }, col, "Scroll the notes along: steps " + (sx + 1) + " to " + (sx + cols) + " of " + vlen + " show"); }
@@ -836,15 +859,18 @@ function drawStepLanes(G) {
   for (let li = 0, ly = vy; li < nl; ly += LHs[li], li++) {
     const LH = LHs[li], raw0 = ui.lanes[li] | 0, raw = KS ? kOf[li] : raw0, tl = !KS && raw >= LANES.length && item ? raw - LANES.length : -1, kind = tl >= 0 ? 0 : raw % LANES.length, lb = ly + LH - 2, lh = LH - 5, name2 = tl >= 0 ? TLN[tl] : LANES[kind];
     if (li) rect(IW, ly, W - IW, 1, GREY);
-    const ob = hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
+    const press = !li && G.press;                        // BEND: the first lane is the notes' pressure, whatever it shows with NOTES (809)
+    if (press) { hit(3, ly + 5, IW - 8, 13, { tip: "The first lane is the notes' pressure while BEND is chosen. With NOTES it shows " + name2 + " again" }); box(3, ly + 5, IW - 8, 13, INK); text(6, ly + 8, "PRESSURE", INK); }
+    const ob = !press && hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
       click: () => openMenu(ox + 3, ly - 60, "LANE " + (li + 1) + " SHOWS", [...LANES, ...(item && !KS ? TLN : [])].map((nm, k) => ({ label: nm, k, on: k === (tl >= 0 ? raw : kind), pick: () => { ui.lanes[li] = k; keep(); say("LANE " + (li + 1) + " SHOWS " + nm + "."); } })).filter((r) => !KS || KS.includes(r.k))) });
-    box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
-    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK);
+    if (!press) { box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
+    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK); }
     {                                                   // its upper edge: the lane's height. The lanes stand on the panel's foot and grow upward, so the edge dragged is the edge that moves (the owner, audit 183)
       const hy = ly, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its upper edge up for more height, down for less, 22 to 72; double-click for 22", cursor: "ns-resize",
         start: () => LH, drag: (d, h0) => { ui.llh = ui.llh || []; ui.llh[li] = Math.max(22, Math.min(72, Math.round(h0 - d.dy))); }, end: () => keep(), dbl: () => { ui.llh = ui.llh || []; ui.llh[li] = 22; keep(); } });
       if (hov) rect(IW, hy, W - IW, 1, INK);
     }
+    if (press) { nbLane(press, ly, LH, left, right); continue; }
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);

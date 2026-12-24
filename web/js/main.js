@@ -7,7 +7,8 @@
 import { FONT5 } from "./font5.js";
 import { SILK } from "./silk.js";
 import { FLAG_BACK, FLAG_CONT, busyClip, command, gesture, isClipEdit, sender } from "./cmds.js";
-import { applyDelta, fromSnapshot } from "./model.js";
+import { applyDelta, defShapeOf, fromSnapshot, SHAPE, SHAPE_PLAIN, shaped, shapeOf } from "./model.js";
+import { glideOf, heardShape, nextChord, shapeBend, shapePress } from "./shape.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./view.js";
 import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState, feverTick } from "./fever.js";
 import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
@@ -2010,7 +2011,7 @@ async function run() {
         }
         if (e.data.keynames) { const [a, b] = e.data.keynames.split("\n"); NOTEN = a.split("|"); SCALEN = (b || "").split("|"); }
         if (e.data.fninfo) FNINFO = e.data.fninfo.trim().split("\n").map((l) => { const q = l.split("|"); return { name: q[0], label: q[1], min: +q[2], max: +q[3] }; });
-        if (e.data.trignames) { const [f, c] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); }
+        if (e.data.trignames) { const [f, c, x] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); nbWhyIs(x); }
         return;
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
@@ -13359,6 +13360,147 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await wait(400); frame1();
     const o = devRects.find((d) => d.kind === "sound"); return { radio: isRadio(t), drawn: !!rx.V, box: o ? [o.x, o.y, o.w, o.h] : null, W, H, FW, faults: drawFaults, V: rx.V ? { a: rx.V.a, m: rx.V.m, r: rx.V.r, q: rx.V.q, st: [...rx.V.st] } : null };
   },
+  // The roll's BEND (docs/M0-AUDIT.md 809; docs/mockups/note-bends/): each note's own bend and pressure. The bar and where it is not; both ends, by mouse and
+  // by finger, by semitones and with Shift by tenths, one step of undo a drag; IN and OUT; the right end caught by the next chord, round the loop, and pulled
+  // back; several notes as one; a click, a second click, a double click, Shift and a box; the eight numbers, and the track's for new notes; the lane's two
+  // halves; the first pressure's mapping; what does not bend; drags broken off; a change from elsewhere; the keys; NOTES; a phone. part: one of them alone, by
+  // its name in `parts`. -> fdSelfTest.shape809Result
+  shape809: async (part = "") => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 3000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, D = SHAPE, notes = () => clipOf(model, T, C).notes || [], text1 = () => JSON.stringify([...notes()].sort((a, b) => a[0] - b[0] || a[2] - b[2])), val = (s, p) => shapeOf(nbIn(notes(), s, p) || []), is = (s, p, d, v) => Math.abs(val(s, p)[d] - v) < 0.001;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(), id = o.id || 1; cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, shiftKey: !!o.shift, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const roll = () => { frame1(); return hits.find((h) => h.nbRoll); }, G = () => (roll() || {}).nbRoll, num = (d) => { frame1(); return hits.find((h) => h.nbNum === d); }, lane = () => { frame1(); return hits.find((h) => h.nbLane); }, hitOf = (w) => { frame1(); return hits.find((h) => (h.tip || "").startsWith(w)); };
+    const away = () => { mouse = { x: 2, y: H - 2 }; frame1(); }, mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const end = (s, p, d) => { const g1 = G(), n = g1.notes.find((q) => q.s === s && q.p === p), e = nbEnds(g1, n, g1.on(n)).find((q) => q.d === d); return e ? [Math.round(e.x) + g1.ox, Math.floor(e.y)] : null; }, body = (s, p) => { const g1 = G(), n = g1.notes.find((q) => q.s === s && q.p === p), o = nbGeo(g1, n); return [o.x0 + Math.round(Math.min(o.w, o.own) * 0.5) + g1.ox, Math.floor(nbY(g1, p))]; };
+    // a press at a, on to each place of b, and let go there. hold: not let go
+    const pull = async (a, b, o = {}) => { let [x, y] = a; ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); frame1(); for (const [x1, y1] of Array.isArray(b[0]) ? b : [b]) { const n = o.steps || 6; for (let i = 1; i <= n; i++) { ev("pointermove", x + (x1 - x) * i / n, y + (y1 - y) * i / n, o); frame1(); } x = x1; y = y1; await wait(20); } if (!o.hold) { ev("pointerup", x, y, o); frame1(); } return [x, y]; };
+    const click = (a, o) => { ev("pointermove", a[0], a[1], o); frame1(); ev("pointerdown", a[0], a[1], o); frame1(); ev("pointerup", a[0], a[1], o); frame1(); }, apart = () => { lastClick = { key: "", t: 0 }; };
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })), CMD1 = MAC ? { metaKey: true } : { ctrlKey: true };
+    const chosen = () => nbChosen(T, C).map((n) => n[0] + ":" + n[2]).sort().join(" "), RH = () => G().RH;
+    const undo = async (was) => { gest.begin(); send("w_undo", 0); return till(() => text1() === was); }, redo = async (is1) => { send("w_undo", 1); return till(() => text1() === is1); };
+    const scene = async (what, pick = [], bend = true) => { ui.botH = 400; await window.fdSelfTest.shape809look(what, pick, bend, T); apart(); frame1(); };
+    let count = 0; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; return post.call(this, m, x); };
+    const put = (...a) => { gest.begin(); send(...a); gest.begin(); };      // (a step of undo of its own, as another page's or the Move's is)
+    const parts = {
+      bar: async () => {
+        await scene("plain", [], false); out.barNotes = !!hitOf("Notes: ") && !!hitOf("BEND\n") && !roll(); click(mid(hitOf("BEND\n"))); await wait(30); out.barOn = nbOn(T) && !!roll() && /^BEND: DRAG A NOTE'S ENDS/.test(heard());
+        click(mid(hitOf("Notes: "))); out.barOff = !nbOn(T) && !roll() && /^NOTES: /.test(heard()); ui.rbend = 1; select(0, 0); await wait(120); out.barKit = tr(0).type === 2 && !hitOf("BEND\n") && !roll() && !lane();
+        selectStrip(0); await wait(120); out.barStrip = showMaster && !hitOf("BEND\n") && !roll() && !lane(); showMaster = false; strip = -1; select(T, C); await wait(120); out.barBack = !!roll() && !!lane() && !!num(0);
+      },
+      ends: async () => {
+        await scene("plain", [[0, 67]]);
+        for (const [nm, id] of [["mouse", 1], ["finger", 7]]) {
+          const was = text1(), a = end(0, 67, D.START); await pull(a, [a[0], a[1] - 2 * RH()], { id }); out[nm + "Start"] = await till(() => is(0, 67, D.START, 2)) && heard() === "START +2, G4 OF STEP 1."; const now1 = text1(); out[nm + "Undo"] = await undo(was) && await redo(now1) && await undo(was);
+          const b = end(0, 67, D.END); await pull(b, [b[0], b[1] + 3 * RH()], { id }); out[nm + "End"] = await till(() => is(0, 67, D.END, -3)) && is(0, 67, D.START, 0) && val(0, 67)[D.NEXT] === 0; if (!out[nm + "End"]) out[nm + "Saw"] = val(0, 67).join(); await undo(was); away();
+        }
+        { const a = end(0, 67, D.START), was = text1(); await pull(a, [a[0], a[1] - RH() - 3], { shift: true }); out.tenths = await till(() => { const v = val(0, 67)[D.START]; return v > 1 && v < 2 && v % 1 !== 0; }); out.tenthsV = val(0, 67)[D.START]; await undo(was); }
+        { const a = end(0, 67, D.START), was = text1(); put("w_noteshape", T, C, 12, 62, D.CURVE, 40); await till(() => is(12, 62, D.CURVE, 40)); await pull(a, [[a[0], a[1] - RH()], a]); await wait(80); gest.begin(); send("w_undo", 0); await wait(80); send("w_undo", 0); out.backAgain = await till(() => text1() === was); }      // (there and back: its own step, nothing else)
+        { const was = text1(), a = end(0, 67, D.START), p0 = count; await pull(a, [a[0] + 9, a[1]]); await wait(60); out.nothing = text1() === was && count === p0; }      // (moved along, not up: nothing is sent)
+        { const g1 = G(), n = g1.notes.find((q) => q.s === 4 && q.p === 60), e = nbEnds(g1, n, false).find((q) => q.d === D.END), a = [Math.round(e.x) + g1.ox, Math.floor(e.y)], was = text1(); await pull(a, [a[0], a[1] - RH()]); out.unchosen = await till(() => is(4, 60, D.END, 1)) && chosen() === "4:60" && is(0, 67, D.END, 0); await undo(was); }
+        { const was = text1(), a = end(4, 60, D.END); await pull(a, [a[0], a[1] - 60 * RH()]); out.most = await till(() => is(4, 60, D.END, 24)); await undo(was); }
+      },
+      inout: async () => {
+        await scene("plain", [[0, 63]]); out.noKnees = !end(0, 63, D.IN) && !end(0, 63, D.OUT); send("w_noteshape", T, C, 0, 63, D.START, 2); send("w_noteshape", T, C, 0, 63, D.END, -2); await till(() => is(0, 63, D.END, -2)); const o = nbGeo(G(), G().notes.find((q) => q.s === 0 && q.p === 63));
+        { const a = end(0, 63, D.IN); await pull(a, [a[0] + Math.round(o.w * 0.25), a[1]]); out.in = await till(() => is(0, 63, D.IN, 50)) && /^IN 50% OF THE NOTE, D#4 OF STEP 1\.$/.test(heard()); if (!out.in) out.inSaw = [val(0, 63).join(), heard()]; }
+        { const a = end(0, 63, D.OUT); await pull(a, [a[0] + Math.round(o.w * 0.3), a[1]]); out.out = await till(() => is(0, 63, D.OUT, 10)) && /^OUT 10%/.test(heard()); if (!out.out) out.outSaw = [val(0, 63).join(), heard()]; }
+        { const a = end(0, 63, D.OUT); await pull(a, [a[0] + o.w, a[1]]); out.least = await till(() => is(0, 63, D.OUT, 5)); }
+      },
+      next: async () => {
+        await scene("plain", [[0, 67]]); const was = text1(), a = end(0, 67, D.END), g1 = G(), x4 = Math.round(g1.xOf(4 * 24)) + g1.ox;
+        await pull(a, [x4 + 5, a[1]], { hold: true }); out.catch = await till(() => val(0, 67)[D.NEXT] === 1) && /^END: GLIDES TO F4, G4 OF STEP 1\.$/.test(heard()); if (!out.catch) out.catchSaw = [val(0, 67).join(), heard()]; ev("pointermove", a[0], a[1] - RH()); frame1(); out.letBack = await till(() => val(0, 67)[D.NEXT] === 0 && is(0, 67, D.END, 1)); ev("pointermove", x4 + 6, a[1]); frame1(); ev("pointerup", x4 + 6, a[1]); frame1(); out.again = await till(() => val(0, 67)[D.NEXT] === 1); out.nextUndo = await undo(was);
+        notesSet(T, C, [nKey(12, 70)]); const b = end(12, 70, D.END), g2 = G(); await pull(b, [g2.gx + g2.gwid + g2.ox + 6, b[1]]); out.round = await till(() => val(12, 70)[D.NEXT] === 1) && /^END: GLIDES TO G4, A#4 OF STEP 13\.$/.test(heard()); if (!out.round) out.roundSaw = [val(12, 70).join(), heard()];
+        { const n = G().notes.find((q) => q.s === 12 && q.p === 70), e = nbEnds(G(), n, true).find((q) => q.d === D.END); out.blue = e.c === NBBLUE && e.o.end === -3; const c1 = end(12, 70, D.END); await pull(c1, [c1[0], c1[1] - 2 * RH()]); out.offIt = await till(() => val(12, 70)[D.NEXT] === 0 && is(12, 70, D.END, -1)); if (!out.offIt) out.offSaw = val(12, 70).join(); }
+      },
+      several: async () => {
+        await scene("plain", [[0, 60], [0, 63], [0, 67]]); put("w_noteshape", T, C, 0, 60, D.END, -4); await till(() => is(0, 60, D.END, -4)); const was = text1(), a = end(0, 67, D.END); await pull(a, [a[0], a[1] - 2 * RH()]); out.relative = await till(() => is(0, 67, D.END, 2) && is(0, 63, D.END, 2) && is(0, 60, D.END, -2)) && heard() === "END +2, 3 NOTES."; out.relUndo = await undo(was);
+        const b = end(0, 67, D.END), g1 = G(); await pull(b, [Math.round(g1.xOf(96)) + g1.ox + 5, b[1]]); out.allNext = await till(() => [60, 63, 67].every((p) => val(0, p)[D.NEXT] === 1)); out.allUndo = await undo(was);
+      },
+      choose: async () => {
+        await scene("plain"); const was = text1(); click(body(0, 63)); out.click = chosen() === "0:63" && heard() === "D#4 OF STEP 1 IS CHOSEN."; apart(); click(body(0, 63)); out.clickOff = chosen() === "" && heard() === "NO NOTE IS CHOSEN."; apart(); click(body(4, 60)); click(body(4, 60)); out.dbl = chosen() === "4:56 4:60 4:65" && heard() === "3 NOTES ARE CHOSEN.";
+        apart(); click(body(0, 60), { shift: true }); out.shift = chosen() === "0:60 4:56 4:60 4:65"; apart(); click(body(4, 60), { shift: true }); out.shiftOff = chosen() === "0:60 4:56 4:65"; apart(); mods = { shift: false, cmd: false }; shiftHeld = false;
+        { const g1 = G(), y = Math.floor(nbY(g1, 72)), x = Math.round(g1.xOf(180)) + g1.ox; click([x, y]); out.empty = chosen() === "" && text1() === was; apart(); await pull([Math.round(g1.xOf(196)) + g1.ox, Math.floor(nbY(g1, 71))], [Math.round(g1.xOf(250)) + g1.ox, Math.floor(nbY(g1, 64))]); out.box = chosen() === "8:65 8:70" && !proj.noteBox; if (!out.box) out.boxSaw = chosen(); }
+        { const a = body(8, 65); await pull(a, [a[0] + 20, a[1] - 20]); await wait(60); out.bodyStays = text1() === was; } notesSet(T, C, [nKey(4, 65)]); ui.rbend = 0; frame1(); out.shared = !!proj.selNote && proj.selNote.s === 4 && proj.selNote.p === 65; ui.rbend = 1;
+      },
+      numbers: async () => {
+        const px = () => 9 * FW / cv.getBoundingClientRect().width, drag1 = async (d, n, o) => { const [x, y] = mid(num(d)); await pull([x, y], [x, y - Math.round(n * px() + Math.sign(n))], { steps: 12, ...o }); };
+        await scene("one", [[0, 67]]); out.shown = NBNAME.every((q, d) => !!num(d)); const was = text1();
+        await drag1(D.START, 3); out.numStart = await till(() => is(0, 67, D.START, 3)) && heard() === "START +3, G4 OF STEP 1."; out.numUndo = await undo(was); await drag1(D.IN, 2); out.numIn = await till(() => is(0, 67, D.IN, 35)); await undo(was); await drag1(D.CURVE, -4); out.numCurve = await till(() => is(0, 67, D.CURVE, -40)); await undo(was);
+        await drag1(D.END, 5, { shift: true }); out.numTenths = await till(() => is(0, 67, D.END, 2.5)); if (!out.numTenths) out.numSaw = val(0, 67).join(); await undo(was); mods = { shift: false, cmd: false }; shiftHeld = false; apart(); click(mid(num(D.NEXT))); out.numNext = await till(() => val(0, 67)[D.NEXT] === 1); apart(); click(mid(num(D.NEXT))); out.numNextOff = await till(() => val(0, 67)[D.NEXT] === 0); await undo(text1());
+        apart(); click(mid(num(D.OUT))); click(mid(num(D.OUT))); out.numPlain = await till(() => is(0, 67, D.OUT, 40)); apart(); { const [x, y] = mid(num(D.PRESS0)); await pull([x, y], [x, y - 200], { steps: 12 }); out.numMost = await till(() => is(0, 67, D.PRESS0, 100)); }
+        notesSet(T, C, [nKey(0, 67), nKey(4, 65), nKey(0, 60)]); frame1(); out.numDiffer = /^Start: .* Of 3 notes: VARIES/.test(num(D.START).tip); await drag1(D.START, 1); out.numEach = await till(() => is(0, 67, D.START, 1) && is(4, 65, D.START, -1) && is(0, 60, D.START, 1)) && heard() === "START VARIES, 3 NOTES.";
+        notesSet(T, C, []); const w2 = text1(), def = () => defShapeOf(model.tracks[T]); out.numNew = / For new notes: 0/.test(num(D.START).tip); await drag1(D.START, -2); out.newStart = await till(() => def()[D.START] === -2) && heard() === "START -2, FOR NEW NOTES." && text1() === w2;
+        send("w_toggle", T, C, 14, 72); out.newNote = await till(() => is(14, 72, D.START, -2)); send("w_toggle", T, C, 14, 72); apart(); click(mid(num(D.START))); click(mid(num(D.START))); out.newPlain = await till(() => def()[D.START] === 0); send("w_shapedef", T, -1); await wait(60);
+      },
+      lane: async () => {
+        await scene("plain", []); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
+        out.laneName = !!hitOf("The first lane is the notes' pressure"); const m0 = (model.tracks[T].maps || []).length, was = text1();
+        await pull([X(4, 0.75), y(0)], [X(4, 0.75), y(1)], { hold: true }); out.right = await till(() => [56, 60, 65].every((p) => is(4, p, D.PRESS1, 100) && is(4, p, D.PRESS0, 0))) && /^PRESS END 100%, 3 NOTES\.$/.test(heard()); if (!out.right) out.rightSaw = [val(4, 60).join(), heard()]; ev("pointerup", X(4, 0.75), y(1)); frame1();
+        out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes(T).heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
+        out.laneUndo = await undo(was) && (model.tracks[T].maps || []).length === m0; notesSet(T, C, [nKey(8, 65)]); await pull([X(8, 0.2), y(0)], [X(8, 0.2), y(0.4)]); out.left = await till(() => is(8, 65, D.PRESS0, 40)) && is(8, 70, D.PRESS0, 0) && is(8, 65, D.PRESS1, 0); if (!out.left) out.leftSaw = [val(8, 65).join(), val(8, 70).join()];
+        { const w2 = text1(); click([X(0, 0.2), y(1)]); await wait(60); out.laneClick = text1() === w2; } ui.rbend = 0; frame1(); out.laneBack = !lane() && !!hitOf("Lane "); ui.rbend = 1;
+      },
+      others: async () => {
+        await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 0, 67, D.NEXT, 1); await till(() => val(0, 67)[D.NEXT] === 1); out.carries = nbDoes(T).bends && nbDoes(T).next === 0 && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
+        for (const [nm, n, want] of [["PLUCK", 2, 4], ["ELASTICAT", 5, 5]]) { send("w_engine", T, n, 0); out[nm.toLowerCase()] = await till(() => tr(T).engine === n && nbDoes(T).next === want && nbDoes(T).bends) && /, but it strikes the next chord: /.test(num(D.NEXT).tip); if (!out[nm.toLowerCase()]) out[nm + "Saw"] = [tr(T).engine, JSON.stringify(nbDoes(T))]; }
+        send("w_engine", T, 13, 0); out.radio = await till(() => tr(T).engine === 13 && !nbDoes(T).bends && nbDoes(T).heard === 1); out.radioSays = / This instrument does not bend/.test(num(D.START).tip) && /# HERE\n- This instrument does not bend/.test(hitOf("BEND\n").tip); send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0 && nbDoes(T).next === 0);
+        const kind = (p) => mfxKinds().find((y) => y.panel === p).kind; send("w_mfx", T, 1, 0, kind("monitor")); await till(() => mfxOf(T).length === 1); await wait(100); out.monitor = nbDoes(T).next === 0; send("w_mfx", T, 0, 0, kind("transpose")); out.midifx = await till(() => nbDoes(T).next === 1) && nbStrikes(T, C, []) === "a MIDI effect needs the note"; send("w_mfx", T, 0, 0, 0); await till(() => nbDoes(T).next === 0);
+      },
+      broken: async () => {
+        const start = async (o = {}) => { await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 12, 62, D.CURVE, 50); await till(() => is(12, 62, D.CURVE, 50)); const a = end(0, 67, D.START); return pull(a, [a[0], a[1] - 2 * RH()], { hold: true, ...o }); };
+        const rest = async (nm) => { await wait(60); const one = is(0, 67, D.START, 2), told = !nbend.told, box1 = !proj.noteBox; gest.begin(); send("w_undo", 0); const u = await till(() => is(0, 67, D.START, 0)); const stray = is(12, 62, D.CURVE, 50); send("w_undo", 0); const u2 = await till(() => is(12, 62, D.CURVE, 0)); out[nm] = !drag && one && told && box1 && u && stray && u2; if (!out[nm]) out[nm + "Saw"] = [!drag, one, told, box1, u, stray, u2].map(Number).join(""); };
+        { const [x, y] = await start({ id: 7 }); await till(() => is(0, 67, D.START, 2)); ev("pointercancel", x, y, { id: 7 }); frame1(); await rest("cancel"); }
+        { const [x, y] = await start({ id: 7 }); await till(() => is(0, 67, D.START, 2)); ev("pointerdown", x + 60, y + 30, { id: 8 }); frame1(); ev("pointerup", x + 60, y + 30, { id: 8 }); frame1(); ev("pointerup", x, y, { id: 7 }); frame1(); await rest("second"); }
+        { const a = await (async () => { await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 12, 62, D.CURVE, 50); await till(() => is(12, 62, D.CURVE, 50)); return end(0, 67, D.START); })(); ev("pointerdown", a[0], a[1], { id: 7 }); frame1(); ev("pointerdown", a[0] + 60, a[1] + 30, { id: 8 }); frame1(); ev("pointermove", a[0], a[1] - 30, { id: 7 }); ev("pointerup", a[0], a[1] - 30, { id: 7 }); ev("pointerup", a[0] + 60, a[1] + 30, { id: 8 }); frame1(); await wait(80); out.secondFirst = is(0, 67, D.START, 0) && !drag; }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); const w = body(4, 60); ev("pointerdown", w[0], w[1]); frame1(); ev("pointerup", w[0], w[1]); frame1(); out.lostUp = !drag && chosen() === "4:60"; notesSet(T, C, [nKey(0, 67)]); await rest("lost"); }
+        for (const [nm, go, back] of [["clip", () => select(T, 0), () => select(T, C)], ["track", () => select(2, 0), () => select(T, C)], ["mode", () => { ui.rbend = 0; }, () => { ui.rbend = 1; }], ["view", () => { ui.tab = 0; }, () => { ui.tab = 1; }]]) {
+          const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); go(); await wait(60); frame1(); const other = JSON.stringify(model.tracks.map((q) => q.clips)); ev("pointermove", x, y - 30); frame1(); ev("pointermove", x, y - 40); frame1(); await wait(60); const same = JSON.stringify(model.tracks.map((q) => q.clips)) === other; back(); frame1(); ev("pointermove", x, y - 50); frame1(); ev("pointerup", x, y - 50); frame1(); await rest("mid" + nm); out["mid" + nm] = out["mid" + nm] && same;
+        }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); send("w_notedel", T, C, 0, 67); await till(() => !nbIn(notes(), 0, 67)); const now1 = text1(); ev("pointermove", x, y - 30); frame1(); ev("pointerup", x, y - 30); await wait(60); out.midGone = text1() === now1 && !drag; }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); const p0 = proj; projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(900); const now1 = JSON.stringify(model.tracks.map((q) => q.clips)); ev("pointermove", x, y - 30); frame1(); ev("pointerup", x, y - 30); await wait(80); out.midProject = JSON.stringify(model.tracks.map((q) => q.clips)) === now1 && !drag && proj !== p0; if (!out.midProject) out.midProjectSaw = [proj !== p0, !drag]; }
+      },
+      live: async () => {                                // another page, or the Move, while this one has the clip open: what it does is seen at once, in the roll and in the numbers, also in the middle of a drag here
+        await scene("plain", [[0, 67]]); const a = end(0, 67, D.END); await pull(a, [a[0], a[1] - RH()], { hold: true }); await till(() => is(0, 67, D.END, 1));
+        send("w_noteshape", T, C, 4, 65, D.END, 5); out.seen = await till(() => { const e = nbEnds(G(), G().notes.find((q) => q.s === 4 && q.p === 65), false).find((q) => q.d === D.END); return e.show && e.o.end === 5; }); ev("pointermove", a[0], a[1] - 2 * RH()); frame1(); out.goesOn = await till(() => is(0, 67, D.END, 2)) && is(4, 65, D.END, 5); ev("pointerup", a[0], a[1] - 2 * RH()); frame1();
+        put("w_noteshape", T, C, 0, 67, D.PRESS0, 80); out.numbers = await till(() => / 80%\. /.test(num(D.PRESS0).tip));
+      },
+      keys: async () => {
+        await scene("one", [[0, 67], [0, 63]]); focusOn("clip"); gridFocus = false; lastPick = "notes"; const s67 = val(0, 67).join(), was = text1(), n0 = notes().length; key("c", CMD1); key("v", CMD1); out.paste = await till(() => notes().length === n0 + 2) && nbChosen(T, C).some((n) => n[2] === 67 && n[0] !== 0 && shapeOf(n).join() === s67); if (!out.paste) out.pasteSaw = [heard(), notes().length, n0]; await undo(was);
+        notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; notesMove(T, C, 24, (p) => p + 1, false); out.move = await till(() => shapeOf(nbIn(notes(), 1, 68) || []).join() === s67); await undo(was); notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; key("Delete"); out.del = await till(() => notes().length === n0 - 2); key("z", CMD1); out.undo = await till(() => text1() === was);
+        const q = clipOf(model, T, C); for (const m of stepsPut(stepsTake(q, [0]), T, C, 2, 16, true)) send(...m); out.steps = await till(() => shapeOf(nbIn(notes(), 2, 67) || []).join() === s67);
+      },
+      notes: async () => {                               // NOTES: a shaped note has its line in its bar, in the paper's colour; one without has none
+        await scene("one", [], false); const k = cv.width / FW, g1 = () => { frame1(); return hits.find((h) => (h.tip || "").includes("Click to put a note here") || h.w > 200 && h.menu && h.dbl && h.y > TABY); };
+        const inBar = async (s, p) => { away(); ui.rbend = 1; const [x, y] = body(s, p); ui.rbend = 0; frame1(); const d = pix(Math.round((x - 8) * k), Math.round(y * k), 1, 1).data; return [d[0], d[1], d[2]].join(); }, paper = "13,16,23";
+        const bent = await inBar(0, 67); for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, 0, 63, d, 0); await till(() => is(0, 63, D.PRESS1, 0)); const plain = await inBar(0, 63); out.line = bent !== plain && !heardShape(val(0, 63)) && heardShape(val(0, 67)); out.lineSaw = [bent, plain];
+      },
+      phone: async () => {
+        const own = ["innerWidth", "innerHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(window, k)]);
+        try {
+          for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
+          fit(); ui.ptab = 3; await scene("glide", [[0, 67]]); out.phoneOn = PHONE && !!roll(); const N = NBNAME.map((q, d) => num(d)), r = roll(); out.phoneNums = N.every((h) => h && h.x >= 0 && h.x + h.w <= W) && N.slice(0, 4).every((h) => h.y === N[0].y) && N.slice(4).every((h) => h.y === N[4].y && h.y > N[0].y) && N[4].y + N[4].h < r.y;
+          out.phoneBar = !!hitOf("BEND\n") && !!hitOf("All: every semitone") && hitOf("All: every semitone").x + 10 < W; const fine = 22 * FW / cv.getBoundingClientRect().width; out.reach = Math.abs(nbReach() - fine) < 0.01 && fine > 12; const was = text1(), a = end(0, 67, D.END), at1 = [a[0] + 5, a[1] + 9], e = nbNear(G(), { x: at1[0], y: at1[1] }); out.caught = !!e && e.n.s === 0 && e.n.p === 67 && e.d === D.END; if (!out.caught) out.caughtSaw = e && [e.n.s, e.n.p, e.d];
+          await pull(at1, [at1[0], at1[1] - 3 * RH()], { id: 7 }); out.phoneEnd = await till(() => val(0, 67)[D.NEXT] === 0 && is(0, 67, D.END, 1)); if (!out.phoneEnd) out.phoneSaw = val(0, 67).join(); out.phoneUndo = await undo(was); const w2 = num(D.IN), [x, y] = mid(w2); await pull([x, y], [x, y - Math.round(18 * FW / cv.getBoundingClientRect().width) - 1], { id: 7, steps: 12 }); out.phoneNum = await till(() => is(0, 67, D.IN, 35)); if (!out.phoneNum) out.phoneNumSaw = val(0, 67).join();
+        } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; fit(); frame1(); }
+      } };
+    out.did = []; for (const [nm, f] of Object.entries(parts)) if (!part || part === nm) { try { await f(); out.did.push(nm); } catch (e) { out["threw_" + nm] = false; out.why = String(e.stack || e).slice(0, 400); } }
+    node.port.postMessage = post; out.faults = drawFaults.length === 0; out.not = Object.keys(out).filter((k) => out[k] === false).join(); out.ok = !out.not; if (!out.faults) out.faultsSaw = JSON.stringify(drawFaults).slice(0, 400);
+    window.fdSelfTest.shape809Result = out; console.log("NOTE BENDS page check", JSON.stringify(out));
+    return out;
+  },
+  // For looking at the roll's BEND beside its mock-up (docs/mockups/note-bends/): the mock-up's four chords with the shapes of its examples, "glide", "one",
+  // "swell" or "plain", on clip 5 of track 1, at half the tempo's rate; notes chosen by [step, pitch]; then a frame drawn, and what stands where
+  shape809look: async (what = "one", chosen = [], bend = true, t = 1) => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), c = 5, CH = [[0, [60, 63, 67]], [4, [56, 60, 65]], [8, [58, 65, 70]], [12, [62, 67, 70]]], pl = [0, 25, 40, 0, 0, 0, 50, 50], sh = (o) => pl.map((v, d) => (o && o[d] !== undefined ? o[d] : v));
+    const G4 = { 4: 1, 2: 45, 5: -15 }, UP = { 6: 5, 7: 100 }, FADE = { 6: 70, 7: 10 }, SET = { plain: {}, glide: [G4, G4, G4, G4].map((q) => [q, q, q]), one: [[0, 0, { 3: 2, 2: 35 }], [0, 0, { 0: -2, 1: 30 }], [0, 0, { 3: -5, 2: 50, 5: -50 }], [0, { 0: 1, 1: 25 }, 0]], swell: [[FADE, FADE, UP], [UP, FADE, FADE], [FADE, UP, FADE], [{ 6: 20, 7: 80 }, { 6: 20, 7: 80 }, UP]] }[what];
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(200); }
+    setArrange(false); bigKey = ""; menu = null; ui.tab = 1; ui.ptab = 3; ui.ctab = 0; ui.keys = false; ui.rbend = bend ? 1 : 0;
+    if (tr(t).type !== 0) { send("w_tracktype", t, 0, 1); await wait(200); }
+    if (tr(t).type === 0 && tr(t).engine) { send("w_engine", t, 0, 0); await wait(200); }
+    if (tr(t).type === 0) { for (const s of new Set([...clipOf(model, t, c).notes.map((n) => n[0]), ...CH.map((q) => q[0])])) send("w_stepclear", t, c, s); send("w_notegroup", t, c, 4, 0, CH.flatMap(([s, ps], i) => ps.map((p, k) => [s, 0, p, 100, 96, 0, 0, 0, ...sh((SET[i] || [])[k])]))); }
+    await wait(300); select(t, c); notesSet(t, c, chosen.map(([s, p]) => nKey(s, p))); mouse = { x: 2, y: H - 2 }; await wait(400); draw(performance.now());
+    return { W, H, FW, faults: drawFaults, notes: (clipOf(model, t, c).notes || []).length, chosen: nbChosen(t, c).length };
+  },
   // BRACKISH's rack (docs/M0-AUDIT.md 757; docs/BRACKISH-SPEC.md 6.7): the ear, the tank's corner, its water and the whole tank dragged, by mouse and by
   // finger, and a tilt that springs back; DICE, NUDGE, UNDO and KEEP pressed, and with a step chosen DICE, NUDGE and UNDO locked on it and taken off; the
   // step's sign and its words; what a step throws shown on the knobs, and kept; the keys 1 to 0; two tanks held by two fingers, and one slid up on;
@@ -14322,7 +14464,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept", "shape809"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -21277,11 +21419,16 @@ function notesPaste(at = -1) {                          // at: the step the firs
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
   if (q.notes.some((n) => n[0] + by >= room || n[0] + by < 0)) return say("THEY DO NOT FIT THERE: THE CLIP HAS " + room + " STEPS. MAKE IT LONGER, OR PASTE THEM EARLIER.");
-  if (send("w_notegroup", t, c, 3, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0])])) === false) return;
+  if (send("w_notegroup", t, c, 4, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0]), ...shapeOf(n)])) === false) return;      // (each with its own shape, a plain one plain: 809)
   const c2 = noteClipNo(t, c), keys = q.notes.map((n) => nKey(n[0] + by, n[2]));
   if (same) { q.next = s0 + q.span; q.c = c2; }
   whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });
   say(q.notes.length + " NOTES ARE PASTED AT STEP " + (s0 + 1) + ".");
+}
+function notesOwn() {                                   // an item's clip became its own as its notes were changed (362): the notes chosen in it stay chosen there (809)
+  const o = proj.ownTo; if (!o || sel.t !== o.t || sel.c !== o.to) return;
+  if (proj.noteMany && proj.noteMany.t === o.t && proj.noteMany.c === o.from) proj.noteMany = { ...proj.noteMany, c: o.to };
+  if (proj.selNote && proj.selNote.t === o.t && proj.selNote.c === o.from) proj.selNote = { ...proj.selNote, c: o.to };
 }
 const noteLetGo = () => { proj.selNote = null; }, notesLetGo = () => { proj.noteMany = null; };      // none chosen in the clip: the note, several
 let noteHand = null;      // a note being moved or stretched, drawn where it would land
@@ -21387,7 +21534,9 @@ function drawClip() {
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
   // each note as the project has it: its step, how far off the step it starts (m, in 24ths of a step), its length in
   // 24ths (lu) and, for what counts in whole steps, in steps (l)
-  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1 });
+  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1, sh: shaped(q) ? shapeOf(q) : SHAPE_PLAIN });      // (sh: its shape, 809)
+  const bend = nbOn(t); if (bend) nbend.drawn = drawnN;   // BEND in place of NOTES (24-note-bends.js)
+  notesOwn();
   // what the clip is, on the left
   const IW = 88, pages = Math.ceil(len / 16);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
@@ -21401,23 +21550,24 @@ function drawClip() {
     (i) => { ui.cside = i; keep(); say(i ? "HOW " + clipName(t, c) + " LAUNCHES: ITS MODE, LAUNCH AT AND FOLLOW." : "THE CLIP: PLAY, RATE, DIRECTION, LENGTH, TOOLS AND FUNCTIONS."); }, col);
   if (cside === 1) drawLaunch(t, c, y0, y0 + room - 2, col, ox, name);
   else {
-  button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
+  const nbAt = bend && !PHONE ? [95, 65, 49, 34].find((q) => room - 2 - q >= nbTall(2, 16)) || 34 : 999;      // (BEND's numbers stand where FUNCTIONS is, all eight; where the column is too low for them what is over them gives way, from the bottom: 809)
+  if (nbAt > 34) button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
-  {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
+  if (nbAt > 34) {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
     const sp = isx ? (sclipOf(strip, c).speed ?? 5) & 7 : S.steps[2] & 7, nm = SPEEDS[sp];
     button(49, y0 + 34, 36, 13, nm, sp !== 5, { tip: "Rate " + nm.toLowerCase() + ": a step of this clip lasts " + STEPLEN[sp] + ". Sixteen steps are still a page. Click to choose",
       click: () => openMenu(ox + 49, y0 + 48, "RATE", SPEEDS.map((w, k) => ({ label: w, on: k === sp, tip: "A step lasts " + STEPLEN[k], pick: () => { send("w_set", t, 1, 8, k); say(cnm + " OF " + name + " PLAYS AT " + w + ": A STEP LASTS " + STEPLEN[k].toUpperCase() + "."); } }))) }, col);
     const gr = Math.max(0, Math.min(2, ui.grid | 0));
-    if (!isx) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
+    if (!isx && nbAt > 65) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
       click: () => { ui.grid = (gr + 1) % 3; keep(); say("GRID: " + ["SIXTEENTHS", "THIRTY-SECONDS", "OFF"][ui.grid] + "."); } }, col);
   }
-  {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
+  if (nbAt > 49) {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
     const dir = (clipOf(model, t, c).dir | 0) % 4;
     button(3, y0 + 49, 82, 13, DIRN[dir], dir !== 0, { tip: "Direction: this clip's steps play " + DIRWORD[dir] + ". Click to choose",
       click: () => openMenu(ox + 3, y0 + 63, "DIRECTION", DIRN.map((w, k) => ({ label: w, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(cnm + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) }, col);
   }
-  text(3, y0 + 67, "LENGTH");
-  {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
+  if (nbAt > 65) text(3, y0 + 67, "LENGTH");
+  if (nbAt > 65) {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
     const Q = clipOf(model, t, c), byPage = !clipLoopsToEnd(Q, len), words = (E) => say(cnm + " OF " + name + ": " + (E % 16 ? E + " STEPS." : E / 16 + (E === 16 ? " PAGE." : " PAGES.")));
     button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it", click: () => { if (len <= 16) return say(cnm + " OF " + name + " IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."); words(clipEnd(t, c, len - 16)); } });
     button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps: the clip's end. Drag up or right for more, down or left for less" + (byPage ? ", a page at a time: its loop does not reach its end" : ""), start: () => len,
@@ -21425,9 +21575,10 @@ function drawClip() {
       end: () => { if (lenSaid > 0) words(lenSaid); lenSaid = 0; } });
     button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => { if (len + 16 > 256) return say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); words(clipEnd(t, c, len + 16)); } });
   }
-  button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
+  if (nbAt > 65) button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
     click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
-  if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
+  if (nbAt < 999) nbNumbers(t, c, col, 3, y0 + nbAt, 80, 2, Math.max(14, Math.min(18, Math.floor((room - 2 - nbAt - 9) / 4))));
+  else if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
   }
   if (isx) return drawClipLanes(t, c, y0, y1, IW, col);  // a return's or the master's: its lanes of locks where the notes would be
   if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own
@@ -21439,7 +21590,12 @@ function drawClip() {
   const sivs = ssrc === 1 ? null : SCALE_IV[ssc] || SCALE_IV[0], scName = sivs ? NOTEN[sroot] + " " + (SCALEN[ssc] || "") : "";
   let smask = 0xfff;
   if (sivs) { smask = 0; for (const iv of sivs) smask |= 1 << (sroot + iv) % 12; }
-  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0, yg = isKit ? y0 : y0 + 19;
+  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0;
+  // what stands over the roll: SCALE, its three choices and the scale; NOTES and BEND; ROWS and its two. Where that is too wide the word ROWS goes first, then the word SCALE;
+  // where it still is (a phone held upright), NOTES, BEND and ROWS have a row of their own under it, with the words back (809)
+  const SL = ["GLOBAL", "TRACK", "OFF"], NL = ["NOTES", "BEND"], RL = ["ALL", "SCALE"], ofW = (l) => l.map((q) => tw(q) + 9), all = (l) => l.reduce((a, b) => a + b, 0), sw = ofW(SL), nw = ofW(NL), rws = ofW(RL), wS = tw("SCALE") + 5, wR = tw("ROWS") + 5;
+  const can = nbCan(t), wSc = all(sw) + 4 + (ssrc === 2 ? tw(NOTEN[sroot]) + 9 + 1 + tw(SCALEN[ssc] || "") + 9 + 4 : ssrc === 0 ? tw(scName) + 6 : 0), wTop = wSc + all(nw) + 12 + all(rws), rTop = W - 2 - IW - 3;
+  const two2 = can && wTop > rTop, scaleW = !can || (two2 ? wSc : wTop) + wS <= rTop, rowsW = !can || (two2 ? all(nw) + 6 + all(rws) : wTop + wS) + wR <= rTop, nbUp = bend && PHONE ? NBPHONE : 0, yg = isKit ? y0 : y0 + 19 + (two2 ? 14 : 0) + nbUp;
   let rowList = null;                                   // ROWS: SCALE. The scale's notes, and a row of its own for each pitch a note outside it already has
   if (only) { const out = new Set(); for (const n of notes) if (!(smask >> n.p % 12 & 1)) out.add(n.p); rowList = []; for (let p = 127; p >= 0; p--) if (smask >> p % 12 & 1 || out.has(p)) rowList.push(p); }
   const KW = isKit ? 58 : isBrackish(t) || isRadio(t) ? 46 : 30, RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = Math.min(y1 - yg - RUL - 40, LHs.reduce((a, b) => a + b, 0)), gx = IW + KW, gy = yg + RUL, vy = y1 - VH;
@@ -21556,11 +21712,11 @@ function drawClip() {
     }
   }
   if (!isKit) {                                         // the bar over the roll
-    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), sl = ["GLOBAL", "TRACK", "OFF"], sw = sl.map((l) => tw(l) + 9), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
-    const corners = (x, w) => { for (const [cx, cy] of [[x, by], [x, by + 10], [x + w - 1, by], [x + w - 1, by + 10]]) rect(cx, cy, 1, 1, PAPER); };
+    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
+    const corners = (x, w, y = by) => { for (const [cx, cy] of [[x, y], [x, y + 10], [x + w - 1, y], [x + w - 1, y + 10]]) rect(cx, cy, 1, 1, PAPER); };
     let bx = IW + 3;
-    text(bx, by + 2, "SCALE"); bx += tw("SCALE") + 5;
-    segBar(bx, by, sw, sl, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
+    if (scaleW) { text(bx, by + 2, "SCALE"); bx += wS; }
+    segBar(bx, by, sw, SL, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
       (i) => { if (i === cur) return; send("w_set", t, 0, 4, SRC[i]); proj.rollKey = -1; say(i === 0 ? name + " FOLLOWS THE PROJECT'S SCALE: " + pj + "." : i === 1 ? name + " HAS A SCALE OF ITS OWN: " + (ssrc === 2 ? scName : pj) + "." : name + " HAS NO SCALE: EVERY ROW IS A LANE."); }, col);
     corners(bx, sw[0] + sw[1] + sw[2]); bx += sw[0] + sw[1] + sw[2] + 4;
     if (ssrc === 2) {                                   // its own: the root and the scale are buttons, with the lists the top of the page has
@@ -21571,13 +21727,15 @@ function drawClip() {
         click: () => openMenu(ox + sx0, by + 13, "THE TRACK'S SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === ssc, pick: () => { send("w_set", t, 0, 2, i); say(name + "'S SCALE: " + rn + " " + nm + "."); } }))) }, col);
       bx = sx0 + snw + 4;
     } else if (ssrc === 0) { text(bx + 2, by + 2, scName, DIM); bx += tw(scName) + 6; }
-    const rl = ["ALL", "SCALE"], rws = rl.map((l) => tw(l) + 9), rwid = rws[0] + rws[1], lw = tw("ROWS") + 5;
-    const rx = Math.max(bx + lw, Math.min(gx + gwid + 1, W - 8) - rwid);
+    const rwid = all(rws), nwid = can ? all(nw) + 6 : 0, lw = rowsW ? wR : 0, b2 = two2 ? by + 14 : by, nx0 = two2 ? IW + 3 : bx + (can ? 6 : 0);
+    const rx = Math.max(nx0 + nwid + lw, Math.min(gx + gwid + 1, W - 8) - rwid), nx = two2 ? nx0 : rx - lw - nwid;
+    if (can) { segBar(nx, b2, nw, NL, bend ? 1 : 0, ["Notes: a drag moves a note, its ends change its length, and a click on an empty place puts one there", "BEND\n" + helpText("roll:bend") + (nbDoes(t).bends ? "" : "\n# HERE\n- This instrument does not bend")], (i) => { if (!!i !== bend) nbMode(t, !!i); }, col); corners(nx, all(nw), b2); }
+    if (nbUp) nbNumbers(t, c, col, IW + 3, yg - nbUp, W - IW - 8, 4, 17);      // (a phone: the numbers over the roll, four a row)
     if (rx + rwid <= W - 2) {
-      text(rx - lw, by + 2, "ROWS");
-      segBar(rx, by, rws, rl, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
+      if (lw) text(rx - lw, b2 + 2, "ROWS");
+      segBar(rx, b2, rws, RL, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
         (i) => { if (i && !sivs) return say("WITH NO SCALE, EVERY ROW IS SHOWN."); if (i === only) return; ui.scRows = ui.scRows || []; ui.scRows[t] = i; keep(); say(i ? "ROWS: ONLY THE NOTES OF " + scName + "." : "ROWS: EVERY SEMITONE."); }, col);
-      corners(rx, rwid);
+      corners(rx, rwid, b2);
     }
   }
   // The notes, each where it starts and as long as it is, to a twenty-fourth of a step (docs/M0-AUDIT.md 56). A note
@@ -21591,11 +21749,14 @@ function drawClip() {
   if (handAll && handAll.copy) for (const n of notes) if (isMany(n)) {      // (several being copied: they stay, dimmer, and their copies are drawn where they would land)
     const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (r >= 0 && r < vis) rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.5));
   }
+  const drawn = [];                                     // (each note where its bar is, for the lines of its shape: 809)
   for (const n of notes) {
     const all = handAll && isMany(n), held = all || (hand && !hand.many && hand.s === n.s && hand.p === n.p), u = all ? posOf(n) + hand.du : held ? hand.u : posOf(n), lu = held && !all ? hand.lu : n.lu, r = rowOf(all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p) - top;
     const xa = Math.round(xOf(u)), xb = Math.max(xa + 3, Math.round(xOf(u + lu)));
+    drawn.push({ n, u, p: all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p });
     if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid) continue;
     const y = gy + r * RH, w = xb - xa;
+    if (bend) { rect(xa + 1, y, w - 1, RH - 1, fade(col, 0.36)); continue; }      // (dim: the lines over them carry the colour)
     rect(xa + 1, y, w - 1, RH - 1, held ? INK : play >= n.s && play < n.s + n.l ? INK : col);
     if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
     if ((isMany(n) || (chosen && chosen.s === n.s && chosen.p === n.p)) && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
@@ -21614,6 +21775,9 @@ function drawClip() {
     }
   }
   { const dim = (s0, s1) => { const u0 = Math.max(s0, sx), u1 = Math.min(s1, sx + cols); if (u1 > u0) dith(sxOf(u0) + 1, gy, (u1 - u0) * cw - 1, ghei, "d50", WELL); }; dim(0, lpA); dim(lpB, len); }     // outside the loop: dimmer, as hollow pages in the page strip
+  const dur = 15000 / Math.max(1, S.state[1]) * stepLen16(S.steps[2] & 7), Gb = { t, c, q: Ql, col, notes, len, lpB, gx, gy, gwid, ghei, RH, top, rowList, ox, xOf, posOf, bend, proj, dur: S.state[0] > 0 && play >= 0 ? dur : 0,
+    on: (n) => isMany(n) || (!many && !!chosen && chosen.s === n.s && chosen.p === n.p) };
+  nbClock(Gb, S.state[0] > 0 ? play : -1, dur); nbDraw(Gb, drawn);      // the notes' lines, and in BEND what is taken hold of (24-note-bends.js)
   g.restore();
   const noteAt = (px, py) => {                          // the note under a point, and its ends
     const lx = px - ox, pitch = pitchOf(top + Math.floor((py - gy) / RH));
@@ -21655,7 +21819,8 @@ function drawClip() {
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteSaid(qp, t)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
   const parts = (v) => (v % 24 ? (v / 24).toFixed(2).replace(/0$/, "") : String(v / 24)) + (v === 24 ? " step" : " steps");
-  hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
+  if (bend) nbRollHit(Object.assign(Gb, { inG, noteAt, box: (p, more) => ({ u0: noteU(p.x), r0: noteR(p.y), base: more ? nbChosen(t, c).map((n) => nKey(n[0], n[2])) : [] }), boxTo: noteBoxTake, boxNone: () => { noteHand = null; proj.noteBox = null; }, menu: () => notesMenu(mouse) }));
+  else hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
     tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
         + (hz === 2 ? ". Drag its end to make it longer or shorter" : hz === 1 ? ". Drag its start: its end stays" : ". Drag it to another step or pitch; drag an end for its length; double-click or Delete takes it out")
       : qn + ", step " + (qs + 1) + ", empty. Click to put a note here; drag to draw a box and choose the notes it covers",
@@ -21705,11 +21870,11 @@ function drawClip() {
     const xa = Math.round(xOf(Math.min(proj.noteBox.u0, proj.noteBox.u1))), xb = Math.round(xOf(Math.max(proj.noteBox.u0, proj.noteBox.u1))), ya = gy + Math.round((Math.min(proj.noteBox.r0, proj.noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(proj.noteBox.r0, proj.noteBox.r1) - top) * RH);
     const x0 = Math.max(gx, xa), x1 = Math.min(gx + gwid, xb), y1 = Math.max(gy, ya), y2 = Math.min(gy + ghei, yb); if (x1 > x0 && y2 > y1) { dith(x0, y1, x1 - x0, y2 - y1, "d12", INK); box(x0, y1, x1 - x0, y2 - y1, INK); }
   }
-  if (inG && !hov && !drag && !many && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
+  if (inG && !hov && !drag && !many && !bend && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
   const has = new Array(cols).fill(0), hv0 = new Array(len).fill(0);
   for (const n of notes) if (n.s < len) hv0[n.s] = Math.max(hv0[n.s], n.v);
   for (let i = 0; i < cols; i++) has[i] = hv0[(sx + i) % len];
-  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1 });
+  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1, press: bend ? Gb : null });
   // where the view is, and moving it
   if (vis < rows) scrollBar(W - BARW(), gy, ghei, true, rollTop, vis, rows, (v) => { rollTop = v; }, GREY, "Scroll the notes up and down");
   if (bigBars) { if (cols < vlen) scrollBar(gx, y1, gwid, false, rollX, cols, vlen, (v) => { rollX = v; }, col, "Scroll the notes along: steps " + (sx + 1) + " to " + (sx + cols) + " of " + vlen + " show"); }
@@ -21745,15 +21910,18 @@ function drawStepLanes(G) {
   for (let li = 0, ly = vy; li < nl; ly += LHs[li], li++) {
     const LH = LHs[li], raw0 = ui.lanes[li] | 0, raw = KS ? kOf[li] : raw0, tl = !KS && raw >= LANES.length && item ? raw - LANES.length : -1, kind = tl >= 0 ? 0 : raw % LANES.length, lb = ly + LH - 2, lh = LH - 5, name2 = tl >= 0 ? TLN[tl] : LANES[kind];
     if (li) rect(IW, ly, W - IW, 1, GREY);
-    const ob = hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
+    const press = !li && G.press;                        // BEND: the first lane is the notes' pressure, whatever it shows with NOTES (809)
+    if (press) { hit(3, ly + 5, IW - 8, 13, { tip: "The first lane is the notes' pressure while BEND is chosen. With NOTES it shows " + name2 + " again" }); box(3, ly + 5, IW - 8, 13, INK); text(6, ly + 8, "PRESSURE", INK); }
+    const ob = !press && hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
       click: () => openMenu(ox + 3, ly - 60, "LANE " + (li + 1) + " SHOWS", [...LANES, ...(item && !KS ? TLN : [])].map((nm, k) => ({ label: nm, k, on: k === (tl >= 0 ? raw : kind), pick: () => { ui.lanes[li] = k; keep(); say("LANE " + (li + 1) + " SHOWS " + nm + "."); } })).filter((r) => !KS || KS.includes(r.k))) });
-    box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
-    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK);
+    if (!press) { box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
+    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK); }
     {                                                   // its upper edge: the lane's height. The lanes stand on the panel's foot and grow upward, so the edge dragged is the edge that moves (the owner, audit 183)
       const hy = ly, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its upper edge up for more height, down for less, 22 to 72; double-click for 22", cursor: "ns-resize",
         start: () => LH, drag: (d, h0) => { ui.llh = ui.llh || []; ui.llh[li] = Math.max(22, Math.min(72, Math.round(h0 - d.dy))); }, end: () => keep(), dbl: () => { ui.llh = ui.llh || []; ui.llh[li] = 22; keep(); } });
       if (hov) rect(IW, hy, W - IW, 1, INK);
     }
+    if (press) { nbLane(press, ly, LH, left, right); continue; }
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);
@@ -24301,4 +24469,290 @@ function rxPart(p, X, Y, w, V) {                        // one page: its choices
   if (p === 0) RX_KNOBS[0].forEach((id, i) => rxKnob(id, cx(i), Y + 20 + (i >> 2) * 42));
   if (p === 1) { rxPick(RXP.HOW, x + tw("CROSS") + 8, Y + 3, wd - tw("CROSS") - 8, tw("HOW") + 7, V, 13); RX_PICKS.slice(1).forEach((id, i) => rxPick(id, x, Y + 19 + i * 15, wd, 42, V, 13)); RX_KNOBS[1].forEach((id, i) => rxKnob(id, cx(i), Y + 66)); }
   if (p === 2) { text(x + ((wd - tw("SET")) >> 1), Y + 6, "SET", DIM); rxPick(RXP.SET, x, Y + 15, wd, 0, V); RX_KNOBS[2].forEach((id, i) => rxKnob(id, cx(i), Y + 28 + (i >> 2) * 38)); }
+}
+// ---------------------------------------------------------------- note bends (docs/M0-AUDIT.md 809): each note of a clip has a bend and a pressure of its own
+// The clip editor's roll has two ways to work, NOTES and BEND, one bar of two parts over it (17-routes-lower.js, drawClip, which calls what is here).
+// In BEND the notes stay where they are, dim, and each has its line: its two ends are dragged, the right one on to the next chord to glide there;
+// the green dots of a chosen note are IN and OUT; the first lane is the pressure; and the chosen notes' eight values stand at the left (on a phone over
+// the roll), or with none chosen the track's for new notes. Which notes are chosen is the roll's own, the same in both. The picture is the approved
+// mock-up's (docs/mockups/note-bends/browser.js), the sums are js/shape.js. Nothing is kept here of what is dragged: that is the press's own (drag.v0),
+// gone with it, and every value sent in one press is one step of undo (js/cmds.js, gesture)
+const NBN = 8, NBPHONE = 44, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; IN and OUT, and an end that glides on
+const NBLO = [-24, 5, 5, -24, 0, -100, 0, 0], NBHI = [24, 100, 100, 24, 1, 100, 100, 100], NBBY = [1, 5, 5, 1, 1, 10, 5, 5];      // (core/shape.c; the last: a step of a drag)
+const NBNAME = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "PRESS START", "PRESS END"], NBLAB = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "P START", "P END"];
+const NBTIP = ["Start: how far off its pitch a note begins, in semitones", "In: how much of the note it takes to come to its pitch", "Out: how much of the note the way to its end takes", "End: how far off its pitch a note ends, in semitones",
+  "To next: the note glides on to a note of the next chord", "Curve: over 0 the bend is fast first, under 0 slow first", "Press start: how hard a note is pressed as it begins", "Press end: how hard a note is pressed as it ends"];
+const nbSemi = (d) => d === SHAPE.START || d === SHAPE.END, nbPress = (d) => d === SHAPE.PRESS0 || d === SHAPE.PRESS1;
+// key: the clip its steps' times are of; at: when each step last began; step: the one that plays; drawn: the frame the roll was last drawn in BEND;
+// told: words owed when the hand lets go; last: the note last clicked, for a double click
+const nbend = { key: "", at: new Map(), step: -1, drawn: -1, told: "", last: "" };
+
+// ---- what the track shown does with its notes' shapes: this one function answers it. The engine says it with what moves (S.sh, three bytes: core/shape.c, m_shape_has,
+// m_next_why, m_press_heard); from an engine that does not, it is worked out here by the same rules. bends: its notes bend; next: why TO NEXT strikes the next chord all
+// the same, a place in NBWHY, 0 where it carries on; heard: pressure 0 by nothing, 1 by the instrument itself, 2 by a mapping, 3 by a mapping still to be made
+let NBWHY = [["", ""], ["MIDI FX", "a MIDI effect needs the note"], ["OTHER TRACK", "another track plays it"], ["MIDI OUT", "it goes out as MIDI"], ["STRUCK SOUND", "this sound is struck"], ["ONE BEND", "this instrument has one bend"], ["TOO FAR", "it is more than 48 semitones away"]];
+const NBFAR = 6;                                       // (TOO FAR: of one note, not of the track)
+function nbWhyIs(line) { if (line) line.split("|").forEach((q, i) => { NBWHY[i] = [q.split(":")[0], q.split(":").slice(1).join(":")]; }); }      // (the engine's own, with its first message: w_trignames, the third line)
+const NBOWN = new Set(["june", "quartet", "strum", "waves", "brackish", "badrec"]), NBSTRUCK = new Set(["pluck", "strum", "brackish"]), MPEOUT = 17, SMMODE = 8, XPRESS = 3, NBSHOWS = new Set(["monitor", "harmonoscope"]);      // (core/core.h: FD_MPE, SM_MODE, XS_PRESS; and the MIDI effects that only show what passes)
+function nbDoes(t) {
+  if (S && S.sh && t === sel.t) return { bends: S.sh[0] === 2, next: S.sh[1], heard: S.sh[2] };
+  const T = (model && model.tracks[t]) || {}, y = srcType(t), p = (y && y.panel) || "", synth = T.type === 0, smp = T.type === 1, mpe = (T.mo | 0) === MPEOUT;
+  if (T.type === 2 || T.type === 3) return { bends: false, next: 0, heard: 0 };
+  const bends = smp || (synth && !!y && !y.uid && p !== "badrec"), src = find(T.devices, "src");
+  const next = (T.devices || []).some((d) => d.role === "midi" && d.on && !NBSHOWS.has((CAT.byType.get(d.type) || {}).panel)) ? 1 : evsOf(T) ? 2 : T.mo && !mpe ? 3 : smp ? (src && !(src.p[SMMODE] >= 0.5) ? 4 : 0) : !synth ? 0 : NBSTRUCK.has(p) ? 4 : p === "elasti" || !bends ? 5 : 0;
+  const heard = !(bends || mpe || synth) ? 0 : synth && NBOWN.has(p) ? 1 : (T.maps || []).some((m) => m[2] === ML_EXP && m[3] === XPRESS) ? 2 : 3;
+  return { bends: bends || mpe, next, heard };
+}
+const nbAnyPress = (t) => { const T = model.tracks[t], v = defShapeOf(T); return v[SHAPE.PRESS0] > 0 || v[SHAPE.PRESS1] > 0 || T.clips.some((q) => (q.notes || []).some((n) => shaped(n) && (n[14] > 0 || n[15] > 0))); };
+
+// ---- the two ways, and the notes chosen
+const nbCan = (t) => !(showMaster && strip >= 0) && t >= 0 && tr(t).type !== 2 && tr(t).type !== 3;      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps play none
+const nbOn = (t) => nbCan(t) && ui.rbend === 1;
+function nbMode(t, on) {
+  ui.rbend = on ? 1 : 0; keep();
+  say(!on ? "NOTES: A DRAG MOVES A NOTE." : "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." + (nbDoes(t).bends ? "" : " THIS INSTRUMENT DOES NOT BEND."));
+}
+const nbNotes = (t, c) => clipOf(model, t, c).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
+function nbChosen(t, c) {                               // the chosen notes as the project has them: several, one, or none
+  const many = manyNotes(t, c), q = proj.selNote;
+  if (many.length) return many;
+  const one = q && q.t === t && q.c === c ? nbIn(nbNotes(t, c), q.s, q.p) : null;
+  return one ? [one] : [];
+}
+const nbName = (s, p, t) => noteOf(p, t) + " OF STEP " + (s + 1);
+const nbWho = (k) => (k.def ? ", FOR NEW NOTES." : k.l.length === 1 ? ", " + nbName(k.l[0].s, k.l[0].p, k.t) + "." : ", " + k.l.length + " NOTES.");
+const nbTxt = (d, v) => { v = v || 0; const plus = v > 0 ? "+" : ""; return nbSemi(d) ? plus + (v % 1 ? v.toFixed(1) : v) : d === SHAPE.NEXT ? (v ? "ON" : "OFF") : d === SHAPE.CURVE ? plus + Math.round(v) : Math.round(v) + "%"; };
+
+// ---- where a note's line runs. n: a note of the roll as drawClip has it, sh its shape; u, p: where it is drawn (a note being moved: where it would land)
+function nbGeo(G, n, u = G.posOf(n), p = n.p) {
+  const gl = n.sh[SHAPE.NEXT] ? glideOf(G.q, n.s) : null, L = gl ? Math.max(1, gl.span * 24 - n.m + gl.late.get(n.p)) : n.lu, x0 = Math.round(G.xOf(u)) + 1;
+  const lim = Math.round(G.xOf((n.s < G.lpB ? G.lpB : G.len) * 24));      // (what plays ends at the loop's end: a glide round the loop is drawn to there)
+  return { x0, p, w: Math.max(2, Math.round(G.xOf(u + L)) - x0), own: Math.round(G.xOf(u + n.lu)) - x0, lim, end: gl ? gl.map.get(n.p) - n.p : n.sh[SHAPE.NEXT] ? 0 : n.sh[SHAPE.END], gl, L };
+}
+const nbRow = (G, p) => {                              // the row a pitch lies in, parts of one too; with only the scale's rows shown, between the two it lies between
+  const R = G.rowList; if (!R) return 127 - p;
+  let i = 0; while (i < R.length - 2 && R[i + 1] > p) i++;
+  return R.length < 2 ? 0 : i + (R[i] - p) / (R[i] - R[i + 1]);
+};
+const nbPitch = (G, r) => { const R = G.rowList; if (!R) return 127 - r; const i = Math.max(0, Math.min(R.length - 2, Math.floor(r))); return R.length < 2 ? R[0] : R[i] - (r - i) * (R[i] - R[i + 1]); };      // .. and back
+const nbY = (G, p) => G.gy + (nbRow(G, p) - G.top) * G.RH + G.RH / 2 - 0.5;
+// when each step began, so that a note's dot goes as smoothly as the clock: a step comes a step after the one before it, whenever the page is told of it
+function nbClock(G, play, dur) {
+  const key = G.t + ":" + G.c, t0 = nbend.at.get(nbend.step);
+  if (play < 0 || nbend.key !== key) { nbend.at.clear(); nbend.step = -1; nbend.key = key; if (play < 0) return; }
+  if (play === nbend.step) return;
+  const due = t0 === undefined ? now : t0 + dur;
+  nbend.at.set(play, Math.abs(now - due) < dur * 0.75 ? due : now); nbend.step = play;
+}
+const nbInto = (n, L, dur) => { const t0 = nbend.at.get(n.s); if (t0 === undefined) return -1; const x = ((now - t0) / dur * 24 - n.m) / L; return x >= 0 && x < 1 ? x : -1; };      // how far along a note is, 0 to 1; -1: it does not sound
+const nbDot = (x, y, z, c) => { x = Math.round(x); y = Math.floor(y); rect(x - z - 1, y - z - 1, 2 * z + 3, 2 * z + 3, PAPER); rect(x - z, y - z, 2 * z + 1, 2 * z + 1, c); };
+function nbLine(G, o, c, over) {                        // the line: two dots thick, or up to six where it is pressed; dashed past the note's own length. over: its colour off its own bar
+  const { n, geo } = o, y0 = nbY(G, geo.p), i0 = Math.max(0, G.gx - geo.x0), i1 = Math.min(geo.w, geo.lim - geo.x0, G.gx + G.gwid - geo.x0);
+  let last = null;
+  for (let i = i0; i <= i1; i++) {
+    const u = i / geo.w, y = nbY(G, geo.p + shapeBend(n.sh, u, geo.end)), th = 2 + Math.round(4 * shapePress(n.sh, u)), a = last === null ? y : Math.min(y, last), b = last === null ? y : Math.max(y, last);
+    if (i <= geo.own || i % 3 < 2) rect(geo.x0 + i, Math.round(a - (th - 1) / 2), 1, Math.round(b - a) + th, over && Math.abs(y - y0) >= 3 ? over : c);
+    last = y;
+  }
+  const f = G.dur ? nbInto(n, geo.L, G.dur) : -1, fx = geo.x0 + f * geo.w;
+  if (f >= 0 && fx < geo.lim) nbDot(fx, nbY(G, geo.p + shapeBend(n.sh, f, geo.end)), 2, NBGREEN);      // where it is now
+}
+function nbEnds(G, n, on) {                             // a note's places to take hold of: both ends, and on a chosen one IN and OUT. z: how much nearer another has to be to be taken first; show: it is drawn
+  const o = nbGeo(G, n), v = n.sh, xe = Math.min(o.x0 + o.w, o.lim - 1), xOut = o.x0 + (1 - v[SHAPE.OUT] / 100) * o.w, c = on ? INK : G.col, z = on ? 0 : 3, out = [];
+  out.push({ d: SHAPE.START, n, o, x: o.x0 + 2, y: nbY(G, n.p + v[SHAPE.START]), z, r: 2, c, show: on || !!v[SHAPE.START] }, { d: SHAPE.END, n, o, x: xe - 2, y: nbY(G, n.p + o.end), z, r: 2, c: v[SHAPE.NEXT] ? NBBLUE : c, show: on || !!v[SHAPE.END] || !!v[SHAPE.NEXT] });
+  if (on && v[SHAPE.START]) out.push({ d: SHAPE.IN, n, o, x: o.x0 + v[SHAPE.IN] / 100 * o.w, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
+  if (on && o.end && xOut < o.lim) out.push({ d: SHAPE.OUT, n, o, x: xOut, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
+  return out;
+}
+const nbOrder = (G) => [...G.notes].sort((a, b) => G.on(a) - G.on(b));      // the chosen ones over the others
+function nbDraw(G, drawn) {                             // over the roll's bars, inside its frame. drawn: each note where its bar is (NOTES: one being moved too)
+  if (!G.bend) { for (const o of drawn) if (heardShape(o.n.sh)) nbLine(G, { n: o.n, geo: nbGeo(G, o.n, o.u, o.p) }, PAPER, G.col); return; }
+  const l = nbOrder(G);
+  for (const n of l) nbLine(G, { n, geo: nbGeo(G, n) }, G.on(n) ? INK : G.col);
+  for (const n of l) for (const e of nbEnds(G, n, G.on(n))) if (e.show && e.x > G.gx - 4 && e.x < G.gx + G.gwid + 4) nbDot(e.x, e.y, e.r, e.c);
+}
+const nbReach = () => 22 * FW / cv.getBoundingClientRect().width;      // how near a handle is caught: 22 of the window's points, in dots
+function nbNear(G, p) {                                 // the handle meant at p: the nearest, but a note under the pointer goes before one that is not close
+  const R = nbReach(), x = p.x - G.ox;
+  let best = null, bd = R;
+  for (const n of G.notes) for (const e of nbEnds(G, n, G.on(n))) {
+    if (e.x < G.gx - 2 || e.x > G.gx + G.gwid + 2 || e.y < G.gy - 2 || e.y > G.gy + G.ghei + 2) continue;
+    const d = Math.hypot(e.x - x, e.y - p.y) + e.z * R / 11;
+    if (d < bd) { bd = d; best = e; }
+  }
+  return best && !(G.noteAt(p.x, p.y) && bd > 7 * R / 11) ? best : null;
+}
+
+// ---- what a press holds: the notes it changes with their values as it began, and what was sent last. It is over when its clip, its project or its view is
+// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (An item of the timeline that becomes its own clip as it is first changed: it goes with it)
+const nbTake = (t, c, l) => (nbend.told = "", { nb: true, proj, t, c, dead: false, asked: false, any: nbAnyPress(t), last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
+const nbTakeDef = (t, c) => ({ ...nbTake(t, c, []), def: true, l: [{ s: -1, p: -1, v: defShapeOf(model.tracks[t]) }] });
+function nbLives(k, s = -1, p = -1) {
+  const own = proj.ownTo;
+  if (!k.dead && k.proj === proj && sel.t === k.t && sel.c !== k.c && own && own.t === k.t && own.from === k.c && own.to === sel.c) k.c = sel.c;
+  if (k.dead || k.proj !== proj || sel.t !== k.t || sel.c !== k.c || !nbOn(k.t) || nbend.drawn < drawnN - 1) { k.dead = true; return false; }
+  const l = k.def ? null : nbNotes(k.t, k.c);
+  if (l && !(s >= 0 ? nbIn(l, s, p) : k.l.some((q) => nbIn(l, q.s, q.p)))) { k.dead = true; return false; }
+  return true;
+}
+function nbSend(k, d, vals) {                           // vals: [[a note held, its new value]]. What it has already is not sent; a whole chord to one value is one command
+  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && !k.any && nbDoes(k.t).heard === 3 && vals.some(([, v]) => v > 0);
+  for (const [q, v] of vals) {
+    const key = of + ":" + q.s + ":" + q.p, was = k.last.has(key) ? k.last.get(key) : of === "e" ? (q.v[SHAPE.NEXT] ? "N" : q.v[SHAPE.END]) : q.v[d], to = d !== SHAPE.NEXT ? v : v ? "N" : q.v[SHAPE.END];
+    if (was === to) continue;
+    if (!go.has(q.s)) go.set(q.s, []);
+    go.get(q.s).push([q, v, key, to]);
+  }
+  for (const [s, l] of go) {
+    const all = k.def ? null : nbNotes(k.t, k.c).filter((n) => n[0] === s), one = !k.def && l.length > 1 && l.length === all.length && l.every((q) => q[1] === l[0][1]);
+    for (const [q, v, key, to] of l) {
+      if (!k.def && !nbIn(all, s, q.p)) continue;        // (gone since: another page's doing)
+      if ((k.def ? send("w_shapedef", k.t, d, v) : !one || q === l[0][0] ? send("w_noteshape", k.t, k.c, s, one ? -1 : q.p, d, v) : true) === false) { k.dead = true; return false; }      // (its clip is being recorded into: the page has said so)
+      k.last.set(key, to);
+      if (first && !k.asked) { k.asked = true; const t = k.t; whenDone((a) => nbMapped(t, a.result | 0)); }
+    }
+  }
+  return true;
+}
+// The first pressure of a track whose sound hears none is given a value to move, by the engine, as an ordinary mapping: which one it is, is its answer
+function nbMapped(t, r) {
+  const y = srcType(t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : nbDoes(t).heard === 3 ? "NOTHING IS MAPPED TO PRESSURE." : "";
+  if (drag && drag.v0 && drag.v0.nb) nbend.told = w; else if (w) say(w);      // (still in the hand: its own words go on, and these are said as it lets go)
+}
+const nbLetGo = () => { const w = nbend.told; nbend.told = ""; if (w) say(w); };
+function nbAfter(k, d, next) {                          // what else is said of a value set: that it is not heard here, and why
+  const w = nbDoes(k.t);
+  if (nbPress(d)) return w.heard === 0 ? " THIS INSTRUMENT HEARS NO PRESSURE." : w.heard === 3 && k.any ? " NOTHING IS MAPPED TO PRESSURE." : "";
+  if (!w.bends) return " THIS INSTRUMENT DOES NOT BEND.";
+  const why = next ? nbStrikes(k.t, k.c, k.def ? [] : k.l) : ""; return why ? " STRIKES THE NEXT CHORD: " + why.toUpperCase() + "." : "";
+}
+function nbStrikes(t, c, l) {                           // why the notes l, which glide on, strike the next chord all the same; "": they carry on
+  const w = nbDoes(t), q = clipOf(model, t, c), far = !w.next && l.some((n) => { const g2 = glideOf(q, n.s); return g2 && Math.abs(g2.map.get(n.p) - n.p) > 48; });
+  return (NBWHY[w.next || (far ? NBFAR : 0)] || ["", ""])[1];
+}
+
+// ---- the roll in BEND
+const nbTenths = () => mods.shift || shiftHeld;
+const nbHold = (v, d) => { const a = Math.max(NBLO[d], Math.min(NBHI[d], v)); return nbSemi(d) ? Math.round(a * 10) / 10 || 0 : Math.round(a) || 0; };      // a value within its range, as the engine keeps it
+function nbGrab(G, e) {                                 // a handle's first move: its note is chosen if it was not, and every chosen one goes with it
+  const at = nbChosen(G.t, G.c), n = e.n;
+  let l = at; if (!nbIn(at, n.s, n.p)) { notesSet(G.t, G.c, [nKey(n.s, n.p)]); l = [nbIn(nbNotes(G.t, G.c), n.s, n.p)]; }
+  if (!l[0]) return null;
+  const k = nbTake(G.t, G.c, l);
+  for (const q of k.l) { const g2 = q.v[SHAPE.NEXT] ? glideOf(G.q, q.s) : null; q.end = g2 ? g2.map.get(q.p) - q.p : q.v[SHAPE.NEXT] ? 0 : q.v[SHAPE.END]; }      // (where each ends now, for a glide pulled back)
+  k.me = k.l.find((q) => q.s === n.s && q.p === n.p);
+  const go = e.d === SHAPE.END ? nextChord(G.q, n.s) : null;      // where the right end catches: past the note's own end and on the next chord, or at the edge of what is seen
+  k.catch = go ? Math.min(Math.max(e.o.x0 + e.o.own, Math.round(G.xOf(G.posOf(n) + go.span * 24 - n.m))), e.o.lim, G.gx + G.gwid) + 2 : Infinity;
+  return k;
+}
+function nbPull(G, e, k, d) {                           // the handle e, d dots from where it stood (from there, not from the finger, which may have caught it 22 points away)
+  const me = k.me, D = e.d, px = e.x + d.dx, put = (v0, v) => nbSend(k, D, k.l.map((q) => [q, nbHold((D === SHAPE.END ? q.end : q.v[D]) + v - v0, D)]));
+  if (D === SHAPE.IN || D === SHAPE.OUT) {
+    const u = (px - e.o.x0) / e.o.w, v = nbHold(Math.round((D === SHAPE.IN ? u : 1 - u) * 20) * 5, D);
+    if (put(me.v[D], v)) say(NBNAME[D] + " " + v + "% OF THE NOTE" + nbWho(k) + nbAfter(k, D));
+    return;
+  }
+  if (D === SHAPE.END && px > k.catch) {
+    if (!nbSend(k, SHAPE.NEXT, k.l.map((q) => [q, 1]))) return;
+    const go = glideOf(G.q, me.s), to = go && go.map.get(me.p);
+    say("END: GLIDES TO " + (to == null ? "THE NEXT CHORD" : noteOf(to, k.t)) + nbWho(k) + nbAfter(k, SHAPE.NEXT, true)); return;
+  }
+  const v0 = D === SHAPE.END ? me.end : me.v[D], raw = nbPitch(G, nbRow(G, me.p + v0) + d.dy / G.RH) - me.p, v = nbHold(nbTenths() ? raw : Math.round(raw), D);
+  if (put(v0, v)) say(NBNAME[D] + " " + nbTxt(D, v) + nbWho(k) + nbAfter(k, D));
+}
+const nbSaid = (t, c) => { const l = nbChosen(t, c); say(!l.length ? "NO NOTE IS CHOSEN." : l.length === 1 ? nbName(l[0][0], l[0][2], t) + " IS CHOSEN." : l.length + " NOTES ARE CHOSEN."); };
+function nbClick(G, p, twice) {                         // a click chooses a note, the same again lets it go; a double click chooses its whole chord
+  const { t, c } = G, h = G.noteAt(p.x, p.y), key = h ? nKey(h.n.s, h.n.p) : "", again = twice && key && key === nbend.last, l = nbChosen(t, c);
+  nbend.last = key;
+  if (nbTenths()) { if (!h) return; const had = l.map((n) => nKey(n[0], n[2])); notesSet(t, c, had.includes(key) ? had.filter((q) => q !== key) : [...had, key]); return nbSaid(t, c); }
+  if (!h) { if (nbNear(G, p)) return; notesSet(t, c, []); return nbSaid(t, c); }
+  if (again) { nbend.last = ""; notesSet(t, c, nbNotes(t, c).filter((n) => n[0] === h.n.s).map((n) => nKey(n[0], n[2]))); return nbSaid(t, c); }
+  notesSet(t, c, l.length === 1 && nbIn(l, h.n.s, h.n.p) ? [] : [key]);
+  noteIs(h.n.p); nbSaid(t, c);
+}
+function nbRollHit(G) {                                 // the roll takes the pointer: a handle, a note, or a box over empty roll
+  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(t), no = w.bends ? "" : ". This instrument does not bend";
+  const name = (n) => noteSaid(n.p, t) + ", step " + (n.s + 1), n = e ? e.n : h ? h.n : null, st = (v) => nbTxt(SHAPE.START, v) + (Math.abs(v) === 1 ? " semitone" : " semitones");
+  const strikes = n && n.sh[SHAPE.NEXT] ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
+  const tip = !G.inG ? "" : e ? (e.d === SHAPE.START ? "The start of " + name(n) + ": " + st(n.sh[SHAPE.START]) + " off its pitch. Drag it up or down, with Shift by tenths" : e.d === SHAPE.END ? "The end of " + name(n) + ": " + (glides || st(n.sh[SHAPE.END]) + " off its pitch") + ". Drag it up or down, with Shift by tenths; pull it onto the next chord to glide there"
+    : e.d === SHAPE.IN ? "In: " + name(n) + " comes to its pitch in " + n.sh[SHAPE.IN] + "% of the note. Drag it along" : "Out: the way to the end of " + name(n) + " takes " + n.sh[SHAPE.OUT] + "% of the note. Drag it along") + no
+    : h ? name(n) + (n.sh[SHAPE.NEXT] ? ": it " + glides : "") + ". Click to choose it, double-click for its chord; drag an end to bend it" + no : "Click a note to choose it, double-click for its chord; drag over empty rows to choose the notes a box covers";
+  hit(G.gx, G.gy, G.gwid, G.ghei, { nbRoll: G, tip, cursor: e ? "grab" : h ? "pointer" : "default",
+    start: (p) => {
+      const e2 = nbNear(G, p), more = nbTenths();
+      pickIs("notes");
+      if (e2) return { e: e2, k: null, nb: true };
+      return more || !G.noteAt(p.x, p.y) ? { box: G.box(p, more) } : {};
+    },
+    drag: (d, v) => {
+      if (v.box) return G.boxTo(v.box);
+      if (!v.e || (v.k && v.k.dead)) return;
+      if (!v.k) v.k = (proj === G.proj && nbGrab(G, v.e)) || { dead: true };
+      if (!v.k.dead && nbLives(v.k, v.e.n.s, v.e.n.p)) nbPull(G, v.e, v.k, d);
+    },
+    drop: () => { if (proj.noteBox) nbSaid(t, c); }, end: () => { G.boxNone(); nbLetGo(); },
+    menu: () => G.menu(), click: (p) => nbClick(G, p, false), dbl: (p) => nbClick(G, p, true) });
+}
+
+// ---- the lane under it: how hard each note is pressed, from its start to its end
+function nbLane(G, ly, LH, left, right0) {
+  const { t, c, col } = G, right = Math.min(right0, G.gx + G.gwid), lb = ly + LH - 2, lh = LH - 6, by = new Map(), at = [];
+  for (const n of nbOrder(G)) { if (!by.has(n.s)) by.set(n.s, []); by.get(n.s).push(n); }
+  rect(G.gx, lb, G.gwid, 1, OFF);
+  clipTo({ x: left, y: ly, w: right - left, h: LH });
+  g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
+  for (const [s, l] of [...by].sort((a, b) => a[0] - b[0])) {
+    let wide = 0, x = 1e9;
+    for (const n of l) {
+      const o = nbGeo(G, n), w = Math.min(o.w, o.lim - o.x0) - 1, on = G.on(n), c2 = on ? INK : col;
+      x = Math.min(x, o.x0); wide = Math.max(wide, o.x0 + w);
+      for (let i = Math.max(0, left - o.x0); i < w && o.x0 + i < right; i++) { const h = Math.round((lh - 1) * shapePress(n.sh, i / o.w)); if (on || l.length === 1) rect(o.x0 + i, lb - h, 1, h, fade(col, 0.36)); rect(o.x0 + i, lb - h - 1, 1, 2, c2); }
+    }
+    at.push({ s, x, w: wide - x, l });
+  }
+  const of = (px) => at.filter((q) => px >= q.x && px < q.x + q.w).pop(), sides = (q, px) => (px < q.x + q.w / 2 ? SHAPE.PRESS0 : SHAPE.PRESS1), mine = (q) => { const on = q.l.filter(G.on); return on.length ? on : q.l; };
+  const mx = mouse.x - G.ox, q = mouse.y >= ly && mouse.y < ly + LH && mx >= left && mx < right ? of(mx) : null, m = q && mine(q);
+  const says = (d) => { const v = m.map((n) => n.sh[d]); return v.every((a) => a === v[0]) ? v[0] + "%" : "the notes differ"; }, hd = nbDoes(t).heard;
+  hit(left, ly + 1, right - left, LH - 1, { nbLane: at, cursor: q ? "ns-resize" : "default",
+    tip: !q ? "Pressure: how hard each note is pressed, from its start to its end" : "Pressure of " + (m.length === 1 ? noteSaid(m[0].p, t) : m.length + " notes") + ", step " + (q.s + 1) + ": " + says(SHAPE.PRESS0) + " to " + says(SHAPE.PRESS1) + ". Drag its left half for its start, its right half for its end"
+      + (hd === 0 ? ". This instrument hears no pressure" : hd === 3 ? ". Nothing is mapped to pressure yet" : ""),
+    start: (p) => { const px = p.x - G.ox, a = of(px); pickIs("notes"); return a ? { p, d: sides(a, px), l: mine(a), k: null, nb: true } : {}; },
+    drag: (d, v) => {
+      if (!v.l || (v.k && v.k.dead)) return;
+      if (!v.k) { const have = proj === G.proj ? nbNotes(t, c) : [], l = v.l.map((n) => nbIn(have, n.s, n.p)).filter(Boolean); v.k = l.length ? nbTake(t, c, l) : { dead: true }; }
+      if (v.k.dead || !nbLives(v.k)) return;
+      const a = nbHold(Math.round((lb - v.p.y - d.dy) / (lh - 1) * 20) * 5, v.d);
+      if (nbSend(v.k, v.d, v.k.l.map((n) => [n, a]))) say(NBNAME[v.d] + " " + a + "%" + nbWho(v.k) + nbAfter(v.k, v.d));
+    }, end: nbLetGo });
+  g.restore(); clipTo(null);
+}
+
+// ---- the eight numbers: the chosen notes', or the track's for new notes. cols: two a row at the left, four over a phone's roll; rh: a row's height
+const nbTall = (cols, rh) => 9 + NBN / cols * rh;
+function nbNumbers(t, c, col, x, y, w, cols, rh) {
+  const l = nbChosen(t, c), v = l.length ? l.map(shapeOf) : [defShapeOf(model.tracks[t])], w1 = Math.floor((w - (cols - 1) * 2) / cols), does = nbDoes(t), same = l.every((n) => n[0] === l[0][0]);
+  const long = !l.length ? "NEW NOTES" : (l.length === 1 ? noteOf(l[0][2], t) : l.length + " NOTES") + (same ? ", STEP " + (l[0][0] + 1) : "");
+  text(x, y, tw(long) < w ? long : fitw(l.length === 1 ? long : l.length + " NOTES", w), l.length ? INK : DIM);
+  const take = () => (l.length ? nbTake(t, c, nbChosen(t, c)) : nbTakeDef(t, c)), who = !l.length ? "new notes" : l.length === 1 ? noteSaid(l[0][2], t) + ", step " + (l[0][0] + 1) : l.length + " notes";
+  const set = (k, d, vals) => { if (!nbLives(k) || !nbSend(k, d, vals)) return; const n = vals.map((q) => q[1]), one = n.every((a) => a === n[0]); say(NBNAME[d] + " " + (one ? nbTxt(d, n[0]) : "VARIES") + nbWho(k) + nbAfter(k, d, d === SHAPE.NEXT && n[0] > 0)); };
+  for (let d = 0; d < NBN; d++) {
+    const cx = x + (d % cols) * (w1 + 2), cy = y + 9 + Math.floor(d / cols) * rh, ch = rh - 1, next = v.map((q) => q[SHAPE.NEXT]), at = d === SHAPE.END && next.every((q) => q) ? "NEXT" : v.every((q) => q[d] === v[0][d]) && !(d === SHAPE.END && next.some((q) => q)) ? nbTxt(d, v[0][d]) : "VARIES";
+    const none = nbPress(d) ? does.heard === 0 : !does.bends, strikes = d === SHAPE.NEXT && next[0] ? nbStrikes(t, c, l.map((n) => ({ s: n[0], p: n[2] }))) : "";
+    const step = (k, by) => { const f = nbSemi(d) && nbTenths() ? 0.1 : NBBY[d]; return k.l.map((q) => { const was = q.now !== undefined ? q.now : d === SHAPE.END && q.v[SHAPE.NEXT] ? 0 : q.v[d]; q.now = nbHold(was + by * f, d); return [q, q.now]; }); };
+    const over = hit(cx, cy, w1, ch, { nbNum: d, cursor: "ns-resize", tip: NBTIP[d] + ". " + (l.length ? "Of " : "For ") + who + ": " + at + (strikes ? ", but it strikes the next chord: " + strikes : "") + (d === SHAPE.NEXT ? ". Click for on or off" : ". Drag up or down" + (nbSemi(d) ? ", with Shift by tenths" : "") + "; double-click for plain")
+        + (none ? (nbPress(d) ? ". This instrument hears no pressure" : ". This instrument does not bend") : nbPress(d) && does.heard === 3 ? ". Nothing is mapped to pressure yet" : ""),
+      start: () => ({ nb: true, k: null, n: 0 }),
+      drag: (q, h) => {
+        const n = Math.trunc(upOf(q) / (9 * FW / cv.getBoundingClientRect().width)), by = n - h.n;      // (nine of the window's points a step)
+        if (!by || (h.k && h.k.dead)) return;
+        if (!h.k) h.k = take();
+        h.n = n; set(h.k, d, step(h.k, by));
+      },
+      click: d === SHAPE.NEXT ? () => { const k = take(), to = k.l[0].v[SHAPE.NEXT] ? 0 : 1; set(k, d, k.l.map((q) => [q, to])); } : null,
+      dbl: () => { const k = take(); set(k, d, k.l.map((q) => [q, SHAPE_PLAIN[d]])); }, end: nbLetGo });
+    fillr(cx, cy, w1, ch, over ? OFF : PANEL);
+    const pad = Math.max(0, (ch - 13) >> 1), mid = (s) => cx + Math.max(0, (w1 - tw(s) + 1) >> 1);
+    inFace(SILKF, () => { const s = tw(NBNAME[d]) <= w1 - 2 ? NBNAME[d] : NBLAB[d]; text(mid(s), cy + pad - 1, s, DIM); });      // (that face stands one lower: its five dots, one free, then the value's seven)
+    text(mid(at), cy + pad + 6, at, none ? GREY : col);
+  }
 }

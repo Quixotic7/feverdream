@@ -7,7 +7,8 @@
 import { FONT5 } from "./font5.js";
 import { SILK } from "./silk.js";
 import { FLAG_BACK, FLAG_CONT, busyClip, command, gesture, isClipEdit, sender } from "./cmds.js";
-import { applyDelta, fromSnapshot } from "./model.js";
+import { applyDelta, defShapeOf, fromSnapshot, SHAPE, SHAPE_PLAIN, shaped, shapeOf } from "./model.js";
+import { glideOf, heardShape, nextChord, shapeBend, shapePress } from "./shape.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./view.js";
 import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState, feverTick } from "./fever.js";
 import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
