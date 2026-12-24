@@ -96,12 +96,16 @@ static const int16_t QE_EQ_G[128] = {
 };
 #include "../../qd_config.h"             /* (P2.0: QE_NCOMB, the comb arena: a line for every voice) */
 #define QE_COMB_N 1024
+#ifndef qe_comb                         /* (Feverdream: its qd_config.h puts these two with the voices they are for) */
 static int16_t qe_comb[QE_NCOMB][QE_COMB_N];
+#endif
 /* P2.1c: the lines are lent: a voice starting a comb (fresh, or switched to one) takes its own place's line (idx %
  * QE_NCOMB) if it is free, else the first free one; it keeps it while it runs a comb and sounds. None free (the
  * device's 8 for its 16 voices): that voice runs MULTI until its next start (the owner's rule). The host's 64: every
  * voice its own place's, as before */
+#ifndef qe_comb_by
 static voice_t *qe_comb_by[QE_NCOMB];
+#endif
 static int qe_is_comb(int mach) { return mach == QD_QF_COMBP || mach == QD_QF_COMBN; }
 static int qe_comb_taken(int k)
 {
