@@ -152,7 +152,7 @@ static rad *RST[FD_NT];
 const float *(*rx_air)(int k, int side) = x_key_at;
 int (*rx_station_is)(int t, int k) = rx_is_to;
 int (*rx_why)(int t, int k) = rx_why_not;
-void (*rx_count)(int r, double at, int *i, int *n) = rx_beats;
+void (*rx_count)(int t, int r, double at, int *i, int *n) = rx_beats;
 
 int rx_is(int t) { return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BADREC; }
 static const thrown_t *top(const rad *z) { return z->nthrown ? &z->thrown[z->nthrown - 1] : 0; }
@@ -305,7 +305,7 @@ static void deal(rad *z, const hit_t *h, double l, double gain, double gone)
     if (B)
         i = rx_kept_which(B, s, at, &nb);
     else
-        rx_count(z->c.r, p, &i, &nb);
+        rx_count(z->track > 0 ? z->track - 1 : 0, z->c.r, p, &i, &nb);
     nb = nb < 1 ? 1 : nb;
     if (na)
         j = a[na <= nb ? i % na : i * na / nb < na ? i * na / nb : na - 1];
@@ -1384,7 +1384,7 @@ int rx_view(int t, float *o)
         if (o[RXV_ST + i] == RXS_KEPT) {
             memcpy(vel[i], rx_kept_bar(t, i), sizeof vel[i]);
         } else if (o[RXV_ST + i] != RXS_MISSING)
-            rx_bar(i, vel[i], pit[i]);
+            rx_bar(t, i, vel[i], pit[i]);
     }
     for (i = 0; i < RX_NKEPT; i++) {
         const int16_t *m = &k->sblob[RXB_MOM + i * RX_VMOM];

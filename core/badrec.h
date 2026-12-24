@@ -96,7 +96,7 @@ extern void (*rx_tap)(int k, double at, float v, float len, float gap, int pitch
 extern int (*rx_why)(int t, int k);                     /* why that radio cannot move station k's notes, RXW_* */
 int rx_is_to(int t, int k);                             /* .. as the song has it (badrec_notes.c) */
 int rx_why_not(int t, int k);
-int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in this bar's sixteen steps, for the picture: how hard, and its highest note */
+int rx_bar(int t, int k, float *vel, float *pitch);     /* station k's hits in track t's radio's bar's sixteen steps, for the picture: how hard, and its highest note */
 
 /* ---- its kept sounds (core/badrec_kept.c). Station k's lies in place k of its track's sounds. All of these but the first three are the sound's thread's */
 #define RX_NKHIT 256
@@ -121,8 +121,8 @@ int rx_kept_which(const rx_kept *K, long s, double at, int *n);  /* which of the
 void rx_kept_draw(int t, int k, long s);
 const float *rx_kept_bar(int t, int k);                 /* how hard it is struck at this bar's sixteen steps, for the picture: any thread may ask */
 long rx_bar_of(int t);                                  /* the sixteenth of the song that bar begins at */
-void rx_beats(int r, double at, int *i, int *n);        /* a live station's hits in the half bar at hand: how many, and which of them the one at that sixteenth of the clock is (badrec_notes.c) */
-extern void (*rx_count)(int r, double at, int *i, int *n);      /* (the check of the radio alone gives its own) */
+void rx_beats(int t, int r, double at, int *i, int *n); /* for track t's radio: a live station's hits in the half bar at hand: how many, and which of them the one at that sixteenth of the clock is (badrec_notes.c) */
+extern void (*rx_count)(int t, int r, double at, int *i, int *n);      /* (the check of the radio alone gives its own) */
 
 extern unsigned rx_all;                                 /* the tracks that hold one, a bit each: 0 and nothing here is ever called */
 void rx_look(void);                                     /* .. looked up: once a block */

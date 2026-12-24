@@ -1569,6 +1569,41 @@ static void t_over(void)
     snprintf(line, sizeof line, "six by hand: %d told with it on, %d with it off, %d not where they are", told[0], told[1], late);
     ok("a track whose instrument is off takes no hit played by hand away", told[0] == 6 && told[1] == 6 && !late, line);
 }
+/* two radios, one that plays the session and one that follows its timeline, which began a beat into a bar: each deals as it does alone */
+static void t_two(void)
+{
+    static tapped GOT[3][2000];
+    int run, i, n[3], same[2] = { 1, 1 }, j;
+    int64_t from0 = 0;
+    char line[200];
+    for (run = 0; run < 3; run++) {                     /* the timeline's alone, the session's alone, both */
+        bare();
+        for (i = 0; i < 16; i++)
+            put(2, 0, i, 50 + i, 100, 1), put(4, 0, i, 70 + i, 100, 1);
+        for (i = 0; i < 16; i += i % 8 == 3 ? 5 : 3)
+            put(0, 0, i, 40, 127, 0.5f);
+        if (run == 0) w_engine(T, EN_SUB, 0);
+        if (run != 1) w_engine(6, EN_BADREC, 0);
+        for (i = 6; i < 8; i++)
+            if (rx_is(i))
+                full(FC_PARAM_SET, 0, i, -1, DV_SOUND, RX_HOW, -1, 0, RXH_NOTES, 0, 0), full(FC_PARAM_SET, 0, i, -1, DV_SOUND, RX_DRIFT, -1, 0, 0, 0, 0);
+        C(FC_ARR_SEEK, -1, -1, 4, 0, 1, 0), C(FC_ARR_BACK, 6, -1, 0, 0, 0, 0), g_ntap = 0, q_tap = tap, w_play(1), blocks(1), from0 = Q.tick - q_song_tick();
+        if (run != 1) C(FC_PAD, 6, -1, 64, 127, 0, 0), C(FC_PAD, 6, -1, 60, 127, 0, 0);
+        if (run != 0) C(FC_PAD, T, -1, 62, 127, 0, 0), C(FC_PAD, T, -1, 60, 127, 0, 0);
+        roll(STEPS(80)), q_tap = 0, w_play(0), blocks(20);
+        for (i = n[run] = 0; i < g_ntap && n[run] < 2000; i++)
+            if (TAP[i].t == (run == 1 ? 2 : 4) || (run == 2 && TAP[i].t == 2))
+                GOT[run][n[run]] = TAP[i], GOT[run][n[run]++].tick -= from0;
+    }
+    for (run = 0; run < 2; run++)
+        for (i = j = 0; i < n[2] || j < n[run]; i++) {
+            if (i < n[2] && GOT[2][i].t != (run ? 2 : 4))
+                continue;
+            same[run] &= i < n[2] && j < n[run] && GOT[2][i].pitch == GOT[run][j].pitch && NEAR(GOT[2][i].tick, GOT[run][j].tick, 8), j++;
+        }
+    snprintf(line, sizeof line, "%d notes dealt by the timeline's, %s, and %d by the session's, %s", n[0], same[0] ? "the same" : "OTHERS", n[1], same[1] ? "the same" : "OTHERS");
+    ok("a radio on its timeline and one in the session each keep their own half bars", same[0] && same[1] && n[0] > 20 && n[1] > 20, line);
+}
 /* why NOTES is not at work, though it is chosen: the panel, the large view and the Move say it by the number given here (badrec.h, RXW_*) */
 static void t_why(void)
 {
@@ -1770,7 +1805,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_edges(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }
