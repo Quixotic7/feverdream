@@ -950,6 +950,23 @@ static void t_found(void)
     snprintf(line, sizeof line, "%s; a slow note from %d frames on; the approved mockup's notes: %d of %d not found (station%s), %d hits where none is written; lengths %d %d %d %d %d", list, slow, miss, all, lost, more, code[0], code[1], code[2], code[3], code[4]);
     ok("a kept sound is struck where it is struck, as hard, and is as long as it was", good && miss * 10 <= all && more * 10 <= all, line);
 }
+static void t_codes(void)
+{
+    char list[300] = "", line[400];
+    int i, good;
+    for (i = 20, good = 1; i <= 300; i += i == 20 || i == 38 || i == 39 || i == 240 ? 1 : i == 21 ? 17 : i == 40 ? 200 : 59) {      /* longer than eight bars, kept at every tempo there is; and put back at another, as its file is by an undo or a page */
+        const float s8 = 32 * 60 / (float)i;            /* (a minute is the most a place holds, so below 32 beats a minute none is longer) */
+        int was, back;
+        song(), w_bpm((float)i), pcm_new((s8 > 57 ? 59 : (int)s8 + 2) * FD_SR), tone(0, 9000, 300, 0.5, 2), keep_snd(T, 0, 1, 0, 0, "L"), was = P.t[T].sblob[RXB_KEPT];
+        w_bpm(120), full(FC_PAD_FILE, 0, T, -1, -1, 0, was, 0, 0, "builtin:3", 9), back = P.t[T].sblob[RXB_KEPT];
+        good &= back == was && was == (i < 32 ? (int)lround(59 * i / 15.0) : RX_MAXSTEPS + 10 * i);
+        snprintf(list + strlen(list), sizeof list - strlen(list), " %d: %d, %d;", i, was, back);
+    }
+    for (i = RX_MAXSTEPS + 1; i < 4000; i++)
+        good &= rx_kept_is(i) == (i >= RX_MAXSTEPS + 200 && i <= RX_MAXSTEPS + 3000);
+    snprintf(line, sizeof line, "kept, and put back at 120:%s", list);
+    ok(".. and one longer than eight bars at any tempo the project has, 20 to 300", good, line);
+}
 /* it keeps its pitch and its time at any tempo: eight ticks a bar, the radio on them alone, their beginnings and their waves counted */
 static void alone(void)                                 /* one kept station and nothing else to hear */
 {
@@ -1805,7 +1822,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_codes(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }
