@@ -14,7 +14,9 @@
 //      and were kept in 16 bits, to four times full;
 //   3. each station is brought to one loudness by its mean since Play;
 //   4. a held note takes the needle to 0.3 at once, as a clip's step did; a hand's pad 0.25;
-//   5. DEAL is a kept sound's. Live, OPEN is at work here (NOTES is the sequencer's: tools/badrectest.c)
+//   5. DEAL is a kept sound's. Live, OPEN is at work here (NOTES is the sequencer's: tools/badrectest.c). In the cases whose names begin with k all eight
+//      stations are kept sounds: DEAL is at work, each one's loudness is its mean over the whole of it,
+//      and where it goes round it is let down over 64 frames and up over 24, so that no seam clicks
 import { readFileSync, writeFileSync } from "node:fs";
 import { Radio, universe, hash, SR, STEP, NS, GRIDS, PATS } from "./radio.js";
 import { VALUES, PRESETS, throwOf, nudged, DEF } from "./values.js";
@@ -27,33 +29,39 @@ const T = 32, SCRAP = 12000, EVEN = 0.0092, half = (c) => 1 - Math.sqrt(1 - c), 
 export class Ref extends Radio {
   constructor() { super(); this.mg = new Float64Array(NS).fill(1); this.pw = 0.01; this.sum = new Float64Array(NS); this.cnt = new Float64Array(NS); this.last = new Array(NS).fill(-1); this.f0 = 0; this.playing = true; this.sgd = new Float64Array(NS); this.hold2 = 0; }
   hold(k, on, press) { super.hold(k, on, press); if (on) this.hand = Math.max(this.hand, 0.3); }
+  keep() { this.kept = true; this.st.forEach((s, k) => { const n = s.l.length; s.sl = s.l.slice(); s.sr = s.r.slice(); for (const o of [s.sl, s.sr]) { for (let i = 0; i < 24; i++) o[i] *= i / 24; for (let i = 0; i < 64; i++) o[n - 64 + i] *= (64 - i) / 64; } let sum = 0, cnt = 0; for (let f = 0; f + T <= s.l.length; f += T) { let e = 0; for (let i = f; i < f + T; i++) e += s.l[i] ** 2 + s.r[i] ** 2; e /= 2 * T; if (e > 1e-5) { sum += e; cnt++; } } this.mg[k] = cnt ? cl(Math.sqrt(EVEN / (sum / cnt)), 0.25, 4) : 1; }); }
+  deal(m, at, gain, left) { this.hush(0); this.voice(m, at, gain * this.mg[m], Math.floor(left), 0); }
   tear(k, gain, len, pan) { if (this.last[k] < 0) return; let q = this.vo.find((o) => !o.on); if (!q) { q = this.vo[0]; for (const o of this.vo) if (o.left < q.left) q = o; } Object.assign(q, { on: 1, st: k, p: this.last[k], g: 0, to: gain * this.mg[k], kind: 1, left: Math.floor(Math.min(len, SCRAP - 560)), gl: Math.min(1, 1 - pan), gr: Math.min(1, 1 + pan) }); }
   grid(L, R, at) {                                             // the 32 frames from this.pos on
     const f = this.pos, s = Math.floor((f + T) / STEP - 1e-7), v = (k) => this.val(k), S = s % this.steps, n = T;
     if (s !== this.lastStep && this.lk && s >= this.lkEnd) this.lk = null;
     let x = this.aim(f, T); const fresh = s !== this.lastStep; this.lastStep = s;
     if (fresh) {
-      x = this.aim(s * STEP, 0); this.now = this.cell(s, x); if (this.now.m === this.now.r) { this.gateHold = 0; }
+      x = this.aim(s * STEP, 0); this.now = this.cell(s, x); if (this.now.m === this.now.r) { this.gateHold = 0; this.hush(0); }
       [x.da, x.db].forEach((d, i) => { const semi = 3 + Math.min(1, d) * 12 * (1 + 2 * v("range")), w = this.snap(67 + semi); if (w !== this.wn[i]) { this.wn[i] = w; this.wenv = 1; } });
     } else {
       const c = this.cell(s, x); if (this.bitNow && this.bits >= 0) { this.bitNow = false; this.hush(1); this.tear(this.bits, 0.9, STEP, 0); }
-      if (c.m !== this.now.m || c.r !== this.now.r) this.now = c;
+      if (c.m !== this.now.m || c.r !== this.now.r) {
+        this.now = c; this.hush(0);
+        if (this.kept && c.m !== c.r) { const Q = this.st[c.r].before[S], o = this.st[c.r].at[Q], now = f / STEP, gone = now - (s - S + Q); if (o && gone >= 0 && gone < o.len) this.deal(c.m, this.pick(c.m, c.r, S), 0.5 + 0.5 * o.v, (Math.max(0.5, s - S + o.next - Math.floor(now)) * 0.96 - (now - Math.floor(now))) * STEP); }
+      }
     }
     const now = this.now, hit = (k) => (fresh && k >= 0 ? this.st[k].at[S] : null);
     for (let k = 0; k < NS; k++) { const o = hit(k); if (o) { this.hits[k] = Math.max(this.hits[k], o.v); this.last[k] = f; if (k === (now.r === x.a ? x.b : x.a)) { this.senv = Math.max(this.senv, 0.35 + 0.65 * o.v); this.sdec = Math.exp(-1 / ((0.02 + 0.05 * Math.min(2, o.len)) * SR)); } } }
-    if (now.m !== now.r && hit(now.r)) { const o = hit(now.r), len = v("length"), gap = o.next - S, own = Math.min(gap, o.len), l = len < 0.5 ? Math.max(0.35, own) * (0.25 + 1.5 * len) : own + (gap - own) * (len * 2 - 1); this.gateV = 0.65 + 0.6 * o.v; this.gateHold = l * STEP * 0.92; }
+    if (now.m !== now.r && hit(now.r)) { const o = hit(now.r), len = v("length"), gap = o.next - S, own = Math.min(gap, o.len), l = len < 0.5 ? Math.max(0.35, own) * (0.25 + 1.5 * len) : own + (gap - own) * (len * 2 - 1); if (this.kept) { const at = this.pick(now.m, now.r, S), a = this.st[now.m].at[at]; this.deal(now.m, at, (0.5 + 0.5 * o.v) * (1 + 0.6 * Math.max(0, 1 - l)), Math.min(l, Math.max(1, a.next - a.s)) * STEP * 0.96); } else { this.gateV = 0.65 + 0.6 * o.v; this.gateHold = l * STEP * 0.92; } }
     if (now.c >= 0 && fresh) { const d = hash(x.uni.n, s % (PATS[v("pat")] * 16), 7), pad = this.bits >= 0; if (hit(now.c) || (pad && d < 0.6) || d < 0.12) { this.hush(1); this.tear(now.c, (0.55 + 0.35 * d) * (pad ? 1.1 : 0.9), (pad ? 0.9 : 0.6 + 1.2 * d) * STEP, (d - 0.5) * 1.4 * 0.8); } }
     // from here on radio.js's tick(), its sums as they stand
     const bad = x.bad, N = this.N, p0 = f % N, l = new Float64Array(T), r = new Float64Array(T), bl = new Float64Array(T), br = new Float64Array(T);
     const gTo = this.gateHold > 0 ? this.gateV : 0; this.gateHold -= n; const g0 = this.gate; this.gate += (gTo - g0) * (1 - Math.exp(-n / ((gTo > g0 ? 0.0015 : 0.03) * SR)));
     const duck = 1 - 0.35 * this.bleedOn;
     for (let k = 0; k < NS; k++) {
-      const to = now.m === k && !now.lost ? (now.r === k ? 1 : this.gate) : 0, a = this.sgd[k]; let b = a + (to - a) * (1 - Math.exp(-n / (0.004 * SR))); if (b < 0.0004 && to === 0) b = 0; this.sgd[k] = b; if (a === 0 && b === 0) continue;
-      const A = this.st[k]; for (let i = 0; i < n; i++) { const g = (a + (b - a) * (i + 1) / n) * this.mg[k] * duck; l[i] += A.l[(p0 + i) % N] * g; r[i] += A.r[(p0 + i) % N] * g; }
+      const to = now.m === k && !now.lost ? (now.r === k ? 1 : this.kept ? 0 : this.gate) : 0, a = this.sgd[k]; let b = a + (to - a) * (1 - Math.exp(-n / (0.004 * SR))); if (b < 0.0004 && to === 0) b = 0; this.sgd[k] = b; if (a === 0 && b === 0) continue;
+      const A = this.st[k]; for (let i = 0; i < n; i++) { const g = (a + (b - a) * (i + 1) / n) * this.mg[k] * duck; l[i] += (A.sl || A.l)[(p0 + i) % N] * g; r[i] += (A.sr || A.r)[(p0 + i) % N] * g; }
     }
     for (const o of this.vo) {
-      if (!o.on) continue; const A = this.st[o.st], up = 1 / 60, dn = 1 / 500;
-      for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } bl[i] += kept(A.l[o.p % N]) * o.g * o.gl; br[i] += kept(A.r[o.p % N]) * o.g * o.gr; o.p++; }
+      if (!o.on) continue; const A = this.st[o.st], up = 1 / (o.kind ? 60 : 90), dn = 1 / (o.kind ? 500 : 900);
+      if (!o.kind) { for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } l[i] += A.l[o.p] * o.g * duck; r[i] += A.r[o.p] * o.g * duck; if (++o.p >= N) o.p -= N; } continue; }
+      for (let i = 0; i < n; i++) { if (o.left > 0) { o.left--; if (o.g < o.to) o.g = Math.min(o.to, o.g + up); } else { o.g -= dn; if (o.g <= 0) { o.on = 0; break; } } bl[i] += kept((A.sl || A.l)[o.p % N]) * o.g * o.gl; br[i] += kept((A.sr || A.r)[o.p % N]) * o.g * o.gr; o.p++; }
     }
     const set = SETEQ[v("set")], clr = cl(x.clear), hpT = Math.max(set[0], 20 + 260 * Math.pow(1 - clr, 2.2)), lpT = Math.min(set[1], 2300 * Math.pow(8.2, Math.pow(clr, 0.8)));
     this.hp += (hpT - this.hp) * half(0.02); this.lp += (lpT - this.lp) * half(0.02);
@@ -81,7 +89,7 @@ export class Ref extends Radio {
     }
     if (lev > 0.001) { let e = 0; for (let i = 0; i < n; i++) e += L[at + i] ** 2 + R[at + i] ** 2; e /= 2 * n * (v("level") / 0.8) ** 2 * this.avc * this.avc; const c = 1 - Math.exp(-n / (1.2 * SR)); this.pw += (e - this.pw) * c; this.avc += (cl(Math.sqrt(0.0092 / Math.max(1e-5, this.pw)) ** 0.7, 0.5, 1.6) - this.avc) * c; }
     this.bleedOn += (any - this.bleedOn) * half(0.12); for (let k = 0; k < 2; k++) { W[k].a = W[k].a1; if (W[k].ph > 6283) W[k].ph %= 2 * Math.PI; }
-    for (let k = 0; k < NS; k++) { this.hits[k] *= Math.exp(-n / (0.09 * SR)); let e = 0; for (let i = 0; i < n; i++) e += this.st[k].l[(p0 + i) % N] ** 2 + this.st[k].r[(p0 + i) % N] ** 2; e /= 2 * n; if (e > 1e-5) { this.sum[k] += e; this.cnt[k]++; const from = 0.5 * SR / T; this.mg[k] = cl(Math.sqrt(EVEN / ((EVEN * from + this.sum[k]) / (from + this.cnt[k]))), 0.25, 4); } }
+    for (let k = 0; k < NS; k++) { this.hits[k] *= Math.exp(-n / (0.09 * SR)); let e = 0; for (let i = 0; i < n; i++) e += this.st[k].l[(p0 + i) % N] ** 2 + this.st[k].r[(p0 + i) % N] ** 2; e /= 2 * n; if (e > 1e-5 && !this.kept) { this.sum[k] += e; this.cnt[k]++; const from = 0.5 * SR / T; this.mg[k] = cl(Math.sqrt(EVEN / ((EVEN * from + this.sum[k]) / (from + this.cnt[k]))), 0.25, 4); } }
     this.pos += n;
   }
 }
@@ -115,10 +123,10 @@ function cases() {
     for (let j = 0; j < 3; j++) { const s = 6 + Math.floor(h(j + 20) * 50), at = Math.floor(s * STEP / 32) * 32, q = VALUES[[1, 10, 16, 21, 22, 13][(i + j) % 6]]; ev.push([at, 2, q.key === "recep" ? 1 : NAMES.indexOf(q.key), q.kind === "pick" ? Math.floor(h(j + 24) * (q.max + 1)) : +h(j + 24).toFixed(4), s]); }
     list.push({ name: name(8 + i), v, ev: ev.sort((a, b) => a[0] - b[0]) });
   }
-  return list;
+  return list.concat(list.map((c, i) => ({ ...c, name: "k" + i, kept: true, v: { ...c.v, how: 1 } })));
 }
 function play(c, st) {
-  const m = new Ref(); m.setStations(st); m.v = { ...DEF, ...c.v }; const L = new Float32Array(N), R = new Float32Array(N); let e = 0; const order = [];
+  const m = new Ref(); m.setStations(st); if (c.kept) m.keep(); m.v = { ...DEF, ...c.v }; const L = new Float32Array(N), R = new Float32Array(N); let e = 0; const order = [];
   for (let f = 0; f < N; f += 32) {
     for (; e < c.ev.length && c.ev[e][0] <= f; e++) { const [, w, a, b, s] = c.ev[e]; if (w === 2) { m.lk = { ...(m.lk || {}), [NAMES[a]]: b }; m.lkEnd = s + 1; } else if (a >= 24) m.hold((a - 60) & 7, !!w, b / 127); else if (a >= 8) m.beatOf(a - 8, !!w); else m.bitsOf(a, !!w); }
     m.pos = f; m.grid(L, R, f);
@@ -139,6 +147,7 @@ if (mode === "choices") {
   const st = stations(), all = new Float32Array(NS * 2 * st[0].l.length); st.forEach((s, k) => { all.set(s.l, k * 2 * s.l.length); all.set(s.r, (k * 2 + 1) * s.l.length); });
   writeFileSync(dir + "/stations.f32", Buffer.from(all.buffer)); const R = new Radio(); R.setStations(st);
   writeFileSync(dir + "/hits.txt", st.flatMap((s, k) => s.at.flatMap((o, i) => (o ? [`${k} ${i} ${o.v} ${o.len} ${o.next - i} ${o.pitch}`] : []))).join("\n") + "\n");
+  writeFileSync(dir + "/skips.txt", st.flatMap((s, k) => s.at.flatMap((o, i) => (o ? [`${k} ${i} ${o.skip}`] : []))).join("\n") + "\n");
   const list = cases(); writeFileSync(dir + "/cases.txt", list.map((c) => c.name).join("\n") + "\n");
   for (const c of list) {
     writeFileSync(`${dir}/${c.name}.txt`, `${N} ${c.v.uni || 0}\n${NAMES.map((k) => (+c.v[k]).toFixed(9)).join(" ")}\n${c.ev.map((e) => e.join(" ")).join("\n")}${c.ev.length ? "\n" : ""}`);
@@ -146,11 +155,12 @@ if (mode === "choices") {
   }
 } else if (mode === "compare") {
   const f32 = (p) => { const b = readFileSync(p); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); }; let bad = 0, all = 1e9, tenth = 1e9;
-  for (const c of readFileSync(dir + "/cases.txt", "utf8").trim().split("\n")) {
+  const names = readFileSync(dir + "/cases.txt", "utf8").trim().split("\n"), n = names.length;
+  for (const c of names) {
     const a = f32(`${dir}/${c}.ref.f32`), b = f32(`${dir}/${c}.f32`); let s = 0, d = 0, worst = 1e9, at = 0; const W = 8820;
     for (let i = 0; i + W <= a.length; i += W) { let ws = 0, wd = 0; for (let j = i; j < i + W; j++) { ws += a[j] ** 2; wd += (a[j] - b[j]) ** 2; } s += ws; d += wd; const q = 10 * Math.log10((ws + 1e-7) / (wd + 1e-12)); if (q < worst) { worst = q; at = i / 2 / SR; } }
     const q = 10 * Math.log10(s / (d + 1e-12)), good = q >= 40 && worst >= 30 && a.length === b.length; bad += !good; all = Math.min(all, q); tenth = Math.min(tenth, worst);
     if (!good || process.argv[4] === "-v") console.log(`${good ? "     " : "FAIL "}${c}: ${q.toFixed(1)} dB apart, ${worst.toFixed(1)} in the worst tenth of a second (at ${at.toFixed(1)} s)`);
   }
-  console.log(`${bad ? "FAIL" : "ok  "} its sound is the approved mockup's  ${bad} of 24 differ; ${all.toFixed(1)} dB apart at the least, ${tenth.toFixed(1)} in the worst tenth of a second`); process.exit(bad ? 1 : 0);
+  console.log(`${bad ? "FAIL" : "ok  "} its sound is the approved mockup's  ${bad} of ${n} differ; ${all.toFixed(1)} dB apart at the least, ${tenth.toFixed(1)} in the worst tenth of a second`); process.exit(bad ? 1 : 0);
 }

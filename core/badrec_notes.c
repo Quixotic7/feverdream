@@ -37,7 +37,7 @@ static struct { int n; rx_note q[NHOLD]; } HOLD[FD_NT];
 typedef struct { int64_t at; int first, n, len; uint8_t vel, pitch; } group;        /* one hit: a chord, or a kit's pads together */
 static struct { int ok, clip, n, ng; int64_t hb, t0; rx_note q[NPLAN]; group g[NPLAN]; } PLAN[FD_NT];
 static struct { int64_t at, half; float v, len, gap; int on, n, before; unsigned dealt; } LAST[FD_NT];     /* (n: hits this half bar; before: in the last one) */
-static struct { int by, r, clip; int64_t t0, last; } D[FD_NT];  /* by: the radio that deals it, and one; 0 none */
+static struct { int by, r, clip; int64_t t0, last; double hit; } D[FD_NT];     /* by: the radio that deals it, and one; 0 none. hit: the last one of a kept sound's it was dealt on */
 static struct { float env, was[16]; int k; int64_t hit, heard; } AIR[FD_NT];       /* each track's sound, for an audio track's hits and for what is alive */
 static float BV[FD_NT][16], BP[FD_NT][16];              /* the bar's hits, for the picture */
 
@@ -66,6 +66,8 @@ static unsigned hears(int t)
             }
         }
         h[i] = 0xffu & ~seen & ~all;
+        for (k = 0; k < NS; k++)                        /* (a station that is a kept sound listens to no track) */
+            h[i] &= rx_kept_len(i, k) ? ~(1u << k) : ~0u;
     }
     return h[t];
 }
@@ -94,6 +96,8 @@ static int alive(int k)                                 /* it has something to p
 }
 int rx_is_to(int t, int k)
 {
+    if (rx_kept_len(t, k))
+        return rx_kept_gone(t, k) ? RXS_MISSING : RXS_KEPT;
     return k == t ? RXS_SELF : rx_is(k) ? RXS_RADIO : !(hears(t) >> k & 1) ? RXS_INTO : !q_plays(k) || !alive(k) ? RXS_EMPTY : RXS_LIVE;
 }
 static int by_itself(const fd_track *k)                 /* one of its MIDI effects plays notes of its own: an arp, a repeat, one from outside */
@@ -233,22 +237,27 @@ int rx_bar(int k, float *vel, float *pitch)
 /* ------------------------------------------------------------------ NOTES */
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 /* a hit of the beat's: one of the tune's notes of this half bar, or a chord, is played at tick `at`, for `l` sixteenths */
-static void deal(int k, int r, int64_t at, float v, float l)
+static void beats(int r, int64_t at, int *which, int *of)      /* the beat's hits in the half bar at hand: how many, and which of them the one at that tick is */
 {
-    const rx_note *q;
-    group one;
-    const group *g = 0;
-    int a0, b0, na, nb, i, j, n;
-    if (D[k].last && at - D[k].last < QUARTER)          /* (a chord of the beat's deals once) */
-        return;
-    plan(k), plan(r);
-    na = in_half(k, &a0), nb = in_half(r, &b0), i = LAST[r].half == g_hb ? LAST[r].n - 1 : 0;
+    int b0, nb, i;
+    plan(r), nb = in_half(r, &b0), i = LAST[r].half == g_hb ? LAST[r].n - 1 : 0;
     if (nb) {
         for (i = 0; i + 1 < nb && PLAN[r].g[b0 + i + 1].at - at < QUARTER; i++)
             ;
     } else                                              /* a beat that is not looked up (an audio track's, a hand's): as many as the last half bar had */
         nb = LAST[r].before > i + 1 ? LAST[r].before : i + 1;
-    i = i < 0 ? 0 : i;
+    *which = i < 0 ? 0 : i, *of = nb;
+}
+void rx_beats(int r, double at, int *i, int *n) { beats(r & (FD_NT - 1), g_from + (int64_t)(at * FD_STEP + 0.5), i, n); }
+static void deal(int k, int i, int nb, int64_t at, float v, float l)    /* .. on the beat's hit i of nb */
+{
+    const rx_note *q;
+    group one;
+    const group *g = 0;
+    int a0, na, j, n;
+    if (D[k].last && at - D[k].last < QUARTER)          /* (a chord of the beat's deals once) */
+        return;
+    plan(k), na = in_half(k, &a0);
     if (na)
         g = &PLAN[k].g[a0 + (na <= nb ? i % na : i * na / nb)], q = &PLAN[k].q[g->first], n = g->n;
     else {                                              /* the tune rests in this half bar: the last note it played */
@@ -274,6 +283,7 @@ static void deal(int k, int r, int64_t at, float v, float l)
         q_deal(k, at, q[j].clip, q[j].step, q[j].pitch, (int)clampf(vel + 0.5f, 1, 127), len < 12 ? 12 : len);
     }
 }
+static void deal_live(int k, int r, int64_t at, float v, float l) { int i, n; beats(r, at, &i, &n), deal(k, i, n, at, v, l); }
 static float length_of(int by, float own, float gap)    /* LENGTH, as OPEN has it (badrec.c, strike) */
 {
     rx_now w;
@@ -283,11 +293,32 @@ static float length_of(int by, float own, float gap)    /* LENGTH, as OPEN has i
     len = w.length, own = own < gap ? own : gap;
     return len < 0.5f ? (own > 0.35f ? own : 0.35f) * (0.25f + 1.5f * len) : own + (gap - own) * (len * 2 - 1);
 }
+/* The beat of a kept sound (badrec_kept.c), which no track plays: its hits between two ticks, looked up in the sound's own */
+static void deal_kept(int k, const rx_kept *K, long off, int64_t t0, int64_t t1, int fresh, int moved)
+{
+    const int by = D[k].by - 1;
+    const double a = (double)(t0 - g_from) / FD_STEP + (double)off, b = (double)(t1 - g_from) / FD_STEP + (double)off;
+    const double from = fresh ? (double)(long)(b - 1e-6) - 0.25 : a;       /* (one a little before the cell it belongs to is played as the cell begins) */
+    double at;
+    int i, w;
+    for (at = rx_kept_next(K, (from < a ? from : a) - 1e-6, &i); at < b - 1e-6; at = rx_kept_next(K, at + 1e-6, &i)) {
+        const rx_khit *h = &K->h[i];
+        int n, j;
+        if (at <= D[k].hit || (at >= a && rx_early(by, at - (double)off)))
+            continue;
+        j = rx_kept_which(K, (long)(at + 0.25), at, &n);
+        D[k].hit = at, deal(k, j, n, at < a ? t0 : t0 + (int64_t)((at - a) * FD_STEP + 0.5), h->v, length_of(by, h->len, h->gap));
+    }
+    if (moved && !fresh && (at = rx_kept_last(K, a, &w)) > D[k].hit && a - at < (double)K->h[w].len) {     /* a hand has moved the needle in the middle of one */
+        int n, j = rx_kept_which(K, (long)a, a, &n);
+        D[k].hit = at, deal(k, j, n, t0, K->h[w].v, clampf(K->h[w].gap - (float)(a - at), 0.5f, 16));
+    }
+}
 static void leave(int k, int again)                     /* its dealt notes end now. again: what its clip would be holding is struck again, if a sixteenth or more of it is left */
 {
     int i;
     q_let_go(k);
-    D[k].by = 0, D[k].last = 0;
+    D[k].by = 0, D[k].last = 0, D[k].hit = -1;
     for (i = 0; again && i < HOLD[k].n; i++) {
         const rx_note *e = &HOLD[k].q[i];
         if (e->tick + e->len - g_now >= FD_STEP)
@@ -338,7 +369,7 @@ static void hit(int k, int64_t tick, int pitch, float v, float len)
             rx_tap(k, at, v, len, gap, pitch);
         for (i = 0; i < FD_NT; i++)
             if (D[i].by && D[i].r == k && !(LAST[k].dealt >> i & 1) && !rx_early(D[i].by - 1, at))
-                LAST[k].dealt |= 1u << i, deal(i, k, tick, v, length_of(D[i].by - 1, len, gap));
+                LAST[k].dealt |= 1u << i, deal_live(i, k, tick, v, length_of(D[i].by - 1, len, gap));
     } else
         rx_tell(k, at, v, len, gap, pitch);
 }
@@ -414,6 +445,12 @@ void rx_look(void)
     if (!all && !rx_all)
         return;
     g_now = Q.tick;
+    {                                                   /* its kept sounds, one a block: found before Play wants them */
+        static unsigned turn;
+        turn++, t = (int)(turn >> 3 & (FD_NT - 1));
+        if (all >> t & 1)
+            rx_kept_look(t, (int)(turn & (NS - 1)));
+    }
     for (t = 0; t < FD_NT; t++) {
         HEARS[t] = all >> t & 1 ? hears(t) : 0;
         if (D[t].by && !(all >> (D[t].by - 1) & 1))     /* its radio is gone */
@@ -431,6 +468,7 @@ void rx_clock(void)                                      /* the song began, or j
 void rx_before(int64_t t0, int64_t t1)
 {
     int by[FD_NT] = { 0 }, r[FD_NT] = { 0 }, fresh = 0, t, k;
+    long off[FD_NT] = { 0 };
     g_now = t0;
     if (!Q.playing) {
         for (k = 0; k < FD_NT; k++)
@@ -447,7 +485,7 @@ void rx_before(int64_t t0, int64_t t1)
             continue;
         fresh |= w.fresh;
         if (w.way == RXH_NOTES && !by[w.m])
-            by[w.m] = t + 1, r[w.m] = w.r;
+            by[w.m] = t + 1, r[w.m] = w.r, off[w.m] = w.off;
     }
     half_now(t1 - 1);
     for (k = 0; k < FD_NT; k++) {
@@ -460,15 +498,19 @@ void rx_before(int64_t t0, int64_t t1)
         if (!by[k])
             continue;
         if (!was || moved)                              /* its own notes that sound end here */
-            q_let_go(k), D[k].last = 0;
+            q_let_go(k), D[k].last = 0, D[k].hit = -1;
         D[k].by = by[k], D[k].r = r[k], D[k].clip = p->clip, D[k].t0 = p->t0;
-        if (LAST[r[k]].on && !(LAST[r[k]].dealt >> k & 1)) {
+        if (rx_kept_len(by[k] - 1, r[k])) {
+            const rx_kept *K = rx_kept_of(by[k] - 1, r[k]);
+            if (K && K->nh)
+                deal_kept(k, K, off[k], t0, t1, fresh, !was || old != r[k]);
+        } else if (LAST[r[k]].on && !(LAST[r[k]].dealt >> k & 1)) {
             const double at = (double)(LAST[r[k]].at - g_from) / FD_STEP;
             const float gone = (float)(t0 - LAST[r[k]].at) / FD_STEP, len = LAST[r[k]].len, gap = LAST[r[k]].gap;
             if (fresh && gone < 0.3f && at + 0.25 >= (double)(long)((double)(t1 - g_from) / FD_STEP))      /* struck a little before the cell it belongs to */
-                LAST[r[k]].dealt |= 1u << k, deal(k, r[k], t0, LAST[r[k]].v, length_of(by[k] - 1, len, gap));
+                LAST[r[k]].dealt |= 1u << k, deal_live(k, r[k], t0, LAST[r[k]].v, length_of(by[k] - 1, len, gap));
             else if (!fresh && (!was || old != r[k]) && gone < len)      /* a hand has moved the needle in the middle: the beat's note that is on is played now */
-                LAST[r[k]].dealt |= 1u << k, deal(k, r[k], t0, LAST[r[k]].v, clampf(gap - gone, 0.5f, 16));
+                LAST[r[k]].dealt |= 1u << k, deal_live(k, r[k], t0, LAST[r[k]].v, clampf(gap - gone, 0.5f, 16));
         }
     }
     k = (int)((t0 - g_hb) / (t1 > t0 ? t1 - t0 : 1));    /* the others, for the picture: one a stretch */

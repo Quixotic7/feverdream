@@ -3084,18 +3084,14 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
 
 /* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept, an audio track's four (593). Or
  * an AIFF file (above) */
-int d_sample_load(int t, int slot, const char *path)
+static int read_sound(const char *path, int au, sample_t *out)       /* au: for an audio track, folded to one channel */
 {
     FILE *f;
     uint8_t h[12], ck[8], fmt[40];
-    sample_t s, old;
+    sample_t s;
     int fmt_tag = 0, ch = 0, bits = 0, rate = 0, have = 0;
     const char *base;
     char file[520];
-    if (!strncmp(path, "builtin:", 8)) {
-        d_sample_builtin(t, slot, atoi(path + 8));
-        return 1;
-    }
     memset(&s, 0, sizeof s);
     if (!fd_host_file(path, file, sizeof file) || !(f = fopen(file, "rb")))      /* the file its reference means, if this host has one */
         return 0;
@@ -3104,7 +3100,7 @@ int d_sample_load(int t, int slot, const char *path)
         return 0;
     }
     if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) {
-        if (!load_aiff(f, h[11] == 'C', &s, P.t[t].type != TY_AUDIO))
+        if (!load_aiff(f, h[11] == 'C', &s, !au))
             free(s.d), s.d = 0;
         memset(h, 0, sizeof h);                         /* (the loop below is the WAV's: it finds nothing more here) */
         fseek(f, 0, SEEK_END);
@@ -3129,12 +3125,12 @@ int d_sample_load(int t, int slot, const char *path)
             uint8_t *raw;
             long i;
             int c, keep2;
-            if (frames > (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS))
-                frames = (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS);
+            if (frames > (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS))
+                frames = (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS);
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));
-            keep2 = ch >= 2 && P.t[t].type != TY_AUDIO;       /* two channels kept as two, but for an audio track's clip, which plays one */
+            keep2 = ch >= 2 && !au;       /* two channels kept as two, but for an audio track's clip, which plays one */
             s.d = calloc(((size_t)frames + 4) * (keep2 ? 2 : 1), sizeof(float));
             if (!raw || !s.d) {
                 free(raw), free(s.d), s.d = 0;
@@ -3177,6 +3173,19 @@ int d_sample_load(int t, int slot, const char *path)
         *strrchr(s.name, '.') = 0;
     if (!strncmp(path, "proj:", 5) && strlen(s.name) > 9 && s.name[strlen(s.name) - 9] == '-')      /* a stored sound's name, without the mark of what it holds */
         s.name[strlen(s.name) - 9] = 0;
+    *out = s;
+    return 1;
+}
+int d_sample_read(const char *path, fd_samp *out) { return read_sound(path, 0, out); }         /* a sound's file into memory that is nobody's yet: its two channels, where it has two */
+int d_sample_load(int t, int slot, const char *path)
+{
+    sample_t s, old;
+    if (!strncmp(path, "builtin:", 8)) {
+        d_sample_builtin(t, slot, atoi(path + 8));
+        return 1;
+    }
+    if (!read_sound(path, P.t[t].type == TY_AUDIO, &s))
+        return 0;
     app_lock();
     old = SAM[t][slot];
     smp_kill(t, slot);

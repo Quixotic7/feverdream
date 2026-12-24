@@ -1506,6 +1506,7 @@ const float *d_sample_right(int t, int slot);           /* its right channel's f
 /* A sound as a place holds it, for whoever keeps one aside (a step of undo). d: its frames (the left's); r: the
  * right's, inside the same memory, or 0; own: the memory is the sampler's to let go */
 typedef struct { float *d, *r; int n, own; float rate; char name[24]; } fd_samp;
+int d_sample_read(const char *path, fd_samp *out);      /* a sound's file read, for no place yet: 0 it could not be */
 void d_sample_out(int t, int slot, fd_samp *out);       /* the place's sound taken out of it, not let go: the place holds none */
 void d_sample_in(int t, int slot, const fd_samp *in);   /* .. and put into a place, whose own is let go */
 void d_samp_free(fd_samp *s);                           /* one kept aside is wanted no more */

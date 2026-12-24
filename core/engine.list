@@ -21,6 +21,7 @@ core/strum.c
 core/evil.c
 core/brackish.c
 core/badrec.c
+core/badrec_kept.c
 core/badrec_notes.c
 core/tone.c
 core/tone_voice.c

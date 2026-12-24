@@ -1626,7 +1626,8 @@ static void plan(void)
 /* Large states made ready (pool.c). Called by any thread but the one that makes the sound. */
 void el_serve(void);
 void wv_serve(void);
-void x_provide(void) { pool_provide(); el_serve(); wv_serve(); }
+void rx_serve(void);
+void x_provide(void) { pool_provide(); el_serve(); wv_serve(); rx_serve(); }
 /* Where one thread does everything (the page's engine, the checks, a host before its sound starts): every device is
  * given its state now, so the next stretch of sound has them all. */
 void x_settle(void)

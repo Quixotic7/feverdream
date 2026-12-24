@@ -90,6 +90,7 @@ typedef struct {
                                                             that track's place holding the very same sound already (-1 none), else the copy */
     int nbr;
     int bars;                   /* GRAB: how many bars pcm holds */
+    float rate;                 /* PAD_FILE for a BAD RECEPTION's station: the rate of the sound, read already (docs/M0-AUDIT.md 808) */
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */
     char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
     int nnames, names_ok;

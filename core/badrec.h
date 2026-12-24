@@ -26,7 +26,7 @@ enum { RXN_BITS = 0, RXN_BEAT = 8, RX_NOTE_TOP = 24 };
 static inline int rx_station(int pitch) { return ((pitch - 60) % RX_NS + RX_NS) % RX_NS; }
 
 /* the numbers beside its values (the track's sblob): the universe, the nudges since, how many sixteenths of kept sound
- * each station plays (0: its track, live), and the eight kept moments: the universe and one (0: empty), its nudges, its
+ * each station plays (0: its track, live; past 128, rx_kept_code), and the eight kept moments: the universe and one (0: empty), its nudges, its
  * values, 0 to 9999 */
 #define RX_VMOM (2 + RX_NP)
 enum { RXB_UNI, RXB_NUDGES, RXB_KEPT, RXB_MOM = RXB_KEPT + RX_NS, RX_BLOB = RXB_MOM + RX_NKEPT * RX_VMOM };
@@ -96,6 +96,28 @@ extern int (*rx_why)(int t, int k);                     /* why that radio cannot
 int rx_is_to(int t, int k);                             /* .. as the song has it (badrec_notes.c) */
 int rx_why_not(int t, int k);
 int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in this bar's sixteen steps, for the picture: how hard, and its highest note */
+
+/* ---- its kept sounds (core/badrec_kept.c). Station k's lies in place k of its track's sounds. All of these but the first three are the sound's thread's */
+#define RX_NKHIT 256
+typedef struct { double at; float v, len, gap; int frame, skip; } rx_khit;       /* in sixteenths of its own; the frame it begins at, and how many more until a slow note has arrived */
+typedef struct { const float *d, *r; int n, code; float rate;                    /* the sound it was found in */
+                 int len, use, nh; double per; float mg; rx_khit h[RX_NKHIT]; } rx_kept;       /* sixteenths, and frames, that it plays; frames a sixteenth; how much louder it is made */
+int rx_kept_len(int t, int k);                          /* how many sixteenths of kept sound station k plays. 0: its track, live */
+int rx_kept_gone(int t, int k);                         /* .. and that sound is missing */
+int rx_any_kept(int t);                                 /* how many stations are kept sounds */
+int rx_kept_code(int frames, float rate, float bpm);    /* the number a project keeps for a sound that long, kept at that tempo */
+void rx_kept_look(int t, int k);
+const rx_kept *rx_kept_of(int t, int k);                /* 0: none, or its hits are not found yet */
+void rx_serve(void);                                    /* hits are found here, off the sound's thread, a sound a call */
+void rx_settle(void);                                   /* .. all of them at once, where one thread does everything */
+void rx_kept_drop(int t, int now);
+double rx_kept_next(const rx_kept *K, double p, int *i);        /* round and round: the first hit at or after sixteenth p of the song */
+double rx_kept_last(const rx_kept *K, double p, int *i);        /* .. the last before it */
+int rx_kept_half(const rx_kept *K, long s, int *which, double *when, int cap);     /* its hits in the half bar that sixteenth lies in: how many */
+int rx_kept_which(const rx_kept *K, long s, double at, int *n);  /* which of them the one at `at` is, and of how many */
+void rx_kept_bar(const rx_kept *K, long s, float *vel);
+void rx_beats(int r, double at, int *i, int *n);        /* a live station's hits in the half bar at hand: how many, and which of them the one at that sixteenth of the clock is (badrec_notes.c) */
+extern void (*rx_count)(int r, double at, int *i, int *n);      /* (the check of the radio alone gives its own) */
 
 extern unsigned rx_all;                                 /* the tracks that hold one, a bit each: 0 and nothing here is ever called */
 void rx_look(void);                                     /* .. looked up: once a block */

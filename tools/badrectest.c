@@ -48,7 +48,8 @@ static const float *st_air(int k, int side)
         b[k][side][i] = s[(at + i) % g_len];
     return b[k][side];
 }
-static int st_is(int t, int k) { (void)t; return g_gone >> k & 1 ? RXS_SELF : RXS_LIVE; }
+static int g_kept;                                      /* all eight are kept sounds: the cases whose names begin with k */
+static int st_is(int t, int k) { (void)t; return g_gone >> k & 1 ? RXS_SELF : g_kept ? RXS_KEPT : RXS_LIVE; }
 static int st_why(int t, int k) { (void)t, (void)k; return RXW_OFF; }
 typedef struct { int k, s, pitch; float v, len, gap; } hitrow;
 static hitrow *g_hit;
@@ -68,6 +69,36 @@ static int stations_in(void)
     if (f)
         fclose(f);
     return g_nhit;
+}
+/* the same stations as kept sounds in the places of track 0's radio, struck where the mockup's notes are, and not where they are found in the sound: so what is
+ * compared is how they are played (what is found: t_found) */
+static int g_skip[8][64];
+static void keep_all(void)
+{
+    FILE *f = from("skips.txt");
+    int k, s, w;
+    while (f && fscanf(f, "%d %d %d", &k, &s, &w) == 3)
+        g_skip[k & 7][s & 63] = w;
+    if (f)
+        fclose(f);
+    P.t[0].type = TY_SYNTH, P.t[0].engine = EN_BADREC;
+    for (k = 0; k < 8; k++) {
+        float *q = malloc(sizeof *q * 2 * (size_t)(g_len + 4));
+        memcpy(q, g_st + k * 2 * g_len, sizeof *q * (size_t)g_len), memcpy(q + g_len + 4, g_st + (k * 2 + 1) * g_len, sizeof *q * (size_t)g_len);
+        memset(q + g_len, 0, 16), memset(q + 2 * g_len + 4, 0, 16);
+        d_sample_set2(0, k, q, (int)g_len, 2, FD_SR, "S"), P.t[0].sblob[RXB_KEPT + k] = (int16_t)(g_len / STEP117);
+    }
+}
+static void keep_hits(void)
+{
+    int k, i;
+    rx_settle();
+    for (k = 0; k < 8; k++) {
+        rx_kept *K = (rx_kept *)(uintptr_t)rx_kept_of(0, k);
+        for (K->nh = i = 0; i < g_nhit; i++)
+            if (g_hit[i].k == k)
+                K->h[K->nh++] = (rx_khit){ g_hit[i].s, g_hit[i].v, g_hit[i].len, g_hit[i].gap, g_hit[i].s * STEP117, g_skip[k][g_hit[i].s] };
+    }
 }
 typedef struct { long at; int w, a, s; float b; } ev;
 typedef struct { void *z; float v[FD_NINSTV]; int uni, block, twice; ev e[64]; int ne; long n; } rig;
@@ -132,6 +163,8 @@ static void rig_run(rig *g, float *o)
 {
     P.t[0].sblob[RXB_UNI] = (int16_t)g->uni, P.bpm = 117.6f, P.root = 7, P.scale = 1;
     g->z = calloc(1, E_BADREC.state_size), rx_bind(g->z, 0);
+    if (g_kept)
+        keep_hits();
     if (g->twice) {                                     /* once, and stopped for a second and a half; what is given back is the second time */
         fd_inctx x = { FD_SR, 117.6f, 0, g->v, { 0, 0 }, 0, 0 };
         float l[128], r[128];
@@ -143,14 +176,19 @@ static void rig_run(rig *g, float *o)
     rig_play(g, o);
     rx_unbind(g->z), free(g->z), g->z = 0;
 }
+static int g_ncase;
 static int each_case(int (*f)(rig *g, const char *name))
 {
     FILE *l = from("cases.txt");
     char name[40];
     int n = 0;
+    g_ncase = g_kept = 0;
     while (l && fscanf(l, "%39s", name) == 1) {
         static rig g;
-        memset(&g, 0, sizeof g), rig_read(&g, name), g.block = 128, n += f(&g, name);
+        memset(&g, 0, sizeof g), rig_read(&g, name), g.block = 128;
+        if (name[0] == 'k' && !g_kept)
+            g_kept = 1, keep_all();
+        n += f(&g, name), g_ncase++;
     }
     if (l)
         fclose(l);
@@ -184,17 +222,17 @@ static int one_blocks(rig *g, const char *name)         /* the same bits whateve
     return !bad;
 }
 static double now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e6 + (double)t.tv_nsec / 1e3; }
-static double g_us[2];
+static double g_us[2][2];
 static int g_times = 3;
 static int one_bench(rig *g, const char *name)
 {
     float *o = malloc(sizeof *o * 2 * (size_t)g->n);
     double best = 1e9, t;
     int i;
-    (void)name;
+    const int kept = name[0] == 'k';
     for (i = 0; i < g_times; i++)
         t = now_us(), rig_run(g, o), t = now_us() - t, best = t < best ? t : best;
-    best /= (double)g->n / 128, g_us[0] += best / 24, g_us[1] = best > g_us[1] ? best : g_us[1];
+    best /= (double)g->n / 128, g_us[kept][0] += best * 2 / 48, g_us[kept][1] = best > g_us[kept][1] ? best : g_us[kept][1];
     free(o);
     return 1;
 }
@@ -966,6 +1004,7 @@ static int export(const char *path)
 
 int main(int argc, char **argv)
 {
+    int i;
     w_init();
     if (argc > 2 && !strcmp(argv[1], "--cases"))
         snprintf(g_dir, sizeof g_dir, "%s", argv[2]);
@@ -980,15 +1019,15 @@ int main(int argc, char **argv)
         return !each_case(one_case);
     if (argc > 1 && !strcmp(argv[1], "--bench")) {
         g_times = argc > 2 ? atoi(argv[2]) : 3, each_case(one_bench);
-        printf("a block of 128: %.2f us as it comes, %.2f at its worst\n", g_us[0], g_us[1]);
+        printf("a block of 128: %.2f us as it comes, %.2f at its worst; with eight kept sounds %.2f and %.2f\n", g_us[0][0], g_us[0][1], g_us[1][0], g_us[1][1]);
         return 0;
     }
     if (argc > 2 && !strcmp(argv[1], "--export"))
         return real(), export(argv[2]);
     t_choices();
-    snprintf(d, sizeof d, "%d of 24 cases the same bits in blocks of 32, 37, 128 and 512%s", each_case(one_blocks), g_bad);
+    i = each_case(one_blocks), snprintf(d, sizeof d, "%d of %d cases the same bits in blocks of 32, 37, 128 and 512%s", i, g_ncase, g_bad);
     ok("its sound does not hang on the block's size", !g_bad[0], d);
-    g_bad[0] = 0, snprintf(d, sizeof d, "%d of 24 cases the same bits the second time%s", each_case(one_again), g_bad);
+    g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
     real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
