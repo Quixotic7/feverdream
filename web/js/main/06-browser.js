@@ -287,9 +287,10 @@ async function loadMoveKit(rel, label, t) {
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-  if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
   else if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
+  const spot = tr(t).type === 3 ? takeSpot(t) : st >= 0 ? { st } : null;     // (where it was let go, before the wait: 565)
   const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
@@ -299,7 +300,7 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
     if (forProj !== proj) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
-  } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
+  } catch { rxMissed(); say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
   const key = place + ":" + rel;

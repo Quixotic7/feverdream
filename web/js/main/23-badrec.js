@@ -14,8 +14,9 @@ const RXB = { MOM: 10, VMOM: 26 };                      // where the kept moment
 // what the page keeps of it. V: the picture, read this frame, of track t; at: when; old: the last track's, still there for a moment; since: from when
 // this one is looked at; A: what its skies are doing; did, count, act: what was last thrown or nudged, for the blocks' movement; wait: a press whose
 // answer is still to come; part: which of its three pages a narrow large view shows; tip: what a screen reader is told of it; dev: the device that was
-// chosen; down: the pads held, by what holds them; keep: the KEPT pad held; press: the pressure last sent; fingers: the second finger's and the third's
-const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map() };
+// chosen; down: the pads held, by what holds them; keep: the KEPT pad held; press: the pressure last sent; fingers: the second finger's and the third's; tune: the hand on
+// the picture or the dial (rxGrab)
+const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map(), tune: null };
 const isRadio = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "badrec"; };
 const rxMhz = (v) => wordsOf(CAT, par.get(RXP.TUNE).q, v);      // a place on the dial, 0 to 1, in the radio's own numbers
 // the sound station k of the radio on track t keeps: { n: how long (core/badrec.h, RXB_KEPT), path, name }; null: it plays its track
@@ -58,6 +59,7 @@ function rxName(t) {
   const nm = !dice && devName(t) ? devName(t) : dice || uni !== (RX_UNI[at] || 0) ? "DICE " + uni : (d && (CAT.presets[CAT.byType.get(d.type).kind] || [])[at]) || "";
   return nm + (n > 0 ? " +" + n : "");
 }
+const rxOwnHelp = () => rxHelp(lastPtr === "mouse" ? "STATION" : "STATION BY TOUCH");      // (how a station gets a sound of its own: with a finger a held pad is a pad, and its number on the dial has its list)
 const rxHelp = (w) => { const q = HELP.controls && HELP.controls["BAD RECEPTION/" + w]; return q ? "\n" + q : ""; };
 // why a value does nothing now, in the engine's own words (rx_idle in core/badrec.c); "": it does something. The rack, the large view and the Move grey the same
 function rxIdle(id) {
@@ -106,8 +108,8 @@ function rxTick() {
       else if (m) say((q.k === "keep" ? "Kept on pad " : "Kept ") + n + ", " + rxMhzOf(q.t, m.tune));
     }
   }
-  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t))) proj.rxPlace = null;      // (another track chosen: the station waits for a sound no longer)
-  if (rx.keep && !rx.keep.done && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
+  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t) || (!proj.rxPlace.drop && !PHONE && !ui.bopen))) proj.rxPlace = null;      // (another track chosen, or the browser closed: the station waits for a sound no longer)
+  if (rx.keep && !rx.keep.done && !rx.keep.off && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
   let press = 0, t = -1;
   for (const h of rx.down.values()) if (h.kind === "in") { if (!h.slid) h.lean = Math.min(0.78, 0.45 + 0.165 * (t0 - h.t0) / 1000); press = Math.max(press, h.lean); t = h.t; }      // (a hand that stays leans in: two seconds from 0.45 to 0.78)
   if (t >= 0 && Math.abs(press - rx.press) > 0.008 && t0 - rx.sent > 40) { rx.press = press; rx.sent = t0; send("w_expr", t, 3, press); }
@@ -131,7 +133,7 @@ function rxBlock(k, x, y, w, h) {
 // to K have: a step chosen takes the note, TUMBLE's polygon gets a ball
 function rxDown(id, kind, k) {
   const t = sel.t, t0 = performance.now();
-  if (kind === "kept") { rx.keep = { id, k, t, t0, full: !!rxMoment(t, k), done: false }; return; }
+  if (kind === "kept") { rx.keep = { id, k, t, t0, full: !!rxMoment(t, k), done: false, off: false }; return; }
   const p = RX_ROWS.find((q) => q[1] === kind)[2] + k, vel = kind === "in" ? 57 : 100;      // (57: a reception of 0.45, from where it leans in)
   if (rx.down.has(id)) rxUp(id);
   rx.down.set(id, { kind, k, t, p, t0, lean: 0.45, slid: false });
@@ -140,11 +142,13 @@ function rxDown(id, kind, k) {
   noteFlash(); send("w_pad", t, p, vel, 0);
 }
 function rxSlide(id, up) { const h = rx.down.get(id); if (h && h.kind === "in" && (h.slid || Math.abs(up) > 3)) { h.slid = true; h.lean = clamp(0.45 + up / 45, 0.05, 1); } }      // up is harder, and the reception clears
-function rxUp(id) {
+// where the hand that holds a KEPT pad is: off the pad it keeps nothing, and let go there nothing happens (a finger: as near as a press on it may be)
+function rxOver(id, p) { const q = rx.keep, on = (h) => h.rxPad && h.rxPad[0] === "kept" && h.rxPad[1] === q.k; if (q && q.id === id) q.off = !(lastPtr === "mouse" ? under(p, on) : nearby(p, on)); }
+function rxUp(id, gone = false) {                       // gone: broken off, by the system or by a second finger
   if (rx.keep && rx.keep.id === id) {                   // a KEPT pad: a tap goes back to it; one held long enough has kept already
     const q = rx.keep;
     rx.keep = null;
-    if (!q.done && q.t === sel.t && performance.now() - q.t0 < 300) { if (q.full) rxDo("recall", q.k); else say("Kept pad " + (q.k + 1) + " is empty. Hold it to keep what you hear"); }
+    if (!gone && !q.off && !q.done && q.t === sel.t && performance.now() - q.t0 < 300) { if (q.full) rxDo("recall", q.k); else say("Kept pad " + (q.k + 1) + " is empty. Hold it to keep what you hear"); }
     return;
   }
   const h = rx.down.get(id);
@@ -158,13 +162,14 @@ addEventListener("blur", () => { for (const id of [...rx.down.keys()]) rxUp(id);
 function rxFinger(e) {
   if (!rx.fingers.size && !(drag && drag.r && drag.r.rxPad)) return false;
   const p = at(e), r = two ? null : under(p, (q) => q.rxPad || q.click || q.drag);
+  rx.keep = null;                                       // (a KEPT pad under the first is let be: that was no press by itself)
   if (!r || !r.rxPad) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   rx.fingers.set(e.pointerId, p.y); rxDown("f" + e.pointerId, ...r.rxPad);
   return true;
 }
-function rxFingerMove(e) { if (!rx.fingers.has(e.pointerId)) return false; rxSlide("f" + e.pointerId, rx.fingers.get(e.pointerId) - at(e).y); return true; }
-function rxFingerUp(e) { if (!rx.fingers.has(e.pointerId)) return false; rx.fingers.delete(e.pointerId); rxUp("f" + e.pointerId); return true; }
+function rxFingerMove(e) { if (!rx.fingers.has(e.pointerId)) return false; rxSlide("f" + e.pointerId, rx.fingers.get(e.pointerId) - at(e).y); rxOver("f" + e.pointerId, at(e)); return true; }
+function rxFingerUp(e, gone) { if (!rx.fingers.has(e.pointerId)) return false; rx.fingers.delete(e.pointerId); rxUp("f" + e.pointerId, gone); return true; }
 // The computer's keys on a radio: 1 to 8 tune in to its stations, 9 NUDGE, 0 DICE. True: taken
 function rxKey(e) {
   if (!(e.key >= "0" && e.key <= "9") || e.repeat || !isRadio(sel.t)) return false;
@@ -176,10 +181,20 @@ const RX_PADW = { in: "Tune in ", beat: "Beat of ", bits: "Bits of ", kept: "Kep
 function rxPadHit(kind, k, x, y, w, h, V) {             // a press on a pad, wherever it is drawn
   const m = kind === "kept" ? rxMoment(sel.t, k) : null, gap = kind !== "kept" && rxGap(V, k) ? "\n- Only static there: " + rxGapWhy(V, k) : "";
   const own = kind !== "kept" && rxKept(sel.t, k), words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) + (own ? ", a kept sound, " + rxLongW(sel.t, k).toLowerCase() : "") : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
-  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxHelp("STATION") : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
+  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxOwnHelp() : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => { rxSlide("pad", -d.dy); rxOver("pad", mouse); }, end: (gone) => rxUp("pad", gone) });
 }
 
 // ---- the picture and the dial
+// A hand on TUNE, by the picture or the dial (rx.tune, from its press to its end): on which track, where TUNE was, the value it goes on from. A press of the
+// mouse on the dial sets it at once. A finger's may still be a scroll or a hold for the station's list: it is set when the finger is lifted, or drawn along.
+// Broken off, TUNE is where it was. Another track chosen meanwhile, by the Move or another page: the hand turns nothing there
+function rxGrab(v, now1) { const p = par.get(RXP.TUNE); rx.tune = { t: sel.t, was: p.v, had: p.lock === 2, v, set: false }; if (now1) rxTuneTo(v); return rx.tune; }
+function rxTuneTo(v) { const s = rx.tune; if (s && s.t === sel.t && isRadio(s.t)) { s.set = true; setPar(2, par.get(RXP.TUNE), clamp(v)); } }
+function rxTuneEnd(gone) {
+  const s = rx.tune;
+  if (gone && s && s.set) { if (lockStep >= 0 && !s.had && s.t === sel.t) send("w_unlock", s.t, RXP.TUNE, instOf(s.t, 2)); else rxTuneTo(s.was); }
+  rx.tune = null;
+}
 const rxCanvas = () => { const c = document.createElement("canvas"); c.width = c.height = 1; return c; };
 const rxRackAt = { pic: rxCanvas(), dial: rxCanvas() }, rxBigAt = { pic: rxCanvas(), dial: rxCanvas() };      // each view's own: rows of the picture are pulled aside on it, before it is put on the page whole
 function rxOn(c, w, h, draw) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const q = c.getContext("2d"); q.imageSmoothingEnabled = false; draw(q); return c; }
@@ -187,29 +202,31 @@ function rxPic(x, y, w, h, V, at) {                     // drag it across, and t
   const p = par.get(RXP.TUNE);
   if (V) g.drawImage(rxOn(at.pic, w, h, (q) => rxPicture(q, w, h, V, rx.A, now / 1000, rxCols(), { calm: bkCalm, still: V.step < 0 && !V.held })), x, y); else rect(x, y, w, h, WELL);
   rx.pic = [x + OX, y, w, h];
-  hit(x, y, w, h, { tip: rx.tip + rxHelp("PICTURE"), rxPic: true, start: () => p.v, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w * 0.6)), menu: pmenu(2, p), par: p, pdv: 2 });
+  hit(x, y, w, h, { tip: rx.tip + rxHelp("PICTURE"), rxPic: true, start: () => rxGrab(p.v, false), drag: (d, s) => rxTuneTo(s.v + d.dx / w * 0.6), end: rxTuneEnd, menu: pmenu(2, p), par: p, pdv: 2 });
 }
 const rxCols = () => [0, 1, 2, 3, 4, 5, 6, 7].map(tcol);
 function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the needle goes where it is pressed, and follows
   const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
   if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
   const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
-  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxOwnHelp() : ""), rxDial: label, cursor: "ew-resize", start: (q) => rxGrab(clamp((q.x - ox - x) / w), lastPtr === "mouse"), drag: (d, s) => rxTuneTo(s.v + d.dx / w), click: () => { if (rx.tune && !rx.tune.set) rxTuneTo(rx.tune.v); }, end: rxTuneEnd, menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
 }
 
 // ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
 const rxPlaced = (t) => (proj.rxPlace && proj.rxPlace.t === t && isRadio(t) ? proj.rxPlace.k : -1);      // the station the next sound goes to; -1: none is chosen
 function rxTakes(t) {                                   // .. asked for by a sound on its way: with none chosen it is not guessed, and what to do is said
   const k = rxPlaced(t);
-  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR RIGHT-CLICK THE PAD, CHOOSE A SOUND, AND LOAD IT THEN.");
+  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR " + (lastPtr === "mouse" ? "RIGHT-CLICK THE PAD" : "HOLD ITS NUMBER ON THE DIAL") + ", CHOOSE A SOUND, AND LOAD IT THEN.");
   return k;
 }
+function rxMissed() { if (proj.rxPlace && (proj.rxPlace.drop || PHONE)) proj.rxPlace = null; }      // the sound did not come: it could not be read or fetched, or none was picked on the phone
 function rxDropAt(t) {                                  // something let go over a pad, or a station's number on the dial: that station takes it
   if (t !== sel.t || showMaster || !isRadio(t)) return;
   const r = under(mouse, (q) => q.rxPad || q.rxDial), k = !r ? -1 : r.rxPad ? (r.rxPad[0] === "kept" ? -1 : r.rxPad[1]) : r.rxDial(mouse);
-  if (k >= 0) proj.rxPlace = { t, k };
+  if (k >= 0) proj.rxPlace = { t, k, drop: true };
 }
-function rxLanded(t, k, label) { whenDone(() => { if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
+// a sound sent to station k: once it has landed the station chosen for it waits for no other; one let go on a station was for that sound alone, landed or refused
+function rxLanded(t, k, label) { const p = proj.rxPlace, q = p && p.t === t && p.k === k ? p : null; if (q && q.drop) proj.rxPlace = null; whenDone(() => { if (q && proj.rxPlace === q) proj.rxPlace = null; if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
 function rxStationMenu(pt, k) {                         // a station's list: what it plays
   const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
   openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
@@ -232,7 +249,7 @@ const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T
 })) / 16 - 0.01), 0, 8);
 function rxSceneMenu(pt, t, k) {
   const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
-  if (!rows.length) return say("NO SCENE HOLDS A CLIP YET.");
+  if (!rows.length) return say("NO SCENE HOLDS A CLIP OF ANOTHER TRACK YET.");
   openMenu(pt.x, pt.y, "A SCENE FOR STATION " + (k + 1), rows.map(({ i, n }) => ({ label: (i + 1) + (snames[i] ? " " + snames[i] : ""), tip: "Scene " + (i + 1) + (snames[i] ? ", " + snames[i] : "") + ": " + n + (n === 1 ? " bar" : " bars") + ", as every track but this radio plays it. A muted track is not in it",
     pick: () => renderAsk({ to: "station", t, st: k, k: i, a: 0, n: n * 16, name: (snames[i] || "SCENE " + (i + 1)).toUpperCase() }) })));
 }

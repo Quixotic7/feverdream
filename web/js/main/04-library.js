@@ -500,7 +500,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a); bkAnswer(a); rxAnswer(a);
+  fileAnswer(a); doneAnswer(a); bkAnswer(a); rxAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -528,9 +528,10 @@ const freshProj = () => ({
   recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
   pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
   missTold: -1,                                         // how many missing sounds have been told of
+  fileWaits: [],                                        // [{ id, q }]: a sound file sent to the engine, kept under its place once it is taken
   // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
-  rxPlace: null,                                        // { t, k }: the station of a BAD RECEPTION the next sound goes to (23-badrec.js, rxTakes)
+  rxPlace: null,                                        // { t, k, drop }: the station of a BAD RECEPTION the next sound goes to; drop: a sound was let go on it (23-badrec.js, rxTakes)
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off

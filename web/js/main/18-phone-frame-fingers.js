@@ -336,7 +336,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e) || rxFingerUp(e) || pbFingerUp(e)) return true;
+  if (bkFingerUp(e) || rxFingerUp(e, cancelled) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -508,11 +508,12 @@ async function decodeSound(arrayBuffer, own = false, secs = 60) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
-  keepSamples(); keepSoon();
-  (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
+  const q = { t, slot, name, data: data.slice(), ch }, sent = sentId;      // (kept, the file it had is set aside, so an undo finds it: 429, 448)
+  if (!back) { send("w_sample", t, slot, data, name, ch); return keepWhenTaken(q, sent); }
+  keepFile(t, slot, q); keepSamples(); keepSoon();
+  sendBack("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip), or { st }: which station of the radio
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -523,7 +524,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  const st = isRadio(t) ? rxTakes(t) : -1;             // a radio: the station that was chosen for it
+  const st = !isRadio(t) ? -1 : spot && spot.st >= 0 ? spot.st : rxTakes(t);      // a radio: the station that was chosen for it
   if (isRadio(t)) { if (st < 0) return; }
   else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
@@ -555,7 +556,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
     keepSamples(); keepSoon();
     send("w_sample", t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
-  } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
+  } catch (err) { rxMissed(); say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 // A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
 // and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
@@ -563,6 +564,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
 const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 function pickSound(more = false) { pickNew = more; picker.click(); }
+picker.addEventListener("cancel", rxMissed);
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)

@@ -51,9 +51,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
 without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700`, `home701`, `edge714`, `stop715`, `lists730`, `render732`, `time733`, `paste734`, `new740`, `bend741`, `rec742`, `whole743`, `brack757`, `big758` and `names762`, in the order they are
-written in `web/js/main/09-selftest.js`, then `strips()`, then `phone792`, `sound789`, `bend797`, `fingers790`, `midiLet`, `verb780`, `phone799`, `rad808` and
-`rad808kept` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 117 of 117, every `restored.ok` true.
+written in `web/js/main/09-selftest.js`, then `strips()`, then `phone792`, `sound789`, `bend797`, `fingers790`, `midiLet`, `verb780`, `phone799`, `rad808`,
+`rad808kept` and `rad808hands` (the order of `stKeepNames` there); a change lands when two
+such runs, one after the other on one freshly loaded page, both pass, 118 of 118, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -70,10 +70,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 117 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 118 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 117 takes about 13 minutes.
+A run of the 118 takes about 13 minutes.
 
 ## How it is built
 
