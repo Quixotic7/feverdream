@@ -103,6 +103,11 @@ function parts(title) {
 const betas = tags.map((tag) => {
   const n = +tag.slice(5), day = git("log", "-1", "--format=%cs", tag + "^{commit}");
   let subject = git("tag", "-l", "--format=%(contents:subject)", tag), body = git("tag", "-l", "--format=%(contents:body)", tag);
+  // a tag that begins with the two lines the release page puts there itself (release.yml): what comes after them is its first line
+  if (/^Feverdream [\d.]+, beta \d+/.test(subject)) {
+    const paras = body.split(/\n\s*\n/).filter((p) => p.trim() && !/^`?feverdream-module/.test(p.trim()));
+    subject = (paras.shift() || "").trim().replace(/\s*\n\s*/g, " "), body = paras.join("\n\n");
+  }
   subject = subject.replace(/^(Feverdream [\d.]+ )?beta \d+:?\s*/i, "");
   // a tag that says only its number: its commit's first line stands for it, without its "Beta N:" and its "(docs/...)"
   if (!subject) subject = git("log", "-1", "--format=%s", tag + "^{commit}").replace(/^beta \d+:?\s*/i, "").replace(/\s*\(docs\/[^)]*\)\s*$/, "");
