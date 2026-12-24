@@ -8,7 +8,7 @@
 // the roll), or with none chosen the track's for new notes. Which notes are chosen is the roll's own, the same in both. The picture is the approved
 // mock-up's (docs/mockups/note-bends/browser.js), the sums are js/shape.js. Nothing is kept here of what is dragged: that is the press's own (drag.v0),
 // gone with it, and every value sent in one press is one step of undo (js/cmds.js, gesture)
-const NBN = 8, NBPHONE = 44, NBTALL = 34, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; the PRESSURE lane's height where there is room; IN and OUT, and an end that glides on
+const NBN = 8, NBPHONE = 44, NBTALL = 34, NBSHORT = 6, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; the PRESSURE lane's height where there is room; a line less wide than this has its ends on its edges; IN and OUT, and an end that glides on
 const NBLO = [-24, 5, 5, -24, 0, -100, 0, 0], NBHI = [24, 100, 100, 24, 1, 100, 100, 100], NBBY = [1, 5, 5, 1, 1, 10, 5, 5];      // (core/shape.c; the last: a step of a drag)
 const NBNAME = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "PRESS START", "PRESS END"], NBLAB = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "P START", "P END"];
 const NBTIP = ["Start: how far off its pitch a note begins, in semitones", "In: how much of the note it takes to come to its pitch", "Out: how much of the note the way to its end takes", "End: how far off its pitch a note ends, in semitones",
@@ -24,7 +24,6 @@ let NBWHY = [];                                        // [as shown, as said], t
 function nbWhyIs(line) { nbend.old = !line; NBWHY = (line || "").split("|").map((q) => [q.split(":")[0], q.split(":").slice(1).join(":")]); }      // (a host from before 809 has no such line and does not know the commands: it gets no BEND)
 const nbDoes = () => { const h = shapeHere(S); return { bends: h.has === 2, next: h.why, heard: h.press }; };
 const nbHeard = (v, bends) => (bends ? v : [...SHAPE_PLAIN.slice(0, SHAPE.PRESS0), v[SHAPE.PRESS0], v[SHAPE.PRESS1]]);      // what is heard of a shape is what is drawn: where nothing bends, its pressure on a level line (as on the Move)
-const nbAnyPress = (t) => { const T = model.tracks[t], v = defShapeOf(T); return v[SHAPE.PRESS0] > 0 || v[SHAPE.PRESS1] > 0 || T.clips.some((q) => (q.notes || []).some((n) => shaped(n) && (n[14] > 0 || n[15] > 0))); };
 
 // ---- the two ways, and the notes chosen
 const nbCan = (t) => { const y = t >= 0 && !nbend.old ? tr(t).type : 3; return y < 2 || (y === 4 && shapeHere(S).has > 0); };      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps (t below 0) play none; an empty track has them only where MIDI OUT as MPE plays them
@@ -33,7 +32,9 @@ function nbMode(t, on) {
   ui.rbend = on ? 1 : 0; keep();
   say(!on ? "NOTES: A DRAG MOVES A NOTE." : nbDoes().bends ? "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." : "BEND: THIS INSTRUMENT DOES NOT BEND.");
 }
-const nbNotes = (t, c) => clipOf(model, t, c).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
+// (an item of the timeline just made its own: until the page has that clip, its notes are those of the clip it was copied from)
+const nbFrom = (t, c) => { const o = proj.ownTo; return o && o.t === t && o.to === c && !o.seen && !clipOf(model, t, c).notes.length ? o.from : c; };
+const nbNotes = (t, c) => clipOf(model, t, nbFrom(t, c)).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
 function nbChosen(t, c) {                               // the chosen notes as the project has them: several, one, or none
   const many = manyNotes(t, c), q = proj.selNote;
   if (many.length) return many;
@@ -80,8 +81,8 @@ function nbLine(G, o, c, over) {                        // the line: two dots th
 }
 function nbEnds(G, n, on) {                             // a note's places to take hold of, none where nothing bends: both ends, and on a chosen one IN and OUT. z: how much nearer another has to be to be taken first; show: it is drawn
   if (!G.bends) return [];
-  const o = nbGeo(G, n), v = n.sh, xe = Math.min(o.x0 + o.w, o.lim - 1), xOut = o.x0 + (1 - v[SHAPE.OUT] / 100) * o.w, c = on ? INK : G.col, z = on ? 0 : 3, out = [];
-  out.push({ d: SHAPE.START, n, o, x: o.x0 + 2, y: nbY(G, n.p + v[SHAPE.START]), z, r: 2, c, show: on || !!v[SHAPE.START] }, { d: SHAPE.END, n, o, x: xe - 2, y: nbY(G, n.p + o.end), z, r: 2, c: v[SHAPE.NEXT] ? NBBLUE : c, show: on || !!v[SHAPE.END] || !!v[SHAPE.NEXT] });
+  const o = nbGeo(G, n), v = n.sh, xe = Math.min(o.x0 + o.w, o.lim - 1), xOut = o.x0 + (1 - v[SHAPE.OUT] / 100) * o.w, c = on ? INK : G.col, z = on ? 0 : 3, out = [], by = xe - o.x0 < NBSHORT ? 0 : 2;      // (by: how far in from the line's edges its ends stand; none on a short one, so the half that is pressed is the end that is meant)
+  out.push({ d: SHAPE.START, n, o, x: o.x0 + by, y: nbY(G, n.p + v[SHAPE.START]), z, r: 2, c, show: on || !!v[SHAPE.START] }, { d: SHAPE.END, n, o, x: xe - by, by, y: nbY(G, n.p + o.end), z, r: 2, c: v[SHAPE.NEXT] ? NBBLUE : c, show: on || !!v[SHAPE.END] || !!v[SHAPE.NEXT] });
   if (on && v[SHAPE.START]) out.push({ d: SHAPE.IN, n, o, x: o.x0 + v[SHAPE.IN] / 100 * o.w, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
   if (on && o.end && xOut < o.lim) out.push({ d: SHAPE.OUT, n, o, x: xOut, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
   return out;
@@ -106,8 +107,9 @@ function nbNear(G, p) {                                 // the handle meant at p
 }
 
 // ---- what a press holds: the notes it changes with their values as it began, and what was sent last. It is over when its clip or its view is
-// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (Another project drops every drag by itself: projectGone.) (An item of the timeline that becomes its own clip as it is first changed: it goes with it)
-const nbTake = (t, c, l) => (nbend.told = "", { nb: true, t, c, dead: false, asked: false, any: nbAnyPress(t), last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
+// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (Another project drops every drag by itself: projectGone.) An item of the timeline becomes its own clip as it is
+// first changed: the press goes with it, and what the hand does before the page has that clip is sent on to it, after the command that makes it
+const nbTake = (t, c, l) => (nbend.told = "", { nb: true, t, c, dead: false, asked: false, none: false, last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
 const nbTakeDef = (t, c) => ({ ...nbTake(t, c, []), def: true, l: [{ s: -1, p: -1, v: defShapeOf(model.tracks[t]) }] });
 function nbLives(k, s = -1, p = -1) {
   const own = proj.ownTo;
@@ -118,7 +120,7 @@ function nbLives(k, s = -1, p = -1) {
   return true;
 }
 function nbSend(k, d, vals) {                           // vals: [[a note held, its new value]]. What it has already is not sent; a whole chord to one value is one command
-  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && !k.any && nbDoes().heard === 3 && vals.some(([, v]) => v > 0);
+  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && nbDoes().heard === 3 && vals.some(([, v]) => v > 0);
   for (const [q, v] of vals) {
     const key = of + ":" + q.s + ":" + q.p, was = k.last.has(key) ? k.last.get(key) : of === "e" ? (q.v[SHAPE.NEXT] ? "N" : q.v[SHAPE.END]) : q.v[d], to = d !== SHAPE.NEXT ? v : v ? "N" : q.v[SHAPE.END];
     if (was === to) continue;
@@ -131,25 +133,26 @@ function nbSend(k, d, vals) {                           // vals: [[a note held, 
       if (!k.def && !nbIn(all, s, q.p)) continue;        // (gone since: another page's doing)
       if ((k.def ? send("w_shapedef", k.t, d, v) : !one || q === l[0][0] ? send("w_noteshape", k.t, k.c, s, one ? -1 : q.p, d, v) : true) === false) { k.dead = true; return false; }      // (its clip is being recorded into: the page has said so)
       k.last.set(key, to);
-      if (first && !k.asked) { k.asked = true; const t = k.t; whenDone((a) => nbMapped(t, a.result | 0)); }
+      if (first && !k.asked) { k.asked = true; whenDone((a) => nbMapped(k, a.result | 0)); }
     }
   }
   return true;
 }
-// The first pressure of a track whose sound hears none is given a value to move, by the engine, as an ordinary mapping: which one it is, is its answer
-function nbMapped(t, r) {
-  const y = srcType(t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : "NOTHING IS MAPPED TO PRESSURE.";
+// A pressure set where nothing hears it is given a value to move, by the engine, as an ordinary mapping: which one it is, is the command's answer; 0: none, as where a hand took it away
+function nbMapped(k, r) {
+  k.none = r <= 0;
+  const y = srcType(k.t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : "NOTHING IS MAPPED TO PRESSURE.";
   if (drag && drag.v0 && drag.v0.nb) nbend.told = w; else if (w) say(w);      // (still in the hand: its own words go on, and these are said as it lets go)
 }
 const nbLetGo = () => { const w = nbend.told; nbend.told = ""; if (w) say(w); };
 function nbAfter(k, d, next) {                          // what else is said of a value set: that it is not heard here, and why
   const w = nbDoes();
-  if (nbPress(d)) return w.heard === 0 ? " THIS INSTRUMENT HEARS NO PRESSURE." : w.heard === 3 && k.any ? " NOTHING IS MAPPED TO PRESSURE." : "";
+  if (nbPress(d)) return w.heard === 0 ? " THIS INSTRUMENT HEARS NO PRESSURE." : w.heard === 3 && k.none ? " NOTHING IS MAPPED TO PRESSURE." : "";
   if (!w.bends) return " THIS INSTRUMENT DOES NOT BEND.";
   const why = next ? nbStrikes(k.t, k.c, k.def ? [] : k.l) : ""; return why ? " STRIKES THE NEXT CHORD: " + why.toUpperCase() + "." : "";
 }
 function nbStrikes(t, c, l) {                           // why the notes l, which glide on, strike the next chord all the same: the first one's reason that does; "": they carry on
-  const h = shapeHere(S), q = clipOf(model, t, c), of = (n) => { const g2 = glideOf(q, n.s), to = g2 ? g2.map.get(n.p) : undefined; return to === undefined ? 0 : noteWhy(h, n.p, to); };
+  const h = shapeHere(S), q = clipOf(model, t, nbFrom(t, c)), of = (n) => { const g2 = glideOf(q, n.s), to = g2 ? g2.map.get(n.p) : undefined; return to === undefined ? 0 : noteWhy(h, n.p, to); };
   return (NBWHY[h.why || l.map(of).find((w) => w) || 0] || ["", ""])[1];
 }
 
@@ -164,7 +167,7 @@ function nbGrab(G, e) {                                 // a handle's first move
   for (const q of k.l) { const g2 = q.v[SHAPE.NEXT] ? glideOf(G.q, q.s) : null; q.end = g2 ? g2.map.get(q.p) - q.p : q.v[SHAPE.NEXT] ? 0 : q.v[SHAPE.END]; }      // (where each ends now, for a glide pulled back)
   k.me = k.l.find((q) => q.s === n.s && q.p === n.p);
   const go = e.d === SHAPE.END ? nextChord(G.q, n.s) : null;      // where the right end catches: past the note's own end and on the next chord, or at the edge of what is seen
-  k.catch = go ? Math.min(Math.max(e.o.x0 + e.o.own, Math.round(G.xOf(G.posOf(n) + go.span * 24 - n.m))), e.o.lim, G.gx + G.gwid) + 2 : Infinity;
+  k.catch = go ? Math.min(Math.max(e.o.x0 + e.o.own, Math.round(G.xOf(G.posOf(n) + go.span * 24 - n.m))), e.o.lim, G.gx + G.gwid) + 4 - e.by : Infinity;      // (as far to pull on a short note, whose end stands on its edge)
   return k;
 }
 function nbPull(G, e, k, d) {                           // the handle e, d dots from where it stood (from there, not from the finger, which may have caught it 22 points away)
