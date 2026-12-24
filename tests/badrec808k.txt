@@ -102,6 +102,8 @@ said SNARE
 expect prev=1
 wait 500
 shot rk-sounds
+wait 1500
+peak 1                  # (what has sounded until here)
 pad 6 100               # another station while the sounds are open: this one keeps what it was given, and they are for that one
 pad 6 0
 wait 100
@@ -109,6 +111,7 @@ said Station 6, BASS
 rgb note 73 FFFFFF
 cc 14 2
 wait 400
+peak 6000               # .. heard, struck on that very station: on another there is only static, a quarter as loud
 expect prev=2
 tap 51                  # Back, out of the top: that station plays its track again, as it did
 tap 51
@@ -158,6 +161,40 @@ pad 30 0
 cc 49 0
 said Tune in 6, Loose One, a kept sound,
 
+# .. the sounds walked through once more, and Back: it has the one it had
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+cc 14 127
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+wait 400
+said Thump
+expect prev=4
+tap 51
+tap 51
+tap 51
+wait 200
+expect ov=0
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, Loose One, a kept sound,
+
 # ---- HOW at DEAL, on a station that plays its track: OPEN is at work
 tap 3
 wait 300
@@ -191,6 +228,36 @@ cc 3 0
 said Station 6 plays track 6, BASS, again
 expect toast=STATION 6/BASS
 wait 200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 127
+cc 14 127
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+wait 400
+said SNARE
+tap 51
+tap 51
+wait 200
+expect ov=0
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, BASS. Only static there: That track is empty
 tap 56
 wait 200
 cc 49 127

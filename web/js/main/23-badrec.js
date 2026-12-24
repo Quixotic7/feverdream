@@ -114,11 +114,15 @@ function rxTick() {
 }
 // block: one of the four, x y w h; its icon and its word where the mockup has them at 38 high (UNDO and KEEP: 28), and closer together in less
 function rxBlock(k, x, y, w, h) {
-  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !rxCan(k), age = !bkCalm && rx.act && rx.act.k === k ? (now - rx.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? RXDARK : null;
+  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !rxCan(k), age = !bkCalm && rx.act && rx.act.k === k ? (now - rx.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? RXDARK : null, low = h < (small ? 18 : 22);      // (low: no room for its icon, the word alone)
   hit(x, y, w, h, { tip: word + rxHelp(word), click: () => rxDo(k) });
   fillr(x, y, w, h, no ? OFF : age < 0.12 ? INK : col);
-  bkIcon(g, k, x + ((w - 16) >> 1), y + (small ? 1 + Math.round((h - 28) * 0.45) : 6 + Math.round((h - 38) / 2)), age, small ? 0 : rx.count, dim);
-  text(x + ((w - tw(word)) >> 1), y + h - 10 + (small ? (h < 28 ? 1 : 0) : h < 30 ? 2 : 0), word, dim || PAPER);
+  if (!low) {                                           // (a die that hops stays inside its block)
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    bkIcon(g, k, x + ((w - 16) >> 1), y + (small ? 1 + Math.round((h - 28) * 0.45) : Math.max(0, 6 + Math.round((h - 38) / 2))), age, small ? 0 : rx.count, dim);
+    g.restore();
+  }
+  text(x + ((w - tw(word)) >> 1), low ? y + ((h - 8) >> 1) : y + h - 10 + (small ? (h < 28 ? 1 : 0) : h < 24 ? 3 : h < 30 ? 2 : 0), word, dim || PAPER);
   if (n <= 3 && bkStepAct() === n) box(x, y, w, h, "#ffffff");
 }
 
@@ -287,11 +291,12 @@ const rxLit = (c, u) => { const n = (s, q) => parseInt(s.slice(1 + 2 * q, 3 + 2 
 
 // ---- the rack's panel. Its places are the mockup's, 4 to the left and 16 up
 const RX_KNOBS = [[0, 1, 2, 3, 4, 5, 6, 7], [8, 12, 13, 14], [16, 17, 18, 19, 20, 21, 23]], RX_PICKS = [9, 10, 11, 15];
-function rxOnAir(x, y, w, V, spread) {                  // where the needle stands, whose tune and whose beat, and the reception. spread: across the large view
+function rxOnAir(x, y, w, V, spread) {                  // where the needle stands, whose tune and whose beat, and the reception. spread: across the large view, and the reception in numbers
   if (!V) return;
   const r = V.r < 0 ? V.m : V.r, part = (X, k, word, room) => { const nm = fitw(rxStation(k), room - tw(word) - 4); text(X, y, nm, tcol(k)); text(X + tw(nm) + 4, y, word, DIM); return X + tw(nm) + 4 + tw(word); }, half = (w - 38 - 24) >> 1;
   text(x, y, rxMhz(V.u / 8), INK);
   if (V.lost) text(x + ((w - tw("LOST")) >> 1), y, "LOST", DIM); else { part(x + 37, V.m, "TUNE", half - 2); part(spread ? x + (w >> 1) + 4 : x + 115, r, "BEAT", half - 2); }
+  if (spread) { const s = Math.round(clamp(V.q) * 100) + "%"; return void text(x + w - tw(s), y, s, DIM); }      // (as a number where there is room, as the mockup has it)
   const q = Math.round(V.q * 5), bx = x + w - 15;
   for (let i = 0; i < 5; i++) rect(bx + i * 3, y + 5 - i, 2, i + 2, i < q ? INK : OFF);
 }

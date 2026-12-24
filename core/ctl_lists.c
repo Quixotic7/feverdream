@@ -895,7 +895,7 @@ void br_back(void)
         else if (C.br.was[0])
             cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, C.br.waslen, 0, 0, C.br.was, (int)strlen(C.br.was));
         else if (c_radio(C.br.t))                       /* (a station that played its track) */
-            cmd(FC_PAD_BUILTIN, C.br.t, -1, C.br.slot, 16, 0, 0);
+            cmd(FC_PAD_BUILTIN, C.br.t, -1, C.br.slot, 16, 1, 0);
         else if (P.t[C.br.t].type == TY_KIT)
             cmd(FC_PAD_CLEAR, C.br.t, -1, C.br.slot, 0, 0, 0);
         C.br.changed = 0;

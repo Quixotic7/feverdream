@@ -82,7 +82,7 @@ engine.
 | Model, undo | `core/model.c` |
 | Devices and their parameter tables | `core/devices.c`, `core/registry.c` |
 | Sampler, kit, loops, track mixer; effects, returns, master | `core/dsp.c`, `core/fx.c` |
-| Instruments | `core/synths.c`, `core/tone.c`, `core/june.c`, `core/quartet.c`, `core/waves.c`, `core/strum.c`, `core/evil.c`, `core/brackish.c`, `core/badrec.c`, `core/badrec_notes.c`, `core/elasti.c`, `core/multi.c` |
+| Instruments | `core/synths.c`, `core/tone.c`, `core/june.c`, `core/quartet.c`, `core/waves.c`, `core/strum.c`, `core/evil.c`, `core/brackish.c`, `core/badrec.c`, `core/badrec_notes.c`, `core/badrec_kept.c`, `core/elasti.c`, `core/multi.c` |
 | Clock, launcher, sequencers, MIDI effects | `core/seq.c`, `core/tumble.c`, `core/midifx.c` |
 | Gestures, modes on the Move | `core/ctl.c` |
 | Screen, lights, words | `core/ui.c`, `core/leds.c`, `core/say.c`; the FM-1's screens in `core/fm1.c` |

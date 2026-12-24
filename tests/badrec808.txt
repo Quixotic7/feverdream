@@ -100,6 +100,8 @@ wait 100
 cc 49 127
 pad 27 100
 said Tune in 3, LEAD
+wait 200
+nodrewbig %
 pad 27 0
 pad 20 100
 said Beat of 4, KEYS
@@ -308,7 +310,8 @@ note 2 0
 note 3 127
 wait 50
 shot rx-idle
-said Range
+said Range: 2.0 octaves. Whistle is off
+drew WHISTLE OFF
 note 3 0
 wait 1500
 

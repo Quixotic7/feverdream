@@ -25,6 +25,8 @@ const char *c_rx_station(int t, int k)                  /* a station is called w
     int n;
     if (!rx_kept_len(t, k))
         return P.t[k & (FD_NT - 1)].name;
+    if (!p[0] || !strcmp(p, "builtin:16"))              /* (its name is lost: an older version has saved the project) */
+        return "NO SOUND";
     if (!d_slot_missing(t, k) && d_sample_data(t, k))
         return d_sample_name(t, k);
     e = strrchr(p, '/'), e = e ? e + 1 : !strncmp(p, "page:", 5) || !strncmp(p, "proj:", 5) ? p + 5 : p, dot = strrchr(e, '.');

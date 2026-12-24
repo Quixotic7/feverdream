@@ -5828,11 +5828,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A synth track has no pads");
         if (slot < 0)
             return refuse(r, why);
-        if (RADIO(t) && k->b >= 16) {                   /* a radio's station plays its track again: a step of its own, so that the sound it had can be had back (808) */
+        if (RADIO(t) && k->b >= 16) {                   /* a radio's station plays its track again: a step of its own, so that the sound it had can be had back (808). d 1: the track is given back after sounds that were only tried, which are a step already */
             if (!P.t[t].sblob[RXB_KEPT + slot])
                 return refuse(r, "That station plays its track already");
-            P.t[t].slot[slot].p[SM_START] = (float)P.t[t].sblob[RXB_KEPT + slot];
-            slot_keep("LIVE STATION", t, slot);
+            if (k->d != 1 || !u_place_newest(t, slot))
+                P.t[t].slot[slot].p[SM_START] = (float)P.t[t].sblob[RXB_KEPT + slot], slot_keep("LIVE STATION", t, slot);
         } else
             place_keep(k, "SOUND", t, slot);
         m_pad_sample(&P.t[t].slot[slot]);

@@ -472,6 +472,9 @@ static void t_device(void)
 }
 static void t_words(void)
 {
+    static const struct { int id; const char *w[5]; } SAID[] = {
+        { RX_HOW, { "open", "deal", "notes" } }, { RX_GRID, { "a sixteenth", "an eighth", "a quarter", "a half", "one bar" } }, { RX_PAT, { "one bar", "2 bars", "4 bars", "8 bars" } },
+        { RX_ONHIT, { "off", "nudge", "dice", "undo" } }, { RX_SET, { "hi-fi", "kitchen", "car", "pocket", "phone" } } };
     FILE *f = from("words.txt");
     char line[120], num[24], unit[12], say[64], got[40], bad[200] = "", low[64];
     int n = 0, wrong = 0, spoken = 0, i, j;
@@ -492,13 +495,20 @@ static void t_words(void)
     }
     if (f)
         fclose(f);
+    for (i = 0; i < (int)(sizeof SAID / sizeof SAID[0]); i++)   /* .. and a choice's words, which the mockup only draws, one for one */
+        for (j = 0; j < 5 && SAID[i].w[j]; j++) {
+            const fd_param *p = &dev()->par[SAID[i].id];
+            par_text(p, (float)j, num, unit, say), snprintf(line, sizeof line, "%s: %s", p->name, SAID[i].w[j]);
+            if (strcmp(say, line) && !spoken++)
+                snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s, not %s", say, line);
+        }
     snprintf(d, sizeof d, "%d places tried, %d wrong, %d said badly%s", n, wrong, spoken, bad);
     ok("every value says what the approved mockup says", n > 18000 && !wrong && !spoken, d);
 }
 static void t_idle(void)                                /* what is grey, and in which words */
 {
     static const struct { int id, a, b; float va, vb; const char *why; } ROW[] = {
-        { RX_PACE, RX_DRIFT, RX_FADE, 0, 0, "Drift and Fade are off" }, { RX_PACE, RX_DRIFT, RX_FADE, 0.02f, 0, 0 }, { RX_FAR, RX_BLEED, RX_BLEED, 0, 0, "Bleed is off" }, { RX_FAR, RX_BLEED, RX_BLEED, 0.2f, 0.2f, 0 },
+        { RX_PACE, RX_DRIFT, RX_FADE, 0, 0, "Drift and Fade are off" }, { RX_PACE, RX_DRIFT, RX_FADE, 0.02f, 0, 0 }, { RX_PACE, RX_DRIFT, RX_FADE, 0, 0.02f, 0 }, { RX_FAR, RX_BLEED, RX_BLEED, 0, 0, "Bleed is off" }, { RX_FAR, RX_BLEED, RX_BLEED, 0.2f, 0.2f, 0 },
         { RX_PULSE, RX_STATIC, RX_STATIC, 0, 0, "Static is off" }, { RX_RANGE, RX_WHISTLE, RX_WHISTLE, 0, 0, "Whistle is off" }, { RX_GLIDE, RX_WHISTLE, RX_WHISTLE, 0, 0, "Whistle is off" }, { RX_BORROW, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" },
         { RX_STATIC, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_PULSE, RX_RECEP, RX_STATIC, 1, 0, "Reception is full" }, { RX_WHISTLE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_RANGE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" },
         { RX_GLIDE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_HOW, RX_BORROW, RX_BORROW, 0, 0, 0 }, { RX_LENGTH, RX_BORROW, RX_BORROW, 0, 0, 0 }, { RX_LOCK, RX_RECEP, RX_RECEP, 1, 1, 0 }, { RX_PULSE, RX_STATIC, RX_STATIC, 0.3f, 0.3f, 0 } };
@@ -522,7 +532,7 @@ static void t_file(void)                                /* kept by the project, 
     char *a, *b, *dv;
     size_t na, nb, text = 0;
     int16_t was[RX_BLOB];
-    int i, same = 1, copied, twice, blob;
+    int i, same = 1, copied, twice, blob, none;
     w_new(), w_engine(T, EN_BADREC, 3), w_play(0);
     for (i = 0; i < RX_NKEPT; i++)                      /* all eight kept, each as a throw */
         C(FC_INST_ACT, T, -1, RXA_DICE, 1023 - i * 77, 0, 0), C(FC_INST_ACT, T, -1, RXA_NUDGE, i, 0, 0), C(FC_INST_ACT, T, -1, RXA_KEEP, i, 0, 0);
@@ -530,6 +540,7 @@ static void t_file(void)                                /* kept by the project, 
         const fd_param *p = &dev()->par[i];
         v[i] = p->kind == K_CONT ? 0.03f + 0.039f * (float)i : p->min + (float)((i * 3 + 1) % (int)(p->max - p->min + 1)), w_set(T, DV_SOUND, i, v[i]);
     }
+    a = st_to_text(&P, &na), none = !strstr(a, "\"sounds\":["), free(a);
     k()->sblob[RXB_KEPT + 2] = 64;
     w_lock(T, 0, 4, RX_ONHIT, 2), w_lock(T, 0, 4, RX_TUNE, 0.9f), memcpy(was, k()->sblob, sizeof was);
     a = st_to_text(&P, &na);
@@ -550,6 +561,7 @@ static void t_file(void)                                /* kept by the project, 
     snprintf(d, sizeof d, "24 values %s, its universe %d and eight kept moments %s, layout %s, %d locks; written again %s; a copy of the track %s; its text %d characters", same ? "the same" : "CHANGED", was[0], blob ? "the same" : "CHANGED", FD_LAYOUT_NAME[k()->layout],
              k()->clip[0].nl, twice ? "the same file" : "ANOTHER FILE", copied ? "has it all" : "DIFFERS", (int)text);
     ok("a project keeps it, and a track copied has all of it", same && blob && k()->engine == EN_BADREC && k()->layout == LY_RADIO && k()->clip[0].nl == 2 && twice && copied, d);
+    ok("a radio that keeps no sound names none in the file", none, "");
     ok("a version that does not know it can keep it", text > 100 && text <= 2000, "its text is under the 2,000 characters the attic holds");
     free(a), free(b);
 }
@@ -585,7 +597,22 @@ static void t_layout(void)
 static void t_views(void)
 {
     const float *v;
-    int n, none, i, bad = 0;
+    int n, none, i, j, bad = 0, off = 0, two = 0;
+    song(), blocks(4), val_to(RX_DRIFT, 0), val_to(RX_LOCK, 0), val_to(RX_GLIDE, 0), val_to(RX_BORROW, 0.7f), w_play(1);
+    for (i = 0; i <= 24; i++) {                         /* the needle stands where TUNE says, on the station that is nearest and no gap; and what is told is what is heard */
+        rx_now w;
+        float u, near = 9;
+        val_to(RX_TUNE, (float)i / 24), roll(STEPS(i ? 7 : 7.5)), v = x_fx_view(T, RX_SLOT, 0);
+        if (!v || !rx_now_of(T, &w)) { off++; continue; }
+        u = v[1 + RXV_U];
+        for (j = 0; j < T; j++) { const float a = fabsf(v[1 + RXV_PLACE + j] - u); near = a < near ? a : near; }
+        off += fabsf(v[1 + RXV_PLACE + (int)v[1 + RXV_A]] - u) > near + 1e-4f;
+        off += fabsf(u - (float)i / 3) > 1e-3f, off += (int)v[1 + RXV_WAY] != w.way + 1, off += (int)v[1 + RXV_M] != w.m, off += (w.r < 0 ? w.m : w.r) != ((int)v[1 + RXV_R] < 0 ? w.m : (int)v[1 + RXV_R]);
+        off += fabs(remainder((double)v[1 + RXV_STEP] - (double)q_song_tick() / FD_STEP, 16)) > 0.03, two += w.r >= 0 && w.r != w.m;
+    }
+    w_play(0);
+    snprintf(d, sizeof d, "25 places, the beat another station's at %d of them, %d told otherwise than they are", two, off);
+    ok("its picture's needle, tune, beat and sixteenth are those that are heard", !off && two > 5, d);
     song(), blocks(4), w_play(1), roll(STEPS(5));
     v = x_fx_view(T, RX_SLOT, 0), n = v ? (int)v[0] : -1;
     for (i = 0; v && i < n; i++)
@@ -606,7 +633,7 @@ static void t_heights(void)                             /* the bar in the pictur
     song(), blocks(4), val_to(RX_BORROW, 1), val_to(RX_RECEP, 0.35f), w_play(1);
     for (u = 0; u < 24; u++) {
         const float *v;
-        val_to(RX_TUNE, (u * 5 % 24) / 23.0f), roll(STEPS(u ? 16 : 5)), v = x_fx_view(T, RX_SLOT, 0), b = (int)(Q.tick / (16 * FD_STEP) % 2) * 16;
+        val_to(RX_TUNE, (u * 5 % 24) / 23.0f), roll(STEPS(u ? 16 : 5)), v = x_fx_view(T, RX_SLOT, 0), b = (int)(q_song_tick() / (16 * FD_STEP) % 2) * 16;
         for (i = 0; v && i < 16; i++) {
             const float *p = &v[1 + RXV_PLAN + i * 6];
             const int m = (int)p[0], r = (int)p[1] < 0 ? m : (int)p[1], hit = m == T || r == T || m < 0 ? -1 : row_of(r, b + i);
@@ -651,7 +678,7 @@ static void t_hand(void)                                /* NUDGE, DICE, UNDO, KE
     C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), back &= !memcmp(k()->synth, v0, sizeof v0);
     back &= C(FC_INST_ACT, T, -1, RXA_RECALL, 6, 0, 0) == 0;       /* (an empty one) */
     snprintf(d, sizeof d, "steps to go back: %d, %d, %d, then %d; what was kept %s", u[0], u[1], u[2], u[3], back ? "came back, and went again" : "DID NOT COME BACK");
-    ok("NUDGE, DICE, UNDO, KEEP and back, by hand", steps && back && u[1] == u[0] + 1 && u[2] == u[1] + 1, d);
+    ok("NUDGE, DICE, UNDO, KEEP and back, by hand", steps && back && u[1] == u[0] + 1 && u[2] == u[1] + 1 && u[3] == u[0], d);
     hit = C(FC_INST_ACT, T, -1, 9, 0, 0, 0) == -1000, snprintf(w[0], 80, "%s", why);
     hit &= C(FC_INST_ACT, T, -1, RXA_DICE, 1024, 0, 0) == -1000, snprintf(w[1], 80, "%s", why);
     hit &= C(FC_INST_ACT, T, -1, RXA_NUDGE, 1000000, 0, 0) == -1000, snprintf(w[2], 80, "%s", why);
@@ -662,7 +689,7 @@ static void t_hand(void)                                /* NUDGE, DICE, UNDO, KE
 }
 static void t_onhit(void)                               /* on a step: it lies over the player's values, is the same in the same bar, and is gone at STOP */
 {
-    int i, n[2], bars[2][4], own = 1, gone, alone;
+    int i, n[2], bars[2][4], own = 1, gone, alone, turned = 0;
     float v0[RX_NP];
     char a[80];
     song(), blocks(4);
@@ -679,15 +706,28 @@ static void t_onhit(void)                               /* on a step: it lies ov
         w_play(0), roll(0.05), gone = x_fx_view(T, RX_SLOT, 0)[1 + RXV_THROWN] == 0;
         own &= gone;
     }
+    w_play(1), roll(STEPS(12));                         /* a value turned while a throw is heard is the hand's; the others are thrown still */
+    for (i = 0; i < RX_NP; i++)
+        if (i != RX_ONHIT && i != RX_LEVEL && k()->synth[i] <= 1 && rx_heard(T, i) != k()->synth[i]) {
+            const float to = rx_heard(T, i) > 0.5f ? 0.11f : 0.87f;
+            const int other = i == RX_STATIC ? RX_PULSE : RX_STATIC;
+            const float was = rx_heard(T, other);
+            if (i == RX_HOW || i == RX_SET || i == RX_GRID || i == RX_PAT)
+                continue;
+            val_to(i, to), blocks(2), turned = rx_heard(T, i) == to && rx_heard(T, other) == was && x_fx_view(T, RX_SLOT, 0)[1 + RXV_THROWN] == 2;
+            break;
+        }
+    w_play(0), roll(0.05);
+    ok("a value turned while a throw is heard is the hand's", turned, i < RX_NP ? dev()->par[i].label : "NOTHING WAS THROWN");
     alone = C(FC_LANE_MODE, T, 0, RX_ONHIT, LANE_HOLD, (int)k()->id_src, 0) == -1000, snprintf(a, sizeof a, "%s", why);
     snprintf(d, sizeof d, "universes %d, %d, %d, %d, then %d, %d, %d, %d; %d nudge on top; its own values %s. A lane of it: %s", bars[0][0], bars[0][1], bars[0][2], bars[0][3], bars[1][0], bars[1][1], bars[1][2], bars[1][3], n[1], own ? "untouched, and heard again after STOP" : "CHANGED", a);
     ok("ON HIT on a step throws the same in the same bar, and is gone at STOP", !memcmp(bars[0], bars[1], sizeof bars[0]) && bars[0][0] != bars[0][1] && bars[0][1] != bars[0][2] && n[0] == 1 && n[1] == 1 && own && alone && a[0], d);
 }
 
-/* ---- every value is heard: a song of seven stations, eight seconds of it, each value at its bottom and at its top; then STATIC given by a
+/* ---- every value is heard: a song of seven stations, eight seconds of it, each value at its bottom, and turned from there to its top after a second of it; then STATIC given by a
  * macro, by a modulator and by a lock on a step with no note */
 #define HEARD (8 * FD_SR / 128)
-static void a_run(int id, float v, int how, float *o)
+static void a_run(int id, float v, float v1, int how, float *o)      /* v1: what it is turned to while the song plays; the same as v: not turned */
 {
     int i;
     w_init(), song(), universe_to(5);                   /* (its stations are muted: heard through the radio alone, so that NOTES can deal them) */
@@ -701,8 +741,11 @@ static void a_run(int id, float v, int how, float *o)
         C(FC_MOD, T, -1, 0, 0, 1, 0), C(FC_MAP, T, -1, id, ML_MOD, (int)k()->id_src, v);
     if (how == 2)
         w_lock(T, 0, 4, id, v);
-    for (w_play(1), i = 0; i < HEARD; i++)
+    for (w_play(1), i = 0; i < HEARD; i++) {
+        if (i == HEARD / 8 && v1 != v)
+            val_to(id, v1);
         memcpy(o + 256 * i, w_render(128), 256 * sizeof *o);
+    }
 }
 static double apart(const float *a, const float *b)     /* their difference's level, in dB */
 {
@@ -719,12 +762,12 @@ static void t_heard(void)
     char un[300] = "";
     double least = 99, q;
     int id, n = 0, h, what = -1;
-    a_run(RX_LEVEL, 0.8f, -1, a), a_run(RX_LEVEL, 0.8f, -1, b);
+    a_run(RX_LEVEL, 0.8f, 0.8f, -1, a), a_run(RX_LEVEL, 0.8f, 0.8f, -1, b);
     if (memcmp(a, b, sizeof a))
         snprintf(un, sizeof un, "two runs are not the same; "), n++;
     for (id = 0; id < RX_NP; id++) {
         const fd_param *p = &dev()->par[id];
-        a_run(id, p->min, -1, a), a_run(id, id == RX_ONHIT ? 2 : p->kind == K_CONT ? 1 : p->max, -1, b), q = apart(a, b);
+        a_run(id, p->min, p->min, -1, a), a_run(id, p->min, id == RX_ONHIT ? 2 : p->kind == K_CONT ? 1 : p->max, -1, b), q = apart(a, b);
         if (q < least)
             least = q, what = id;
         if (q < -50)
@@ -749,11 +792,11 @@ static void t_heard(void)
         }
     }
     for (h = 0; h < 3; h++) {
-        a_run(RX_STATIC, h == 2 ? 0.4f : 0, h, a), a_run(RX_STATIC, h == 1 ? 0.8f : h ? 1 : 0.6f, h, b), q = apart(a, b);
+        a_run(RX_STATIC, h == 2 ? 0.4f : 0, h == 2 ? 0.4f : 0, h, a), a_run(RX_STATIC, h == 1 ? 0.8f : h ? 1 : 0.6f, h == 1 ? 0.8f : h ? 1 : 0.6f, h, b), q = apart(a, b);
         if (q < -60)
             n++, snprintf(un + strlen(un), sizeof un - strlen(un), "STATIC by %s (%.0f dB); ", BY[h], q);
     }
-    snprintf(d, sizeof d, "24 values from their bottom to their top, the least is %s, %.1f dB apart; STATIC by a macro, a modulator and a lock; not heard: %s", dev()->par[what].label, least, n ? un : "none");
+    snprintf(d, sizeof d, "24 values turned from their bottom to their top while it plays, the least is %s, %.1f dB apart; STATIC by a macro, a modulator and a lock; not heard: %s", dev()->par[what].label, least, n ? un : "none");
     ok("every value is heard, by hand, macro, modulator and lock", !n, d);
 }
 /* ---- a station's hits: each once, at its own time, as hard and as long as it was played, with the gap to the next */
@@ -814,6 +857,13 @@ static void t_hits(void)
     good = g_ntold == 1 && told_is(0, 2, TOLD[0].at, 77 / 127.0f, 1, 16, 65) && fabs(TOLD[0].at - 5.5) < 0.05;
     snprintf(line, sizeof line, "at %.2f sixteenths%s", TOLD[0].at, d);
     ok("a note by hand is a hit as it is played", good, line);
+    {                                                   /* .. a chord by hand, the hardest of it first: what the radio itself took it for */
+        float v[RX_VIEW];
+        bare(), w_play(1), roll(STEPS(5.5)), C(FC_PAD, 2, -1, 60, 120, 0, 0), C(FC_PAD, 2, -1, 64, 30, 0, 0), C(FC_PAD, 2, -1, 67, 60, 0, 0), blocks(2);
+        good = rx_view(T, v) == RX_VIEW && v[RXV_HITS + 2] > 0.85f, w_play(0);
+        snprintf(line, sizeof line, "struck at 120, 30 and 60: %.2f", (double)v[RXV_HITS + 2]);
+        ok("a chord by hand is one hit for the radio too, the hardest of it", good, line);
+    }
 }
 /* an audio track has no notes: eight strikes of a decaying tone, the sound of one bar */
 static void t_rises(void)
@@ -839,20 +889,23 @@ static void t_rises(void)
     }
     snprintf(line, sizeof line, "eight strikes a bar, %d told:%s", g_ntold, list);
     ok("an audio track is struck where its sound rises", good, line);
-
+    x = malloc(sizeof *x * (size_t)n);                  /* (the last one is the clip's) */
+    for (i = 0; i < n; i++)                             /* half as loud again in its middle, 3.5 dB: that is no strike */
+        x[i] = (float)((i < n / 2 ? 0.2 : 0.3) * sin(2 * M_PI * 220 * i / FD_SR));
+    d_sample_set2(0, 0, x, n, 1, FD_SR, "LOUDER"), g_ntold = 0, rx_tap = tell, w_play(1), roll(STEPS(15)), rx_tap = 0, w_play(0);
+    snprintf(line, sizeof line, "a sound that is 3.5 dB louder from its middle on: %d told, the first at %.2f", g_ntold, g_ntold ? TOLD[0].at : -1);
+    ok(".. and not where it is a little louder", g_ntold == 1 && TOLD[0].at < 0.12, line);
 }
 
 /* ---- NOTES and everything that ends it (the spec's 5.4). The tune is station 2, one note as long as the clip; the beat is station 0, a note on every other step; a cell is a bar */
 static float loud(int t) { return d_meter(t); }        /* (a muted track's: what it would sound) */
-static void held(void)
+static void held(int every)                             /* every: a note of the beat's every so many steps; 8: each dealt note lasts up to the next */
 {
     int i;
-    bare(), put(2, 0, 0, 62, 100, 16);
-    for (i = 0; i < 16; i += 2)
+    bare(), put(2, 0, 0, 62, 100, 16);                  /* (the others have nothing: the needle has two stations and no more) */
+    for (i = 0; i < 16; i += every)
         put(0, 0, i, 40, 127, 0.5f);
-    for (i = 0; i < T; i++)                             /* the others have nothing: the needle has two stations and no more */
-        ;
-    val_to(RX_BORROW, 1), val_to(RX_HOW, RXH_NOTES), val_to(RX_LENGTH, 0.1f), g_ntap = 0, q_tap = tap;
+    val_to(RX_BORROW, 1), val_to(RX_HOW, RXH_NOTES), val_to(RX_LENGTH, every > 2 ? 1 : 0.1f), g_ntap = 0, q_tap = tap;
     w_play(1), roll(STEPS(1));
     C(FC_PAD, T, -1, 62, 127, 0, 0), C(FC_PAD, T, -1, 60, 127, 0, 0);          /* two pads held: the first one's tune in the second one's beat, whatever the needle does */
     roll(STEPS(16));
@@ -1012,6 +1065,8 @@ static void t_kept_rules(void)
     good &= C(FC_PAD_BUILTIN, T, -1, 0, 16, 0, 0) == -1000, snprintf(twice, sizeof twice, "%s", why);
     undo(0), back = kept_is(0, "ONE", 16) && kept_is(1, "TWO", 32), undo(0), back &= kept_is(1, "", 0) && kept_is(0, "ONE", 16), undo(0), back &= kept_is(0, "", 0);
     undo(1), back &= kept_is(0, "ONE", 16), undo(1), back &= kept_is(1, "TWO", 32), undo(1), back &= kept_is(0, "", 0) && kept_is(1, "TWO", 32), undo(0), back &= kept_is(0, "ONE", 16);
+    keep_snd(T, 2, 2, 0, 0, "LONG"), keep_snd(T, 1, 2, 0, 0, "OTHER"), pcm_new(8 * STEP117), tone(0, STEP117, 700, 0.5, 0), keep_snd(T, 2, 2, 0, 0, "BRIEF");      /* (each as long as it was. Between the two of station 2 one of another station: sounds tried one after the other in one place are one step) */
+    back &= kept_is(2, "BRIEF", 8), undo(0), back &= kept_is(2, "LONG", 32) && kept_is(1, "OTHER", 32), undo(0), undo(0), back &= kept_is(2, "", 0) && kept_is(1, "TWO", 32) && kept_is(0, "ONE", 16);
     /* the dice, a preset and its own steps back leave the stations as they are; a copy of the track has them */
     C(FC_INST_ACT, T, -1, RXA_DICE, 77, 0, 0), stay = kept_is(0, "ONE", 16), C(FC_INST_ACT, T, -1, RXA_NUDGE, 7, 0, 0), C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), stay &= kept_is(1, "TWO", 32), w_engine(T, EN_BADREC, 4), stay &= kept_is(0, "ONE", 16) && kept_is(1, "TWO", 32);
     C(FC_TRACK_COPY, 3, -1, T, 0, 0, 0), copy = rx_is_to(3, 0) == RXS_KEPT && rx_kept_of(3, 0) && rx_kept_of(3, 1) && rx_kept_of(3, 1)->nh == rx_kept_of(T, 1)->nh && rx_kept_of(3, 1)->len == 32;
@@ -1030,8 +1085,8 @@ static void t_kept_rules(void)
     q = strstr(a, "builtin:3"), memcpy(q, "gone1.wav", 9), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na);
     miss = rx_is_to(T, 2) == RXS_MISSING && !rx_kept_of(T, 2) && rx_kept_len(T, 2) == n0, b = st_to_text(&P, &nb), miss &= strstr(b, "gone1.wav") != 0, w_play(1), roll(0.5), w_play(0);
     free(a), free(b);
-    /* a project whose radio keeps nothing names no sounds; clean lets go of what no station plays */
-    song(), a = st_to_text(&P, &na), q = strstr(a, "\"type\":46"), miss &= q && !strstr(q, "\"sounds\""), free(a);
+    /* clean lets go of what no station plays */
+    song();
     bar_of(300), keep_snd(T, 0, 2, 0, 0, "KEPT"), C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0), clean = kept_is(0, "KEPT", 16);
     /* its bar in the picture, at rest and while it plays */
     song(), alone(), val_to(RX_TUNE, 0.001f), bar_of(300), keep_snd(T, 0, 2, 0, 0, "BAR"), pic = 1;
@@ -1070,6 +1125,24 @@ static int one_again(rig *g, const char *name)
     free(a), free(b);
     return i == 2 * g->n;
 }
+static double lasts(float length)                       /* how many sixteenths a dealt note is loud, its instrument's own fall with it */
+{
+    float v[4 * STEP117 / 32], top = 0;
+    int i, n = 0;
+    held(4), val_to(RX_LENGTH, length), roll(STEPS(16) - 32.0 / FD_SR);       /* (from the bar line on: the beat's note is half a sixteenth long, the next one four after it) */
+    for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++)
+        w_render(32), v[i] = loud(2), top = v[i] > top ? v[i] : top;
+    for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++)
+        n += v[i] > 0.3f * top;
+    q_tap = 0, w_play(0), blocks(20);
+    return n * 32.0 / STEP117;
+}
+static void t_length(void)
+{
+    const double own = lasts(0.5f), brief = lasts(0.25f), more = lasts(0.75f), all = lasts(1);
+    snprintf(d, sizeof d, "of a beat's note half a sixteenth long, the next one four after it: %.2f loud as it is, %.2f shorter at 25 %%, %.2f at 75 %%, %.2f at 100 %%", own, own - brief, more, all);
+    ok("a dealt note is as long as LENGTH says", own > 0.45 && own < 1 && fabs(own - brief - 0.1875) < 0.06 && fabs(more - 2.25) < 0.15 && all > 3.8, d);
+}
 static void t_change(void)
 {
     static const struct { const char *what; int sounds, way; } ROW[] = {        /* sounds: a while after, its own long note is heard again (1), nothing of it is (0), the dealt go on (2) */
@@ -1077,11 +1150,15 @@ static void t_change(void)
         { "its clip stopped", 0, RXH_OPEN }, { "another clip launched, an empty one", 0, RXH_OPEN }, { "another instrument in the radio's place", 1, -1 }, { "the radio's track cleared", 1, -1 }, { "the radio switched off", 1, -1 },
         { "another project", 0, -1 }, { "its sequencer switched off", 0, RXH_OPEN }, { "an arp put on it", 0, RXH_OPEN }, { "its notes sent to another track, its level at nothing", 0, RXH_OPEN } };
     char bad[900] = "";
-    int i, wrong = 0;
-    for (i = 0; i < (int)(sizeof ROW / sizeof ROW[0]); i++) {
+    const int rows = (int)(sizeof ROW / sizeof ROW[0]);
+    int j, wrong = 0;
+    for (j = 0; j < 2 * rows; j++) {                    /* once in short notes; and once in the middle of a long one, which must end there */
+        const int i = j % rows, lng = j >= rows;
         int n, was, dealt, after, w;
         float l0, l1;
-        held(), n = g_ntap, roll(STEPS(1.6)), was = way(), dealt = since(2, 0), n = g_ntap;
+        held(lng ? 8 : 2), n = g_ntap, roll(STEPS(1.6)), was = way(), dealt = since(2, 0), n = g_ntap;
+        if (lng && loud(2) < 0.02f)
+            wrong++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; no long note before %s", ROW[i].what);
         switch (i) {
         case 1: C(FC_TRACK_MUTE, 2, -1, 0, 0, 0, 0); break;
         case 2: C(FC_TRACK_MUTE, 2, -1, 0, 0, 0, 0), C(FC_TRACK_SOLO, 2, -1, 1, 0, 0, 0); break;
@@ -1100,13 +1177,13 @@ static void t_change(void)
         default: break;
         }
         roll(0.02), w = way(), roll(STEPS(2.2)), l0 = loud(2), after = since(2, n), roll(STEPS(1)), l1 = loud(2);
-        if (was != RXH_NOTES || dealt < 6 || w != ROW[i].way || (ROW[i].sounds == 2 ? after < 1 : ROW[i].sounds ? after != 1 || l1 < 0.02f : after || l1 > 0.001f)) {
+        if (was != RXH_NOTES || dealt < (lng ? 1 : 6) || w != ROW[i].way || (ROW[i].sounds == 2 ? lng ? after : after < 1 : ROW[i].sounds ? after != 1 || l1 < 0.02f : after || l1 > 0.001f)) {
             wrong++;
             snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s: %d before (%d dealt), %d after, %d notes, %.3f then %.3f", ROW[i].what, was, dealt, w, after, (double)l0, (double)l1);
         }
         q_tap = 0, w_play(0), blocks(20);
     }
-    snprintf(d, sizeof d, "%d ways out%s", i - 1, bad);
+    snprintf(d, sizeof d, "%d ways out, each in short notes and in the middle of a long one%s", rows - 1, bad);
     ok("every way out of NOTES ends the dealt notes, and its own go on where they should", !wrong, d);
 }
 static void t_hang(void)                                /* anything at all, 20,000 times: then every clip stops, and every track must fall silent */
@@ -1267,7 +1344,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }
