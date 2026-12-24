@@ -524,6 +524,21 @@ static void fars(void)                                  /* .. and why for one no
     }
     ok("the player goes by the same: 48 semitones land, 49 strike", n == 4, d);
 }
+/* a pitch the MONITOR in track 0's first place shows, that no note is at: neither one that sounds nor one on its way; -1 none */
+static int shows_more(void)
+{
+    uint8_t o[FD_ZMON];
+    fd_shnow q[16];
+    int p, i, n = q_shapes(0, q);
+    for (p = 0; P.t[0].mfx[0] == MZ_MONITOR && z_monitor(0, 0, o) && p < 128; p++)
+        if (o[16 + p / 8] >> (p % 8) & 1 && z_key(0, p) < 0) {
+            for (i = 0; i < n && q[i].pitch != p; i++)
+                ;
+            if (i == n)
+                return p;
+        }
+    return -1;
+}
 /* a MONITOR and a HARMONOSCOPE show the pitch a note is at, and change no sound */
 static void shown(void)
 {
@@ -567,6 +582,12 @@ static void shown(void)
     }
     snprintf(d + strlen(d), 90, "%d looks; %s", looks, h[0] == h[1] ? "the same sound to the bit" : "another sound");
     ok("a MONITOR and a HARMONOSCOPE show the chord landed on, and nothing is heard of them", !bad && looks == 12 && h[0] == h[1], d);
+    fresh(EN_SUB), m_shows(), CC(FC_CLIP_LEN, 0, 0, 73, 0, 0, 0);       /* one voice over 73 pitches: they keep 64 notes at once, and it is only ever one */
+    for (i = 0; i < 73; i++)
+        note(0, 0, i, 28 + (36 + i * 7) % 73, 1), i < 72 ? shape(0, 0, i, 28 + (36 + i * 7) % 73, NB_NEXT, 1) : 0;
+    go(), upto(72.5);
+    snprintf(d, sizeof d, "%d struck, %d landed on", nst, nla);
+    ok("a voice that goes over more pitches than they keep notes is one voice to the end", nst == 1 && nla == 72 && shows_more() < 0, d);
 }
 
 /* ------------------------------------------------------------------ 5: what goes out as MPE, message for message: two chords, the first gliding to the second */
@@ -858,13 +879,15 @@ static void middle(void)
     for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
         char d[300] = "";
         int bad = 0;
-        for (m = 0; m < 2; m++) {                       /* by itself, and going out as MPE */
+        for (m = 0; m < 3; m++) {                       /* by itself, going out as MPE, and with a MONITOR and a HARMONOSCOPE in its way */
             const char *why;
             int land = 0, j;
             int64_t at;
             fresh(EN_SUB), engine(1, EN_SUB);
-            if (m)
+            if (m == 1)
                 route(1, 35, 1, FD_MPE);
+            else if (m)
+                m_shows();
             four();
             note(0, 1, 0, 50, 4), note(0, 1, 2, 53, 3), shape(0, 1, 0, 50, NB_NEXT, 1);
             go(), upto(2.5);
@@ -893,8 +916,10 @@ static void middle(void)
             frames(FD_SR * 3 / 2, 32);
             for (j = 0; j < nla; j++)
                 land += LA[j].tick < at && LA[j].t == 0 && LA[j].tick >= T0 + 3 * FD_STEP && (LA[j].pitch == 56 || LA[j].pitch == 60 || LA[j].pitch == 65);
-            if (W[i].land >= 0 && land != (m && (W[i].act == a_mute || W[i].act == a_solo) ? 0 : W[i].land))       /* (a track not heard plays on at its fader, 135, and not out there: so its notes end there, and are struck once in here) */
+            if (W[i].land >= 0 && land != (m == 1 && (W[i].act == a_mute || W[i].act == a_solo) ? 0 : W[i].land))       /* (a track not heard plays on at its fader, 135, and not out there: so its notes end there, and are struck once in here) */
                 bad++, snprintf(d, sizeof d, "%d landed on the second chord, not %d", land, W[i].land);
+            if (shows_more() >= 0)
+                bad++, snprintf(d, sizeof d, "the MONITOR still shows the note %d", shows_more());
             w_play(0), frames(FD_SR * 14, 512), why = all_off();
             if (why || d_voices())
                 bad++, snprintf(d, sizeof d, "%s, %d voices", why ? why : "", d_voices());
