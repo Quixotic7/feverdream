@@ -23751,8 +23751,8 @@ const srcType = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && 
 // a track's two values, and why it has none: the Move's words (core/ctl_bend.c, c_bend_idle)
 function pbOf(t) {
   const T = (t >= 0 && model && model.tracks[t]) || {}, lay = T.layout | 0, y = srcType(t), june = isJune(t), q = june && y.params.find((p) => p.label === "BEND"), d = june && find(T.devices, "src");
-  const never = T.type === 2 ? "Not on a kit" : T.type === 3 ? "Not on audio" : T.type !== 0 && T.type !== 1 ? "Empty track" : T.type === 0 && (!y || y.uid) ? "This device does not bend" : "";
-  const own = never ? "" : lay === 4 && isStrum(t) ? "Not on STRUM" : lay === 5 && isBrackish(t) ? "Not on TANKS" : lay === 6 && isRadio(t) ? "Not on RADIO" : "";
+  const never = T.type === 2 ? "Not on a kit" : T.type === 3 ? "Not on audio" : T.type !== 0 && T.type !== 1 ? "Empty track" : T.type === 0 && (!y || y.uid || isRadio(t)) ? "This device does not bend" : "";
+  const own = never ? "" : lay === 4 && isStrum(t) ? "Not on STRUM" : lay === 5 && isBrackish(t) ? "Not on TANKS" : "";
   return { on: !!(T.bend | 0), range: june ? Math.round(d.p[q.id] === undefined ? q.def : d.p[q.id]) : T.brange === undefined ? 2 : T.brange | 0, june, never, own, why: never || own, strip: !!(T.bend | 0) && !never && !own };
 }
 const pbRanges = (june) => (june ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, PBTOP]);

@@ -659,7 +659,7 @@ void ov_say(void)
     else if (C.ov == OV_LIB && C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat)
         say("%s, an effects rack", C.browse[C.ov_sel % NBROWSE]);
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] == SH_KEEP)
-        say("Keep this sound: what a step has thrown becomes your own");
+        say(c_radio(C.trk) ? "Keep this moment: the place on the dial, the universe and every value, on the next free pad of its bottom row" : "Keep this sound: what a step has thrown becomes your own");
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_ZADD) {    /* ZONES' own */
         char zn[40];
         if (C.sheet[C.ov_sel % 16] == SH_ZADD) say("Add sound: a sound file as a new zone");
@@ -1101,7 +1101,7 @@ void ov_open(int ov)
     }       /* .. and its presets: loaded, saved; and itself, copied and pasted (docs/M0-AUDIT.md 127) */
     case OV_SHEET:                                      /* a synth's presets; a kit's pad and the kit itself */
         C.ov_n = 0;
-        if (c_bk_thrown(C.trk))                         /* BRACKISH: what a step has thrown, kept as the player's own; only while something is thrown (760) */
+        if (c_bk_thrown(C.trk) || c_radio(C.trk))       /* BRACKISH: what a step has thrown, kept as the player's own; only while something is thrown (760). BAD RECEPTION: this moment, on a pad (808) */
             C.sheet[C.ov_n++] = SH_KEEP;
         if (is_zones(C.trk))                            /* ZONES: a sound as a new zone, and the chosen zone taken out (docs/DEVICES-PLAN.md 4) */
             C.sheet[C.ov_n++] = SH_ZADD, C.sheet[C.ov_n++] = SH_ZDEL;

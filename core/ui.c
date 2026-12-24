@@ -19,6 +19,8 @@
 #include "evil.h"
 #include "brackish.h"
 #include "brackish_pic.h"
+#include "badrec.h"
+#include "badrec_pic.h"
 
 #define XL(s, x, y, t) g_text(s, x, y, t, 1, 4)
 #define LG(s, x, y, t) g_text(s, x, y, t, 1, 2)
@@ -827,6 +829,9 @@ static int dv_focus(gfx *s);                            /* a knob touched or tur
 static int bk_page(gfx *s, int t, int idx);             /* BRACKISH's pages, .. */
 static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit);    /* .. a knob of it touched, .. */
 static int bk_card(gfx *s);                             /* .. and DICE or NUDGE by hand (below) */
+static int rx_page(gfx *s, int t, int idx);             /* BAD RECEPTION's, the same three (808) */
+static void rx_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit);
+static int rx_card(gfx *s);
 static int draw_enc(gfx *s) { return dv_focus(s); }
 
 /* the page turned while a knob is touched: its header and its name (and the strip, ui_draw), for 0.6 s; then the card again */
@@ -907,7 +912,7 @@ static void step_text(const fd_clip *c, int st, char *notes, int ncap)
     for (i = 0; i < n && k < ncap - 6; i++) {
         if (P.t[C.trk].type == TY_KIT) snprintf(nm, sizeof nm, "%.7s", c_pad_name(C.trk, c->n[idx[i]].pitch - 36));     /* (a kit's step by its pad's own name, as the screen has it) */
         else c_note_name(C.trk, c->n[idx[i]].pitch, 1, nm, sizeof nm);
-        k += snprintf(notes + k, (size_t)(ncap - k), "%s%s", !i ? "" : tank ? ", " : " ", nm), tank = c->n[idx[i]].pitch < BK_NOTE_TOP && c_brackish(C.trk);
+        k += snprintf(notes + k, (size_t)(ncap - k), "%s%s", !i ? "" : tank ? ", " : " ", nm), tank = (c->n[idx[i]].pitch < BK_NOTE_TOP && c_brackish(C.trk)) || c_radio(C.trk);
     }
     if (!n)
         snprintf(notes, (size_t)ncap, "EMPTY");
@@ -2678,7 +2683,7 @@ static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
         snprintf(b, sizeof b, "%d STEP%s", n, n == 1 ? "" : "S");
         g_textc(s, 64, 18, a, 1, 2);
         g_textc(s, 64, 38, b, 1, 2);
-    } else if (!bk_page(s, t, idx) && !dv_basics(s, t, C.dev[t], idx))
+    } else if (!bk_page(s, t, idx) && !rx_page(s, t, idx) && !dv_basics(s, t, C.dev[t], idx))
         dv_icons(s);
 }
 /* a value in the small face at twice its size, ending at `right` if right > 0, else beginning at x: whole if it fits
@@ -2758,6 +2763,10 @@ static int dv_focus(gfx *s)
     c_route_text(&g, num, sp);
     if (!g.trig && !C.mapv && g.dv == DV_SOUND && c_brackish(g.track)) {      /* BRACKISH: a picture in place of the card (760) */
         bk_focus(s, &g, raw, num, unit);
+        return 1;
+    }
+    if (!g.trig && !C.mapv && g.dv == DV_SOUND && c_radio(g.track)) {         /* .. and BAD RECEPTION (808) */
+        rx_focus(s, &g, raw, num, unit);
         return 1;
     }
     g_fill(s, 0, 0, GW, 9, 1);
@@ -3099,6 +3108,18 @@ static int bk_locked(int t, int id)                     /* steps of the chosen c
     }
     return 0;
 }
+static void bk_sliders(gfx *s, int t)                   /* the eight sliders, a mark at each whose value steps lock in this clip */
+{
+    int i;
+    dv_strip(s);
+    for (i = 0; i < 8; i++) {
+        fd_target g;
+        if (c_target(i, &g) && bk_locked(t, g.p->id)) {
+            const int cx = i * 16 + (i >= 4 ? 1 : 0) + 7, cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
+            g_fill(s, cx + 6, cap + 1, 2, 2, 1);
+        }
+    }
+}
 static int bk_page(gfx *s, int t, int idx)
 {
     const float *v = c_bk_view(t), *T;
@@ -3153,14 +3174,7 @@ static int bk_page(gfx *s, int t, int idx)
         for (x = 66; x < 126; x += 3)
             g_set(s, x, 41, 1);
     }
-    dv_strip(s);
-    for (i = 0; i < 8; i++) {                           /* a value steps lock in this clip: a mark at its slider */
-        fd_target g;
-        if (c_target(i, &g) && bk_locked(t, g.p->id)) {
-            const int cx = i * 16 + (i >= 4 ? 1 : 0) + 7, cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
-            g_fill(s, cx + 6, cap + 1, 2, 2, 1);
-        }
-    }
+    bk_sliders(s, t);
     return 1;
 }
 /* a strip lit across the screen with a word in it, dark: 15 high at the top, 16 at the bottom */
@@ -3189,19 +3203,16 @@ static void bk_wide(gfx *s, int t, int id, float to)
         w[BKV_WHOLE + AT[id] - 1] = to;
     bk_ink(s, w, 0, 16, 128, 31, 17, bk_secs());
 }
-/* a knob touched or turned: its name, the tank as the value changes it, the value. CREATURE is the creature, as large as
- * the screen lets it be; ON HIT a die, a die that shakes, or an arrow back */
-static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit)
+/* the banner of a knob touched: its name; dark: why it does nothing, or 0, in a dark box, as on any card (762); and a diamond where steps lock it */
+static void bk_banner(gfx *s, const fd_target *g, const char *dark, int lock)
 {
-    char b[28];
-    const int id = g->p->id, k = (int)lroundf(raw), lock = bk_locked(g->track, id);
-    const char *idle = c_idle(g, 0);
+    char b[12];
     snprintf(b, sizeof b, "%.10s", c_par_label(g));
     bk_name(s, b);
-    if (idle) {                                         /* it does nothing as things stand: why, in a dark box on the banner, as on any card (762) */
-        const int iw = g_tinyw(idle, 1), ix = GW - (lock ? 13 : 5) - iw;
+    if (dark) {
+        const int iw = g_tinyw(dark, 1), ix = GW - (lock ? 13 : 5) - iw;
         g_fill(s, ix - 2, 4, iw + 4, 7, 0);
-        g_tiny(s, ix, 5, idle, 1, 1);
+        g_tiny(s, ix, 5, dark, 1, 1);
     }
     if (lock) {
         static const uint8_t DIAMOND[5] = { 4, 14, 31, 14, 4 };
@@ -3211,6 +3222,15 @@ static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, con
                 if (DIAMOND[j] >> i & 1)
                     g_set(s, 120 + i, 5 + j, 0);
     }
+}
+/* a knob touched or turned: its name, the tank as the value changes it, the value. CREATURE is the creature, as large as
+ * the screen lets it be; ON HIT a die, a die that shakes, or an arrow back */
+static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit)
+{
+    char b[28];
+    const int id = g->p->id, k = (int)lroundf(raw), lock = bk_locked(g->track, id);
+    const char *idle = c_idle(g, 0);
+    bk_banner(s, g, idle, lock);
     if (id == BK_ONHIT && k > 0) {
         if (k == BKA_UNDO) bk_back(s, 48, 16);
         else bk_die(s, 48, 14, k == BKA_DICE ? 5 : 3);
@@ -3255,6 +3275,104 @@ static int bk_card(gfx *s)
         snprintf(b, sizeof b, "%s", dev_param(d, BK_MOTION)->choices[(int)lroundf(P.t[t].synth[BK_MOTION])]);
     }
     bk_under(s, b);
+    return 1;
+}
+/* ------------------------------------------------------------------ BAD RECEPTION (docs/M0-AUDIT.md 808)
+ * The approved mockup's screens (docs/mockups/bad-reception/views.js, moveScreen). A page: what it is about across the screen, the eight sliders under it. A
+ * station held has the screen to itself: whose tune, and how well it is heard; two held, whose tune in whose beat */
+static void rx_word(gfx *s, int x, int y, int w, const char *b)        /* a name as large as it fits in w, three times its size at the most */
+{
+    int k = 3;
+    while (k > 1 && g_textw(b, k) > w)
+        k--;
+    if (k > 1) g_text(s, x, y + (k == 2 ? 4 : 0), b, 1, k);
+    else g_fit(s, x, y + 7, w, b, 1, 1);
+}
+static int rx_page(gfx *s, int t, int idx)
+{
+    const float *v = c_rx_view(t);
+    int held, k, n = 0, m, r, dead = -1;
+    char b[8];
+    if (!v || C.dev[t] != DV_SOUND || C.trig_view)
+        return 0;
+    held = (int)v[RXV_HELD], m = (int)v[RXV_M], r = (int)v[RXV_R];
+    for (k = RX_NS - 1; k >= 0; k--)
+        if (held >> k & 1) {
+            if ((int)v[RXV_ST + k] >= RXS_SELF) dead = k;       /* (a gap: there is only static on it, and nothing of it is heard) */
+            else n++;
+        }
+    if (!n && dead < 0) {
+        rx_ink(s, v, idx, 10, v[RXV_A] < 0 ? "" : c_rx_station((int)v[RXV_A]), bk_secs());
+        bk_sliders(s, t);
+        return 1;
+    }
+    g_fill(s, 0, 0, GW, 64, 0);
+    if (!n) {                                           /* .. why, in the place of how well it is heard */
+        const char *why = c_rx_gap(t, dead, 0);
+        rx_word(s, 2, 2, 124, c_rx_station(dead));
+        g_text(s, 2, 42, why ? why : "", 1, 2);
+        return 1;
+    }
+    if (v[RXV_LOST] > 0 || m < 0 || !(held >> m & 1))   /* (its numbers are not of this moment yet) */
+        for (m = r = -1, k = RX_NS - 1; k >= 0; k--)
+            if (held >> k & 1 && (int)v[RXV_ST + k] < RXS_SELF) r = m, m = k;
+    rx_word(s, 2, 2, n > 1 ? 92 : 124, c_rx_station(m));
+    if (n > 1) {
+        g_text(s, 98, 6, "TUNE", 1, 1), g_hl(s, 0, 31, GW, 1);
+        rx_word(s, 2, 38, 92, c_rx_station(r < 0 ? m : r)), g_text(s, 98, 42, "BEAT", 1, 1);
+        return 1;
+    }
+    k = (int)lroundf(v[RXV_Q] * 5), rx_ink_bars(s, 4, 60, k < 1 ? 1 : k);
+    snprintf(b, sizeof b, "%d%%", (int)lroundf(v[RXV_Q] * 100)), g_text(s, 50, 42, b, 1, 3);
+    return 1;
+}
+/* a knob touched or turned: its name, what its page is about, the value. HOW says it where another way than the one chosen is at work */
+static void rx_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit)
+{
+    const float *v = c_rx_view(g->track);
+    const int id = g->p->id;
+    const char *idle = c_idle(g, 0), *way;
+    char b[28], w[56];
+    (void)raw;
+    if (id == RX_HOW && (way = c_rx_way(g->track, w, sizeof w))) snprintf(b, sizeof b, "%s NOW", way);
+    else b[0] = 0;
+    bk_banner(s, g, idle ? idle : b[0] ? b : 0, bk_locked(g->track, id));
+    if (v)
+        rx_ink(s, v, id / 8, 16, v[RXV_A] < 0 ? "" : c_rx_station((int)v[RXV_A]), bk_secs());
+    if (idle)                                           /* (the value stays to be read, for it is kept) */
+        dv_grey(s, 0, 15, GW, 33);
+    snprintf(b, sizeof b, "%s%s", num, unit);
+    bk_under(s, b);
+}
+/* DICE or NUDGE by hand: it tumbles, then its universe's number, or how many values went. A full kept pad held: how long until another moment is put on it */
+static int rx_card(gfx *s)
+{
+    const uint32_t held = C.now - C.rx_t, age = C.now - C.bk_at;
+    const int t = C.trk;
+    char b[16], num[12];
+    if (C.mode != MODE_NOTE || !c_radio(t) || C.trig_view)
+        return 0;
+    if (C.rx_pad && C.rx_full && !C.rx_done && C.rx_trk == t && held >= FD_HOLD_MS) {
+        c_rx_kept(t, C.rx_pad - 1, num, sizeof num), snprintf(b, sizeof b, "KEPT %d", C.rx_pad);
+        bk_name(s, b);
+        g_textc(s, 64, 24, num, 1, 2);
+        g_rect(s, 4, 48, 120, 10, 1), g_fill(s, 6, 50, (int)(116u * (held - FD_HOLD_MS) / 1200u), 6, 1);
+        return 1;
+    }
+    if (!C.bk_at || age >= BK_SHOWN || C.bk_t != t || !C.indev[t] || C.dev[t] != DV_SOUND)
+        return 0;
+    bk_name(s, C.bk_act == RXA_DICE ? "DICE" : "NUDGE");
+    if (age < BK_TUMBLE) {
+        bk_die(s, 48 + ((int)(age * 24u / 1000u) % 2 ? 2 : -2), 24 - bk_hop(8, age), bk_face(C.bk_count, age));
+        return 1;
+    }
+    if (C.bk_act == RXA_DICE) {
+        snprintf(b, sizeof b, "%d", C.bk_n);
+        g_textc(s, 64, 18, b, 1, 4), g_textc(s, 64, 49, "UNIVERSE", 1, 2);
+    } else {
+        snprintf(b, sizeof b, "%d MOVED", C.bk_n);
+        g_textc(s, 64, 32, b, 1, 2);
+    }
     return 1;
 }
 /* EVIL GENIUS's OWN, on its PAL page (docs/DEVICES-PLAN.md 5.5): its sixteen steps large, a bar each up or down from
@@ -5064,7 +5182,7 @@ void ui_draw(gfx *s, uint32_t now)
         track_pop(s, C.tpop_trk);
         return;
     }
-    if (bk_card(s))                                     /* BRACKISH's DICE or NUDGE: what came up (760) */
+    if (bk_card(s) || rx_card(s))                       /* BRACKISH's DICE or NUDGE: what came up (760); BAD RECEPTION's, and a kept pad held (808) */
         return;
     if (C.pop == POP_ENC && C.now < C.pflash_until && C.mode == MODE_NOTE && C.indev[C.trk]) {
         page_flash(s);                                  /* the wheel turned under a touched knob: the page, briefly */
@@ -5430,6 +5548,15 @@ void ui_words(char *out, int cap)
         snprintf(f, sizeof f, "%s", d->page[pg].name);
         for (i = 0; f[i]; i++) f[i] = (char)tolower((unsigned char)f[i]);
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d. %s%s%s", d->say, f, pg + 1, d->npage, c_bk_title(t, b, sizeof b), pg == 4 ? ". On hit, " : "", pg == 4 ? (const char *[]){ "off", "nudge", "dice", "undo" }[hit] : "");
+    } else if (c_radio(t) && C.dev[t] == DV_SOUND) {    /* .. and BAD RECEPTION's; on CROSS, the way of borrowing at work where that is not the one chosen (808) */
+        const int pg = C.page[t][DV_SOUND];
+        const char *way = pg == 1 ? c_rx_way(t, b, sizeof b) : 0;
+        size_t i;
+        snprintf(f, sizeof f, "%s", d->page[pg].name);
+        for (i = 0; f[i]; i++) f[i] = (char)tolower((unsigned char)f[i]);
+        snprintf(out, (size_t)cap, "%s, %s, page %d of %d. ", d->say, f, pg + 1, d->npage);
+        if (way) snprintf(out + strlen(out), (size_t)cap - strlen(out), "%s is at work. %s", way, b);
+        else snprintf(out + strlen(out), (size_t)cap - strlen(out), "%s", c_rx_title(t, b, sizeof b));
     } else if (c_pad_page(t))
         snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,
                  c_pad_name(t, k->pad_sel), C.page[t][C.dev[t]] + 1, d->npage);

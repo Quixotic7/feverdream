@@ -132,6 +132,16 @@ void bk_let_go(void);
 void bk_tick(void);
 int bk_front(int pad);
 int bk_touch_say(void);
+/* ctl_badrec.c */
+void rx_hand(int act, int pad);
+float c_rx_val(int t, int id);
+const char *c_rx_idle(int t, int id, const char **why);
+const char *c_rx_note(int pitch, int said, char *out, int cap);
+int rx_touch_say(void);
+int rx_how_say(const fd_target *g, const char *sp);
+int rx_pad_down(int pad);
+int rx_pad_up(int pad);
+void rx_tick(void);
 void press(btn *b);
 
 /* ctl_bend.c */

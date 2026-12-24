@@ -529,6 +529,38 @@ static void t_views(void)
     snprintf(d, sizeof d, "%d numbers, %d not as they should be; another instrument %s", n, bad, none ? "has none" : "ANSWERS");
     ok("its picture, for a BAD RECEPTION alone", n == RX_VIEW && !bad && none, d);
 }
+static int top_of(int m, int step) { int i, p = -1; for (i = 0; i < g_nhit; i++) if (g_hit[i].k == m && g_hit[i].s == step && g_hit[i].pitch > p) p = g_hit[i].pitch; return p; }
+static void t_heights(void)                             /* the bar in the picture: how hard each sixteenth is struck, and how high the note is that it plays, against the song's own notes */
+{
+    int i, j, u, b, seen[2] = { 0, 0 }, bad[2] = { 0, 0 }, low = 0, high = 0;
+    song(), blocks(4), val_to(RX_BORROW, 1), val_to(RX_RECEP, 0.35f), w_play(1);
+    for (u = 0; u < 24; u++) {
+        const float *v;
+        val_to(RX_TUNE, (u * 5 % 24) / 23.0f), roll(STEPS(u ? 16 : 5)), v = x_fx_view(T, RX_SLOT, 0), b = (int)(Q.tick / (16 * FD_STEP) % 2) * 16;
+        for (i = 0; v && i < 16; i++) {
+            const float *p = &v[1 + RXV_PLAN + i * 6];
+            const int m = (int)p[0], r = (int)p[1] < 0 ? m : (int)p[1], hit = m == T || r == T || m < 0 ? -1 : row_of(r, b + i);
+            int lo = 999, hi = -1, want;
+            if (m < 0 || m == T || r == T)
+                continue;
+            if (fabsf(p[4] - (hit < 0 ? 0 : (float)(int)(g_hit[hit].v * 127 + 0.5f) / 127)) > 1e-4f)
+                bad[0]++;
+            want = m == r ? top_of(m, b + i) : hit >= 0 ? pick_of(m, r, b + i) : -1, want = m != r && want >= 0 ? g_hit[want].pitch : want;
+            if (hit < 0 || want < 0)
+                continue;
+            for (j = 0; j < 16; j++) {
+                const int q = top_of(m, b + j);
+                if (q >= 0) lo = q < lo ? q : lo, hi = q > hi ? q : hi;
+            }
+            seen[m != r]++, low += p[5] < 0.01f, high += p[5] > 0.99f;
+            if (fabsf(p[5] - (hi <= lo ? 0.5f : (float)(want - lo) / (float)(hi - lo))) > 1e-4f)
+                bad[1]++;
+        }
+    }
+    w_play(0), roll(0.1);
+    snprintf(d, sizeof d, "%d struck steps of its own beat and %d of a borrowed one, %d as low as the bar goes, %d as high; %d struck otherwise than the song, %d at another height", seen[0], seen[1], low, high, bad[0], bad[1]);
+    ok("the bar in its picture is the song's", seen[0] > 20 && seen[1] > 20 && low > 5 && high > 5 && !bad[0] && !bad[1], d);
+}
 static int undos(void) { const float *v = x_fx_view(T, RX_SLOT, 0); return v ? (int)v[1 + RXV_UNDO] : -1; }
 static void t_hand(void)                                /* NUDGE, DICE, UNDO, KEEP and back, by hand */
 {
@@ -958,7 +990,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, snprintf(d, sizeof d, "%d of 24 cases the same bits the second time%s", each_case(one_again), g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

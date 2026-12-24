@@ -189,6 +189,8 @@ void pad_down(int pad, int vel)
     }
     if (bk_front(pad))                                  /* BRACKISH, Shift + a pad: that tank in front, and nothing sounds (760) */
         return;
+    if (rx_pad_down(pad))                               /* BAD RECEPTION: its kept pads, and what Shift says of any of them (808) */
+        return;
     if (bc_down(pad))                                   /* PAD BEND's column (793) */
         return;
     pitch = c_pad_pitch(t, pad);
@@ -366,7 +368,7 @@ void pad_press(int pad, int v)
 void pad_up(int pad)
 {
     session_pad_up(pad);
-    if (stut_pad_up(pad) || bc_up(pad))
+    if (stut_pad_up(pad) || bc_up(pad) || rx_pad_up(pad))
         return;
     if (C.padpitch[pad] >= 0 && g_press[pad])
         pad_press(pad, 0);

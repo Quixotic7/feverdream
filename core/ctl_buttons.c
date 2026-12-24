@@ -822,7 +822,7 @@ static void on_note(int n, int vel)
                     say("%s, held by %s%s%s", u, c_mac_said(g_owner(&g), c_mac_held(&g), w, sizeof w), c_idle(&g, &why) ? ". " : "", c_idle(&g, &why) ? why : "");
                 }
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
-                else say("%s", sp);
+                else if (!rx_how_say(&g, sp)) say("%s", sp);
             } else if (C.pop == POP_ENC)                /* a knob with no job here: the last knob's card does not stand in for it */
                 C.pop = POP_NONE;
         } else if (n == N_VOL_TOUCH && vel)
@@ -1066,7 +1066,7 @@ void c_tick(uint32_t now)
                 say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
         }
     }
-    bk_tick();
+    bk_tick(), rx_tick();
     pl_tick();
     if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
         C.back.held = 1;

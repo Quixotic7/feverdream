@@ -270,6 +270,10 @@ typedef struct {
     uint8_t bk_front[FD_NT], bk_act, bk_t;
     uint32_t bk_at;
     int bk_n, bk_count;
+    /* BAD RECEPTION's kept pads (docs/M0-AUDIT.md 808, core/ctl_badrec.c): the one held, one more; its track; it has kept already; it was full as it was pressed; when.
+     * (its throws by hand are shown by the numbers above) */
+    uint8_t rx_pad, rx_trk, rx_done, rx_full;
+    uint32_t rx_t;
 } fd_ctl;
 
 extern fd_ctl C;
@@ -287,6 +291,14 @@ int c_bk_thrown(int t);
 const char *c_bk_title(int t, char *out, int cap);
 int c_bk_step(int t, int step);
 void c_bk_step_say(int step, int n, float v, char *out, int cap);
+int c_radio(int t);                             /* track t's instrument is BAD RECEPTION, and with its own pads; its numbers; a station's name; a kept moment; its name as it is said; its way of borrowing at work (ctl_badrec.c, 808) */
+int c_radio_pads(int t);
+const float *c_rx_view(int t);
+const char *c_rx_station(int k);
+const char *c_rx_gap(int t, int k, const char **said);
+int c_rx_kept(int t, int k, char *num, int cap);
+const char *c_rx_title(int t, char *out, int cap);
+const char *c_rx_way(int t, char *why, int cap);
 int c_clip_has(int t, int c);                   /* 1: that slot holds a clip: something in it, or made and named with nothing in it yet (570) */
 int c_clip_full(int t, int c);                  /* 1: a clip with something in it */
 int c_ret_page(int bus);                        /* the page of its values a return's effect shows */

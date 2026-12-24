@@ -5,6 +5,7 @@
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
 #include "brackish.h"
+#include "badrec.h"
 
 /* ------------------------------------------------------------------ encoders, Volume, the wheel */
 /* ------------------------------------------------------------------ Sampling Mode (10; docs/M0-AUDIT.md 43) */
@@ -1149,11 +1150,13 @@ static void enc_turned(int i, int d)
     par_text(g.p, nv, num, unit, sp);
     if (c_ev_range(&g, nv, num, sp))
         unit[0] = 0;
-    if (nh && !g.trig && g.dv == DV_SOUND && c_brackish(g.track) && g.p->id == BK_ONHIT) {      /* what the steps held do as they play (760) */
+    if (nh && !g.trig && g.dv == DV_SOUND && ((c_brackish(g.track) && g.p->id == BK_ONHIT) || (c_radio(g.track) && g.p->id == RX_ONHIT))) {      /* what the steps held do as they play (760, 808) */
         char w[80];
         c_bk_step_say(hs[0], nh, nv, w, sizeof w);
         say("%s", w);
-    } else if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
+    } else if (!nh && rx_how_say(&g, sp))               /* BAD RECEPTION's HOW (808) */
+        ;
+    else if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
         say("Track %d %s", g.track + 1, sp);
     else if (nh == 1 && g.trig && c_lo() < FD_NT && c_laning(g.track)) {  /* LANES, a step held: whose value it is (docs/mockups/lanes-move, its words; never a strip's, 257) */
         const int st = hs[0] % 16 + 1, own = g.p->id == TG_RATCH || g.p->id == TG_CHANCE || g.p->id == TG_COND, pad = P.t[g.track].pad_sel & (FD_NPAD - 1);

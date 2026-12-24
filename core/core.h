@@ -637,7 +637,7 @@ const float *m_au_vals(const fd_track *k, int c);       /* LOOP's values as clip
 int m_preset_n(int engine);
 const char *m_preset_name(int engine, int i);
 void m_engine_set(fd_track *t, int engine, int preset);
-int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own; not a kit's, an audio track's or an outside device's (793) */
+int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own but a BAD RECEPTION's; not a kit's, an audio track's or an outside device's (793) */
 int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
 int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
 int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */

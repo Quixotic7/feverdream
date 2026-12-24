@@ -5,6 +5,7 @@
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
 #include "brackish.h"
+#include "badrec.h"
 
 /* ------------------------------------------------------------------ steps */
 int kit_pitch(void) { return 36 + (T()->pad_sel & (FD_NPAD - 1)); }
@@ -190,6 +191,8 @@ const char *c_idle(const fd_target *g, const char **why)
         }
     } else if (g->dv == DV_SOUND && c_brackish(g->track))
         w = c_bk_idle(g->track, g->p->id, &s);
+    else if (g->dv == DV_SOUND && c_radio(g->track))
+        w = c_rx_idle(g->track, g->p->id, &s);
     else if (g->dv == DV_PADS)
         w = c_bend_idle(g->track, g->p->id, &s);
     if (why)
@@ -248,6 +251,8 @@ static float target_get(const fd_target *g)
     }
     if (!nh && !g->trig && g->dv == DV_SOUND && c_brackish(g->track) && g->p->id >= 0 && g->p->id < BK_NP)
         return bk_heard(g->track, g->p->id);            /* BRACKISH: while something thrown is heard, that, and a knob turned goes on from it, as in the page (760) */
+    if (!nh && !g->trig && g->dv == DV_SOUND && c_radio(g->track) && g->p->id >= 0 && g->p->id < RX_NP)
+        return rx_heard(g->track, g->p->id);            /* .. and a BAD RECEPTION (808) */
     return dev_get(g->track, g->dv, g->p->id);
 }
 
