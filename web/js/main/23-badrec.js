@@ -23,7 +23,7 @@ const rxStation = (k) => names[k] || "TRACK " + (k + 1);        // a station is 
 const rxNote = (p, said) => (p >= 24 ? (said ? "Tune in " : "TUNE ") + (((p - 60) % 8 + 8) % 8 + 1) : p >= 0 && p < 16 ? (said ? ["Bits of ", "Beat of "] : ["BITS ", "BEAT "])[p >> 3] + ((p & 7) + 1) : "");
 
 function rxLook() {                                     // the picture, read once a frame. Another track: what is still there of the last one is not shown as its own
-  if (rx.at === now) return rx.V;
+  if (rx.at === now) { if (!fxSeen.some((q) => q[0] === RX_SLOT)) bkWatch(RX_SLOT); return rx.V; }      // (a phone's small map of the rack is drawn first, and asks for nothing: 20-phone-layout.js)
   const v = bkWatch(RX_SLOT);
   if (rx.t !== sel.t) Object.assign(rx, { t: sel.t, V: null, old: v, since: now, did: -1, act: null, A: {} });
   if (v && v !== rx.old) { rx.old = null; rx.V = rxRead(v); }
@@ -264,18 +264,22 @@ function rxBig(x, top, Wd, h) {
   rect(x, y, Wd, 11, WELL); rxOnAir(x + 4, y + 2, Wd - 8, V, true);
   rxTuner(x, y + 11, Wd, 36, V, rxBigAt);
   y += 11 + 36 + 3;
-  const lab = 42, at8 = (i) => x + lab + Math.round(i * (Wd - lab + 2) / 8), onStep = lockStep >= 0 ? (seqData(sel.t, sel.c).get(lockStep) || []).map((n) => n[2]) : [];
-  RX_ROWS.forEach(([word, kind, n0], r) => {
-    text(x, y + ((RX_PADT - 7) >> 1), word, DIM);
-    for (let k = 0; k < 8; k++) rxPad(kind, k, at8(k), y, at8(k + 1) - at8(k) - 2, RX_PADT, V, n0 >= 0 && onStep.some((p) => p === n0 + k || (kind === "in" && p >= 24 && (p - 60 - k) % 8 === 0)));
-    y += RX_PADT + 2;
-  });
-  y += 1;
+  rxPads(x, y, Wd, RX_PADT, V);
+  y += 4 * (RX_PADT + 2) + 1;
   if (narrow) {
     RXPAGE.forEach((w, i) => { const bx = x + Math.round(i * Wd / 3), bw = x + Math.round((i + 1) * Wd / 3) - bx; bkSeg(bx, y, bw, 13, w, rx.part === i, i === 0, i === 2, { tip: w + (rx.part === i ? ": shown" : ": click to show it"), click: () => { rx.part = i; } }, RXHUE[i]); });
     rxPart(rx.part, x, y + 15, Wd, V);
   } else for (let i = 0; i < 3; i++) { const a = Math.round(i * (Wd + 4) / 3), b = Math.round((i + 1) * (Wd + 4) / 3); rxPart(i, x + a, y, b - a - 4, V); }
 }
+function rxPads(x, y, Wd, h, V) {                       // the four rows of eight, h high each; those that are on the step chosen are framed
+  const lab = 42, at8 = (i) => x + lab + Math.round(i * (Wd - lab + 2) / 8), onStep = lockStep >= 0 ? (seqData(sel.t, sel.c).get(lockStep) || []).map((n) => n[2]) : [];
+  RX_ROWS.forEach(([word, kind, n0]) => {
+    text(x, y + ((h - 7) >> 1), word, DIM);
+    for (let k = 0; k < 8; k++) rxPad(kind, k, at8(k), y, at8(k + 1) - at8(k) - 2, h, V, n0 >= 0 && onStep.some((p) => p === n0 + k || (kind === "in" && p >= 24 && (p - 60 - k) % 8 === 0)));
+    y += h + 2;
+  });
+}
+function radioPads(x, y, Wd, h) { if (par.get(RXP.LEVEL) && h >= 40) inFace(SILKF, () => rxPads(x + 2, y, Wd - 4, Math.floor(h / 4) - 2, rxLook())); }      // .. on an upright phone, in the place of the keys (20-phone-layout.js)
 function rxPad(kind, k, x, y, w, h, V, onStep) {        // one of the thirty-two
   const kept = kind === "kept", m = kept ? rxMoment(sel.t, k) : null, gap = !kept && rxGap(V, k), c = kept ? "#4bd26b" : tcol(k), held = [...rx.down.values()].find((q) => q.kind === kind && q.k === k && q.t === sel.t), hold = kept && rx.keep && rx.keep.k === k && rx.keep.t === sel.t ? rx.keep : null;
   const down = !!held || (!!V && !V.lost && kind !== "kept" && (kind === "in" ? V.held >> k & 1 : kind === "beat" ? V.beat === k : V.bits === k)), lit = !down && !gap && !!V && !V.lost && (kind === "in" ? V.m === k : kind === "beat" ? V.r === k : kind === "bits" && V.c === k);

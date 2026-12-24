@@ -13199,6 +13199,80 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
     window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
   },
+  // BAD RECEPTION on the page (docs/M0-AUDIT.md 808; docs/BAD-RECEPTION-SPEC.md 9), by mouse and by finger, in its rack and its large view: the picture and the dial dragged; a
+  // station held leans in, and slid up is heard clearer; the beat and the bits of another; a kept moment kept, gone back to and put in another's place by how long its pad is
+  // held; DICE, NUDGE, UNDO and KEEP pressed, and locked on a step and taken off; what a step throws shown and kept; the keys 1 to 0; two pads by two fingers; every
+  // choice; what does nothing grey, with the engine's reason; three pages where it is narrow; less movement; no word cut; nothing asked for out of sight. -> fdSelfTest.rad808Result
+  rad808: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 6, C = 5, src = () => find(model.tracks[T].devices, "src"), mine = () => JSON.stringify(src().p || {}), B = () => src().blob || [], sound = () => (B()[0] | 0) + "," + (B()[1] | 0), own = (id) => { const d = src(), v = (d.p || {})[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; };
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)], press = (h, id) => { if (!h) return false; const [x, y] = mid(h); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); ev("pointerup", x, y, id); frame1(); return true; }, off = () => { mouse = { x: 2, y: H - 2 }; frame1(); };
+    const key = (k, up) => dispatchEvent(new KeyboardEvent(up ? "keyup" : "keydown", { key: k, bubbles: true })), inBig = (h) => bigKey === "src" && h.y >= SY && h.y < TABY, first = (h) => (h.tip || "").split("\n")[0], big = () => bigKey === "src", hs = (f) => hits.filter((h) => inBig(h) === big() && f(h));
+    const named = (w) => hs((h) => first(h) === w)[0], starts = (w) => hs((h) => first(h).startsWith(w))[0], pad = (kind, k) => hs((h) => h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k)[0], pic = () => hs((h) => h.rxPic)[0], dial = () => hs((h) => h.rxDial)[0], stepHit = (n) => hits.find((h) => (h.tip || "").startsWith("Step " + n + ": "));
+    const locks = () => (clipOf(model, T, C).locks || []).filter((l) => l[2] === RXP.ONHIT).map((l) => l[0] + ":" + l[3]).join(), see = (end) => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26 + (end ? Math.max(0, r.w - (W - BWID) + 40) : 0)); frame1(); };
+    const dots = (h) => { const k = cv.width / FW; return [...pix(Math.round(h.x * k), Math.round(h.y * k), Math.round(h.w * k), Math.round(h.h * k)).data].reduce((a, v, i) => (a * 31 + v * (i % 4 !== 3)) | 0, 7); };
+    const sent = [], post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "EXPR") sent.push(+m.k.v.toFixed(2)); return post.call(this, m, x); };
+    try {
+      if (showMaster) { showMaster = false; strip = -1; }
+      if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+      setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); mouse = { x: 2, y: H - 2 };
+      send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T) && par.get(RXP.LEVEL)); send("w_toggle", T, C, 8, 62); await till(() => clipOf(model, T, C).notes && clipOf(model, T, C).notes.length === 1); select(T, C); await wait(300); frame1(); see();
+      out.shown = await till(() => !!pic() && !!rx.V && dial()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808Result = out; }
+      out.asked = fxSent.includes("[" + RX_SLOT + ",0]"); out.stations = [0, 1, 2].every((k) => rx.V.st[k] === RXS.LIVE) && rx.V.st[T] === RXS.SELF && rx.V.st[3] === RXS.EMPTY; out.layout = (model.tracks[T].layout | 0) === 6;
+      out.notes = noteOf(62, T) === "TUNE 3" && noteOf(9, T) === "BEAT 2" && noteOf(0, T) === "BITS 1" && noteSaid(67, T) === "Tune in 8" && noteOf(62, 1) === noteName(62);
+      const p00 = mine(), again = async (n = 0) => { send("w_engine", T, 13, n); await wait(150); if (!n) await till(() => mine() === p00 && sound() === "0,0"); frame1(); };
+      // ---- the picture and the dial, by mouse and by finger, in the rack and in the large view
+      for (const [nm, id, large] of [["mouse", 1, false], ["finger", 7, false], ["mouseBig", 1, true], ["fingerBig", 7, true]]) {
+        if (large !== big()) bigToggle("src"); await again(); if (!large) see(); frame1(); const v0 = own(RXP.TUNE), h = pic(), x = h.x + 40, y = h.y + 20;
+        ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); for (let k = 1; k <= 4; k++) { ev("pointermove", x + k * 10, y, id); frame1(); } ev("pointerup", x + 40, y, id); frame1();
+        out[nm + "Pic"] = await till(() => Math.abs(own(RXP.TUNE) - v0 - 40 / h.w * 0.6) < 0.004); off();
+        const q = dial(), at = Math.round(q.w * 0.7); ev("pointermove", q.x + at, q.y + 9, id); frame1(); ev("pointerdown", q.x + at, q.y + 9, id); frame1(); const jumped = await till(() => Math.abs(own(RXP.TUNE) - at / q.w) < 0.006, 1500); ev("pointermove", q.x + at - 50, q.y + 9, id); frame1(); ev("pointerup", q.x + at - 50, q.y + 9, id); frame1();
+        out[nm + "Dial"] = jumped && await till(() => Math.abs(own(RXP.TUNE) - (at - 50) / q.w) < 0.006); if (!out[nm + "Dial"]) out[nm + "Saw"] = [jumped, own(RXP.TUNE), at / q.w]; off();
+      }
+      // ---- the pads of the large view: a station held leans in, slid up it is heard clearer; let go, all of it is over
+      await again(); sent.length = 0; { const [x, y] = mid(pad("in", 1)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); out.tuned = await till(() => rx.V.held === 2 && rx.V.m === 1); await till(() => sent.length > 4 && sent[sent.length - 1] >= 0.77, 4000); out.leans = sent[0] < 0.55 && sent[sent.length - 1] >= 0.77 && sent.every((v, i) => !i || v >= sent[i - 1]) && rx.V.q > 0.7;
+        ev("pointermove", x, y - 25); await wait(80); frame1(); out.harder = await till(() => sent[sent.length - 1] > 0.99, 1000); ev("pointermove", x, y + 9); await wait(80); frame1(); out.softer = await till(() => sent[sent.length - 1] < 0.3, 1000); ev("pointerup", x, y + 9); frame1(); out.lets = await till(() => rx.V.held === 0) && sent[sent.length - 1] === 0 && rx.down.size === 0; if (!out.leans) out.leansSaw = [sent.join(), rx.V.q]; off(); }
+      for (const [kind, f] of [["beat", () => rx.V.beat === 2], ["bits", () => rx.V.bits === 2]]) { const [x, y] = mid(pad(kind, 2)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); out[kind] = await till(f); ev("pointerup", x, y); frame1(); out[kind + "Off"] = await till(() => !f()); off(); }
+      { const a = mid(pad("in", 0)), b = mid(pad("beat", 2)); ev("pointermove", ...a, 71); frame1(); ev("pointerdown", ...a, 71); await till(() => rx.V.held === 1); ev("pointerdown", ...b, 72); out.two = await till(() => rx.V.held === 1 && rx.V.beat === 2) && cmdFinger < 0 && !two && rx.V.m === 0 && rx.V.r === 2; ev("pointerup", ...b, 72); out.one = await till(() => rx.V.held === 1 && rx.V.beat < 0); ev("pointerup", ...a, 71); out.none = await till(() => rx.V.held === 0) && fingers.size === 0 && rx.fingers.size === 0 && rx.down.size === 0; lastPtr = "mouse"; off(); }
+      // ---- the kept moments: a tap on an empty one says how; held, it keeps; a tap goes back; held long, it is put in the other's place
+      { const hold = async (k, ms, until1) => { const [x, y] = mid(pad("kept", k)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); frame1(); const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); } const r = until1 ? await until1() : true; ev("pointerup", x, y); frame1(); off(); return r; }, at = (k) => B()[RXB.MOM + k * RXB.VMOM] | 0;
+        await hold(3, 60); out.keptEmpty = /Hold it to keep/.test(heard()) && !at(3); send("w_instact", T, 2, 417); await till(() => sound() === "417,0"); const p1 = mine(); await hold(3, 450); out.kept = await till(() => at(3) === 418) && await till(() => /^Kept on pad 4, \d+\.\d$/.test(heard())); out.keptSaid = heard();
+        send("w_instact", T, 2, 88); await till(() => sound() === "88,0"); await hold(3, 60); const near = () => { const a = JSON.parse(p1), b = src().p || {}; return Object.keys(a).every((i) => Math.abs(a[i] - b[i]) < 2e-4); }; out.recalled = await till(() => sound() === "417,0" && near()) && await till(() => /^Kept 4, \d+\.\d$/.test(heard()));
+        send("w_instact", T, 2, 99); await till(() => sound() === "99,0"); await hold(3, 900); await wait(200); out.notYet = at(3) === 418 && sound() === "99,0"; await hold(3, 1620); out.replaced = await till(() => at(3) === 100); out.padSays = /^Kept 4, \d+\.\d, dice 99$/.test(first(pad("kept", 3))); }
+      // ---- the four blocks, in the large view and in the rack
+      for (const large of [true, false]) { const n = large ? "Big" : ""; if (large !== big()) bigToggle("src"); await again(); see(); off(); const b0 = sound(); press(named("DICE")); out["dice" + n] = await till(() => sound() !== b0 && /^[1-9]\d*,0$/.test(sound())) && await till(() => heard() === "Dice " + B()[0]); out["name" + n] = rxName(T) === "DICE " + B()[0]; const p1 = mine();
+        press(named("NUDGE")); out["nudge" + n] = await till(() => /,1$/.test(sound()) && mine() !== p1) && await till(() => /^\d values? moved a little$/.test(heard())) && / \+1$/.test(rxName(T)); press(named("UNDO")); out["undo" + n] = await till(() => /,0$/.test(sound()) && mine() === p1) && await till(() => heard() === "Undone"); const free = [0, 1, 2, 3, 4, 5, 6, 7].find((k) => !rxMoment(T, k)); press(named("KEEP")); out["keep" + n] = await till(() => !!rxMoment(T, free)) && await till(() => heard().startsWith("Kept on pad " + (free + 1))); off(); }
+      // ---- with step 5 chosen: what it does when it plays, on and off; its sign and its words
+      lockStep = 4; lockSet.clear(); lockSet.add(4); off(); { const b1 = sound(), blank = dots(stepHit(5)); for (const [k, , , n] of BK_ACTS.slice(0, 3)) { const W1 = k.toUpperCase(); press(named(W1)); out[k + "Lock"] = await till(() => locks() === "4:" + n) && heard() === "Step 5 now does " + k; off(); frame1(); out[k + "Sign"] = dots(stepHit(5)) !== blank && first(stepHit(5)) === "Step 5: empty, " + BK_DOES[n]; press(named(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; off(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank; }
+        out.noKeep = !rxCan("keep"); press(named("KEEP")); await wait(150); out.untouched = sound() === b1; }
+      send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); off();
+      // ---- a step that throws the dice: the knobs and the name show what is heard, the project keeps what it had
+      { await again(); const d = src(), b2 = sound(), p2 = mine(); send("w_toggle", T, C, 0, 62); send("w_lockput", T, C, 0, d.id, RXP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1); out.thrown = await till(() => S.state[0] > 0 && rx.V && rx.V.thrown === 2); off(); const V = rx.V; out.thrownShows = [0, 5, 13, 16].every((i) => Math.abs(par.get(i).v - V.val[i]) < 1e-3 && par.get(i).text === wordsOf(CAT, par.get(i).q, V.val[i])) && [0, 5, 13, 16].some((i) => Math.abs(V.val[i] - own(i)) > 0.01) && sound() === b2 && mine() === p2; out.thrownName = rxName(T) === "DICE " + rx.V.uni; out.moves = !!rx.act && rx.act.k === "dice";
+        send("w_play", 0); await till(() => !(S.state[0] > 0)); send("w_lockdel", T, C, 0, 0, -1); send("w_toggle", T, C, 0, 62); await wait(300); out.back0 = await till(() => rx.V.thrown === 0 && rxName(T) === "BAD RECEPTION"); }
+      // ---- the computer's keys
+      { await again(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await till(() => rx.V.held === 1 << i, 2000); seen.push(rx.V.held); key(String(i + 1), true); await till(() => rx.V.held === 0, 2000); } out.digits = seen.join() === "1,2,4,8,16,32,64,128" && rx.down.size === 0; const b3 = sound(); key("9"); key("9", true); out.nine = await till(() => sound() !== b3); const b4 = sound(); key("0"); key("0", true); out.zero = await till(() => sound() !== b4 && !/^0,/.test(sound())); key("3"); await till(() => rx.V.held === 4); dispatchEvent(new Event("blur")); out.blur = await till(() => rx.V.held === 0) && rx.down.size === 0; }
+      // ---- every choice, each by a press; and what does nothing, grey, with the engine's words
+      for (const large of [true, false]) { if (large !== big()) bigToggle("src"); await again(); let bad = ""; for (const id of [RXP.HOW, RXP.GRID, RXP.PAT, RXP.ONHIT, RXP.SET]) { const L = par.get(id).q.choices; for (let i = L.length - 1; i >= 0; i--) { see(!large && id !== RXP.TUNE); const h = starts(par.get(id).label + ": " + L[i]); if (!press(h) || !await till(() => own(id) === i, 1500)) bad += par.get(id).label + " " + L[i] + "; "; off(); } } out["choices" + (large ? "Big" : "")] = !bad || bad; }
+      { const says = (i) => { const h = hs((q) => q.par && q.par.id === i && typeof q.tip === "string")[0]; return h ? ((h.tip.match(/It does nothing now: ([^\n]*)/) || [])[1] || "") : "?"; }, set = async (o) => { await again(); for (const [i, v] of Object.entries(o)) send("w_set", T, 2, +i, v, 0); await till(() => Object.entries(o).every(([i, v]) => Math.abs(own(+i) - v) < 1e-3)); frame1(); }; if (!big()) bigToggle("src"); let bad = "";
+        for (const [o, ids, why] of [[{ 4: 0, 5: 0 }, [6], "Drift and Fade are off"], [{ 13: 0 }, [14], "Bleed is off"], [{ 16: 0 }, [17], "Static is off"], [{ 18: 0 }, [19, 20], "Whistle is off"], [{ 1: 1 }, [8, 16, 17, 18, 19, 20], "Reception is full"]]) { await set(o); await till(() => says(ids[0]) === why, 1500); for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 23]) { const w = says(i), want = ids.includes(i) ? why : ""; if (w !== want) bad += par.get(i).label + " says '" + w + "' not '" + want + "'; "; } } out.idle = !bad || bad; await again(); frame1(); out.deal = /No station is a kept sound/.test((starts("HOW: DEAL") || {}).tip || "") && /NOTES needs track \d muted/.test((starts("HOW: OPEN") || {}).tip || ""); }
+      // ---- one page at a time where it is narrow; no word cut and no two run into one, wide and narrow, in its 8 presets and 24 throws
+      { const w0 = W, look = (cut, n, d) => { const f0 = fitCut; fitCut = []; try { for (const c of inFace(SILKF, () => stTouch(d, n === "rack" ? 3 : 4))) cut.add(n + " " + c); for (const c of fitCut) cut.add(n + " " + c); } finally { fitCut = f0; } }, cut = new Set(), views = () => { look(cut, "rack", () => drawRadio(BWID + 30, SY)); for (const [w, n] of [[FW - BWID - 16, "wide"], [377, "narrow"]]) for (let p = 0; p < (n === "narrow" ? 3 : 1); p++) { rx.part = p; look(cut, n + p, () => drawRadioBig(BWID + 8, SY + 14, w, n === "narrow" ? 344 : 329)); } };
+        for (let i = 0; i < 8; i++) { send("w_engine", T, 13, i); await wait(70); frame1(); views(); } for (let i = 1; i <= 24; i++) { send("w_instact", T, 2, i * 41); await wait(50); frame1(); views(); } rx.part = 0; frame1(); out.cut = [...cut].slice(0, 12).join(" | "); out.labels = !out.cut; }
+      // ---- less movement: the same moment, a second later, is the same picture; and without it, not
+      { await again(); const c = document.createElement("canvas"); c.width = 208; c.height = 90; const q = c.getContext("2d"), two1 = (calm) => { const a = []; for (const s of [5, 6.17]) { rxPicture(q, 208, 90, rx.V, rx.A, s, rxCols(), { calm, still: false }); a.push([...q.getImageData(0, 0, 208, 90).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; }; out.calm = two1(true); out.lively = !two1(false); }
+      // ---- the large view shut, the rack scrolled out of sight: its picture is not asked for
+      { if (big()) bigToggle("src"); for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = rx.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !pic() && rx.at === at1 && !fxSent.includes("[" + RX_SLOT + ",") : "not scrolled"; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => fxSent.includes("[" + RX_SLOT + ",")); }
+      // ---- another instrument: its pads and its names go with it
+      send("w_engine", T, 0, 0); await till(() => !isRadio(T)); out.gone = noteOf(62, T) === noteName(62) && !rxKey({ key: "3", code: "" });
+    } finally { node.port.postMessage = post; }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "asked", "stations", "layout", "notes", ...["mouse", "finger", "mouseBig", "fingerBig"].flatMap((q) => [q + "Pic", q + "Dial"]), "tuned", "leans", "harder", "softer", "lets", "beat", "beatOff", "bits", "bitsOff", "two", "one", "none", "keptEmpty", "kept", "recalled", "notYet", "replaced", "padSays",
+      ...["dice", "name", "nudge", "undo", "keep"].flatMap((q) => [q, q + "Big"]), ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "thrown", "thrownShows", "thrownName", "moves", "back0", "digits", "nine", "zero", "blur", "choices", "choicesBig", "idle", "deal", "labels", "calm", "lively", "away", "back", "gone"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808Result = out; console.log("BAD RECEPTION page check", JSON.stringify(out));
+    return out;
+  },
   // BAD RECEPTION put in view on track t (docs/M0-AUDIT.md 808): its rack, or its large view, on the project that is open. For a look from the console. -> what is drawn of it
   rad808look: async (t = 6, big = false, preset = 0) => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
@@ -23177,9 +23251,10 @@ const pads2 = (x, y, w, a, b, isB, pickA, pickB, tips, c) => {      // a pick-on
   [[x, a, !isB, pickA, tips[0]], [x + hw, b, isB, pickB, tips[1]]].forEach(([bx, l, on, f, tip], i) => { const o = hit(bx, y - 2, hw, 17, { tip, click: f }); if (on) { fillr(bx, y, hw, 13, c); rect(i ? bx : bx + hw - 1, y, 1, 13, c); } if (o) box(bx, y, hw, 13, INK); text(bx + ((hw - tw(l)) >> 1), y + 3, l, on ? PAPER : c); });
 };
 function phoneKeysPage(y, y1) {
-  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit ? "PADS" : "KEYS";
+  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit || isRadio(t) ? "PADS" : "KEYS";
   foldHead(y, "keys", name, 48);
   if (T.type === 3 || T.type === 4) { text(60, y + 6, T.type === 3 ? "AN AUDIO TRACK HAS NO KEYS" : "NO INSTRUMENT YET", DIM); return; }
+  if (isRadio(t)) { if (open) radioPads(0, y + FHH + 2, W, Math.min(4 * 44, y1 - y - FHH - 2)); else text(60, y + 6, "TUNE IN, BEAT, BITS, KEPT", DIM); return; }      // (a radio's keys play no notes: its four rows are here instead, 808)
   const L = phoneKeyLay(t), sc = trackScale(t);
   if (!open) { text(60, y + 6, kit ? "FOR " + (names[t] || "") : (L.piano ? "PIANO" : "ISO") + ", " + (L.key ? sc.name : "EVERY NOTE"), GREY === DIM ? INK : DIM); return; }
   const top = y + FHH + 2; let h = y1 - top;
@@ -23787,7 +23862,7 @@ const rxStation = (k) => names[k] || "TRACK " + (k + 1);        // a station is 
 const rxNote = (p, said) => (p >= 24 ? (said ? "Tune in " : "TUNE ") + (((p - 60) % 8 + 8) % 8 + 1) : p >= 0 && p < 16 ? (said ? ["Bits of ", "Beat of "] : ["BITS ", "BEAT "])[p >> 3] + ((p & 7) + 1) : "");
 
 function rxLook() {                                     // the picture, read once a frame. Another track: what is still there of the last one is not shown as its own
-  if (rx.at === now) return rx.V;
+  if (rx.at === now) { if (!fxSeen.some((q) => q[0] === RX_SLOT)) bkWatch(RX_SLOT); return rx.V; }      // (a phone's small map of the rack is drawn first, and asks for nothing: 20-phone-layout.js)
   const v = bkWatch(RX_SLOT);
   if (rx.t !== sel.t) Object.assign(rx, { t: sel.t, V: null, old: v, since: now, did: -1, act: null, A: {} });
   if (v && v !== rx.old) { rx.old = null; rx.V = rxRead(v); }
@@ -24028,18 +24103,22 @@ function rxBig(x, top, Wd, h) {
   rect(x, y, Wd, 11, WELL); rxOnAir(x + 4, y + 2, Wd - 8, V, true);
   rxTuner(x, y + 11, Wd, 36, V, rxBigAt);
   y += 11 + 36 + 3;
-  const lab = 42, at8 = (i) => x + lab + Math.round(i * (Wd - lab + 2) / 8), onStep = lockStep >= 0 ? (seqData(sel.t, sel.c).get(lockStep) || []).map((n) => n[2]) : [];
-  RX_ROWS.forEach(([word, kind, n0], r) => {
-    text(x, y + ((RX_PADT - 7) >> 1), word, DIM);
-    for (let k = 0; k < 8; k++) rxPad(kind, k, at8(k), y, at8(k + 1) - at8(k) - 2, RX_PADT, V, n0 >= 0 && onStep.some((p) => p === n0 + k || (kind === "in" && p >= 24 && (p - 60 - k) % 8 === 0)));
-    y += RX_PADT + 2;
-  });
-  y += 1;
+  rxPads(x, y, Wd, RX_PADT, V);
+  y += 4 * (RX_PADT + 2) + 1;
   if (narrow) {
     RXPAGE.forEach((w, i) => { const bx = x + Math.round(i * Wd / 3), bw = x + Math.round((i + 1) * Wd / 3) - bx; bkSeg(bx, y, bw, 13, w, rx.part === i, i === 0, i === 2, { tip: w + (rx.part === i ? ": shown" : ": click to show it"), click: () => { rx.part = i; } }, RXHUE[i]); });
     rxPart(rx.part, x, y + 15, Wd, V);
   } else for (let i = 0; i < 3; i++) { const a = Math.round(i * (Wd + 4) / 3), b = Math.round((i + 1) * (Wd + 4) / 3); rxPart(i, x + a, y, b - a - 4, V); }
 }
+function rxPads(x, y, Wd, h, V) {                       // the four rows of eight, h high each; those that are on the step chosen are framed
+  const lab = 42, at8 = (i) => x + lab + Math.round(i * (Wd - lab + 2) / 8), onStep = lockStep >= 0 ? (seqData(sel.t, sel.c).get(lockStep) || []).map((n) => n[2]) : [];
+  RX_ROWS.forEach(([word, kind, n0]) => {
+    text(x, y + ((h - 7) >> 1), word, DIM);
+    for (let k = 0; k < 8; k++) rxPad(kind, k, at8(k), y, at8(k + 1) - at8(k) - 2, h, V, n0 >= 0 && onStep.some((p) => p === n0 + k || (kind === "in" && p >= 24 && (p - 60 - k) % 8 === 0)));
+    y += h + 2;
+  });
+}
+function radioPads(x, y, Wd, h) { if (par.get(RXP.LEVEL) && h >= 40) inFace(SILKF, () => rxPads(x + 2, y, Wd - 4, Math.floor(h / 4) - 2, rxLook())); }      // .. on an upright phone, in the place of the keys (20-phone-layout.js)
 function rxPad(kind, k, x, y, w, h, V, onStep) {        // one of the thirty-two
   const kept = kind === "kept", m = kept ? rxMoment(sel.t, k) : null, gap = !kept && rxGap(V, k), c = kept ? "#4bd26b" : tcol(k), held = [...rx.down.values()].find((q) => q.kind === kind && q.k === k && q.t === sel.t), hold = kept && rx.keep && rx.keep.k === k && rx.keep.t === sel.t ? rx.keep : null;
   const down = !!held || (!!V && !V.lost && kind !== "kept" && (kind === "in" ? V.held >> k & 1 : kind === "beat" ? V.beat === k : V.bits === k)), lit = !down && !gap && !!V && !V.lost && (kind === "in" ? V.m === k : kind === "beat" ? V.r === k : kind === "bits" && V.c === k);
