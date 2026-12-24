@@ -3897,7 +3897,7 @@ static void draw_tumbler(gfx *s, int cx, int cy, int r)
 
 static const char *layout_name(int t)              /* what the pads are laid out as, in a word */
 {
-    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : m_kit_lays(&P.t[t]) ? "LAYERS" : m_kit_pitch(&P.t[t]) ? "PITCHES" : "VELOCITY") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
+    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : m_kit_lays(&P.t[t]) ? "LAYERS" : m_kit_pitch(&P.t[t]) ? "PITCHES" : "VELOCITY") : FD_LAYOUT_NAME[m_layout(&P.t[t]) % LY_N];
 }
 
 /* The chosen kit pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82): the pad and its mode along

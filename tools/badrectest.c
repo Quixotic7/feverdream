@@ -1302,6 +1302,43 @@ static void t_change(void)
     snprintf(d, sizeof d, "%d ways out, each in short notes and in the middle of a long one%s", rows - 1, bad);
     ok("every way out of NOTES ends the dealt notes, and its own go on where they should", !wrong, d);
 }
+/* What was just heard, or a scene, put in a place, and other sounds tried in that place after it: one undo gives back the grab, one more what the place had before it, whatever
+ * kind of place it is: a radio's station, a sampler, one of an audio track's sixteen. Sounds tried one after the other stay one step */
+static void t_grabbed(void)
+{
+    static const struct { const char *what; int type, slot; } ROW[] = { { "a station", 0, 5 }, { "a sampler", 1, 0 }, { "an audio track", 3, 2 } };
+    char bad[500] = "", line[700], name[6][24];
+    int i, j, k, wrong = 0;
+    for (i = 0; i < 4; i++) {                           /* (the last: a scene kept by a station) */
+        const int r = i % 3, t = r ? 6 : T, slot = ROW[r].slot;
+        int good = 1;
+#define NAMED(q) snprintf(name[q], sizeof name[q], "%s", d_sample_name(t, slot))
+        song(), w_bpm(120), C(FC_TRACK_MUTE, 0, -1, 0, 0, 0, 0), C(FC_TRACK_TYPE, t, -1, ROW[r].type, 0, 0, 0), NAMED(5);
+        C(FC_PAD_BUILTIN, t, -1, slot, 1, 0, 0), NAMED(0);
+        if (i < 3) w_play(1), roll(4.2), good &= C(FC_GRAB, t, -1, slot, 1, 0, 0) == 1, w_play(0);
+        else {
+            C(FC_CLIP_LEN, 1, 2, 16, 0, 0, 0), put(1, 2, 0, 60, 100, 4), good &= SCENE(t, 2, slot) >= 1;
+            while (rc_scene_on())
+                w_render(128);
+            fd_rec_settle();
+        }
+        NAMED(1), C(FC_PAD_BUILTIN, t, -1, slot, 2, 0, 0), C(FC_PAD_BUILTIN, t, -1, slot, 3, 0, 0), NAMED(2);
+        good &= strcmp(name[0], name[1]) && strcmp(name[1], name[2]);
+        undo(0), NAMED(3), good &= !strcmp(name[3], name[1]), undo(0), NAMED(4), good &= !strcmp(name[4], name[0]);
+        if (i < 3) undo(0), good &= !strcmp(d_sample_name(t, slot), name[5]), undo(1), good &= !strcmp(d_sample_name(t, slot), name[0]);      /* (before the first: what the place began with. The scene's clip was made between) */
+        for (j = 0; j < 2; j++)
+            undo(1), NAMED(3 + j), good &= !strcmp(name[3 + j], name[1 + j]);
+        for (j = 0; j < 2; j++)                         /* (and tried again after an undo: its step is still its own) */
+            undo(0);
+        undo(1), C(FC_PAD_BUILTIN, t, -1, slot, 4, 0, 0), undo(0), NAMED(3), good &= !strcmp(name[3], name[1]);
+#undef NAMED
+        if (!good) {
+            wrong++, k = (int)strlen(bad), snprintf(bad + k, sizeof bad - (size_t)k, "; %s%s: %s, %s, %s, then %s, %s", ROW[r].what, i == 3 ? "'s scene" : "", name[0], name[1], name[2], name[3], name[4]);
+        }
+    }
+    snprintf(line, sizeof line, "a station, its scene, a sampler, an audio track%s", wrong ? bad : ": the grab, then what was there before it");
+    ok("a grab is not lost by the sounds tried in its place after it", !wrong, line);
+}
 /* why NOTES is not at work, though it is chosen: the panel, the large view and the Move say it by the number given here (badrec.h, RXW_*) */
 static void t_why(void)
 {
@@ -1503,7 +1540,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

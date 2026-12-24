@@ -641,6 +641,7 @@ int m_bends(const fd_track *k);                         /* its sound bends: a sa
 int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
 int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
 int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */
+int m_layout(const fd_track *k);                        /* the layout its pads really have (LY_*): not a kit's */
 void m_engine_layout(fd_track *t, int was);            /* STRUM brings its own pad layout, and another instrument after it leaves it */
 void m_zone_default(float *z, int lo, int hi, int root);       /* ZONES: a new zone's numbers */
 void m_zones_clear(fd_track *t);                       /* .. and a track with none */

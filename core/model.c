@@ -245,6 +245,8 @@ int m_own_layout(const fd_track *k)
 {
     return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS) || (k->engine == EN_BADREC && k->layout == LY_RADIO));
 }
+/* the layout its pads really have: an instrument's own, on a track that does not have that instrument any more, is the one in key (c_pad_pitch, ctl_steps.c) */
+int m_layout(const fd_track *k) { return k->layout >= LY_STRUM && !m_own_layout(k) ? LY_INKEY : k->layout; }
 int m_pad_bend(const fd_track *k) { return k->bend && m_bends(k) && !m_own_layout(k); }
 int m_bend_range(const fd_track *k)
 {

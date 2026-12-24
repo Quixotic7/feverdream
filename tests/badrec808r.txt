@@ -1,0 +1,234 @@
+# BAD RECEPTION on the Move, what its reviewers found (docs/M0-AUDIT.md 808): bars that were grabbed are not lost by a sound tried after them; its
+# lists close when another track is chosen or its own is no radio any more; a throw says its number alone; and the name of the pads' layout.
+speech 1
+tap 43                  # stations: track 1 a kit, 3 a synth, 4 a sampler; the radio on 2
+step 1
+step 5
+step 9
+step 13
+tap 41
+step 1
+step 4
+step 7
+tap 40
+step 3
+step 11
+tap 42
+cc 49 127
+step 7
+cc 49 0
+cc 14 13
+tap 3
+expect eng=13
+wait 1300
+
+# ---- a throw by hand: its number, and nothing more (where the needle stands is still the place before it)
+cc 3 127
+wait 20
+cc 3 0
+said Bad Reception, dial, page 1 of 3
+wait 300
+cc 3 127
+wait 350
+cc 3 0
+wait 50
+said Dice
+wait 1500
+cc 3 127
+wait 350
+cc 3 0
+wait 50
+nosaid .
+tap 56
+wait 1500
+tap 56
+wait 1500
+tap 51
+wait 100
+
+# ---- Grab, then another sound on the same station: one undo gives back the bars, one more the track
+tap 85
+wait 9000
+tap 85
+wait 200
+pad 28 100
+pad 28 0
+cc 49 127
+tap 118
+cc 49 0
+cc 3 127
+wait 20
+cc 3 0
+wait 800
+said Station 4 keeps what was just heard, 4 bars
+cc 49 127               # its list: A SOUND, the starter sounds, two of them tried, the second kept
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 100
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 200
+cc 14 1
+wait 700
+cc 14 1
+wait 700
+cc 3 127
+wait 20
+cc 3 0
+wait 600
+said LOADED HAT
+tap 56
+wait 300
+said UNDO SOUND
+cc 49 127
+pad 28 100
+pad 28 0
+cc 49 0
+said Tune in 4, GRAB 1, a kept sound, 4 bars
+tap 56
+wait 300
+said UNDO GRAB
+cc 49 127
+pad 28 100
+pad 28 0
+cc 49 0
+said Tune in 4
+nosaid kept
+cc 49 127               # .. and redone twice, undone once: the bars again
+tap 56
+wait 300
+tap 56
+wait 300
+cc 49 0
+tap 56
+wait 300
+cc 49 127
+pad 28 100
+pad 28 0
+cc 49 0
+said Tune in 4, GRAB 1, a kept sound, 4 bars
+wait 1300
+cc 49 127               # a sound only tried after the bars, and Back: the bars
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 100
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 200
+cc 14 1
+wait 700
+tap 51
+tap 51
+tap 51
+wait 300
+expect ov=0
+cc 49 127
+pad 28 100
+pad 28 0
+cc 49 0
+said Tune in 4, GRAB 1, a kept sound, 4 bars
+
+# ---- its lists, and a page beside the Move that chooses another track: they close, and the wheel does nothing of theirs there
+wait 1300
+pad 25 100
+pad 25 0
+wait 100
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 100
+said The track itself, in use
+expect ov=35
+page track 1
+wait 100
+said Track 1, KIT, KIT
+expect trk=1
+expect ov=0
+expect snd=KICK
+cc 3 127
+wait 20
+cc 3 0
+wait 200
+expect snd=KICK
+page track 2
+wait 300
+expect trk=2
+tap 51
+wait 1300
+page scene 3 3 2 BRIDGE
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 100
+cc 14 127
+cc 3 127
+wait 20
+cc 3 0
+wait 50
+expect ov=35
+said Scene 1
+page track 1            # the scenes for it: the same
+wait 200
+expect ov=0
+expect trk=1
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+expect play=0
+nosaid plays once
+page track 2
+wait 300
+tap 51
+wait 1300
+cc 49 127               # .. and its own track made a sampler: no station's list stays over that
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 100
+expect ov=35
+page type 2 1
+wait 200
+expect ov=0
+expect type=1
+said SAMPLER
+
+# ---- the layout of that track's pads: in key, as they play, whatever is written there from before
+expect lay=6
+cc 49 127
+step 9
+cc 49 0
+said ISO KEY

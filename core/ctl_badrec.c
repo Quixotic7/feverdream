@@ -145,7 +145,6 @@ void rx_hand(int act, int pad)
 {
     static const char *const NAME[] = { "", "NUDGE", "DICE", "", "KEEP", "KEPT SOUND" };
     const char *const was = g_keep;
-    const float *v;
     const int t = C.trk;
     char a[48], num[12];
     int ok, k;
@@ -169,11 +168,10 @@ void rx_hand(int act, int pad)
     }
     C.toast_until = 0;
     C.bk_act = (uint8_t)act, C.bk_n = k, C.bk_t = (uint8_t)t, C.bk_at = C.now ? C.now : 1, C.bk_count++;      /* its picture, for 1.5 s (ui.c, rx_card) */
-    v = c_rx_view(t);
     if (act == RXA_NUDGE)
         say(k == 1 ? "Nudge. %d value moved" : "Nudge. %d values moved", k);
     else
-        say("Dice %d. %s", k, v ? where(v, a, sizeof a) : "");
+        say("Dice %d", k);                              /* (and nothing more: where the needle stands is the place before the throw until the next block is made) */
 }
 /* its pads. A kept one plays no note: tapped, back to that moment; an empty one held, what is heard is kept there; a full one held long, that is put in its
  * place. With Shift any of them says what it is, and nothing sounds. 0: not taken, and it is a note */
@@ -220,9 +218,11 @@ int rx_pad_up(int pad)
     return 1;
 }
 static void scene_tick(void);
+static int list_gone(void);
 void rx_tick(void)
 {
     scene_tick();
+    list_gone();
     if (C.rx_pad && !C.rx_done && C.now - C.rx_t >= (C.rx_full ? RX_PUT : FD_HOLD_MS)) {
         C.rx_done = 1;
         if (C.rx_trk == C.trk)
@@ -259,6 +259,16 @@ void rx_list_title(char *out, int cap)
 }
 int rx_list_cur(int row) { return scenes() ? CUR_DO : row == RXL_TRACK ? (rx_kept_len(C.trk, C.rx_stn) ? CUR_DO : CUR_USE) : CUR_OPEN; }
 int c_rx_columns(void) { return c_radio(C.trk) && C.mode == MODE_NOTE && (C.grab || C.ov == OV_STN || C.ov == OV_BROWSE); }
+/* The list is for the radio it was opened on. Another track chosen by a page, or that track no radio any more: it closes, and nothing in it is done. 1: it was so */
+static int list_gone(void)
+{
+    if (C.ov != OV_STN || (C.trk == C.rx_lt && c_radio(C.trk)))
+        return 0;
+    C.ov = OV_NONE, C.rx_sc = 0;
+    if (C.trk != C.rx_lt) track_select(C.trk);          /* (followed now, as it would have been with no list open: ctl_core.c, sel_sync) */
+    else say_view();
+    return 1;
+}
 void rx_choose(int k)
 {
     const int t = C.trk;
@@ -357,6 +367,8 @@ void rx_list_do(int row)
 {
     const int t = C.trk, k = C.rx_stn & 7;
     char a[16];
+    if (list_gone())
+        return;
     if (scenes()) {
         scene_start(row);
         return;

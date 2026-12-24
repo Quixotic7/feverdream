@@ -873,7 +873,7 @@ static void launch_at(int t, int c, int when)
  * A step of undo that is a kit's pad: everything the pad holds, its layers with their devices, values and ids, its
  * routing, and the sounds themselves, taken out of the sampler and held here rather than let go. Undo puts them back
  * and keeps what the pad held instead, for redo. A few are kept at once; one more than that lets the oldest go. */
-typedef struct { uint8_t used, t, pad, n, mute, solo; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
+typedef struct { uint8_t used, t, pad, n, mute, solo, lone; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;      /* lone: no later sound goes on in it (grab_keep) */
 #define NPSN 20
 #define NPSS 4                                          /* .. and of those that hold sounds of their own, which are large (a place that held none costs nothing to keep: 604) */
 static padsnap PSN[NPSN];
@@ -1176,19 +1176,28 @@ static void pad_keep(const char *what, int t, int pad)
     u_push_pad(what, t, ps);
 }
 /* one place's sound and values become a step of undo; the place keeps its values and is left without its sound */
-static void slot_keep(const char *what, int t, int slot)
+static int slot_keep(const char *what, int t, int slot)     /* -> the step's place in PSN; -1: none was made */
 {
     const int ps = psn_free(d_sample_own(t, slot));
     if (ps < 0) {
         fd_samp gone;
         d_sample_out(t, slot, &gone), d_samp_free(&gone);
-        return;
+        return -1;
     }
     memset(&PSN[ps], 0, sizeof PSN[ps]);
     PSN[ps].used = 2, PSN[ps].t = (uint8_t)t, PSN[ps].pad = (uint8_t)slot, PSN[ps].n = 1;
     PSN[ps].slot[0] = P.t[t].slot[slot];
     d_sample_out(t, slot, &PSN[ps].smp[0]);
     u_push_pad(what, t, ps);
+    return ps;
+}
+static void place_vals(int t, int slot)                 /* what goes with a place's sound and is kept elsewhere: into the place, for the step */
+{
+    fd_track *tr = &P.t[t];
+    if (ELASTI(t))                                      /* an ELASTICAT's range goes with its sound (u_pad_swap) */
+        tr->slot[slot].p[SM_START] = tr->synth[EL_RSTART], tr->slot[slot].p[SM_END] = tr->synth[EL_REND];
+    if (RADIO(t))                                       /* .. and how long a radio's station plays of it */
+        tr->slot[slot].p[SM_START] = (float)tr->sblob[RXB_KEPT + slot];
 }
 /* A sound, a drum synth or a starter sound about to go in place `slot` of track t (docs/M0-AUDIT.md 132): the place as
  * it is becomes a step of undo, on every kind of track that has places. Not for a sound put back (FD_CF_BACK), and not
@@ -1196,14 +1205,19 @@ static void slot_keep(const char *what, int t, int slot)
  * makes one step, which gives back what the place held before the browsing began */
 static void place_keep(const fd_cmd *k, const char *what, int t, int slot)
 {
-    fd_track *tr = &P.t[t];
     if ((k->flags & FD_CF_BACK) || u_place_newest(t, slot))
         return;
-    if (ELASTI(t))                                      /* an ELASTICAT's range goes with its sound (u_pad_swap) */
-        tr->slot[slot].p[SM_START] = tr->synth[EL_RSTART], tr->slot[slot].p[SM_END] = tr->synth[EL_REND];
-    if (RADIO(t))                                       /* .. and how long a radio's station plays of it */
-        tr->slot[slot].p[SM_START] = (float)tr->sblob[RXB_KEPT + slot];
+    place_vals(t, slot);
     slot_keep(what, t, slot);
+}
+/* The last bars, or a scene, about to go in a place: always a step of its own, and one that no sound tried there afterwards goes on in. What was
+ * just heard cannot be had again (808): one undo of the sound tried after it brings it back */
+static void grab_keep(const char *what, int t, int slot)
+{
+    int ps;
+    place_vals(t, slot);
+    if ((ps = slot_keep(what, t, slot)) >= 0)
+        PSN[ps].lone = 1;
 }
 /* A sound for station `slot` of the radio on track t: is there room beside the others it keeps? All of them together hold no more than an
  * instrument may (multi.h). 0: no, and r says by how much */
@@ -1226,7 +1240,7 @@ static int radio_room(int t, int slot, int frames, int ch, fd_reply *r)
 int u_place_newest(int t, int slot)
 {
     const int ps = t >= 0 && t < FD_NT ? u_last_place(t) : -1;
-    return ps >= 0 && ps < NPSN && PSN[ps].used == 2 && PSN[ps].t == t && PSN[ps].pad == slot;
+    return ps >= 0 && ps < NPSN && PSN[ps].used == 2 && !PSN[ps].lone && PSN[ps].t == t && PSN[ps].pad == slot;
 }
 /* the place SAMPLE_EDIT means, or -1 */
 static int edit_place(const fd_cmd *k)
@@ -3718,15 +3732,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if ((tr->type == TY_SYNTH && !RADIO(t)) || tr->type == TY_EMPTY)
             return refuse(r, "This track has no place for a sound");
         slot = tr->type == TY_SAMPLER ? 0 : tr->type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);
-        if (RADIO(t)) {                                 /* the last bars become a radio's station (808): always a step of its own */
-            if (!radio_room(t, slot, g_prep->frames, 2, r))
-                return 0;
-            tr->slot[slot].p[SM_START] = (float)tr->sblob[RXB_KEPT + slot];
-            slot_keep("GRAB", t, slot);
-            tr->sblob[RXB_KEPT + slot] = (int16_t)(g_prep->bars * 16);
-        }
         if (slot < 0)
             return refuse(r, why);
+        if (RADIO(t) && !radio_room(t, slot, g_prep->frames, 2, r))
+            return 0;
         q_hush(t);
         if (tr->type == TY_KIT && slot < FD_NPAD) {     /* the pad as it was is kept for undo; it keeps its routing, its mute and its solo */
             float strip[PS_NP];
@@ -3736,8 +3745,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             memcpy(tr->slot[slot].strip, strip, sizeof strip), tr->slot[slot].sid = sid;
             tr->slot[slot].strip[PS_MODE] = PM_STACK;
             tr->pmute |= mu, tr->psolo |= so;
-        } else if (!RADIO(t))                           /* a sampler's or an audio track's place as it was: a step of undo (docs/M0-AUDIT.md 131, 132) */
-            place_keep(k, "GRAB", t, slot);
+        } else                                          /* a sampler's, an audio track's or a radio's place as it was: a step of undo (docs/M0-AUDIT.md 131, 132) */
+            grab_keep("GRAB", t, slot);
+        if (RADIO(t))                                   /* the last bars become a radio's station (808) */
+            tr->sblob[RXB_KEPT + slot] = (int16_t)(g_prep->bars * 16);
         m_pad_sample(&tr->slot[slot]);
         d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, 2, FD_SR, g_prep->name);
         g_prep->pcm = 0;                                /* the sampler's now */
@@ -6464,7 +6475,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 r->result = 0;
                 if (dead || !RADIO(rt) || !g_prep || !g_prep->pcm || !radio_room(rt, slot, g_prep->frames, 1, r))
                     break;
-                P.t[rt].slot[slot].p[SM_START] = (float)P.t[rt].sblob[RXB_KEPT + slot], slot_keep("SCENE KEPT", rt, slot);
+                grab_keep("SCENE KEPT", rt, slot);
                 P.t[rt].sblob[RXB_KEPT + slot] = (int16_t)six;
                 q_hush(rt);
                 m_pad_sample(&P.t[rt].slot[slot]);
