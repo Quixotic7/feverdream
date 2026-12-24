@@ -133,11 +133,12 @@ typedef struct {
     /* the sound */
     double sg[NS], sg0[NS], mg[NS], pw[NS], gate, gateV, gateHold; int npw[NS];
     piece_t vo[NV];
-    double lp, hp, fl1, fl2, fr1, fr2, hl, hl2, hr, bl, bb, bl2, bb2, nb, nl, pk, pk1, senv, sdec, wenv, crl, crr;
+    double lp, hp, sdec;
+    float fl1, fl2, fr1, fr2, hl, hl2, hr, bl, bb, bl2, bb2, nb, nl, pk, pk1, senv, wenv, crl, crr;
     double wf[2], wa[2], wa1[2], wph[2]; int wn[2];
     int crn, any; double bleedOn, avc, slow, on, on0;
     int32_t nseed;
-    struct { double dk, drv, ha, la, wid, bf, pf, pg, duck, sf, sp, st, crack, dirtk, lev, w0, w1; int hold; } s;       /* this grid's */
+    struct { double dk, drv, ha, la, wid, bf, pf, pg, duck, sf, sp, st, crack, dirtk, lev, w0, w1; int hold, bits; } s;       /* this grid's */
     int hkey; uint32_t scale; int root;                 /* (up to here is what the picture reads) */
     float in[NS][2][TICK], out[2][TICK];
     int recat[NS][2]; uint8_t recbuf[NS];
@@ -378,7 +379,7 @@ static void hear(rad *z)                                /* the stations' hits up
             if (z->playing)
                 b = (long)floor(h->at + 0.25) + z->off;
             if (k == (z->c.r == z->x.a ? z->x.b : z->x.a)) {    /* the static keeps the beat of the station that is losing */
-                z->senv = fmax(z->senv, 0.35 + 0.65 * (double)h->v), z->sdec = exp(-1 / ((0.02 + 0.05 * fmin(2, (double)h->len)) * z->sr));
+                z->senv = fmaxf(z->senv, 0.35f + 0.65f * h->v), z->sdec = exp(-1 / ((0.02 + 0.05 * fmin(2, (double)h->len)) * z->sr));
             }
             if (b > s && s >= 0 && cell_no(z, b) != cell_no(z, s))
                 z->early[k] = *h, z->nearly |= 1u << k;
@@ -425,23 +426,26 @@ static void settle(rad *z)                              /* what the next 32 fram
     z->s.w0 = z->wf[0] * vib / sr, z->s.w1 = z->wf[1] * vib / sr;       /* (turns a frame) */
     z->on0 = z->on, z->on += ((z->idle ? 0 : 1) - z->on) * (1 - exp(-n / ((z->idle ? 0.04 : 0.003) * sr)));
     z->s.lev = lev * 1.5 * z->avc, z->s.duck = 1 - 0.35 * z->bleedOn, z->any = 0;
+    for (z->s.bits = fabsf(z->bl) + fabsf(z->bb) + fabsf(z->bl2) + fabsf(z->bb2) + fabsf(z->crl) + fabsf(z->crr) > 1e-6f, k = 0; k < NV; k++)
+        z->s.bits |= z->vo[k].on && z->vo[k].kind;
+    if (!z->s.bits)
+        z->bl = z->bb = z->bl2 = z->bb2 = z->crl = z->crr = 0;
     for (k = 0; k < NS; k++)
         z->hits[k] *= (float)exp(-n / (0.09 * sr));
 }
 /* ------------------------------------------------------------------ the sound, a sample at a time */
-static inline double bent(double x)                     /* tanh: right to a millionth, and cheap */
+static inline float bent(float x)                       /* tanh: right to a millionth, and cheap */
 {
-    const double q = x * x;
-    return x > 4.97 ? 1 : x < -4.97 ? -1 : x * (135135 + q * (17325 + q * (378 + q))) / (135135 + q * (62370 + q * (3150 + q * 28)));
+    const float y = x > 4.9f ? 4.9f : x < -4.9f ? -4.9f : x, q = y * y;
+    return y * (135135 + q * (17325 + q * (378 + q))) / (135135 + q * (62370 + q * (3150 + q * 28)));
 }
-static inline double soft(double v) { return v > 0.7 ? 0.7 + 0.28 * bent((v - 0.7) / 0.28) : v < -0.7 ? -0.7 + 0.28 * bent((v + 0.7) / 0.28) : v; }
-static inline double wave(double p)                     /* a sine by turns, and a little of its octave */
+static inline float wave(float p)                       /* a sine by turns, and a little of its octave: 0.12 of sin 2x. p: from 0 on, as many turns as it likes */
 {
-    double s, c, q;
-    p -= floor(p + 0.5), q = p * TAU, q *= q;           /* (-1/2 to 1/2) */
-    s = p * TAU * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72 * (1 - q / 110 * (1 - q / 156 * (1 - q / 210)))))));
-    c = 1 - q / 2 * (1 - q / 12 * (1 - q / 30 * (1 - q / 56 * (1 - q / 90 * (1 - q / 132 * (1 - q / 182))))));
-    return s + 0.24 * s * c;                            /* (0.12 of sin 2x) */
+    float s, c, q;
+    p -= (float)(int)(p + 0.5f), q = p * (float)TAU, q *= q;       /* (-1/2 to 1/2) */
+    s = p * (float)TAU * (1 - q * (1.0f / 6) * (1 - q * (1.0f / 20) * (1 - q * (1.0f / 42) * (1 - q * (1.0f / 72) * (1 - q * (1.0f / 110) * (1 - q * (1.0f / 156)))))));
+    c = 1 - q * (1.0f / 2) * (1 - q * (1.0f / 12) * (1 - q * (1.0f / 30) * (1 - q * (1.0f / 56) * (1 - q * (1.0f / 90) * (1 - q * (1.0f / 132))))));
+    return s + 0.24f * s * c;
 }
 static void keep(rad *z, int at, int n, int from)       /* the stations as they come: this grid's, and the beginning of each one's newest notes */
 {
@@ -465,6 +469,7 @@ static void keep(rad *z, int at, int n, int from)       /* the stations as they 
         }
     }
 }
+static inline float soft(float v) { return v > 0.7f ? 0.7f + 0.28f * bent((v - 0.7f) / 0.28f) : v < -0.7f ? -0.7f + 0.28f * bent((v + 0.7f) / 0.28f) : v; }
 static void piece(rad *z, piece_t *o, float *l, float *r, int n)
 {
     const int16_t *a = z->scrap[o->st][o->buf][0], *b = z->scrap[o->st][o->buf][1];
@@ -485,51 +490,97 @@ static void piece(rad *z, piece_t *o, float *l, float *r, int n)
         l[i] += (float)a[o->p] * (1 / SCRAP_UNIT) * o->g * o->gl, r[i] += (float)b[o->p] * (1 / SCRAP_UNIT) * o->g * o->gr, o->p++;
     }
 }
-static void frames(rad *z, int at, int n)               /* frames at .. at + n of this grid, n 32 at the most */
+static void frames(rad *z, int at, int n)               /* frames at .. at + n of this grid, n 32 at the most. Each part by itself, so that a machine can take four at a time; what is not heard is not made */
 {
-    float l[TICK] = { 0 }, r[TICK] = { 0 }, bl[TICK] = { 0 }, br[TICK] = { 0 };
-    double M[TICK], D[TICK], W0[TICK], W1[TICK];
-    const double drv = z->s.drv, dk = z->s.dk, ha = z->s.ha, la = z->s.la, bf = z->s.bf, pf = z->s.pf, pg = z->s.pg * 0.9, dd = z->s.wid * 0.5 * dk * fmin(drv, 2), kd = z->s.dirtk, st = z->s.st, sf = z->s.sf, sp = z->s.sp, crack = z->s.crack;
-    int i, k;
+    float l[TICK] = { 0 }, r[TICK] = { 0 }, a[TICK] = { 0 }, b[TICK] = { 0 }, M[TICK], D[TICK], A[TICK], B[TICK];
+    int i, k, over = 0;
     for (k = 0; k < NS; k++) {
-        const float a = (float)(z->sg0[k] * z->mg[k] * z->s.duck), d = (float)((z->sg[k] - z->sg0[k]) * z->mg[k] * z->s.duck / TICK), *x = z->in[k][0] + at, *y = z->in[k][1] + at;
+        const float g0 = (float)(z->sg0[k] * z->mg[k] * z->s.duck), d = (float)((z->sg[k] - z->sg0[k]) * z->mg[k] * z->s.duck / TICK), *x = z->in[k][0] + at, *y = z->in[k][1] + at;
         if (z->sg0[k] == 0 && z->sg[k] == 0)
             continue;
         for (i = 0; i < n; i++) {
-            const float g = a + d * (float)(at + i + 1);
+            const float g = g0 + d * (float)(at + i + 1);
             l[i] += x[i] * g, r[i] += y[i] * g;
         }
     }
     for (k = 0; k < NV; k++)
         if (z->vo[k].on)
-            piece(z, &z->vo[k], z->vo[k].kind ? bl : l, z->vo[k].kind ? br : r, n);
-    for (i = 0; i < n; i++)
-        M[i] = bent((double)(l[i] + r[i]) * 0.5 * drv) * dk, D[i] = (double)(l[i] - r[i]) * dd;
-    for (i = 0; i < n; i++) {
-        const double t = at + i + 1;
-        W0[i] = wave(z->wph[0] + z->s.w0 * t) * (z->wa[0] + (z->wa1[0] - z->wa[0]) * t / TICK), W1[i] = wave(z->wph[1] + z->s.w1 * t) * (z->wa[1] + (z->wa1[1] - z->wa[1]) * t / TICK);
+            piece(z, &z->vo[k], z->vo[k].kind ? a : l, z->vo[k].kind ? b : r, n);
+    {
+        const float drv = (float)(0.5 * z->s.drv), dk = (float)z->s.dk, dd = (float)(z->s.wid * 0.5 * z->s.dk * fmin(z->s.drv, 2));
+        for (i = 0; i < n; i++)
+            M[i] = bent((l[i] + r[i]) * drv) * dk, D[i] = (l[i] - r[i]) * dd;
     }
-    for (i = 0; i < n; i++) {
-        double m = M[i], d = D[i], wn, hiss, no, we, kl, kr, oo;
-        z->hl += (m - z->hl) * ha, m -= z->hl, z->hl2 += (m - z->hl2) * ha, m -= z->hl2, z->hr += (d - z->hr) * ha, d -= z->hr;
-        z->fl1 += (m - z->fl1) * la, z->fl2 += (z->fl1 - z->fl2) * la, m = z->fl2, z->fr1 += (d - z->fr1) * la, z->fr2 += (z->fr1 - z->fr2) * la, d = z->fr2;
-        if (pf > 0) {
-            z->pk += pf * z->pk1;
-            z->pk1 += pf * (m - z->pk - 0.9 * z->pk1), m += z->pk1 * pg;
+    {                                                   /* the set: its low cut, its high cut, its bump */
+        const float ha = (float)z->s.ha, la = (float)z->s.la, pf = (float)z->s.pf, pg = (float)(z->s.pg * 0.9);
+        float hl = z->hl, hl2 = z->hl2, hr = z->hr, l1 = z->fl1, l2 = z->fl2, r1 = z->fr1, r2 = z->fr2, pk = z->pk, pk1 = z->pk1;
+        for (i = 0; i < n; i++) {
+            float m = M[i], d = D[i];
+            hl += (m - hl) * ha, m -= hl, hl2 += (m - hl2) * ha, m -= hl2, hr += (d - hr) * ha, d -= hr;
+            l1 += (m - l1) * la, l2 += (l1 - l2) * la, r1 += (d - r1) * la, r2 += (r1 - r2) * la;
+            M[i] = l2, D[i] = r2;
         }
-        /* the bits: a narrow band, driven hard, held for a few samples */
-        if (++z->crn >= z->s.hold) {
-            z->crn = 0, z->crl = (double)bl[i], z->crr = (double)br[i];
-            if (z->crl != 0 || z->crr != 0)
-                z->any = 1;
+        for (i = 0; i < n && pf > 0; i++)
+            pk += pf * pk1, pk1 += pf * (M[i] - pk - 0.9f * pk1), M[i] += pk1 * pg;
+        z->hl = hl, z->hl2 = hl2, z->hr = hr, z->fl1 = l1, z->fl2 = l2, z->fr1 = r1, z->fr2 = r2, z->pk = pk, z->pk1 = pk1;
+    }
+    for (i = 0; i < n; i++)
+        A[i] = M[i] + D[i], B[i] = M[i] - D[i];
+    if (z->s.bits) {                                    /* the bits: a narrow band, driven hard, held for a few samples */
+        const float bf = (float)z->s.bf, kd = (float)z->s.dirtk;
+        float x = z->bl, x1 = z->bb, y = z->bl2, y1 = z->bb2, cl = z->crl, cr = z->crr, p[TICK], q[TICK];
+        for (i = 0; i < n; i++) {
+            if (++z->crn >= z->s.hold) {
+                z->crn = 0, cl = a[i], cr = b[i];
+                if (cl != 0 || cr != 0)
+                    z->any = 1;
+            }
+            x += bf * x1, x1 += bf * (cl - x - 0.75f * x1), y += bf * y1, y1 += bf * (cr - y - 0.75f * y1);
+            p[i] = x1 * kd, q[i] = y1 * kd;
         }
-        z->bl += bf * z->bb, z->bb += bf * (z->crl - z->bl - 0.75 * z->bb), z->bl2 += bf * z->bb2, z->bb2 += bf * (z->crr - z->bl2 - 0.75 * z->bb2);
-        kl = bent(z->bb * kd) * 0.42, kr = bent(z->bb2 * kd) * 0.42;
-        z->nseed = (int32_t)((uint32_t)z->nseed * 1664525u + 1013904223u), wn = z->nseed / 2147483648.0;
-        z->nb += 0.55 * (wn - z->nb), z->nl += 0.12 * (z->nb - z->nl), hiss = z->nb - z->nl, z->senv *= z->sdec;
-        no = hiss * (sf + sp * z->senv) * 2.2 + (fabs(wn) > crack ? wn * st * 0.35 : 0);
-        we = 0.55 + 0.45 * z->wenv, z->wenv *= 0.99988, oo = (z->on0 + (z->on - z->on0) * (at + i + 1) / TICK) * z->s.lev;
-        z->out[0][at + i] = (float)soft((m + d + kl + no + (W0[i] * 1.2 + W1[i] * 0.7) * we) * oo), z->out[1][at + i] = (float)soft((m - d + kr + no * 0.96 + (W0[i] * 0.7 + W1[i] * 1.2) * we) * oo);
+        for (i = 0; i < n; i++)
+            A[i] += bent(p[i]) * 0.42f, B[i] += bent(q[i]) * 0.42f;
+        z->bl = x, z->bb = x1, z->bl2 = y, z->bb2 = y1, z->crl = cl, z->crr = cr;
+    } else
+        z->crn = z->crn + 1 >= z->s.hold ? (n - 1) % z->s.hold : (z->crn + n) % z->s.hold;        /* (counted on, as if it had been played) */
+    {                                                   /* the static */
+        const float st = (float)(z->s.st * 0.35), sf = (float)(z->s.sf * 2.2), sp = (float)(z->s.sp * 2.2), crack = (float)(z->s.crack * 2147483648.0), sdec = (float)z->sdec;
+        float nb = z->nb, nl = z->nl, se = z->senv, N[TICK];
+        uint32_t w = (uint32_t)z->nseed;
+        for (i = 0; i < n; i++) {
+            const float v = (float)(int32_t)(w = w * 1664525u + 1013904223u);
+            nb += 0.55f * (v * (1 / 2147483648.0f) - nb), nl += 0.12f * (nb - nl), se *= sdec;
+            N[i] = (nb - nl) * (sf + sp * se) + (v > crack || v < -crack ? v * (1 / 2147483648.0f) * st : 0);
+        }
+        for (i = 0; i < n; i++)
+            A[i] += N[i], B[i] += N[i] * 0.96f;
+        z->nb = nb, z->nl = nl, z->senv = se, z->nseed = (int32_t)w;
+    }
+    {                                                   /* the whistles */
+        float we[TICK], e = z->wenv;
+        for (i = 0; i < n; i++)
+            we[i] = 0.55f + 0.45f * e, e *= 0.99988f;
+        z->wenv = e;
+        for (k = 0; k < 2; k++) {
+            const float p = (float)z->wph[k], w = (float)(k ? z->s.w1 : z->s.w0), g = (float)z->wa[k], d = (float)((z->wa1[k] - z->wa[k]) / TICK), x = k ? 0.7f : 1.2f, y = k ? 1.2f : 0.7f;
+            if (z->wa[k] < 1e-6 && z->wa1[k] < 1e-6)
+                continue;
+            for (i = 0; i < n; i++) {
+                const float t = (float)(at + i + 1), v = wave(p + w * t) * (g + d * t) * we[i];
+                A[i] += v * x, B[i] += v * y;
+            }
+        }
+    }
+    {
+        const float g = (float)(z->on0 * z->s.lev), e = (float)((z->on - z->on0) * z->s.lev / TICK);
+        float *const o = z->out[0] + at, *const q = z->out[1] + at;
+        for (i = 0; i < n; i++) {
+            const float t = g + e * (float)(at + i + 1);
+            o[i] = A[i] * t, q[i] = B[i] * t;
+            over |= o[i] > 0.7f || o[i] < -0.7f || q[i] > 0.7f || q[i] < -0.7f;
+        }
+        for (i = 0; over && i < n; i++)
+            o[i] = soft(o[i]), q[i] = soft(q[i]);
     }
 }
 static float square(const float *a, const float *b) { float e = 0; int i; for (i = 0; i < TICK; i++) e += a[i] * a[i] + b[i] * b[i]; return e; }
@@ -1071,7 +1122,7 @@ int rx_view(int t, float *o)
     o[RXV_LAYOUT] = 1, o[RXV_DID] = (float)z->did.n, o[RXV_WHAT] = (float)z->did.k, o[RXV_MOVED] = (float)z->did.moved, o[RXV_THROWN] = q ? (float)(q->dice ? 2 : 1) : 0;
     o[RXV_UNI] = (float)z->dial.n, o[RXV_NUDGES] = q ? (float)(q->nudges + (q->dice ? 0 : k->sblob[RXB_NUDGES])) : k->sblob[RXB_NUDGES], o[RXV_UNDO] = (float)past_steps(t), o[RXV_OWNUNI] = k->sblob[RXB_UNI], o[RXV_OWNNUDGES] = k->sblob[RXB_NUDGES];
     o[RXV_RUN] = (float)awake, o[RXV_U] = (float)x.u, o[RXV_A] = (float)x.a, o[RXV_B] = (float)x.b, o[RXV_PHI] = (float)x.phi, o[RXV_M] = (float)z->c.m, o[RXV_R] = (float)z->c.r, o[RXV_C] = (float)z->c.c, o[RXV_LOST] = (float)z->c.lost, o[RXV_Q] = (float)x.q;
-    o[RXV_STEP] = z->playing ? (float)fmod(clock_of(z, z->now) + (double)z->off, 16) : -1, o[RXV_WA0] = (float)z->wa[0], o[RXV_WA1] = (float)z->wa[1], o[RXV_WN0] = (float)z->wn[0], o[RXV_WN1] = (float)z->wn[1], o[RXV_AIR] = (float)z->senv;
+    o[RXV_STEP] = z->playing ? (float)fmod(clock_of(z, z->now) + (double)z->off, 16) : -1, o[RXV_WA0] = (float)z->wa[0], o[RXV_WA1] = (float)z->wa[1], o[RXV_WN0] = (float)z->wn[0], o[RXV_WN1] = (float)z->wn[1], o[RXV_AIR] = z->senv;
     o[RXV_WAY] = (float)(z->way + 1), o[RXV_WHY] = (float)z->why, o[RXV_LOCKED] = z->lk != 0, o[RXV_BEAT] = (float)z->beat, o[RXV_BITS] = (float)z->bits;
     for (i = 0; i < z->nheld; i++)
         o[RXV_HELD] = (float)((int)o[RXV_HELD] | 1 << rx_station(z->held[i]));

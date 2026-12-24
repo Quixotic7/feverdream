@@ -173,13 +173,14 @@ static int one_blocks(rig *g, const char *name)         /* the same bits whateve
 }
 static double now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e6 + (double)t.tv_nsec / 1e3; }
 static double g_us[2];
+static int g_times = 3;
 static int one_bench(rig *g, const char *name)
 {
     float *o = malloc(sizeof *o * 2 * (size_t)g->n);
     double best = 1e9, t;
     int i;
     (void)name;
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < g_times; i++)
         t = now_us(), rig_run(g, o), t = now_us() - t, best = t < best ? t : best;
     best /= (double)g->n / 128, g_us[0] += best / 24, g_us[1] = best > g_us[1] ? best : g_us[1];
     free(o);
@@ -254,7 +255,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--cases"))
         return !each_case(one_case);
     if (argc > 1 && !strcmp(argv[1], "--bench")) {
-        each_case(one_bench);
+        g_times = argc > 2 ? atoi(argv[2]) : 3, each_case(one_bench);
         printf("a block of 128: %.2f us as it comes, %.2f at its worst\n", g_us[0], g_us[1]);
         return 0;
     }
