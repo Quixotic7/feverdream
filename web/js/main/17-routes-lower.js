@@ -478,7 +478,7 @@ function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
   const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : tcol(t), isKit = T.type === 2, y0 = BARY, y1 = BOT - (bigBars && rollWide && !isx ? BARW() : 0), R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
-  if (!isx && (!R || S.at !== t * 128 + c)) return;      // the audio thread has not answered for this clip yet
+  if (!isx && (!R || S.at !== t * 128 + c)) { if (nbOn(t)) nbend.drawn = drawnN; return; }      // the audio thread has not answered for this clip yet (BEND is what is shown all the same: a drag in it goes on, 809)
   const V = isx ? sxView(strip) : null, len = Math.max(1, isx ? V.steps[0] | V.steps[1] << 8 : R[0] | R[1] << 8), notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
   // each note as the project has it: its step, how far off the step it starts (m, in 24ths of a step), its length in
