@@ -1604,7 +1604,7 @@ static const fd_devtype TYPES[] = {
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
     { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 3, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (on the Move 5.0% of a block as it comes, 7.5% at its worst) */
-    { DT_BADREC, 1, CAT_INSTRUMENT, &BADREC_DEV, 1, 0, 0, 1, 1, 1, 1, EN_BADREC, "badrec", 0, 0, RX_BLOB },            /* (its cost is an estimate: under 2% of a block; not yet measured on the Move) */
+    { DT_BADREC, 1, CAT_INSTRUMENT, &BADREC_DEV, 1, 0, 0, 1, 3, 1, 1, EN_BADREC, "badrec", 0, 0, RX_BLOB },            /* (on the Move about 2.9% of a block among seven tracks that play, 85 us) */
     { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0, 0, 0 },          /* (its cost is a guess: not yet measured on the Move) */
     { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0, 0, 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0, 0, 0 },
