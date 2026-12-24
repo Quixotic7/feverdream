@@ -1519,6 +1519,7 @@ int rc_jack(int which);            /* the input for the stretch being made: 0 wh
  * block it falls in. The host takes them after each block and sends them where it can */
 #define FD_OUT_LATE 64                  /* frames the engine's way out is late: its master limiter looks that far ahead (core/dsp.c) */
 typedef struct { uint16_t frame; uint8_t st, d1, d2; int8_t t; } fd_mev;      /* t: the track it is from; -1 the clock */
+#define FD_NMO 768                      /* the most that wait: eight tracks that each strike eight shaped notes at once as MPE are up to 430, each with an end before it and its bend and pressure (809) */
 int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
 int q_midi_page_take(fd_mev *out, int max);             /* the pages' share, on a host that splits (q_midi_split): for a device of a page's computer */
 void q_midi_split(int on);                              /* the host has a socket of its own and pages beside it: MIDI To splits between them */

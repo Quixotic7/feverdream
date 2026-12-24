@@ -706,6 +706,54 @@ static void lent(void)
     ok("a clip launched leaves a note that has not ended the place that makes up for its key", !bad && seen > 450, d);
 }
 
+/* eight tracks strike eight shaped notes at once, each with a bend and a pressure of its own, all out as MPE: every note goes out, and ends. Taken as fast as they come, and at the rate of the Move's port, 20 messages in 2.9 ms */
+static void full(void)
+{
+    static const int CAP[3] = { 256, 64, 20 };
+    static int cnt[FD_NT][16][128];
+    char d[300] = "";
+    int i, k, t, s, n, bad = 0;
+    for (i = 0; i < 3; i++) {
+        int on = 0, end = 0, left = 0, bends = 0;
+        memset(cnt, 0, sizeof cnt), fresh(EN_SUB);
+        for (t = 0; t < FD_NT; t++) {
+            if (t)
+                engine(t, EN_SUB), CC(FC_CLIP_OP, t, 0, 0, 0, 0, 0), CC(FC_CLIP_LEN, t, 0, 16, 0, 0, 0);
+            route(4 * t + 1, 35, 1, FD_MPE);
+            for (s = 0; s < 16; s += 4)
+                for (k = 0; k < 8; k++) {
+                    const int p = 40 + k * 4 + s / 4;
+                    note(t, 0, s, p, 4), shape(t, 0, s, p, NB_START, -3), shape(t, 0, s, p, NB_END, 5), shape(t, 0, s, p, NB_OUT, 100), shape(t, 0, s, p, NB_PRESS0, 30), shape(t, 0, s, p, NB_PRESS1, 100);
+                }
+        }
+        go();
+        for (t = 1; t < FD_NT; t++)
+            K(FC_LAUNCH, t, 0, -1, 1, 0, 0, 0);
+        w_play(0), frames(256, 128), w_play(1), watch_reset(), Q.dropped = 0;
+        for (k = 0; k < 5 * FD_SR / 128; k++) {
+            fd_mev m[256];
+            if (k == 4 * FD_SR / 128)
+                w_play(0);
+            w_render(128), n = q_midi_out_take(m, CAP[i]);
+            for (s = 0; s < n; s++) {
+                const int st = m[s].st & 0xF0;
+                int *c = &cnt[m[s].t & 7][m[s].st & 15][m[s].d1 & 127];
+                if (st == 0x90 && m[s].d2)
+                    on++, ++*c;
+                else if (st == 0x80 || st == 0x90)
+                    end++, --*c;
+                else if (st == 0xE0)
+                    bends++;
+            }
+        }
+        for (k = 0; k < FD_NT * 16 * 128; k++)
+            left += abs(cnt[k / 2048][k / 128 % 16][k % 128]);
+        bad += nst < 500 || on != nst || end != on || left || Q.dropped || !bends;
+        snprintf(d + strlen(d), 90, "%d a stretch: %d of %d went out, %d ended, %d bends. ", CAP[i], on, nst, end, bends);
+    }
+    ok("eight tracks of eight shaped notes at once, out as MPE: every note goes out and ends, at the rate of a port too", !bad, d);
+}
+
 /* ------------------------------------------------------------------ 7: steady to the ear. How far what is heard moves in a stretch */
 static double heard_step(double until, double *top)     /* the largest step of any sounding place's pitch, from its first stretch on */
 {
@@ -1937,7 +1985,7 @@ static void dies4(void) { dies(4); }
 
 int main(int argc, char **argv)
 {
-    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "airs", airs, 1 }, { "airchance", airchance, 1 }, { "dies1", dies1, 1 }, { "dies2", dies2, 1 }, { "dies3", dies3, 1 }, { "dies4", dies4, 1 }, { "beats", beats, 0 }, { "undos", undos, 0 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 }, { "lent", lent, 0 }, { "slides", slides, 0 },
+    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "airs", airs, 1 }, { "airchance", airchance, 1 }, { "dies1", dies1, 1 }, { "dies2", dies2, 1 }, { "dies3", dies3, 1 }, { "dies4", dies4, 1 }, { "beats", beats, 0 }, { "undos", undos, 0 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 }, { "lent", lent, 0 }, { "full", full, 0 }, { "slides", slides, 0 },
         { "steady", steady, 0 }, { "played", played, 0 }, { "hits", hits, 0 }, { "instruments", instruments, 0 }, { "middle", middle, 0 }, { "tumbles", tumbles, 0 }, { "locks", locks, 0 }, { "file", file, 0 }, { "copies", copies, 0 }, { "presses", presses, 0 } };
     int i, k;
     DIR = argc > 1 ? argv[1] : ".";

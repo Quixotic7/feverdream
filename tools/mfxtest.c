@@ -1265,7 +1265,7 @@ int main(void)
         }
         ok("CHORALROOT: chord names by the shared rule (MAJ off under an extension, 7, MAJ7)", good, bad);
     }
-    fresh();                                            /* three CHORALROOTs over four octaves: far more notes than MIDI out's queue holds (review G, 153) */
+    fresh();                                            /* three CHORALROOTs over four octaves, and a host that takes nothing meanwhile: far more notes than MIDI out's queue holds (review G, 153; 809) */
     {
         const long was = (long)Q.dropped;
         int i, k;
@@ -1274,10 +1274,12 @@ int main(void)
         for (k = 0; k < 12; k++) {
             for (i = 0; i < 4; i++)
                 PAD(0, 48 + 3 * i + k % 3, 100);
-            run(0.01 + 0.01 * (k % 4));
+            for (i = 0; i < 4 * (1 + k % 4); i++)
+                w_render(128);
             for (i = 0; i < 4; i++)
                 PAD(0, 48 + 3 * i + k % 3, 0);
-            run(0.02);
+            for (i = 0; i < 7; i++)
+                w_render(128);
         }
         run(1.0);
         snprintf(d, sizeof d, "%ld notes the queue had no room for; %ld ends sent for notes that never began", (long)Q.dropped - was, unbegun);

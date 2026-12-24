@@ -187,9 +187,13 @@ int q_heard(int t) { return !(P.t[t].off & OFF_SOUND) && gate(t, 0); }
 int q_plays(int t) { return !(P.t[t].off & OFF_SOUND); }
 /* Notes out of the engine as MIDI (docs/M0-AUDIT.md 31): a queue the host empties after every block. A note that
  * begins is refused when the queue is three quarters full; a note that ends is taken until it is quite full, so
- * that under a flood a note is dropped whole rather than left sounding on someone's synth. */
-#define NMO 192
-static fd_mev MO[NMO], MP[NMO];
+ * that under a flood a note is dropped whole rather than left sounding on someone's synth. What moves while a note sounds
+ * waits while there are MO_MOVE before it, and goes as it is then: the Move's port takes twenty a block, and a chord that
+ * bends would fill the queue, and put every note behind it (809). */
+#define MO_MOVE 64
+enum { MO_MOVES = -1, MO_NEW, MO_MUST };
+static const int MOROOM[3] = { MO_MOVE, FD_NMO * 3 / 4, FD_NMO };
+static fd_mev MO[FD_NMO], MP[FD_NMO];
 static int nmo, nmp, g_at;              /* how many wait; the frame of the block the stretch being made begins at */
 static uint8_t MOC[16][128];             /* each channel's notes out that have begun and not ended */
 /* MPE out (docs/M0-AUDIT.md 807), a track's channel FD_MPE: each note on a channel of its own, 2 to 16, whichever is free (all tracks that go out so share
@@ -210,13 +214,14 @@ void q_midi_pages(int on) { g_pages = on; if (!on) nmp = 0; }
 /* A message goes to the host's queue, and on a host with pages beside it, to theirs, by the track's MIDI To: every
  * output (both), the Move's own socket (the host's), or a device of a page's computer (the pages'). A host without
  * pages beside it (the browser's own engine) takes all of it, and its page picks the device. t: the track, or -1
- * (the clock): the host's alone */
+ * (the clock): the host's alone. must: MO_MUST an end, MO_NEW a beginning, MO_MOVES what moves in between */
 static int mo_put(int t, int st, int d1, int d2, int must)
 {
     const char *to = t >= 0 ? P.t[t].mto : FD_MIDI_MOVE;
     const int host = !g_split || !to[0] || !strcmp(to, FD_MIDI_MOVE), page = g_split && g_pages && t >= 0 && strcmp(to, FD_MIDI_MOVE);
-    if ((host && nmo >= (must ? NMO : NMO * 3 / 4)) || (page && nmp >= (must ? NMO : NMO * 3 / 4))) {
-        Q.dropped++;
+    const int room = MOROOM[must < 0 ? 0 : must ? 2 : 1];
+    if ((host && nmo >= room) || (page && nmp >= room)) {
+        Q.dropped += must >= 0;                         /* (a move is not lost, only later) */
         return 0;
     }
     if (host)
@@ -226,15 +231,15 @@ static int mo_put(int t, int st, int d1, int d2, int must)
     return 1;
 }
 void q_mpe_new(int t) { g_mpsaid[t & (FD_NT - 1)] = g_mprng[t & (FD_NT - 1)] = 0; }          /* (track t goes to another output, or out another way) */
-/* what a channel's note has now, where it was not sent: at rest, if its track goes out so no more, or rest says so */
-static void mpe_tell(int m, int rest)
+/* what a channel's note has now, where it was not sent: at rest, if its track goes out so no more, or rest says so. how: MO_NEW as a note begins, MO_MOVES while it sounds */
+static void mpe_tell(int m, int rest, int how)
 {
     int b = 8192, p = 0;
     if (!rest && P.t[MP1[m].t].mo == FD_MPE)
         z_each_at(MP1[m].t, MP1[m].ch, &b, &p);
-    if (b - 8192 != MP1[m].bend && mo_put(MP1[m].t, 0xE0 | m, b & 127, b >> 7, b == 8192))
+    if (b - 8192 != MP1[m].bend && mo_put(MP1[m].t, 0xE0 | m, b & 127, b >> 7, b == 8192 ? MO_MUST : how))
         MP1[m].bend = (int16_t)(b - 8192);
-    if (p != MP1[m].press && mo_put(MP1[m].t, 0xD0 | m, p, 0, p == 0))
+    if (p != MP1[m].press && mo_put(MP1[m].t, 0xD0 | m, p, 0, p == 0 ? MO_MUST : how))
         MP1[m].press = (int16_t)p;
 }
 static int mpe_with(int t, int u) { return P.t[u].mo == FD_MPE && !strcmp(P.t[t].mto, P.t[u].mto); }          /* both go out so, to the same output */
@@ -254,7 +259,7 @@ static int mpe_hello(int t)
         return 1;
     for (m = 1; m < 16; m++)                            /* (it puts every channel's bend and pressure to rest there: so are they here, and told again where they are not) */
         if (MP1[m].at && !MP1[m].n && mpe_with(t, MP1[m].t))
-            mpe_tell(m, 1);
+            mpe_tell(m, 1, MO_NEW);
     if (!mo_put(t, 0xB0, 101, 0, 0) || !mo_put(t, 0xB0, 100, 6, 1) || !mo_put(t, 0xB0, 6, 15, 1))
         return 0;
     for (u = 0; u < FD_NT; u++)
@@ -301,12 +306,12 @@ static void mpe_note(int t, int pitch, int vel)
             m = i;
 #undef RANK
     if (MP1[m].at && MP1[m].t != t)                     /* (another's, which may go to another device: left at rest there) */
-        mpe_tell(m, 1);
+        mpe_tell(m, 1, MO_NEW);
     MP1[m].t = (int8_t)t, MP1[m].ch = (uint8_t)md_each_of(t, pitch), MP1[m].at = ++g_mpat, MP1[m].cut = 0;
     for (i = 1; i < 16; i++)
         if (i != m && MP1[i].at && !MP1[i].n && MP1[i].t == t && MP1[i].ch == MP1[m].ch)
             MP1[i].cut = 1;
-    mpe_tell(m, 0);
+    mpe_tell(m, 0, MO_NEW);
     if (mo_put(t, 0x90 | m, pitch, vel, 0))
         MPN[t][pitch] = (uint8_t)m, MP1[m].n++;
 }
@@ -323,7 +328,7 @@ static void each_out(void)
                     mpe_end(t, p);
     for (m = 1; m < 16; m++)
         if (MP1[m].at && (!MP1[m].cut || P.t[MP1[m].t].mo != FD_MPE))
-            mpe_tell(m, 0);
+            mpe_tell(m, 0, MO_MOVES);
     for (t = 0; t < FD_NT; t++) {
         const int ch = P.t[t].mo;
         if (ch < 1 || ch > 16)
@@ -334,7 +339,7 @@ static void each_out(void)
                 continue;
             if (MOC[ch - 1][p])
                 z_each_at(t, md_each_of(t, p), &b, &v);
-            if (v != MPA[t][p] && mo_put(t, 0xA0 | (ch - 1), p, v, v == 0))
+            if (v != MPA[t][p] && mo_put(t, 0xA0 | (ch - 1), p, v, v == 0 ? MO_MUST : MO_MOVES))
                 MPA[t][p] = (uint8_t)v;
         }
     }
@@ -373,7 +378,7 @@ static void mo_hush(int t)
     }
     for (m = 1; m < 16 && ch == FD_MPE; m++)
         if (MP1[m].at && MP1[m].t == t)
-            MP1[m].cut = 0, mpe_tell(m, 1);
+            MP1[m].cut = 0, mpe_tell(m, 1, MO_NEW);
     if (ch >= 1 && ch <= 16 && mo_put(t, 0xB0 | (ch - 1), 123, 0, 1))
         memset(MOC[ch - 1], 0, sizeof MOC[ch - 1]);
 }
