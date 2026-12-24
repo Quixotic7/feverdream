@@ -356,10 +356,16 @@ void pad_press(int pad, int v)
     if (pad < 0 || pad >= 32 || C.padpitch[pad] < 0)
         return;
     t = C.padtrk[pad] & (FD_NT - 1);
+    const int each = z_each(t), last = g_press[pad];    /* a MIDI effect from outside takes each note by itself: a pad's pressure is its note's, and not the track's (807) */
     g_press[pad] = (uint8_t)(v & 127);
+    if (each && (abs(g_press[pad] - last) >= 2 || (!g_press[pad] && last)))
+        cmd(FC_EXPR, t, -1, XS_PRESS, C.padpitch[pad] + 1, 0, (float)g_press[pad] / 127.0f);
+    else if (each)
+        g_press[pad] = (uint8_t)last;                   /* (so small a change is not sent, and is counted with the next) */
     for (k = 0; k < 32; k++)
         if (C.padpitch[k] >= 0 && (C.padtrk[k] & (FD_NT - 1)) == t && g_press[k] > top)
             top = g_press[k];
+    top = each ? 0 : top;
     {                                                   /* (a pad sends its pressure many times a second: a change that small is not sent. Others
                                                          * set the track's pressure too, a keyboard's or a recording's: what it is now is asked) */
         const int now = (int)(md_hand(t, XS_PRESS) * 127.0f + 0.5f);

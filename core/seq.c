@@ -183,6 +183,18 @@ int q_plays(int t) { return !(P.t[t].off & OFF_SOUND); }
 static fd_mev MO[NMO], MP[NMO];
 static int nmo, nmp, g_at;              /* how many wait; the frame of the block the stretch being made begins at */
 static uint8_t MOC[16][128];             /* each channel's notes out that have begun and not ended */
+/* MPE out (docs/M0-AUDIT.md 807), a track's channel FD_MPE: each note on a channel of its own, 2 to 16, whichever is free (all tracks that go out so share
+ * them), with its bend and its pressure; what is the track's goes on channel 1. MP1: of each channel, whose it is, the place in the track's row its note has
+ * (midifx.c), how many notes sound on it, what was sent of it, and cut: its notes have ended and its place is another note's now, so it stays as it is until
+ * it is given out again. at: when its last note ended, or while one sounds, began. MPN: the channel each note went out on, 1 for channel 2, and MPE_LATE: it has
+ * ended here, and there was no room to say so; MPA: a note's pressure as it was sent, for a track that goes out on one channel, where it is that key's (0xA0).
+ * g_mpsaid: the output a track goes to was told that MPE comes; g_mprng: how far the track's bend goes there, as it was told (0 not known) */
+static struct { int8_t t; uint8_t ch, n, cut; int16_t bend, press; uint32_t at; } MP1[16];
+#define MPE_LATE 0x80
+static uint8_t MPN[FD_NT][128], MPA[FD_NT][128], g_mpsaid[FD_NT], g_mprng[FD_NT], g_mplate;
+static char g_mpto[FD_NT][FD_MIDI_DEV];  /* .. and which output that was, by its name */
+static uint32_t g_mpat;
+static int g_mpev;
 static int g_split, g_pages;             /* the host has a socket of its own and pages beside it (the Move); a page is there to take its share */
 void q_midi_split(int on) { g_split = on; }
 void q_midi_pages(int on) { g_pages = on; if (!on) nmp = 0; }
@@ -204,12 +216,130 @@ static int mo_put(int t, int st, int d1, int d2, int must)
         MP[nmp].frame = (uint16_t)g_at, MP[nmp].st = (uint8_t)st, MP[nmp].d1 = (uint8_t)(d1 & 127), MP[nmp].d2 = (uint8_t)(d2 & 127), MP[nmp].t = (int8_t)t, nmp++;
     return 1;
 }
+void q_mpe_new(int t) { g_mpsaid[t & (FD_NT - 1)] = g_mprng[t & (FD_NT - 1)] = 0; }          /* (track t goes to another output, or out another way) */
+/* what a channel's note has now, where it was not sent: at rest, if its track goes out so no more, or rest says so */
+static void mpe_tell(int m, int rest)
+{
+    int b = 8192, p = 0;
+    if (!rest && P.t[MP1[m].t].mo == FD_MPE)
+        z_each_at(MP1[m].t, MP1[m].ch, &b, &p);
+    if (b - 8192 != MP1[m].bend && mo_put(MP1[m].t, 0xE0 | m, b & 127, b >> 7, b == 8192))
+        MP1[m].bend = (int16_t)(b - 8192);
+    if (p != MP1[m].press && mo_put(MP1[m].t, 0xD0 | m, p, 0, p == 0))
+        MP1[m].press = (int16_t)p;
+}
+static int mpe_with(int t, int u) { return P.t[u].mo == FD_MPE && !strcmp(P.t[t].mto, P.t[u].mto); }          /* both go out so, to the same output */
+static int mpe_said(int t) { return g_mpsaid[t] && !strcmp(g_mpto[t], P.t[t].mto); }
+/* What comes is MPE, on all of the fifteen: said before anything else, once a play for all the tracks that go to that output, for a synth that hears it
+ * begins afresh and ends what sounds. 0: no room */
+static int mpe_hello(int t)
+{
+    int u, m;
+    if (mpe_said(t))
+        return 1;
+    g_mprng[t] = 0, g_mpsaid[t] = 0;
+    for (u = 0; u < FD_NT && !g_mpsaid[t]; u++)
+        g_mpsaid[t] = u != t && mpe_with(t, u) && mpe_said(u);
+    memcpy(g_mpto[t], P.t[t].mto, sizeof g_mpto[t]);
+    if (g_mpsaid[t])
+        return 1;
+    for (m = 1; m < 16; m++)                            /* (it puts every channel's bend and pressure to rest there: so are they here, and told again where they are not) */
+        if (MP1[m].at && !MP1[m].n && mpe_with(t, MP1[m].t))
+            mpe_tell(m, 1);
+    if (!mo_put(t, 0xB0, 101, 0, 0) || !mo_put(t, 0xB0, 100, 6, 1) || !mo_put(t, 0xB0, 6, 15, 1))
+        return 0;
+    for (u = 0; u < FD_NT; u++)
+        if (mpe_with(t, u))
+            g_mprng[u] = 0;                             /* (and channel 1 bends two semitones from here on, whatever it was told) */
+    return g_mpsaid[t] = 1;
+}
+/* how far the track's own bend goes on channel 1, said before one that goes out: BEND RANGE */
+static int mpe_range(int t)
+{
+    const int st = m_bend_range(&P.t[t]);
+    int u;
+    if (g_mprng[t] == st)
+        return 1;
+    if (!mo_put(t, 0xB0, 101, 0, 0) || !mo_put(t, 0xB0, 100, 0, 1) || !mo_put(t, 0xB0, 6, st, 1))
+        return 0;
+    for (u = 0; u < FD_NT; u++)
+        if (mpe_with(t, u))
+            g_mprng[u] = (uint8_t)st;
+    return 1;
+}
+static int mpe_end(int t, int p)                        /* 0: no room, it is said as soon as there is (each_out) */
+{
+    const int m = MPN[t][p] & 15;
+    if (!mo_put(t, 0x80 | m, p, 0, 1)) {
+        MPN[t][p] |= MPE_LATE, g_mplate = 1;
+        return 0;
+    }
+    MPN[t][p] = 0, MP1[m].n -= MP1[m].n > 0;
+    if (!MP1[m].n)
+        MP1[m].at = ++g_mpat;
+    return 1;
+}
+static void mpe_note(int t, int pitch, int vel)
+{
+    int m, i;
+    if (MPN[t][pitch] && !mpe_end(t, pitch))            /* (also one that still sounds as it is struck again) */
+        return;
+    if (!vel || !mpe_hello(t))
+        return;
+#define RANK(k) ((MP1[k].n ? 0 : 2) + (!MP1[k].at || MP1[k].t == t))
+    for (m = 1, i = 2; i < 16; i++)                     /* one no note is on, this track's or nobody's before another's, the one let go longest ago: a synth may still be bending what rings on it; else the one taken longest ago */
+        if (RANK(i) > RANK(m) || (RANK(i) == RANK(m) && MP1[i].at < MP1[m].at))
+            m = i;
+#undef RANK
+    if (MP1[m].at && MP1[m].t != t)                     /* (another's, which may go to another device: left at rest there) */
+        mpe_tell(m, 1);
+    MP1[m].t = (int8_t)t, MP1[m].ch = (uint8_t)md_each_of(t, pitch), MP1[m].at = ++g_mpat, MP1[m].cut = 0;
+    for (i = 1; i < 16; i++)
+        if (i != m && MP1[i].at && !MP1[i].n && MP1[i].t == t && MP1[i].ch == MP1[m].ch)
+            MP1[i].cut = 1;
+    mpe_tell(m, 0);
+    if (mo_put(t, 0x90 | m, pitch, vel, 0))
+        MPN[t][pitch] = (uint8_t)m, MP1[m].n++;
+}
+/* each note's own bend and pressure out there, once every fourth stretch (3 ms) */
+static void each_out(void)
+{
+    int t, p, m;
+    if (++g_mpev & 3)
+        return;
+    if (g_mplate)                                       /* the ends there was no room for */
+        for (g_mplate = 0, t = 0; t < FD_NT; t++)
+            for (p = 0; p < 128; p++)
+                if (MPN[t][p] & MPE_LATE)
+                    mpe_end(t, p);
+    for (m = 1; m < 16; m++)
+        if (MP1[m].at && (!MP1[m].cut || P.t[MP1[m].t].mo != FD_MPE))
+            mpe_tell(m, 0);
+    for (t = 0; t < FD_NT; t++) {
+        const int ch = P.t[t].mo;
+        if (ch < 1 || ch > 16)
+            continue;
+        for (p = 0; p < 128; p++) {
+            int b, v = 0;
+            if (!MPA[t][p] && !(MOC[ch - 1][p] && md_each_of(t, p)))
+                continue;
+            if (MOC[ch - 1][p])
+                z_each_at(t, md_each_of(t, p), &b, &v);
+            if (v != MPA[t][p] && mo_put(t, 0xA0 | (ch - 1), p, v, v == 0))
+                MPA[t][p] = (uint8_t)v;
+        }
+    }
+}
 /* a note of track t goes out, or ends (vel 0), if its notes go out at all. An end whose beginning never went out (the
  * queue was full) is not sent: no end for a note that never began (review G, 153) */
 static void mo_note(int t, int pitch, int vel)
 {
     const int ch = P.t[t].mo;
     uint8_t *c;
+    if (ch == FD_MPE) {
+        mpe_note(t, pitch & 127, vel);
+        return;
+    }
     if (ch < 1 || ch > 16)
         return;
     c = &MOC[ch - 1][pitch & 127];
@@ -220,14 +350,34 @@ static void mo_note(int t, int pitch, int vel)
         --*c;
 }
 /* every note of track t out there ends: the ones the sequencer knows of one by one, and then the message that ends
- * all notes on its channel, for the ones a hand is holding */
+ * all notes on its channel, for the ones a hand is holding. As MPE each by itself: that message means nothing on a note's channel. And what is bent or pressed
+ * there goes to rest at once, on the output and the channel it was sent to, for the track may go to another next */
 static void mo_hush(int t)
 {
     const int ch = P.t[t].mo;
+    int m, p;
+    for (p = 0; p < 128; p++) {
+        if (MPN[t][p])
+            mpe_end(t, p);
+        if (MPA[t][p] && ch >= 1 && ch <= 16 && mo_put(t, 0xA0 | (ch - 1), p, 0, 1))
+            MPA[t][p] = 0;
+    }
+    for (m = 1; m < 16 && ch == FD_MPE; m++)
+        if (MP1[m].at && MP1[m].t == t)
+            MP1[m].cut = 0, mpe_tell(m, 1);
     if (ch >= 1 && ch <= 16 && mo_put(t, 0xB0 | (ch - 1), 123, 0, 1))
         memset(MOC[ch - 1], 0, sizeof MOC[ch - 1]);
 }
-int q_ctl_at(int t, int ch, int st, int d1, int d2, int must) { return ch < 1 || ch > 16 ? 1 : mo_put(t, st | (ch - 1), d1, d2, must); }
+int q_ctl_at(int t, int ch, int st, int d1, int d2, int must)
+{
+    const int rest = st == 0xE0 ? !d1 && d2 == 64 : st == 0xD0 && !d1;
+    if (ch == FD_MPE) {                                 /* the track's own: on channel 1 */
+        if (!rest && (!mpe_hello(t) || (st == 0xE0 && !mpe_range(t))))
+            return 0;
+        ch = 1;
+    }
+    return ch < 1 || ch > 16 ? 1 : mo_put(t, st | (ch - 1), d1, d2, must);
+}
 int q_ctl_out(int t, int st, int d1, int d2, int must) { return q_ctl_at(t, P.t[t].mo, st, d1, d2, must); }
 int q_midi_out_take(fd_mev *out, int max)
 {
@@ -421,6 +571,7 @@ void q_init(void)
 {
     int t;
     memset(&Q, 0, sizeof Q);
+    memset(MP1, 0, sizeof MP1), memset(MPN, 0, sizeof MPN), memset(MPA, 0, sizeof MPA), memset(g_mpsaid, 0, sizeof g_mpsaid), memset(g_mprng, 0, sizeof g_mprng), g_mpat = 0, g_mpev = 0, g_mplate = 0;
     rn_reset();
     Q.rng = 4242;
     ne = 0;
@@ -736,6 +887,15 @@ void q_play(int on)
     }
     if (g_clk && on != Q.playing)
         mo_put(-1, on ? 0xFA : 0xFC, 0, 0, 1);
+    if (on) {                                           /* a synth plugged in since is told again that MPE comes (807); not while a hand holds or bends something there, which that would end */
+        int m, any = 0;
+        for (m = 1; m < 16; m++)
+            any |= MP1[m].n;
+        for (t = 0; t < FD_NT; t++)
+            any |= P.t[t].mo == FD_MPE && z_ctl_sent(t);
+        if (!any)
+            memset(g_mpsaid, 0, sizeof g_mpsaid);
+    }
     if (on) {
         g_origin = Q.tick;
         if (RT.st == 1 && Q.apos == RT.at)              /* notes onto the timeline from the playhead, as the clock starts (616) */
@@ -1737,6 +1897,7 @@ void q_process(float *l, float *r, int frames)
         if (!ext)
             md_bend_run(n);                             /* .. and where there is none, before what hears them (794) */
         md_bend_out();
+        each_out();                                     /* (each note's own, out as MIDI: 807) */
         mods_tick(n);                                   /* the modulators, once the stretch's notes have begun (1.2) */
         d_render(l + done, r + done, n);
         Q.tick = t1;
@@ -2007,6 +2168,7 @@ void q_pad(int t, int pitch, int vel)
         return;
     }
     cap_off(t, pitch);
+    z_key_press(t, pitch, 0);                           /* (a key that is up is pressed no more: 807) */
     if (pitch >= 36 && pitch < 36 + 32 && (g_pitched[t] >> (pitch - 36) & 1)) {
         g_pitched[t] &= ~(1u << (pitch - 36));
         d_note_off(t, pitch);                           /* (a pad struck off its pitch sounded only on its own track, past the MIDI effects) */
@@ -2675,7 +2837,11 @@ void q_midi_in(int chosen, int st, int d1, int d2, const char *src)
     for (t = 0; t < FD_NT; t++) {
         if (hears(t, chosen, src, ch)) {
             Q.heard[t]++;                               /* (its light on the page: a count that moves when MIDI comes in for it) */
-            if (xs >= 0) md_expr_set(t, xs, xv);
+            if (kind == 0xA0 && z_each(t)) {            /* (one key's pressure is its note's, where a MIDI effect takes each by itself: 807) */
+                z_key_press(t, d1 & 127, d2 & 127);
+                if (!(d2 & 127) && md_hand(t, XS_PRESS) > 0)
+                    md_expr_set(t, XS_PRESS, 0);        /* (it was the track's, if the effect came while the key was down) */
+            } else if (xs >= 0) md_expr_set(t, xs, xv);
             else g_from = ZF_MIDI, q_pad(t, d1 & 127, vel), g_from = ZF_PAD;
         }
     }

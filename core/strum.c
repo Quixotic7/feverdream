@@ -244,9 +244,10 @@ typedef struct {
     uint32_t mask;                                      /* a note's locks, which it keeps while it rings */
     float lv[ST_NP];
     float gl, gr;
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
     float own[CH];                                      /* what it gave the bridge this block */
 } st_str;
-typedef struct { int pitch, vel, off; uint32_t mask; float lv[ST_NP]; } st_q;     /* off: let go in the same block it came */
+typedef struct { int pitch, vel, off, ch; uint32_t mask; float lv[ST_NP]; } st_q;     /* off: let go in the same block it came */
 typedef struct {
     st_str s[ST_NS];
     int track;                                          /* t + 1 */
@@ -330,7 +331,7 @@ static void queue(strum_t *z, int s, int at, float force, const float *b, const 
     st_str *x = &z->s[s];
     x->pat = at, x->pforce = force, x->pdead = dead;    /* (one already waiting is passed over: the newer pluck is the one heard) */
     x->row = (int8_t)row, x->held = (int8_t)!row, x->lay = 0;
-    x->note = note, x->fret = fret, x->mask = q ? q->mask : 0;
+    x->note = note, x->fret = fret, x->mask = q ? q->mask : 0, x->ch = q ? q->ch : 0;
     if (q)
         memcpy(x->lv, q->lv, sizeof x->lv);
     x->ppos = (x->mask >> ST_PPOS & 1) ? x->lv[ST_PPOS] : b[ST_PPOS];
@@ -453,7 +454,7 @@ static void take(strum_t *z, const float *b)
                 if (on[s] == 0)
                     for (i = 0; i < nn; i++)
                         if (got[i] == s)
-                            z->s[s].mask = in[i]->mask, memcpy(z->s[s].lv, in[i]->lv, sizeof z->s[s].lv);
+                            z->s[s].mask = in[i]->mask, z->s[s].ch = in[i]->ch, memcpy(z->s[s].lv, in[i]->lv, sizeof z->s[s].lv);
         }
         for (i = 0; i < nn; i++)                        /* a note let go in the block it came: it sounds, then its string is let go */
             if (got[i] >= 0 && in[i]->off)
@@ -471,7 +472,7 @@ static void st_on(void *state, const fd_inctx *x, const fd_noteon *n)
     if (z->nq >= NQ)
         return;
     q = &z->q[z->nq++];
-    q->pitch = n->pitch, q->vel = n->vel, q->off = 0, q->mask = 0;
+    q->pitch = n->pitch, q->vel = n->vel, q->off = 0, q->mask = 0, q->ch = n->chan;
     if (n->lockw)
         q->mask = n->lockw[0];
     else
@@ -588,7 +589,7 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     const float *b = x->v;
     const int t = z->track ? (z->track - 1) & (FD_NT - 1) : -1;
     const float rate = x->rate > 0 ? x->rate : FD_SR;
-    const float press = t >= 0 ? md_expr(t, XS_PRESS) : 0;
+    const float tpress = t >= 0 ? md_expr(t, XS_PRESS) : 0;
     const float level = clamp01(b[ST_LEVEL]), lvl1 = level * level * 0.75f, bm1 = clamp01(b[ST_BODYMIX]);
     const int amp = ival(b, ST_AMP, 0, 1);
     const float drive1 = 1 + clamp01(b[ST_DRIVE]) * clamp01(b[ST_DRIVE]) * 30;
@@ -609,7 +610,7 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         st_str *xs = &z->s[s];
         const int tuning = ival(b, ST_TUNING, 0, STT_N - 1), open = s < st_strings(tuning) ? st_open(tuning, b, s) : -1;
         if (xs->pat < 0 && (xs->note < 0 || xs->lay || (!xs->row && !xs->held && xs->env < 0.00002f))) {
-            xs->lay = 1, xs->fret = open < 0 ? -1 : z->shape[s];
+            xs->lay = 1, xs->ch = 0, xs->fret = open < 0 ? -1 : z->shape[s];
             xs->note = open < 0 ? -1 : open + ival(b, ST_CAPO, 0, 12) + (z->shape[s] > 0 ? z->shape[s] : 0);
         }
         awake |= xs->env > 0.0001f || xs->pat >= 0;
@@ -619,12 +620,12 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         z->ahz[0] = 1 - expf(-2 * PI * 90 / rate), z->ahz[1] = 1 - expf(-2 * PI * 3800 / rate);
     while (off < n) {
         const int m = n - off < CH ? n - off : CH;
-        const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(off + m) / (float)n;     /* where it is as these end: by the track's BEND RANGE (794) */
         float bus[CH], dl[CH], dr[CH];
         memset(bus, 0, sizeof(float) * (size_t)m), memset(dl, 0, sizeof(float) * (size_t)m), memset(dr, 0, sizeof(float) * (size_t)m);
         for (s = 0; s < ST_NS; s++) {
             st_str *xs = &z->s[s];
             const float pan = ((float)s - 2.5f) / 2.5f * 0.35f;
+            const float bend = md_bat(xs->ch, off + m, n), press = md_hard(tpress, xs->ch);        /* where it is as these end: by the track's BEND RANGE (794), its note's own with it (807) */
             float f, t60, g, c, ap, d, rel, k, pk = 0;
             if (xs->pat < 0 && (xs->note < 0 || (xs->env < 0.00002f && !awake))) {     /* silent, with nothing waiting: passed over */
                 xs->env = 0, xs->flash = 0, xs->dl = 0;

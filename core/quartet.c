@@ -50,6 +50,7 @@ typedef struct {
     /* ARP / SEQ (docs/DEVICES-PLAN.md 9.12, 9.17 #12, #13) */
     int hk[NKEY], hv[NKEY], nhk;                        /* the keys down now, oldest first, with their velocities */
     int lk[NKEY], lkv[NKEY], nlk;                       /* the keys it plays: those down, or with HOLD the last pressed together */
+    int ownp, ownk;                                     /* the note ARP played last, and the key it is of; SEQ: its newest key (own_ch) */
     int aon, amode;                                     /* it ran a frame ago; MODE a frame ago (REC entered: the sequence begins again) */
     int arun;                                           /* it has keys to play: it is stepping */
     double aph;                                         /* free: how far into its step, in steps */
@@ -525,6 +526,7 @@ static void arp_step(quartet_t *z, const float *b)
             p = z->acount % tot;
         z->acount++, z->apos = p;
         notes[nn++] = ord[p % n] + 12 * (p / n), vel = ov[p % n];
+        z->ownp = notes[0], z->ownk = ord[p % n];
         if (notes[0] > 127)
             return;
     }
@@ -615,6 +617,15 @@ static void qt_lockw(void *state, const uint32_t *bits, const float *lv)
             z->lockw[i >> 5] |= 1u << (i & 31), z->lv[i] = lv[i];
 }
 
+/* the place of the note a key is of (md_ch: 807): what ARP plays has that of the key it is of, some octaves over; every step of SEQ the newest key's, which
+ * moves them all. Both keep it as they ring on once the key is up */
+static int own_ch(quartet_t *z, float key)
+{
+    const int p = (int)key;
+    if (z->aon && z->amode == QA_SEQ)
+        z->ownk = z->nlk ? z->lk[z->nlk - 1] : z->ownk;
+    return md_each_of(z->track - 1, z->aon && (z->amode == QA_SEQ || (z->amode == QA_ARP && p == z->ownp)) ? z->ownk : p);
+}
 static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     quartet_t *z = state;
@@ -648,7 +659,9 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     for (i0 = 0; i0 < n; i0 += SUBN) {
         const int m = n - i0 < SUBN ? n - i0 : SUBN;
         const int fmode = (int)V(QT_FMODE), l1w = (int)V(QT_L1WAVE);
-        const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(i0 + m) / (float)n, press     /* (by the track's BEND RANGE: 794) */ = t >= 0 ? md_expr(t, XS_PRESS) : 0;
+        const int kch = own_ch(z, z->lastkey);          /* (the newest key's note: 807) */
+        const float bend = md_bat(kch, i0 + m, n), press     /* (by the track's BEND RANGE: 794) */ = md_hard(t >= 0 ? md_expr(t, XS_PRESS) : 0, kch);
+        const float obend[4] = { md_bat(own_ch(z, z->target[0]), i0 + m, n), md_bat(own_ch(z, z->target[1]), i0 + m, n), md_bat(own_ch(z, z->target[2]), i0 + m, n), md_bat(own_ch(z, z->target[3]), i0 + m, n) };     /* each oscillator's, by the key it plays */
         const float gms = V(QT_GLIDE) * QT_GLIDE_HI, glide = gms > 1 || z->slid ? coef(z->slid && gms < 60 ? 60 : gms, sr / (float)m, 3) : 1;
         /* CUTOFF is filter 2's; SPACING moves filter 1 above or below it (9.17 item 1); RES is filter 1's, RES 2 filter 2's */
         const float cut = expmap(QT_CUT_LO, QT_CUT_HI, V(QT_CUT)), kres = 4.2f * V(QT_RES), kres2 = 4.2f * V(QT_RES2), space = (V(QT_SPACE) * 2 - 1) * 3;
@@ -754,7 +767,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     float semis, dt, ph, o, pw;
                     if (has[QI_P1 + 3 * k])
                         carry = in[QI_P1 + 3 * k] * 12, cab = 1;
-                    semis = (cab ? 60 + carry : z->semi[k] + bend) + fine[k] + (asgn == 1 || (asgn == 0 ? !(k & 1) : (k & 1)) ? l1p * 12 * z->out[QO_L1WAVE] : 0);      /* (PITCH MOD ASSIGN: 1 & 3, ALL or 2 & 4) */
+                    semis = (cab ? 60 + carry : z->semi[k] + obend[k]) + fine[k] + (asgn == 1 || (asgn == 0 ? !(k & 1) : (k & 1)) ? l1p * 12 * z->out[QO_L1WAVE] : 0);      /* (PITCH MOD ASSIGN: 1 & 3, ALL or 2 & 4) */
                     dt = 440.0f * exp2f((semis - 69) / 12.0f) / sr;
                     if (has[QI_FM1 + 3 * k])
                         dt *= 1 + in[QI_FM1 + 3 * k];   /* (doubled at the top, as the plan says: review D2, it tripled) */

@@ -231,6 +231,8 @@ typedef struct {
     double steps[3];                                     /* NOTE and ONCE: steps since the note */
     float hold[3], raw[3], pal[3];                       /* HOLD's value from the key; each modulator's shape now, and what it gives */
     uint8_t rage[EVV_NREG];                              /* frames since each register changed */
+    int ch;                                              /* the place its note's own bend is at (core.h, md_ch: 807), 0 none; and where that is now, in semitones */
+    float nb;
 } ev_voice;
 typedef struct {
     ev_voice v[EV_NV];
@@ -403,7 +405,7 @@ static void regs(const evil_t *z, ev_voice *v, const float *vb)
     float base, det;
     int n, cut, res, mode;
     moves(v, vb, d);
-    base = v->semi + d[EVT_PITCH] + z->bend;
+    base = v->semi + d[EVT_PITCH] + z->bend + v->nb;
     if (v->nuni > 1)
         base += ((float)(2 * v->uni) / (float)(v->nuni - 1) - 1) * clamp01(vb[EV_UDET]) * 0.5f;
     det = clamp01(clamp01(vb[EV_DETUNE]) + d[EVT_DETUNE]);
@@ -543,6 +545,7 @@ static void start(evil_t *z, ev_voice *v, const float *b, const fd_noteon *q, in
     float vb[EV_NP];
     const int sounding = v->on;
     int k;
+    v->ch = q ? q->chan : md_each_of(z->track - 1, pitch), v->nb = md_ch[v->ch].st[1];
     if (q) {
         v->vel = (float)q->vel / 127.0f;
         locks(v, q);
@@ -611,7 +614,7 @@ static void ev_on(void *state, const fd_inctx *x, const fd_noteon *q)
         const int was = newest(z, 1)->pitch;
         for (k = 0; k < EV_NV; k++)
             if (z->v[k].on && z->v[k].gate && z->v[k].pitch == was)
-                z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1;
+                z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan;
         push(z, pitch);
         log_off(z, was), log_on(z, pitch);
         z->last = (float)pitch, z->held++;
@@ -847,6 +850,7 @@ static void run_voice(evil_t *z, ev_voice *v, const float *b, float *l, float *r
             if (ev & EV_TICK)
                 controls(z, v, vb);
             z->bend = md_st[0] + (md_st[1] - md_st[0]) * (float)i / (float)n;
+            v->nb = md_ch[v->ch].st[0] + (md_ch[v->ch].st[1] - md_ch[v->ch].st[0]) * (float)i / (float)n;
             regs(z, v, vb);
             if ((ev & EV_TICK) && silent(v, vb))
                 v->vgt = 0;                              /* silent: faded out, then it is done */
@@ -901,8 +905,8 @@ uint32_t ev_selftest(int k)
 {
     static evil_t z;
     static float v[FD_NINSTV], l[128], r[128];
-    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0, 0 };
-    const fd_noteon q = { 50, 100, 0, 0, 0, 0 };
+    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0, 0, 0, 0, 0 };
+    const fd_noteon q = { 50, 100, 0, 0, 0, 0, 0 };
     uint32_t h = 2166136261u;
     int b, i;
     memset(&z, 0, sizeof z), memset(v, 0, sizeof v);

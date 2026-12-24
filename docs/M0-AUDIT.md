@@ -20236,6 +20236,26 @@ Limits: clock is told, never given back; kits and instruments from outside do no
 Test: `make extmidi-test` (`tools/miditest.c`): refusals, delays, nothing left on after seven kinds of change, bend, pressure and controllers in and out, chains, tracks that play each other, moves, bake, a flood, TIME turned under held notes, a song with none of it, and four thousand blocks of a device that answers nonsense. `web/test.mjs` holds the
 page's engine to `tests/fixtures/notedelay.txt`, message for message and frame for frame as the native library.
 
+## 807. Each note's own bend and pressure (after beta 29)
+
+Asked for by the author of a MIDI effect (806 has one bend and one pressure a track): a bend and a pressure for every note, as MPE has them.
+- **The interface** (`core/device.h`): `FD_TAKE_EACH`, and the channel in a message means something, both ways: 1 to 15 is a note's own, 0 the track's. The bend is 48 semitones either way, MPE's own range, on top of the track's. `FD_DEV_EACH` in the flags, so that a Fever Dream
+  before this refuses the device in words; without it, it would have bent the whole track. An instrument from outside with that flag bends too, and is told each note's place, bend and pressure at the end of what it was told before. `FD_DEVICE_API` stays 1.
+- **In the engine:** a note carries a place, 16 a MIDI effect's slot, 64 a track; a row a track holds each place's bend and pressure (`md_ch`, `core/mod.c`), on its way there over a stretch as the track's is. A voice keeps its note's place and reads the row for as long as it sounds.
+  With every place at rest a voice takes the way it took: a song without such a device is the same to the last bit.
+- **Who hears it:** SUB, FM, PLUCK, FM TONE, the sampler, MULTI, ZONES, JUNE, WAVES, EVIL GENIUS a voice; STRUM a string (those that only ring along stay); BRACKISH a tank; QUARTET an oscillator, by the key it plays (its ARP by the key a step is of, SEQ by the newest); ELASTICAT its newest key. A kit does not bend. Pressure: wherever the
+  track's is used or mapped, the harder of the two. What reads a mapping only as a note begins still does.
+- **The engine's own MIDI effects** know nothing of it and keep it: what is made of a note has the note's place; an arpeggio's step has its key's, however far up it is played; what is played later by another has that of its pitch, or of its pitch in another octave (`who_of`); CHORALROOT's whole chord has its root's.
+- **A hand:** on a track with such a device a pad's pressure is its own note's and not the track's, from the pads (`FC_EXPR` with the note in b), and key pressure (0xA0) from outside too. So nothing mapped to the track's pressure moves by it there but through its note. It is not recorded, as no pressure is.
+- **MIDI OUT: MPE,** one more choice after 16, on the Move and in the page. Channels 2 to 16, the one let go of longest ago, shared by all the tracks that go out so; the bend and pressure before the note; the track's own on channel 1, its BEND RANGE said before it (RPN 0). The receiver is told that MPE comes (RPN 6) before anything else, once for all the tracks that
+  go to that output, and again at Play unless something sounds or is bent there, which it would end. Each note ends by itself: "all notes off" means nothing on a note's own channel. A channel whose note
+  has ended keeps following its bend while it rings, until its place is another note's. On one ordinary channel a note's pressure is its key's (0xA0), at most every 3 ms, as in MPE.
+- **At rest** after stop, switch-off, removal, swap, a move, undo, another kind of track or another project: here and out there, on the output and the channel it was sent to.
+- **A review** by a second reader found eleven faults in the first version, all mended before the commit, each with a check that failed on it (`each_found` in `tools/miditest.c`; "a key pressed over another" in `tools/bendtest.c`).
+Limits: MPE coming in from a controller is not taken note by note; a track that plays this one's notes, a bake and a recording take the notes without their bends; no CC 74 a note. More than fifteen notes at once share channels. Tracks that go out as MPE to one output share channel 1: one's own bend bends the notes of all.
+Test: `bend-test` (every instrument: a note bent by itself is to the bit the note bent by the track, and with another bent the note at rest; the same for pressure on every value it can be mapped to; of two keys one bends); `extmidi-test` (channels, twenty notes, through each of the engine's own, two devices in a row,
+nine ways to rest, MPE of one track and two, fifteen hundred keys by chance, nonsense on every channel); `tests/fixtures/each.txt`, which the native library and the page's engine both put out message for message; `each807`.
+
 ## 808. BAD RECEPTION: a radio whose stations are the song's own tracks
 
 An instrument with no sound of its own but the air: static, whistles, a needle on a dial. Its eight stations are the project's eight tracks. Between two stations it takes the notes of one and the beat of the other. Type 46, engine `EN_BADREC`, three pages of eight values (by id: never renumber), 8 presets, 1,023 universes. Nothing in it is a recording, and nothing is taken from another program.

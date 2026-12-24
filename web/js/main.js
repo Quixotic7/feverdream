@@ -3594,15 +3594,18 @@ function fm1HereItem() {
       else if (await fm1Start(true)) say("FM-1 ON THIS COMPUTER: ON. LOOKING FOR ONE ON USB OR BLUETOOTH MIDI.");
     } };
 }
+// a track's notes out as MPE (core/core.h, FD_MPE): each on a channel of its own, 2 to 16, with its own bend and pressure
+const MPE = 17, moSay = (n) => n === MPE ? "as MPE, each on a channel of its own" : "on channel " + n;
 function midiChMenu(t, which, x, y) {
   const name = trackName(t), k = model.tracks[t], cur = which ? k.mo | 0 : k.mi | 0;
   const set = (n) => () => {
-    if (which) { send("w_route", t * 4 + 1, 35, n ? 1 : 0, n); say(n ? name + "'S NOTES GO OUT ON CHANNEL " + n + "." : name + "'S NOTES NO LONGER GO OUT AS MIDI."); }
+    if (which) { send("w_route", t * 4 + 1, 35, n ? 1 : 0, n); say(n ? name + "'S NOTES GO OUT " + moSay(n).toUpperCase() + "." : name + "'S NOTES NO LONGER GO OUT AS MIDI."); }
     else { send("w_route", 36, t * 4, n ? 1 : 0, n); say(name + " HEARS " + (n ? "CHANNEL " + n : "EVERY CHANNEL") + "."); }
   };
   openMenu(x, y, name + (which ? "'S CHANNEL OUT" : "'S CHANNEL IN"), [
     which ? { label: "NONE", on: !cur, tip: "Its notes stay inside Feverdream", pick: set(0) } : { label: "ALL CHANNELS", on: !cur, tip: "Every channel the source sends", pick: set(0) }, { sep: true },
-    ...Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, pick: set(i + 1) }))]);
+    ...Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, pick: set(i + 1) })),
+    ...(which ? [{ sep: true }, { label: "MPE", on: cur === MPE, tip: "Each note on a channel of its own, 2 to 16, with its own bend and pressure. For a synth that takes MPE", pick: set(MPE) }] : [])]);
 }
 // MIDI from outside, for the whole project: this computer's devices let in, and the control channel
 function midiMenu(x, y) {
@@ -20982,7 +20985,7 @@ function drawIO(t, x, y0) {
     field(x + 2 + lx, yy + 8, w - lx, value, lit, tip, click);
     if (ch) field(x + 2 + lx, yy + 21, w - lx, ch.value, ch.lit, ch.tip, ch.click);
   };
-  const chWord = (n, none) => !n ? none : tw("CHANNEL " + n) <= w - 18 ? "CHANNEL " + n : "CH " + n;
+  const chWord = (n, none) => !n ? none : n === MPE ? "MPE" : tw("CHANNEL " + n) <= w - 18 ? "CHANNEL " + n : "CH " + n;
   // five rows at the same height on every track: an audio track has no notes, so its first and last are bare
   const outs = bitsOf(outsOf(k)), mst = toMaster(k), sent = sentTo(t), a = afOf(t), m = monOf(t), mi = k.mi | 0, mo = k.mo | 0, from = notesFrom(t), src = k.mfrom || "", dst = k.mto || "";
   if (!audio)
@@ -21002,7 +21005,7 @@ function drawIO(t, x, y0) {
   cell(3, "AUDIO TO", !outs.length ? "MASTER" : outs.length === 1 && !mst ? outs[0] + 1 + " " + trackName(outs[0]) : (mst ? ["M"] : []).concat(outs.map((i) => i + 1)).join("+"), outs.length > 0,
     name + "'s sound goes to " + (mst ? ["the master"] : []).concat(outs.map((i) => trackName(i))).join(" and "), (px, py) => audioToMenu(t, px, py));
   if (!audio)
-    cell(4, "MIDI TO", dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, name + "'s notes " + (mo ? "go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " on channel " + mo : "stay inside Feverdream"),
+    cell(4, "MIDI TO", dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, name + "'s notes " + (mo ? "go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " " + moSay(mo) : "stay inside Feverdream"),
       (px, py) => midiDevMenu(t, 1, px, py), { value: chWord(mo, "NONE"), lit: mo > 0, tip: "The channel " + name + "'s notes go out on", click: (px, py) => midiChMenu(t, 1, px, py) });
 }
 // the input stays open while a track hears it; with nothing hearing it and nothing recording it, it is let go
@@ -21050,8 +21053,8 @@ function drawRoutes() {
       fillr(lgx, y + ((rh - 2) >> 1) - 2, 4, 4, heardLit(t) ? c : OFF);       // MIDI from outside came in for it just now
       pcell(kx, sw, src ? devWord(src) : "ALL INS", !!src, { tip: name + " hears MIDI from " + (src ? devWord(src).toLowerCase() : "every device") + ", " + ["never (Monitor OFF)", "always (Monitor IN)", "while it is the chosen track (Monitor AUTO)"][monOf(t)] + ". Click to choose the device", click: () => midiDevMenu(t, 0, RX + kx, y + rh) });
       pcell(kcx, chw, mi ? String(mi) : "ALL", mi > 0, { tip: mi ? name + " hears channel " + mi : name + " hears every channel", click: () => midiChMenu(t, 0, RX + kcx, y + rh) });
-      pcell(ox2, sw, dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, { tip: mo ? name + "'s notes go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " on channel " + mo : name + "'s notes stay inside Feverdream. Click to choose a device", click: () => midiDevMenu(t, 1, RX + ox2, y + rh) });
-      pcell(ocx, chw, mo ? String(mo) : "-", mo > 0, { tip: mo ? "Channel " + mo : "No channel: nothing goes out", click: () => midiChMenu(t, 1, RX + ocx, y + rh) });
+      pcell(ox2, sw, dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, { tip: mo ? name + "'s notes go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " " + moSay(mo) : name + "'s notes stay inside Feverdream. Click to choose a device", click: () => midiDevMenu(t, 1, RX + ox2, y + rh) });
+      pcell(ocx, chw, mo ? (mo === MPE ? "MPE" : String(mo)) : "-", mo > 0, { tip: mo ? (mo === MPE ? "MPE: each note on a channel of its own" : "Channel " + mo) : "No channel: nothing goes out", click: () => midiChMenu(t, 1, RX + ocx, y + rh) });
     }
     if (k.type === 4) { fillr(ix, y, fw - 2, rh - 2, WELL); fillr(mx2, y, mw - 2, rh - 2, WELL); }
     else {                                              // its own input and when it is heard: the In/Out section's two, here as well (docs/M0-AUDIT.md 127)

@@ -5,7 +5,8 @@
  * as a library by itself, and devices described inside this program that write down what they are given and answer
  * what they are told to. What leaves the zone is taken from the engine's queue of MIDI out, as a host takes it.
  *   fd-miditest cost   how long the heaviest track count takes with four of them on each, and stops
- *   fd-miditest song   what a short song puts out through NOTE DELAY, for tests/fixtures/notedelay.txt: the page's engine is held to the same (web/test.mjs) */
+ *   fd-miditest song   what a short song puts out through NOTE DELAY, for tests/fixtures/notedelay.txt: the page's engine is held to the same (web/test.mjs)
+ *   fd-miditest each   the same with each note's own bend and pressure (807), for tests/fixtures/each.txt */
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -245,25 +246,517 @@ static int cost(int kind)
 }
 
 /* a bar through NOTE DELAY, as web/test.mjs plays it too: every message out, and the frame it goes at */
-static const char *song(int kind)
+static const char *song(int kind, float channel)
 {
     static const int at[5] = { 0, 3, 6, 10, 14 }, len[5] = { 1, 2, 3, 1, 4 };
-    static char s[4000];
+    static char s[20000];
     int i, n = 0;
     w_init(), w_new(), w_bpm(120), w_master(0.5f);
-    C(FC_ROUTE, -1, -1, FD_PORT(1, PT_EV_OUT), PT_MIDI_OUT, 1, 1);
+    C(FC_ROUTE, -1, -1, FD_PORT(1, PT_EV_OUT), PT_MIDI_OUT, 1, channel);
     for (i = 0; i < 5; i++)
         w_toggle(1, 0, at[i], 48 + 3 * i), K(FC_NOTE_SET, 1, 0, -1, at[i], 48 + 3 * i, 60 + 10 * i, (float)len[i]);
-    ADD(1, kind), SETV(1, 0, 0, 0), SETV(1, 0, 1, 0.5f);
+    ADD(1, kind);
+    if (channel == 1)
+        SETV(1, 0, 0, 0), SETV(1, 0, 1, 0.5f);
     for (i = 0; i < 344 * 2; i++)
         w_render(128), take();
     nev = 0, g_now = 0;
     K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0);
     for (i = 0; i < 700; i++)
         w_render(128), take(), g_now += 128;
-    for (i = 0; i < nev && n < 3900; i++)
+    for (i = 0; i < nev && n < (int)sizeof s - 40; i++)
         n += snprintf(s + n, sizeof s - (size_t)n, "%ld %02x %d %d\n", EV[i].at, EV[i].st, EV[i].d1, EV[i].d2);
     return s;
+}
+
+/* ------------------------------------------------------------------ each note's own bend and pressure (807)
+ * A device that writes down what it is given and gives it back, or gives each note a bend and a pressure by its pitch
+ * first: BEND_OF and PRESS_OF, which no two of the pitches used here share */
+#define BEND_OF(p) (8192 + ((p) - 63) * 100 + 7)
+#define PRESS_OF(p) ((p) % 100 + 20)
+static struct { int own, noise, chans; float b[128], k[128]; } G;
+typedef struct { uint8_t ch[128]; uint32_t rng; } ez_t;
+static int ez_run(void *st, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
+{
+    ez_t *z = st;
+    int i, o = 0;
+    (void)x;
+    for (i = 0; i < nin && o + 3 < cap; i++) {
+        const int k = in[i].st & 0xF0, c = in[i].st & 15, p = in[i].d1;
+        if (nlg < 20000)
+            LG[nlg++] = (heard_t){ in[i].st, in[i].d1, in[i].d2, in[i].slide, 0, in[i].tag, 0, 0 };
+        if (in[i].st >= 0xF0)
+            continue;
+        if (G.own && k == 0x90)
+            out[o++] = (fd_midiev){ (uint8_t)(0xE0 | c), (uint8_t)(BEND_OF(p) & 127), (uint8_t)(BEND_OF(p) >> 7), 0, 0 }, out[o++] = (fd_midiev){ (uint8_t)(0xD0 | c), (uint8_t)PRESS_OF(p), 0, 0, 0 };
+        out[o++] = in[i];
+    }
+    for (i = 0; i < 12 && G.noise && o < cap; i++) {
+        z->rng = z->rng * 1664525u + 1013904223u;
+        out[o].st = (uint8_t)(z->rng >> 24), out[o].d1 = (uint8_t)(z->rng >> 16), out[o].d2 = (uint8_t)(z->rng >> 8), out[o].slide = (uint8_t)(z->rng >> 9 & 1), out[o].tag = (int32_t)(z->rng >> 4 & 63), o++;
+    }
+    return o;
+}
+static const fd_miclass CEACH = { sizeof(ez_t), FD_TAKE_EACH | FD_TAKE_BEND | FD_TAKE_PRESS, ez_run, 0 };
+#define DESCE(uid, name) { FD_DEVICE_API, uid, name, "A probe", 1, 1, PV, 0, 0, 1, FD_DEV_MIDI | FD_DEV_EACH, &CEACH }
+static const fd_devdesc DEACH = DESCE("test.each", "EACH");
+/* one after it that only looks */
+static heard_t LL[4000];
+static int nll;
+static int look_run(void *st, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
+{
+    int i;
+    (void)st, (void)x;
+    for (i = 0; i < nin && i < cap; i++) {
+        if (nll < 4000)
+            LL[nll++] = (heard_t){ in[i].st, in[i].d1, in[i].d2, in[i].slide, 0, in[i].tag, 0, 0 };
+        out[i] = in[i];
+    }
+    return i;
+}
+static const fd_miclass CLOOK = { 16, FD_TAKE_EACH, look_run, 0 };
+static const fd_devdesc DLOOK = { FD_DEVICE_API, "test.look", "LOOK", "A probe", 1, 1, PV, 0, 0, 1, FD_DEV_MIDI | FD_DEV_EACH, &CLOOK };
+
+/* what left as MPE: each note's channel, and the bend and the pressure its channel had as it began and has at last */
+typedef struct { int pitch, ch, b0, p0, b1, p1, on; long at; } onote;
+static onote ON[400];
+static int non, g_shared, g_after;                      /* g_shared: notes that began on a channel another was on; g_after: a bend on a channel right after its note, which had to be before it */
+static struct { int b, p, n; } CH[16];
+static void mpe_read(void)
+{
+    int i, j;
+    non = g_shared = g_after = 0;
+    for (i = 0; i < 16; i++)
+        CH[i].b = 8192, CH[i].p = CH[i].n = 0;
+    for (i = 0; i < nev; i++) {
+        const int k = EV[i].st & 0xF0, c = EV[i].st & 15;
+        if (k == 0xE0) CH[c].b = EV[i].d2 << 7 | EV[i].d1;
+        else if (k == 0xD0) CH[c].p = EV[i].d1;
+        else if (k == 0x90 && EV[i].d2) {
+            g_shared += CH[c].n++ > 0;
+            if (non < 400)
+                ON[non++] = (onote){ EV[i].d1, c, CH[c].b, CH[c].p, 0, 0, 1, EV[i].at };
+        } else if (k == 0x80 || k == 0x90) {
+            CH[c].n -= CH[c].n > 0;
+            for (j = non - 1; j >= 0; j--)
+                if (ON[j].on && ON[j].pitch == EV[i].d1 && ON[j].ch == c) {
+                    ON[j].on = 0;
+                    break;
+                }
+        } else if (k == 0xB0 && EV[i].d1 == 123)
+            CH[c].n = 0;
+        for (j = 0; j < non; j++)
+            if (ON[j].on)
+                ON[j].b1 = CH[ON[j].ch].b, ON[j].p1 = CH[ON[j].ch].p;
+    }
+}
+static int unrest(void)                                 /* how much is not at rest: a place of a track here, a channel out there */
+{
+    float nb[FD_NEACH], np[FD_NEACH];
+    int t, c, b, p, n = 0;
+    for (t = 0; t < FD_NT; t++) {
+        md_each_row(t, nb, np);
+        for (c = 0; c < FD_NEACH; c++)
+            n += nb[c] != 0 || np[c] != 0 || (z_each_at(t, c, &b, &p) && (b != 8192 || p));
+    }
+    mpe_read();
+    for (c = 0; c < 16; c++)
+        n += CH[c].b != 8192 || CH[c].p || CH[c].n;
+    return n;
+}
+static int told(const heard_t *l, int n, int st, int d1)
+{
+    int i, k = 0;
+    for (i = 0; i < n; i++)
+        k += l[i].st == st && (d1 < 0 || l[i].d1 == d1);
+    return k;
+}
+static int EV_n(int st, int d1, int d2)                 /* how many such messages went out; d1, d2 under 0: any */
+{
+    int i, n = 0;
+    for (i = 0; i < nev; i++)
+        n += EV[i].st == st && (d1 < 0 || EV[i].d1 == d1) && (d2 < 0 || EV[i].d2 == d2);
+    return n;
+}
+static int g_ekind, g_lkind;
+/* what goes to a page's computer, where the Move has a socket of its own (q_midi_split): the other of two outputs */
+static mev PG[400];
+static int npg;
+static void take_page(void)
+{
+    fd_mev e[64];
+    int n, i;
+    while ((n = q_midi_page_take(e, 64)) > 0)
+        for (i = 0; i < n && npg < 400; i++)
+            PG[npg].st = e[i].st, PG[npg].d1 = e[i].d1, PG[npg].d2 = e[i].d2, npg++;
+}
+static void out_to(int t, const char *name)
+{
+    const fd_cmd k = { FC_MIDI_DEV, 0, 0, (int16_t)t, -1, -1, -1, 1, 0, 0, 0 };
+    fd_cmd_apply(&k, name, (int)strlen(name), 0);
+}
+#define MPE_OUT(t) C(FC_ROUTE, -1, -1, FD_PORT(t, PT_EV_OUT), PT_MIDI_OUT, 1, (float)FD_MPE)
+static void efresh(void)
+{
+    fresh(), memset(&G, 0, sizeof G), G.own = 1, g_mode = M_PASS;
+    MPE_OUT(0), ADD(0, g_ekind), run(0.02), nev = nlg = nll = 0;
+}
+/* a pure instrument for them, from outside: what it is told */
+static struct { int chan, on; float bend, nb, np, press; } IG[2];
+typedef struct { int pitch, chan, on; } ig_t;
+static void ig_on(void *s, const fd_inctx *x, const fd_noteon *n, int w) { ig_t *z = s; (void)x; z->pitch = n->pitch, z->chan = n->chan, z->on = 1, IG[w].chan = w ? n->chan : 0, IG[w].on++; }
+static void ig_on0(void *s, const fd_inctx *x, const fd_noteon *n) { ig_on(s, x, n, 0); }
+static void ig_on1(void *s, const fd_inctx *x, const fd_noteon *n) { ig_on(s, x, n, 1); }
+static void ig_off(void *s, const fd_inctx *x, int pitch) { (void)x; if (((ig_t *)s)->pitch == pitch) ((ig_t *)s)->on = 0; }
+static void ig_alloff(void *s) { ((ig_t *)s)->on = 0; }
+static int ig_run0(void *s, const fd_inctx *x, float *l, float *r, int n) { (void)l, (void)r, (void)n; IG[0].press = x->press; return ((ig_t *)s)->on; }
+static int ig_run1(void *s, const fd_inctx *x, float *l, float *r, int n)
+{
+    const ig_t *z = s;
+    (void)l, (void)r, (void)n;
+    IG[1].press = x->press, IG[1].bend = x->bend, IG[1].nb = x->nbend[z->chan & (FD_NEACH - 1)], IG[1].np = x->npress[z->chan & (FD_NEACH - 1)];
+    return z->on;
+}
+static const fd_inclass CIG0 = { 0, sizeof(ig_t), ig_on0, ig_off, ig_alloff, ig_run0, 0, 0, 0 }, CIG1 = { 0, sizeof(ig_t), ig_on1, ig_off, ig_alloff, ig_run1, 0, 0, 0 };
+static const fd_devdesc DIG0 = { FD_DEVICE_API, "test.ig0", "IG0", "Plain", 1, 1, PV, 0, &CIG0, 1, 0, 0 }, DIG1 = { FD_DEVICE_API, "test.ig1", "IG1", "Each", 1, 1, PV, 0, &CIG1, 1, FD_DEV_EACH, 0 };
+
+/* what the review of it found (807): each of these was wrong once */
+static void each_found(void)
+{
+    int i, k, n, bad, a, b, c;
+    /* ---- another output, another channel, another project */
+    for (k = 0; k < 2; k++) {
+        size_t len;
+        char *text;
+        efresh(), out_to(0, "SYNTH B"), text = st_to_text(&P, &len);
+        out_to(0, FD_MIDI_MOVE), q_midi_split(1), q_midi_pages(1), run(0.02), nev = npg = 0;
+        PAD(0, 60, 100), run(0.05), mpe_read(), a = non ? ON[0].b1 : 0;
+        if (k) {
+            const fd_cmd load = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_cmd_apply(&load, text, (int)len, 0);
+        } else
+            out_to(0, "SYNTH B");
+        run(0.05), n = unrest(), i = left(), PAD(0, 60, 0), take_page(), npg = 0;
+        PAD(0, 64, 100), run(0.02), take_page();
+        snprintf(d, sizeof d, "%s: bent to %d; %d not at rest there, %d left on; the other is told %02x:%d first, then %02x:%d %02x:%d", k ? "a project that goes to the other" : "MIDI To", a, n, i, PG[0].st, PG[0].d1, PG[1].st, PG[1].d1, PG[2].st, PG[2].d1);
+        ok("sent to another output, the one it leaves is let go of and at rest, and the other is told that MPE comes", a == BEND_OF(60) && !n && !i && npg > 5 && PG[0].st == 0xB0 && PG[0].d1 == 101 && PG[1].d1 == 100 && PG[1].d2 == 6 && PG[2].d1 == 6 && PG[2].d2 == 15, d);
+        PAD(0, 64, 0), run(0.02), q_midi_split(0), q_midi_pages(0), free(text);
+    }
+    efresh(), C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 1, 3.0f), run(0.02), nev = 0, PAD(0, 60, 100), run(0.02);
+    C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 1, 5.0f), run(0.05), PAD(0, 60, 0), run(0.02);
+    snprintf(d, sizeof d, "pressed %d, let go %d on channel 3, %d on channel 5", EV_n(0xA2, 60, PRESS_OF(60)), EV_n(0xA2, 60, 0), EV_n(0xA4, 60, 0));
+    ok("its MIDI OUT turned to another channel, a key's pressure is let go on the one it was on", EV_n(0xA2, 60, PRESS_OF(60)) == 1 && EV_n(0xA2, 60, 0) == 1 && !EV_n(0xA4, 60, 0), d);
+    efresh(), PAD(0, 60, 100), PAD(0, 64, 100), run(0.02), C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 0, 0), run(0.02);
+    for (i = 0, n = 0; i < nev; i++)
+        n += EV[i].st > 0xB0 && EV[i].st < 0xC0;
+    snprintf(d, sizeof d, "%d ends; %d controllers on the notes' channels; %d left on", EV_n(0x81, 60, -1) + EV_n(0x82, 64, -1), n, left());
+    ok("notes a hand holds end each by itself: \"all notes off\" means nothing on a note's own channel", EV_n(0x81, 60, -1) == 1 && EV_n(0x82, 64, -1) == 1 && !n && !left(), d);
+
+    /* ---- what is said once, and first */
+    efresh(), MPE_OUT(1), ADD(1, g_ekind), run(0.02), nev = 0;
+    PAD(0, 60, 100), run(0.02), PAD(1, 72, 100), run(0.02), a = EV_n(0xB0, 100, 6), w_play(1), run(0.05), PAD(1, 74, 100), run(0.02), b = EV_n(0xB0, 100, 6);
+    PAD(0, 60, 0), PAD(1, 72, 0), PAD(1, 74, 0), w_play(0), run(0.05), w_play(1), run(0.02), PAD(1, 74, 100), run(0.02), PAD(1, 74, 0), run(0.02), c = EV_n(0xB0, 100, 6), w_play(0);
+    snprintf(d, sizeof d, "%d for two tracks, %d with Play under held keys, %d with Play again", a, b, c);
+    ok("a synth is told once that MPE comes, for all the tracks that go to it, and again at Play, but not under notes that sound: it would end them", a == 1 && b == 1 && c == 2, d);
+    efresh(), P.t[0].brange = 12, IN(0xE0, 0, 96), run(0.02);
+    for (i = 0, a = b = c = -1; i < nev; i++)
+        if (EV[i].st == 0xB0 && EV[i].d1 == 6 && EV[i].d2 == 15) a = i;
+        else if (EV[i].st == 0xB0 && EV[i].d1 == 6 && EV[i].d2 == 12) b = i;
+        else if (EV[i].st == 0xE0 && c < 0) c = i;
+    P.t[0].brange = 5, IN(0xE0, 0, 100), run(0.02), n = EV_n(0xB0, 6, 5), IN(0xE0, 0, 64), run(0.02);
+    snprintf(d, sizeof d, "MPE at %d, twelve semitones at %d, the bend at %d; %d time(s) five", a, b, c, n);
+    ok("before the track's own bend on channel 1 its BEND RANGE is said there, after the word that MPE comes, and again when it is another", a >= 0 && b > a && c > b && n == 1, d);
+
+    /* ---- channels */
+    efresh();
+    for (i = 0; i < 15; i++)
+        PAD(0, 40 + i, 100), run(0.01);
+    for (i = 14; i >= 0; i--)
+        PAD(0, 40 + i, 0), run(0.01);
+    nev = 0, PAD(0, 70, 100), run(0.02), mpe_read(), PAD(0, 70, 0), run(0.02);
+    snprintf(d, sizeof d, "channel %d", non ? ON[0].ch + 1 : 0);
+    ok("a note goes on the channel let go of longest ago, not on the one just let go, where a synth may still bend what rings", non == 1 && ON[0].ch == 15, d);
+
+    /* ---- pressure */
+    efresh(), G.own = 0;
+    C(FC_MIDI_FX, 0, -1, 0, 0, 0, 0), ADD(0, MZ_ARP), ADD(0, g_ekind), run(0.02), nev = 0;
+    PAD(0, 60, 100), PAD(0, 64, 100), C(FC_EXPR, 0, -1, XS_PRESS, 61, 0, 80 / 127.0f), C(FC_EXPR, 0, -1, XS_PRESS, 65, 0, 30 / 127.0f), run(2.5), mpe_read(), PAD(0, 60, 0), PAD(0, 64, 0), run(0.3);
+    for (i = 1, bad = 0; i < non; i++)
+        bad += ON[i].p0 != (ON[i].pitch % 12 ? 30 : 80);
+    snprintf(d, sizeof d, "%d notes, %d not pressed as their key is", non, bad), ok("every note an arpeggio makes of a key is pressed as hard as that key, for as long as it is down", non > 5 && !bad && !left(), d);
+    efresh(), G.own = 0;
+    for (i = 0; i < 16; i++)
+        PAD(0, 40 + i, 100), IN(0xA0, 40 + i, 10 + i), run(0.01);
+    a = LG[0].st & 15, nlg = 0, PAD(0, 55, 0), run(0.02), b = told(LG, nlg, 0xD0 | a, 10), nlg = 0;
+    PAD(0, 41, 0), run(0.02), c = told(LG, nlg, 0xD0 | a, -1);
+    for (i = 0; i < 16; i++)
+        PAD(0, 40 + i, 0);
+    run(0.02);
+    snprintf(d, sizeof d, "back to the first's pressure %d, %d messages there when another's key goes up; %d left on", b, c, left());
+    ok("two keys on one channel: the one that is let go leaves the other's pressure there", b == 1 && !c && !left(), d);
+    efresh(), G.own = 0;
+    PAD(0, 60, 100), IN(0xA0, 60, 50), run(0.02), PAD(0, 60, 0), run(0.02), PAD(0, 60, 100), IN(0xA0, 60, 80), run(0.02), PAD(0, 60, 0), run(0.02);
+    snprintf(d, sizeof d, "%s", heard(0));
+    ok("a key struck again presses its new note and not the one that has ended", !strcmp(d, "91:60:100 d1:50:0 81:60:0 d1:0:0 92:60:100 d2:80:0 82:60:0 d2:0:0"), d);
+    efresh(), C(FC_MIDI_FX, 0, -1, 0, 0, 0, 0), run(0.02);
+    PAD(0, 60, 100), IN(0xA0, 60, 90), run(0.05);
+    {
+        const float before = md_hand(0, XS_PRESS);
+        ADD(0, g_ekind), run(0.02), IN(0xA0, 60, 0), PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%.3f, then %.3f", before, md_hand(0, XS_PRESS));
+        ok("a key's pressure that was the track's when the device came is let go with the key", before > 0.5f && md_hand(0, XS_PRESS) == 0, d);
+    }
+
+    /* ---- the arpeggiator's every kind of step, seven semitones a pass */
+    for (k = 0, bad = n = 0; k < 14; k++) {
+        static const int CHORDS[2] = { 60, 65 };
+        if (k == 1 || k == 2)
+            continue;                                   /* (a rest, a tie) */
+        efresh(), ADD(0, MZ_ARP), SETV(0, 1, 3, 3), SETV(0, 1, 4, 7), SETV(0, 1, 11, 2);
+        P.t[0].mblob[1][0] = 0, P.t[0].mblob[1][1] = (int16_t)k;       /* (played as it is, then that kind) */
+        run(0.02), nev = 0, PAD(0, CHORDS[0], 100), PAD(0, CHORDS[1], 100), run(2.5), mpe_read(), PAD(0, CHORDS[0], 0), PAD(0, CHORDS[1], 0), run(0.3);
+        for (i = 0; i < non; i++) {
+            const int off = (ON[i].pitch - CHORDS[0] + 120) % 12, key = off == 0 || off == 7 || off == 2 ? 60 : 65;        /* 60 67 74, 65 72 79: 74 is 60's, 72 and 79 65's; 48 is 60's, 77 65's */
+            const int of = ON[i].pitch == 72 || ON[i].pitch == 79 ? 65 : key;
+            if (ON[i].b0 != BEND_OF(of) && getenv("TRACE")) printf("     step %d: %d has %d's bend\n", k, ON[i].pitch, ON[i].b0);
+            bad += ON[i].b0 != BEND_OF(of);
+        }
+        n += non, bad += left() + (non < 4);                           /* (NOTE 3 to NOTE 6 have no key here) */
+    }
+    snprintf(d, sizeof d, "%d notes, %d without their key's bend", n, bad);
+    ok("whatever kind of step the arpeggiator plays, and however far a pass goes up, a note has its key's bend", n > 100 && !bad, d);
+}
+static void each(void)
+{
+    char why[200] = "";
+    int i, n, bad, m, k, t;
+    {
+        extern const fd_fxclass OLDFX;
+        fd_devdesc q = { FD_DEVICE_API, "test.eachfx", "EACHFX", "x", 1, 0, 0, &OLDFX, 0, 1, FD_DEV_EACH, 0 };
+        i = reg(&q, why);
+        ok("an effect that says it reads each note's bend is refused, in words", !i && why[0], why);
+        ok("the devices that do are taken", reg(&DEACH, why) && reg(&DLOOK, why) && reg(&DIG0, why) && reg(&DIG1, why), why);
+        g_ekind = r_type_uid("test.each")->kind, g_lkind = r_type_uid("test.look")->kind;
+    }
+    /* ---- what it is given */
+    efresh(), G.own = 0;
+    PAD(0, 60, 100), PAD(0, 64, 100), run(0.02), PAD(0, 67, 100), run(0.02);
+    C(FC_EXPR, 0, -1, XS_PRESS, 65, 0, 0.5f), run(0.02), IN(0xA0, 67, 99), run(0.02), IN(0xD0, 33, 0), run(0.05);
+    PAD(0, 64, 0), run(0.02), PAD(0, 64, 100), PAD(0, 60, 0), PAD(0, 67, 0), run(0.02), PAD(0, 64, 0), run(0.02);
+    snprintf(d, sizeof d, "%s", heard(0));
+    ok("each note comes on a channel of its own, its pad's or key's pressure on it, the track's on none; a key struck again begins unpressed on another", !strcmp(d, "91:60:100 92:64:100 93:67:100 d2:64:0 d3:99:0 d0:33:0 82:64:0 d2:0:0 94:64:100 81:60:0 83:67:0 d3:0:0 84:64:0") && !left(), d);
+    efresh(), G.own = 0;
+    for (i = 0; i < 20; i++)
+        PAD(0, 40 + i, 100), run(0.01);
+    for (i = 0, n = 0; i < nlg; i++)
+        n |= LG[i].st >> 4 == 9 ? 1 << (LG[i].st & 15) : 0;
+    for (i = 0; i < 20; i++)
+        PAD(0, 40 + i, 0), run(0.01);
+    for (i = 0, bad = 0; i < 20; i++) {
+        int a = -1, b = -2;
+        for (k = 0; k < nlg; k++)
+            if (LG[k].d1 == 40 + i && LG[k].st >> 4 == 9) a = LG[k].st & 15;
+            else if (LG[k].d1 == 40 + i && LG[k].st >> 4 == 8) b = LG[k].st & 15;
+        bad += a != b;
+    }
+    snprintf(d, sizeof d, "channels used %04x; %d ends on another channel than their note's; %d left on", n, bad, left());
+    ok("twenty at once share the fifteen, each ended on the channel it came on", n == 0xFFFE && !bad && !left() && !unbegun, d);
+
+    /* ---- out as MPE */
+    efresh();
+    PAD(0, 60, 100), PAD(0, 64, 101), run(0.02), PAD(0, 67, 102), run(0.02), n = nev, PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0), run(0.05);
+    mpe_read();
+    for (i = 0, bad = 0; i < non; i++)
+        bad += ON[i].ch < 1 || ON[i].b0 != BEND_OF(ON[i].pitch) || ON[i].p0 != PRESS_OF(ON[i].pitch) || ON[i].b1 != ON[i].b0;
+    snprintf(d, sizeof d, "%s", seen(0));
+    ok("out as MPE: said to be so first; then each note on a channel of its own, 2 to 16, its bend and its pressure there before it", !strncmp(d, "c101:0 c100:6 c6:15 b", 21) && EV[0].st == 0xB0 && non == 3 && !bad && !g_shared && !left() && !unbegun, d);
+    C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0), w_play(1), run(0.02), w_play(0), run(0.1), i = unrest();
+    snprintf(d, sizeof d, "%d not at rest", i), ok("stopped, every channel is at rest, here and out there", !i, d);
+    efresh(), IN(0xE0, 0, 96), run(0.05), PAD(0, 60, 100), run(0.02), mpe_read(), PAD(0, 60, 0);
+    snprintf(d, sizeof d, "channel 1 at %d; the note's at %d", CH[0].b, non ? ON[0].b0 : -1);
+    ok("the track's own bend goes out on channel 1, beside the notes'", CH[0].b == 12288 && non == 1 && ON[0].b0 == BEND_OF(60), d);
+    efresh(), MPE_OUT(1), ADD(1, g_ekind), run(0.02), nev = 0;
+    for (i = 0; i < 7; i++)
+        PAD(0, 48 + i, 100), PAD(1, 70 + i, 100), run(0.01);
+    mpe_read();
+    for (i = 0, bad = 0; i < non; i++)
+        bad += ON[i].b0 != BEND_OF(ON[i].pitch) || ON[i].b1 != ON[i].b0 || ON[i].p1 != PRESS_OF(ON[i].pitch);
+    snprintf(d, sizeof d, "%d notes, %d of them wrong, %d on a channel another was on", non, bad, g_shared);
+    ok("two tracks that go out so share the fifteen channels, and no two notes one", non == 14 && !bad && !g_shared, d);
+    for (i = 0; i < 7; i++)
+        PAD(0, 48 + i, 0), PAD(1, 70 + i, 0);
+    run(0.02), w_play(1), run(0.02), w_play(0), run(0.1), i = unrest() + left();
+    snprintf(d, sizeof d, "%d not at rest", i), ok(".. and come to rest", !i, d);
+    {   /* for a long time, many keys, on and off by chance: every note out there is bent as its pitch says, from its beginning to its end */
+        uint32_t rng = 11, down[2] = { 0, 0 };
+        efresh(), MPE_OUT(1), ADD(1, g_ekind), run(0.02), nev = 0;
+        for (i = 0; i < 1500; i++)
+            rng = rng * 1664525u + 1013904223u, t = (int)(rng >> 30 & 1), k = (int)(rng >> 20 & 31), down[t] ^= 1u << k, PAD(t, 40 + k, down[t] >> k & 1 ? 90 : 0), run(0.003);
+        for (i = 0; i < 64; i++)
+            if (down[i >> 5] >> (i & 31) & 1)
+                PAD(i >> 5, 40 + (i & 31), 0);
+        run(0.05), mpe_read();
+        for (i = 0, bad = 0; i < non; i++)
+            bad += ON[i].b0 != BEND_OF(ON[i].pitch) || ON[i].p0 != PRESS_OF(ON[i].pitch) || ON[i].on;
+        snprintf(d, sizeof d, "%d notes read, %d of them wrong; %d left on", non, bad, left());
+        ok("fifteen hundred keys by chance on two tracks: every note begins with its own bend, and ends", non == 400 && !bad && !left() && !unbegun, d);
+    }
+    efresh(), C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 1, 5.0f), run(0.02), nev = 0;
+    PAD(0, 60, 100), PAD(0, 64, 100), run(0.02);
+    for (i = 0, n = 0, k = 0; i < nev; i++)
+        n += (EV[i].st == 0xA4 && EV[i].d2 == PRESS_OF(EV[i].d1)), k += (EV[i].st & 0xF0) == 0xE0;
+    PAD(0, 60, 0), PAD(0, 64, 0), run(0.02);
+    for (i = 0, m = 0; i < nev; i++)
+        m += EV[i].st == 0xA4 && !EV[i].d2;
+    snprintf(d, sizeof d, "%d key pressures, %d of them back to none, %d bends", n, m, k);
+    ok("on one channel a note's pressure goes out as its key's, and its bend stays in", n == 2 && m == 2 && !k && !left(), d);
+
+    /* ---- the engine's own after it */
+    for (k = 1, bad = 0, n = 0, m = 0; k < MZ_N; k++) {
+        int at_rest = 0, wrong = 0;
+        if (k == MZ_HSCOPE || k == MZ_GRIII)
+            continue;                                   /* (they play by themselves) */
+        efresh(), ADD(0, k);
+        if (k == MZ_RAKE)
+            SETV(0, 1, 8, 1), SETV(0, 1, 5, 0);         /* (its LFO moves the pick; LATCH off) */
+        run(0.02), nev = 0;
+        PAD(0, 60, 100), PAD(0, 64, 100), run(1), PAD(0, 60, 0), run(0.2), PAD(0, 64, 0), run(1), mpe_read();
+        for (i = 0; i < non; i++) {
+            at_rest += ON[i].b0 == 8192;
+            wrong += ON[i].b0 != 8192 && ON[i].b0 != BEND_OF(60) && ON[i].b0 != BEND_OF(64);
+            if (k == MZ_ARP || k == MZ_REPEAT || k == MZ_MONITOR)
+                wrong += ON[i].b0 != BEND_OF(ON[i].pitch % 12 == 0 ? 60 : 64);
+        }
+        if (getenv("TRACE")) printf("     %s: %d notes, %d at rest, %d wrong\n", FD_MFX_NAME[k], non, at_rest, wrong);
+        bad += wrong + at_rest + !non + left() + unbegun, n += non;
+        w_play(1), run(0.02), w_play(0), run(0.1), m += unrest();
+    }
+    snprintf(d, sizeof d, "%d notes; %d without their bend; %d not at rest after", n, bad, m);
+    ok("through each of the engine's own MIDI effects a note keeps its bend, whatever they make of it", !bad && !m && n > 40, d);
+
+    /* ---- two of them, and one that does not ask between */
+    for (k = 0; k < 4; k++) {
+        static const char *const HOW[4] = { "right after it", "after one that does not ask", ".. that gives no tags", "after TRANSPOSE" };
+        efresh();
+        if (k == 1) ADD(0, r_type_uid("test.none")->kind);
+        if (k == 2) ADD(0, r_type_uid("test.untag")->kind);
+        if (k == 3) ADD(0, MZ_TRANSPOSE), SETV(0, 1, 0, 5);
+        ADD(0, g_lkind), run(0.02), nev = nll = 0;
+        PAD(0, 60, 100), PAD(0, 64, 100), run(0.05), PAD(0, 60, 0), PAD(0, 64, 0), run(0.05), mpe_read();
+        for (i = 0, bad = 0; i < nll; i++)
+            if (LL[i].st >> 4 == 9) {
+                const int c = LL[i].st & 15, p = LL[i].d1 - (k == 3 ? ON[0].pitch - 60 : 0);
+                int j, b = 8192, pr = 0;
+                for (j = 0; j < i; j++)
+                    if (LL[j].st == (0xE0 | c)) b = LL[j].d2 << 7 | LL[j].d1;
+                    else if (LL[j].st == (0xD0 | c)) pr = LL[j].d1;
+                bad += !c || b != BEND_OF(p) || pr != PRESS_OF(p);
+            }
+        for (i = 0; i < non; i++)
+            bad += ON[i].b0 != BEND_OF(i ? 64 : 60);
+        snprintf(d, sizeof d, "%s: told %d notes, %d wrong, out %d", HOW[k], told(LL, nll, 0x91, -1) + told(LL, nll, 0x92, -1), bad, non);
+        ok("a second device is told the bend the first gave each note, before the note, and what it passes on keeps it", !bad && non == 2 && told(LL, nll, 0x91, -1) + told(LL, nll, 0x92, -1) == 2 && !left(), d);
+    }
+
+    /* ---- at rest, whatever ends it */
+    for (k = 0; k < 9; k++) {
+        static const char *const HOW[9] = { "switched off", "taken out", "swapped", "moved", "stopped", "undone", "its track made audio", "a new project", "its track made a kit" };
+        efresh(), ADD(0, MZ_TRANSPOSE), w_play(1), run(0.02);
+        PAD(0, 60, 100), PAD(0, 64, 100), run(0.1), i = unrest();
+        if (k == 0) C(FC_MIDI_FX, 0, -1, 3, 0, 0, 0);
+        else if (k == 1) C(FC_MIDI_FX, 0, -1, 0, 0, 0, 0);
+        else if (k == 2) C(FC_MIDI_FX, 0, -1, 0, 0, MZ_ARP, 0);
+        else if (k == 3) C(FC_MIDI_FX, 0, -1, 2, 0, 1, 0);
+        else if (k == 4) w_play(0);
+        else if (k == 5) for (n = 0; n < 12; n++) C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        else if (k == 7) w_new();
+        else C(FC_TRACK_TYPE, 0, -1, k == 8 ? TY_KIT : TY_AUDIO, 0, 0, 0);
+        PAD(0, 60, 0), PAD(0, 64, 0), run(0.3), n = unrest();
+        snprintf(d, sizeof d, "%s: %d not at rest before, %d after, %d notes left on", HOW[k], i, n, left());
+        ok("nothing stays bent", i > 2 && !n && !left() && !unbegun, d);
+    }
+
+    /* ---- nonsense, and the sound */
+    {
+        int nans = 0;
+        uint32_t rng = 3;
+        fresh(), memset(&G, 0, sizeof G), G.noise = 1;
+        for (t = 0; t < FD_NT; t++) {
+            C(FC_ROUTE, -1, -1, FD_PORT(t, PT_EV_OUT), PT_MIDI_OUT, 1, t ? (float)FD_MPE : 1.0f);
+            C(FC_ENGINE, t, -1, t * 2 % EN_N == EN_MULTI || t * 2 % EN_N == EN_ZONES ? EN_SUB : t * 2 % EN_N, 0, 0, 0);
+            for (i = 0; i < FD_NMFX; i++)
+                ADD(t, i == 1 ? MZ_ARP : g_ekind);
+        }
+        run(0.05), nev = 0, unbegun = 0, memset(tally, 0, sizeof tally), w_play(1);
+        for (i = 0; i < 2500; i++) {
+            const float *o;
+            rng = rng * 1664525u + 1013904223u, t = (int)(rng >> 10 & 7);
+            switch (rng >> 24 & 31) {
+            case 0: C(FC_MIDI_FX, t, -1, 0, (int)(rng >> 14 & 3), 0, 0); break;
+            case 1: ADD(t, g_ekind); break;
+            case 2: C(FC_MIDI_FX, t, -1, 3, (int)(rng >> 14 & 3), (int)(rng >> 16 & 1), 0); break;
+            case 3: C(FC_ROUTE, -1, -1, FD_PORT(t, PT_EV_OUT), PT_MIDI_OUT, 1, rng >> 14 & 1 && t ? (float)FD_MPE : 1.0f); break;
+            case 4: w_play((int)(rng >> 14 & 1)); break;
+            case 5: C(FC_ENGINE, t, -1, (rng >> 14 & 15) >= EN_N || (rng >> 14 & 15) == EN_MULTI || (rng >> 14 & 15) == EN_ZONES ? EN_JUNE : (int)(rng >> 14 & 15), 0, 0, 0); break;
+            default: PAD(t, (int)(rng >> 14 & 127), (int)(rng >> 21 & 1) * 100); break;
+            }
+            o = w_render(128), take();
+            for (n = 0; n < 256; n++)
+                nans += !(o[n] == o[n]) || fabsf(o[n]) > 8;
+        }
+        G.noise = 0;
+        for (t = 0; t < FD_NT; t++)
+            while (m_mfx_n(&P.t[t]))
+                C(FC_MIDI_FX, t, -1, 0, 0, 0, 0);
+        nev = 0, w_play(1), run(0.02), w_play(0), run(0.5), i = 0;
+        {
+            float nb[FD_NEACH], np[FD_NEACH];
+            for (t = 0; t < FD_NT; t++)
+                for (md_each_row(t, nb, np), k = 0; k < FD_NEACH; k++)
+                    i += nb[k] != 0 || np[k] != 0;
+        }
+        snprintf(d, sizeof d, "%d samples that are no sound; taken out: %d places not at rest, %d notes left on", nans, i, left());
+        ok("devices that put out nonsense on every channel, routed, swapped and stopped all the while: it plays on, and comes to rest", !nans && !i && !left(), d);     /* (an all-notes-off for one track ends another's on a channel they share, which is told its end all the same) */
+    }
+    {   /* one that passes everything as it came: the sound is as without it */
+        static float A[44100 * 12];
+        long na = 0, diff = 0;
+        for (k = 0; k < 2; k++) {
+            fresh(), memset(&G, 0, sizeof G);
+            if (k) ADD(0, g_ekind);
+            for (i = 0; i < 16; i += 3)
+                w_toggle(0, 0, i, 48 + i), w_toggle(0, 0, i, 55 + i);
+            K(FC_LAUNCH, 0, 0, -1, 0, 0, 0, 0), run(0.05), w_play(1), nout = 0, run(4), w_play(0);
+            if (!k) memcpy(A, OUT, sizeof A), na = nout;
+        }
+        for (i = 0; i < na; i++)
+            diff += A[i] != OUT[i];
+        snprintf(d, sizeof d, "%ld samples of %ld differ", diff, na);
+        ok("a song through one that passes everything as it came sounds the same to the last bit", na > 40000 && !diff, d);
+    }
+
+    /* ---- an instrument from outside */
+    for (k = 0; k < 2; k++) {
+        efresh(), C(FC_ENGINE, 0, -1, r_type_uid(k ? "test.ig1" : "test.ig0")->kind, 0, 0, 0);
+        run(0.05), PAD(0, 64, 100), PAD(0, 70, 100), run(0.02);
+        if (k) {
+            const float want = (float)(BEND_OF(70) - 8192) * 48 / 8191.0f;
+            snprintf(d, sizeof d, "its last note at place %d: bent %.4f of %.4f, pressed %.4f of %.4f; the track %.2f and %.2f", IG[1].chan, IG[1].nb, want, IG[1].np, PRESS_OF(70) / 127.0f, IG[1].bend, IG[1].press);
+            ok("an instrument from outside that asks is told each note's place, its bend and its pressure there", IG[1].chan > 0 && fabsf(IG[1].nb - want) < 1e-4f && fabsf(IG[1].np - PRESS_OF(70) / 127.0f) < 1e-4f && IG[1].bend == 0 && IG[1].press == 0, d);
+        } else {
+            snprintf(d, sizeof d, "pressed %.4f; the hardest %.4f", IG[0].press, PRESS_OF(70) / 127.0f);
+            ok("one that does not is told the hardest of the notes' pressures, as the track's", fabsf(IG[0].press - PRESS_OF(70) / 127.0f) < 1e-4f, d);
+        }
+        PAD(0, 64, 0), PAD(0, 70, 0), run(0.02);
+    }
+    each_found();
+    {   /* the same messages at the same frames as the page's engine, where the device is WebAssembly */
+        static char want[20000];
+        FILE *f = fopen("tests/fixtures/each.txt", "r");
+        size_t got = f ? fread(want, 1, sizeof want - 1, f) : 0;
+        if (f) fclose(f);
+        ok("a bar out as MPE through the device made for these checks puts out what tests/fixtures/each.txt has: web/test.mjs holds the page's engine to the same", got > 1000 && !strcmp(want, song(r_type_uid("test.eachnote")->kind, FD_MPE)), "");
+    }
 }
 
 int main(int argc, char **argv)
@@ -276,7 +769,10 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "cost"))
         return cost(nd->kind);
     if (argc > 1 && !strcmp(argv[1], "song"))
-        return fputs(song(nd->kind), stdout) < 0;
+        return fputs(song(nd->kind, 1), stdout) < 0;
+    fd_devices_load("build/devices/test", 0);
+    if (argc > 1 && !strcmp(argv[1], "each"))
+        return fputs(song(r_type_uid("test.eachnote")->kind, FD_MPE), stdout) < 0;
 
     /* ---- loaded, and refused */
     snprintf(d, sizeof d, "kind %d of %d, %d values, cost %d", nd ? nd->kind : -1, r_mfxs(), nd ? nd->dev->npar : 0, nd ? nd->cost : -1);
@@ -740,8 +1236,9 @@ int main(int argc, char **argv)
         FILE *f = fopen("tests/fixtures/notedelay.txt", "r");
         size_t got = f ? fread(want, 1, sizeof want - 1, f) : 0;
         if (f) fclose(f);
-        ok("a bar through it puts out what tests/fixtures/notedelay.txt has, message for message and frame for frame: web/test.mjs holds the page's engine to the same", got > 100 && !strcmp(want, song(r_type_uid("feverdream.notedelay")->kind)), "");
+        ok("a bar through it puts out what tests/fixtures/notedelay.txt has, message for message and frame for frame: web/test.mjs holds the page's engine to the same", got > 100 && !strcmp(want, song(r_type_uid("feverdream.notedelay")->kind, 1)), "");
     }
+    each();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

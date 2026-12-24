@@ -243,6 +243,7 @@ typedef struct {
     float gl[QD_POOL_MAX], gr[QD_POOL_MAX];     /* each voice's side gains at the last block */
     uint32_t lk[(TN_NP + 31) / 32];     /* the newest note's locks, for its picture (docs/DEVICES-PLAN.md 7.2) */
     float lv[TN_NP];
+    uint8_t of[128];                    /* the place each pitch's newest note's own bend is at (core.h, md_ch: 807); 0 none */
 } tn_state;
 
 /* A unison note's voices each have a place across it, s = sn / sd from -1 to 1; the pool works out their detune and
@@ -283,6 +284,7 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
     patch_of(x->v, p);
     memset(&at, 0, sizeof at);
     memset(s->lk, 0, sizeof s->lk);
+    s->of[n->pitch & 127] = (uint8_t)n->chan;
     for (i = 0; i < TN_NP && n->lockw; i++)             /* the step's locks: this note's own values */
         if ((n->lockw[i >> 5] >> (i & 31)) & 1u)
             p[i] = (int16_t)tn_raw(i, n->lockv[i]), at.own[i >> 5] |= 1u << (i & 31), s->lk[i >> 5] |= 1u << (i & 31), s->lv[i] = n->lockv[i];
@@ -373,6 +375,10 @@ static void block(tn_state *s, const fd_inctx *x)
     s->owner.bpm = (int16_t)clampi((int)lroundf(x->bpm), 20, 300);
     s->owner.bendm = md_st[1] != 0 ? (uint32_t)lround(65536.0 * exp2((double)md_st[1] / 12.0)) : 0;       /* (794) */
     qd_pool_block_begin(&s->pool);
+    for (k = 0; k < s->pool.nvoice; k++) {              /* .. and each note's own (807) */
+        const float nb = md_ch[s->of[s->pool.v[k].q.note & 127]].st[1];
+        s->pool.v[k].q.bendn = nb != 0 ? (uint32_t)lround(65536.0 * exp2((double)nb / 12.0)) : 0;
+    }
     for (k = 0; k < s->pool.nvoice; k++) {              /* a unison note's voices: their detune and pan from the values now */
         qd_pool_voice_t *pv = &s->pool.v[k];
         tn_place *pl = s->place[k];

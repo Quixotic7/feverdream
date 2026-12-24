@@ -652,6 +652,7 @@ typedef struct {
     uint32_t seq, age, hold, end, ls, le;
     double pos, inc, inc0;      /* inc0: a ZONES voice's own, before glide and the LFO */
     float goff;                 /* ZONES: semitones still to glide */
+    int ch;                     /* the place its note's own bend is at (core.h, md_ch: 807); 0 none */
     float env, gl, gr, att, dec, sus, rel, cut, q;
     float z1l, z2l, z1r, z2r;
 } mu_voice;
@@ -783,7 +784,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
         }
     }
     memset(v, 0, sizeof *v);
-    v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age;
+    v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age, v->ch = n ? n->chan : md_each_of(s->t1 - 1, key);
     v->once = r->loop == LOOP_ONCE || r->trig;
     v->loops = r->loop == LOOP_CONT || r->loop == LOOP_SUS;
     v->pos = r->off;
@@ -997,7 +998,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     int k, i, live = 0;
     const int zt = zones_of(s);
     float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, q = 1, gk = 1;
-    const double bm0 = exp2((double)md_st[0] / 12.0), bmd = (exp2((double)md_st[1] / 12.0) - bm0) / (double)n;      /* the bend (794): 1 and 0 with none */
+    const double tm0 = exp2((double)md_st[0] / 12.0), tmd = (exp2((double)md_st[1] / 12.0) - tm0) / (double)n;      /* the bend (794): 1 and 0 with none */
     memset(keys, 0, sizeof keys);
     s->clock += (uint32_t)n;
     if (!in) {
@@ -1057,6 +1058,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
 #endif
         (void)ok;
         end = v->end;
+        const double bm0 = v->ch ? exp2((double)md_b0(v->ch) / 12.0) : tm0, bmd = v->ch ? (exp2((double)md_b1(v->ch) / 12.0) - bm0) / (double)n : tmd;     /* (its note's own with it: 807) */
         double bm = bm0;
         for (i = 0; i < n && v->on; i++, bm += bmd) {
             const int wrap = v->loops && (v->held || v->cont);

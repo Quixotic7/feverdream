@@ -613,6 +613,7 @@ typedef struct {
     svf f[2][2][2];                                     /* filter, stage, side */
     float comb[2][2][COMBN];
     int cw;
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
     uint32_t rng;
 } wv_voice;
 typedef struct {
@@ -842,7 +843,7 @@ static void start(waves_t *z, wv_voice *v, const float *b, const fd_noteon *q, i
     v->target = (float)pitch;
     v->semi = from >= 0 && b[WV_GLIDE] > 0.001f ? from : (float)pitch;
     if (q) {
-        v->vel = (float)q->vel / 127.0f;
+        v->vel = (float)q->vel / 127.0f, v->ch = q->chan;
         locks(v, q);
     }
     if (retrig) {
@@ -873,7 +874,7 @@ static void wv_on(void *state, const fd_inctx *x, const fd_noteon *q)
     z->idle = 0;
     if (q->slide && newest_held(z)) {                   /* a slide: the sounding note goes on to this one, no new attack */
         v = newest_held(z);
-        v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1;
+        v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan;
         push(z, pitch);
         z->last = (float)pitch, z->held++;
         return;
@@ -922,7 +923,7 @@ static void wv_off(void *state, const fd_inctx *x, int pitch)
             if (z->v[k].on && z->v[k].gate && z->v[k].pitch == pitch)
                 let_go(&z->v[k]);
         if (z->nstack) {                                /* back to the key still held, with no new attack */
-            v->pitch = z->stack[z->nstack - 1], v->target = (float)v->pitch;
+            v->pitch = z->stack[z->nstack - 1], v->target = (float)v->pitch, v->ch = md_each_of(z->track - 1, v->pitch);
             return;
         }
         if (v->on && v->gate)
@@ -1184,7 +1185,7 @@ static int wv_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     if (s <= WM_NONE || s >= WM_SN || d <= WT_NONE || d >= WT_TN)
                         continue;
                     sv = s == WM_ENV1 ? v->e[0].v : s == WM_ENV2 ? v->e[1].v : s == WM_ENV3 ? v->e[2].v : s == WM_LFO1 ? v->lval[0] : s == WM_LFO2 ? v->lval[1]
-                       : s == WM_VEL ? v->vel : s == WM_KEY ? ((float)v->pitch - 60) / 60.0f : s == WM_WHEEL ? wheel : s == WM_PRESS ? press : v->rnd;
+                       : s == WM_VEL ? v->vel : s == WM_KEY ? ((float)v->pitch - 60) / 60.0f : s == WM_WHEEL ? wheel : s == WM_PRESS ? md_hard(press, v->ch) : v->rnd;
                     v->mod[d] += sv * (SP(WV_M0 + 3 * o + 2) * 2 - 1);
                 }
                 v->lmul[0] = v->mod[WT_L1RATE] != 0 ? exp2f(v->mod[WT_L1RATE] * 4) : 1, v->lmul[1] = v->mod[WT_L2RATE] != 0 ? exp2f(v->mod[WT_L2RATE] * 4) : 1;
@@ -1195,7 +1196,7 @@ static int wv_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     v->slid = 0;
                 v->semi += (v->target - v->semi) * g;
             }
-            const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(i0 + m) / (float)n;     /* (by the track's BEND RANGE: 794) */
+            const float bend = md_bat(v->ch, i0 + m, n);     /* (by the track's BEND RANGE: 794; and its note's own: 807) */
             const float key = 440.0f * exp2f((v->semi + bend + 24 * v->mod[WT_PITCH] - 69) / 12.0f) / sr;     /* the key's speed, bent and moved */
             for (o = 0; o < 2; o++) {                   /* each oscillator: where it reads, how, how many readers and where they sit */
                 const int B = o * WV_OSCN, nu0 = (int)SP(B + WV_UNI) < 1 ? 1 : (int)SP(B + WV_UNI) > NUNI ? NUNI : (int)SP(B + WV_UNI);

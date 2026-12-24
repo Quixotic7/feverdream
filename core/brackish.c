@@ -272,6 +272,8 @@ typedef struct {                                        /* a tank */
     struct { double t; int8_t j, r; } slides[NST];
     struct { double t; float x; int n : 31; unsigned hit : 1; } rq[NRAIN];
     int nslides, nrq;
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
+    double bent, bent0, press;                          /* the bend, its note's own with it, as z->bent was; its note's own pressure */
     form_t sh;
 } tank_t;
 typedef struct { double t, amp; float l, hard, x, tick, fall; int16_t note; int8_t T, kind, song, c, from; } knock_t;     /* a knock waiting, or a song (song: its kind and one) */
@@ -288,7 +290,6 @@ typedef struct {
     int place;                                          /* where the next strike lands, 1..100 across the tank; 0 not said */
     int ready, playing, was, loose, last, dared;        /* (dared: the dice were thrown by hand, and are heard if nothing plays) */
     double sr, bpm, beats, anchor, now, acted, actAt, press, lv, cf, fl;       /* (cf, fl: what the crack and the wash are smoothed by) */
-    double bent, bent0;                                 /* the bend (794): how much more than its own pitch everything sounds at, 0 none; and at the tick before */
     int hasact, at, seed;
     int home[NT], hkey, scale;                          /* the eight tanks' own notes; the scale, a bit a note of the twelve, 0 none */
     float v[BK_NP];                                     /* the device's values, as the last stretch had them */
@@ -518,7 +519,7 @@ static void begin(brack_t *z)
         memcpy(T->re, O.re, sizeof T->re), memcpy(T->im, O.im, sizeof T->im), memcpy(T->c, O.c, sizeof T->c), memcpy(T->s, O.s, sizeof T->s), memcpy(T->ex, O.ex, sizeof T->ex), memcpy(T->eg, O.eg, sizeof T->eg);
         memcpy(T->pg, O.pg, sizeof T->pg), memcpy(T->cl, O.cl, sizeof T->cl), memcpy(T->cv, O.cv, sizeof T->cv), T->haspg = O.haspg, T->hascl = O.hascl, T->rng = O.rng;
         T->loud = O.loud, T->note = O.note, T->held = O.held, T->vel = O.vel, T->s1 = O.s1, T->v1 = O.v1, T->s2 = O.s2, T->v2 = O.v2, T->nz = O.nz, T->nl = O.nl, T->wet = O.wet, T->wg = O.wg, T->ck = O.ck;
-        T->dropE = O.dropE, T->ed = O.ed, T->wetEar = O.wetEar, T->fc = O.fc, T->dry = O.dry, T->phi = O.phi, T->lean = O.lean, T->lside = O.lside, T->lift = O.lift, T->up = O.up, T->used = O.used - t0;
+        T->dropE = O.dropE, T->ed = O.ed, T->wetEar = O.wetEar, T->fc = O.fc, T->dry = O.dry, T->phi = O.phi, T->lean = O.lean, T->lside = O.lside, T->lift = O.lift, T->up = O.up, T->used = O.used - t0, T->ch = O.ch, T->bent = O.bent, T->bent0 = O.bent0, T->press = O.press;
         over(z, T, O.locked ? O.lockw : 0, O.lock, O.base, O.bid);
     }
 }
@@ -691,7 +692,7 @@ static void turn(const brack_t *z, ping_t *p)
     const double falls = p->fall != 0 && p->age < 0.6 ? 1 + p->fall * exp(-p->age / 0.028) : 1;
     int i;
     for (i = 0; i < 2; i++) {
-        const double w = TAU * fmin(p->f * (i ? p->r1 : 1) * falls * (1 + z->bent), z->sr * 0.45) / z->sr;
+        const double w = TAU * fmin(p->f * (i ? p->r1 : 1) * falls * (1 + z->T[p->T].bent), z->sr * 0.45) / z->sr;
         p->c[i] = (float)(p->d[i] * cos(w)), p->s[i] = (float)(p->d[i] * sin(w));
     }
 }
@@ -1301,7 +1302,7 @@ static int note_on(brack_t *z, int note, double vel, const uint32_t *w, const fl
         over(z, T, w, lock, base, bid);
     else
         over(z, T, w, lock, heard(z), heard_id(z));
-    T->held = 1, T->ghost = ghost, tap(z, T, vel, x);
+    T->held = 1, T->ghost = ghost, T->ch = 0, tap(z, T, vel, x);
     return T->i;
 }
 static void shake(brack_t *z, tank_t *T, int down, double v)
@@ -1627,7 +1628,7 @@ static void tank_tick(brack_t *z, tank_t *T)
     }
     T->nrq = n;
     /* the body */
-    const double rel = T->held ? 0 : 6.907755278982137 / (fmax(0.05, 6 * pow(1 - VV(BK_DAMP), 3)) * sr), rub = T->held ? fmin(1, VV(BK_RUB) + 0.6 * z->press) : 0;
+    const double rel = T->held ? 0 : 6.907755278982137 / (fmax(0.05, 6 * pow(1 - VV(BK_DAMP), 3)) * sr), rub = T->held ? fmin(1, VV(BK_RUB) + 0.6 * fmax(z->press, T->press)) : 0;
     double loud = 0, want = rub * 0.13 * (0.45 + 0.55 * T->vel), rise = 0.02 + 0.3 * sq(VV(BK_RUB));
     if (T->swell > 0) {
         T->swellT += dt;
@@ -1656,7 +1657,7 @@ static void tank_tick(brack_t *z, tank_t *T)
                      turnA = 1 + glide + shiver + MATS[m].drop * T->dropE * T->dropE, turnB = turnA - 2 * shiver, bendA = bend * (b1 + 0.2 * T->s2), bendB = bend * (0.75 * b1 - 0.5 * T->s2);
         picks(T, eg);
         for (k = 0; k < NM; k += 4) {
-            const double fb = f0 * (1 + z->bent);
+            const double fb = f0 * (1 + T->bent);
             const float hzs[4] = { (float)(fb * sh->r[k]), (float)(fb * sh->r[k + 1]), (float)(fb * sh->r[k + 2]), (float)(fb * sh->r[k + 3]) };
             vto(eg + k, vmul(vat(eg + k), hears(vlow(vat(hzs), V4(sr * 0.45)), V4(e.fc), V4(e.a), V4(e.b), V4(e.c))));
         }
@@ -1668,7 +1669,7 @@ static void tank_tick(brack_t *z, tank_t *T)
         for (j = 0; j < NR; j++) {
             const int ab = RA[j];
             k = RK[j];
-            const double fr = f0 * sh->r[k] * ((ab ? turnB : turnA) + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + (ab ? bendB : bendA) * (k ? 0.6 : 1)) * (1 + z->bent);
+            const double fr = f0 * sh->r[k] * ((ab ? turnB : turnA) + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + (ab ? bendB : bendA) * (k ? 0.6 : 1)) * (1 + T->bent);
             if (fr > sr * 0.45) {
                 T->re[j] = T->im[j] = T->ex[j] = cs[j] = sn[j] = 0;
                 continue;
@@ -1756,7 +1757,7 @@ static void pings(brack_t *z)                          /* the knocks that ring, 
             ping_t *p = &z->pings[on[q + k]];
             if (p->fall != 0)
                 turn(z, p), p->age += TICK / z->sr;
-            else if (z->bent != 0 || z->bent0 != 0)
+            else if (z->T[p->T].bent != 0 || z->T[p->T].bent0 != 0)
                 turn(z, p);
             G[0][k] = p->re[0], G[1][k] = p->im[0], G[2][k] = p->re[1], G[3][k] = p->im[1], G[4][k] = p->c[0], G[5][k] = p->s[0], G[6][k] = p->c[1], G[7][k] = p->s[1], G[8][k] = (float)p->h0, G[9][k] = p->h1, G[10][k] = p->tn, G[11][k] = p->tl,
             G[12][k] = p->td, G[13][k] = p->tick, G[14][k] = p->lp, G[15][k] = p->g[0], G[16][k] = p->g[1], G[17][k] = p->gl, G[21][k] = p->gr, X[k] = p->rng;
@@ -1853,7 +1854,7 @@ static void song_tick(brack_t *z, song_t *p)
         e1 = u < 1 ? (0.35 + 0.65 * sq(1 - v)) * (1 - 0.7 * u) : 0, f = p->f1 * bent;
     }
     {
-        const double w = 2 * f * (1 + z->bent) / sr, de = (e1 - p->e) / TICK, dg = (g1 - p->g) / TICK;         /* (its place in its wave, ph, in half turns and kept under four: the eel hears half of it) */
+        const double w = 2 * f * (1 + T->bent) / sr, de = (e1 - p->e) / TICK, dg = (g1 - p->g) / TICK;         /* (its place in its wave, ph, in half turns and kept under four: the eel hears half of it) */
         const v4 gl = V4(p->gl * p->amp), gr = V4(p->gr * p->amp);
         v4 h = vline(p->ph + w, w), e = vline(p->e + de, de), a = vline(p->g + dg, dg);
         for (i = 0; i < TICK; i += 4) {
@@ -1879,7 +1880,7 @@ static void bub_tick(brack_t *z, bub_t *p)              /* a sine that rises as 
     const float g1 = hear(&z->T[p->T], p->f);
     int i = from & ~3;
     if (n) {
-        const double w = 2 * p->f * (1 + z->bent) / z->sr, k = i + 1 - from, dg = (g1 - p->g) / TICK;          /* k: how many it has sounded for at the first of the four, under 1 before it begins */
+        const double w = 2 * p->f * (1 + z->T[p->T].bent) / z->sr, k = i + 1 - from, dg = (g1 - p->g) / TICK;          /* k: how many it has sounded for at the first of the four, under 1 before it begins */
         const float a4[4] = { (float)(p->a * fall(p->die * k)), (float)(p->a * fall(p->die * (k + 1))), (float)(p->a * fall(p->die * (k + 2))), (float)(p->a * fall(p->die * (k + 3))) };
         const v4 d = V4(fall(4 * p->die)), up = V4(w * (p->up - p->rise / 2)), rise = V4(w * p->rise / 2), ph = V4(p->ph), age = V4(p->age), gl = V4(p->gl), gr = V4(p->gr), g0 = V4(p->g), dg4 = V4(dg);
         v4 m = vline(k, 1), a = vat(a4);
@@ -1999,7 +2000,9 @@ static void bk_on(void *state, const fd_inctx *x, const fd_noteon *n)
     enter(z, x);
     has = locks_in(n->lockw ? n->lockw : one, n->lockv, w, lv), at = z->place, z->place = 0;
     if (n->pitch >= BK_NOTE_TOP) {
-        note_on(z, n->pitch, v, has ? w : 0, lv, at ? at / 100.0 : -1, 0, 0, 0);
+        const int k = note_on(z, n->pitch, v, has ? w : 0, lv, at ? at / 100.0 : -1, 0, 0, 0);
+        if (k >= 0)
+            z->T[k].ch = n->chan;
         return;
     }
     if (has && (w[1] & 1))                              /* the three rows act only by their own step */
@@ -2044,8 +2047,18 @@ static void show(brack_t *z)                            /* the dice thrown by ha
     if (z->playing || in_hand(z) || z->noff >= NLATER)
         return;
     over(z, T, 0, T->lock, heard(z), heard_id(z));
-    T->held = 1, T->ghost = 0, tap(z, T, 100 / 127.0, 0.5);
+    T->held = 1, T->ghost = 0, T->ch = 0, tap(z, T, 100 / 127.0, 0.5);
     z->offs[z->noff].t = z->now + 0.26 * z->sr, z->offs[z->noff].i = z->last, z->offs[z->noff++].n = T->count;
+}
+static void bends(brack_t *z)                           /* where every tank's bend is at the tick that comes (794): the track's, and its note's own (807) */
+{
+    const double all = md_st[1] != 0 ? exp2(md_st[1] / 12) - 1 : 0;
+    int i;
+    for (i = 0; i < NT; i++) {
+        tank_t *T = &z->T[i];
+        const float b = md_b1(T->ch);
+        T->bent0 = T->bent, T->bent = !T->ch ? all : b != 0 ? exp2(b / 12) - 1 : 0, T->press = md_ch[T->ch].press;
+    }
 }
 static int bk_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
@@ -2056,7 +2069,7 @@ static int bk_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         show(z);
     for (i = 0; i < n; i++) {
         if (z->at >= TICK)
-            z->bent0 = z->bent, z->bent = md_st[1] != 0 ? exp2(md_st[1] / 12) - 1 : 0, tick(z), z->at = 0;
+            bends(z), tick(z), z->at = 0;
         l[i] += z->L[z->at], r[i] += z->R[z->at++];
     }
     for (i = 0; i < NT; i++)
@@ -2270,7 +2283,7 @@ static void tank_view(const brack_t *z, int t, int i, tank_t *T, const float *v,
         o[BKT_PHI] = (float)(P.phi + clamp(T->s1 - T->dr, -1, 1) * (P.k == 8 ? 0.15 : 0.38) * ice), o[BKT_S2] = (float)(T->s2 * ice);
         o[BKT_SPL] = ago(now - T->spl, sr), o[BKT_SPA] = (float)T->spa, o[BKT_SPN] = (float)T->mn, o[BKT_RIP] = ago(now - T->rip, sr), o[BKT_HIT] = ago(now - T->hit, sr);
         o[BKT_ASP] = (float)q->asp, o[BKT_HS] = (float)q->hs, o[BKT_UNDER] = (float)T->wetEar, o[BKT_FC] = (float)T->fc;
-        o[BKT_RUB] = T->held ? (float)fmin(1, (double)T->V[BK_RUB] + 0.6 * z->press) : 0, o[BKT_NST] = (float)many, o[BKT_NFISH] = (float)fish;
+        o[BKT_RUB] = T->held ? (float)fmin(1, (double)T->V[BK_RUB] + 0.6 * fmax(z->press, T->press)) : 0, o[BKT_NST] = (float)many, o[BKT_NFISH] = (float)fish;
         for (k = 0; k < many; k++) {
             const stone_t *c = &T->st[k];
             double x = c->x, y = c->y, up = 0;

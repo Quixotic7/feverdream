@@ -43,6 +43,7 @@ typedef struct {
     float hx[2], hy[2];                                 /* the two 1.6 Hz high-passes, before and after the filter: last in and out (7.6 item 2) */
     float gs, dts, pws, vca;                            /* the cutoff's coefficient, the pitch's step, the width, the gain: as they are now, smoothed (7.6 item 3) */
     float cutk;                                         /* the cutoff it plays now, in FREQ's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
     uint32_t freed;                                     /* the frame its key was let go: the voice free longest takes a new note (7.6 item 4) */
     uint32_t rng;
 } ju_voice;
@@ -187,6 +188,7 @@ static void start(june_t *z, ju_voice *v, const float *b, const fd_noteon *q, in
     v->semi = b[JU_PORTA] > 0.001f && from >= 0 ? from : (float)pitch;
     v->used = 1;
     if (q) {
+        v->ch = q->chan;
         v->vel = (float)q->vel / 127.0f;
         v->mask = q->lockmask;
         for (i = 0; i < JU_NP && q->lockmask; i++)
@@ -232,10 +234,10 @@ static void ju_on(void *state, const fd_inctx *x, const fd_noteon *q)
         if (assign == JU_UNISON) {
             for (k = 0; k < NJV; k++)
                 if (z->v[k].on && z->v[k].gate)
-                    z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1;
+                    z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan;
         } else {
             v = newest_held(z);
-            v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1;
+            v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan;
         }
         push(z, pitch);                                 /* (the key slid from is let go after this, by the one who plays it) */
         z->last = (float)pitch;
@@ -292,7 +294,7 @@ static void ju_off(void *state, const fd_inctx *x, int pitch)
             top = z->stack[z->nstack - 1];
             for (k = 0; k < NJV; k++)
                 if (z->v[k].on)
-                    z->v[k].pitch = top, z->v[k].target = (float)top;
+                    z->v[k].pitch = top, z->v[k].target = (float)top, z->v[k].ch = md_each_of(z->track - 1, top);
             return;
         }
         for (k = 0; k < NJV; k++)
@@ -333,7 +335,7 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     const ju_voice *const nv = (smooth(z->sm, raw, ~0u, 0, steps, !z->smset), z->smset = 1, newest_on(z));     /* (the values that move in steps, as they are) */
     const int t = z->track - 1, assign = (int)b[JU_ASSIGN], chorus = (int)BP(JU_CHORUS), hpf = (int)BP(JU_HPF);
     const float bend = t >= 0 ? 2 * md_expr(t, XS_BEND) - 1 : 0;
-    const float lever = t >= 0 ? (md_expr(t, XS_WHEEL) > md_expr(t, XS_PRESS) ? md_expr(t, XS_WHEEL) : md_expr(t, XS_PRESS)) : 0;
+    const float lever0 = t >= 0 ? (md_expr(t, XS_WHEEL) > md_expr(t, XS_PRESS) ? md_expr(t, XS_WHEEL) : md_expr(t, XS_PRESS)) : 0;
     const float gain = JU_OUT * powf(10.0f, ((BP(JU_LEVEL) * 2 - 1) * JU_LEVEL_DB) / 20.0f) * (assign == JU_UNISON ? 0.55f : 1.0f);
     const float hpa = 1.0f - expf(-2 * PI * (hpf == 0 ? 120.0f : hpf == 2 ? 240.0f : 720.0f) / sr);
     const float hpst = 1.0f / (0.005f * sr);
@@ -400,14 +402,14 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                 continue;
             any = 1;
             {                                           /* the pitch: the key, sliding; the range; the wheel; the LFO */
-                const float porta = SP(JU_PORTA);
+                const float porta = SP(JU_PORTA), lever = md_hard(lever0, v->ch);        /* (its note's own pressure with it, and below its own bend, in semitones whatever BEND is: 807) */
                 const float vib = 12 * SP(JU_DLFO) * SP(JU_DLFO) * z->lin + 12 * SP(JU_MODLFO) * SP(JU_MODLFO) * lever;
                 glide = porta > 0.001f ? coef(expmap(JU_PORTA_LO, JU_PORTA_HI, porta), sr / (float)m)
                       : v->slid ? coef(60.0f, sr / (float)m) : 1;                   /* a slide bends even with PORTA off: 60 ms */
                 if (v->slid && fabsf(v->target - v->semi) < 0.01f)
                     v->slid = 0;
                 v->semi += (v->target - v->semi) * glide;
-                dt = 440.0f * powf(2.0f, (v->semi - 69 + 12 * (SP(JU_RANGE) - 1) + bend * SP(JU_BEND) + vib * tri + VDET[k] * 0.01f) / 12.0f) / sr;
+                dt = 440.0f * powf(2.0f, (v->semi - 69 + 12 * (SP(JU_RANGE) - 1) + bend * SP(JU_BEND) + md_ch[v->ch].st[1] + vib * tri + VDET[k] * 0.01f) / 12.0f) / sr;
                 dt = dt > 0.45f ? 0.45f : dt;
             }
             {                                           /* the pulse's width: 0 a square, the top narrowest */

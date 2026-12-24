@@ -529,7 +529,7 @@ static const fd_dev *mix_dev(int t)
 {
     static const char *const TO[FD_NT + 1] = { "MASTER", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
     static const char *const ALSO[FD_NT + 1] = { "NONE", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
-    static const char *const CH[18] = { "OFF", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
+    static const char *const CH[18] = { "OFF", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "MPE" };
     static const char *const CHIN[17] = { "ALL", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16" };
     static const char *const SIDE[4] = { "OFF", "BOTH", "LEFT", "RIGHT" };
     static const char *const FROM[AF_NONE + 1] = { "EXT IN", "EXT LEFT", "EXT RIGHT", "THE MIX", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8", "NO INPUT" };
@@ -543,7 +543,7 @@ static const fd_dev *mix_dev(int t)
         memcpy(par, src->par, sizeof(fd_param) * MX_NP);
         par[MX_NP + 0] = (fd_param){ RT_OUT, "Sound Goes To", "OUTPUT", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_OUT, 0, TO };
         par[MX_NP + 1] = (fd_param){ RT_NOTES, "Notes Also Play", "NOTES TO", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_NOTES, 0, ALSO };
-        par[MX_NP + 2] = (fd_param){ RT_MOUT, "Notes Out As MIDI", "MIDI OUT", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MOUT, 0, CH };
+        par[MX_NP + 2] = (fd_param){ RT_MOUT, "Notes Out As MIDI", "MIDI OUT", K_CHOICE, 0, FD_MPE, 0, 0, 0, PIC_RT_MOUT, 0, CH };
         par[MX_NP + 3] = (fd_param){ RT_MIN, "MIDI From Channel", "MIDI IN", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
         par[MX_NP + 4] = (fd_param){ RT_IN, "Hears The Input", "INPUT", K_CHOICE, 0, 3, 0, 0, 0, PIC_RT_IN, 0, SIDE };
         par[MX_NP + 5] = (fd_param){ RT_FROM, "Audio From", "AUDIO FROM", K_CHOICE, 0, AF_NONE, 0, 0, 0, PIC_RT_IN, 0, FROM };

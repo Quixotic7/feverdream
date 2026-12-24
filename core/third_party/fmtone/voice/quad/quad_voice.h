@@ -157,6 +157,7 @@ struct qd_quad_voice {
     int32_t env, env_out;               /* the driver's: Q24, the last block's amplitude Q15 (0, 0: silent) */
     int32_t pitch16, pitch_cur;         /* 1/16 semitone */
     uint32_t udet;                      /* 2026-10-26: a unison voice's detune, its pitch x udet / 65536 (0: none) */
+    uint32_t bendn;                     /* Feverdream: what its own note is bent by, on top of the owner's bendm, x / 65536 (0: none) */
     int16_t patch[QD_QUAD_NP];          /* the voice's own patch (PLAN.md §5) */
     qd_quad_owner_t *owner;
     uint64_t qstate[QD_QUAD_STATE_WORDS];   /* eng_quad.c quad_voice_t */

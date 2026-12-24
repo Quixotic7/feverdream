@@ -37,6 +37,41 @@ static float rnd01(void)
 #define LANE_MS 6.0f            /* a lane's own step: from an end to the other in so long */
 static struct { float to, rate, from, st; int left, since; uint8_t hand; } g_b[FD_NT];     /* rate: a frame, of 0..1; left: frames still to go, where the time is what is set; since: how long ago a wheel's last place came; from, st: in semitones, as this stretch begins and as it ends */
 float md_st[2];
+/* each note's own bend and pressure (docs/M0-AUDIT.md 807): the rows, where each bend is on its way to, and which place each pitch last began at */
+static fd_each g_e[FD_NT][FD_NEACH];
+static float g_eto[FD_NT][FD_NEACH];
+static uint8_t g_eon[FD_NT], g_ekey[FD_NT][128];        /* on: something in the track's row is not at rest */
+static const fd_each E0[FD_NEACH];
+const fd_each *md_ch = E0;
+void md_each(int t, int ch, float semis, float press)
+{
+    if (t < 0 || t >= FD_NT || ch < 1 || ch >= FD_NEACH)
+        return;
+    g_eto[t][ch] = semis, g_e[t][ch].press = press, g_eon[t] = 1;
+}
+void md_each_on(int t, int pitch, int ch)
+{
+    ch = ch > 0 && ch < FD_NEACH ? ch : 0;
+    g_ekey[t][pitch & 127] = (uint8_t)ch;
+    if (ch)                                             /* (it begins where its bend is, it does not come there from the last note's) */
+        g_e[t][ch].st[0] = g_e[t][ch].st[1] = g_eto[t][ch];
+}
+int md_each_of(int t, int pitch) { return t >= 0 && t < FD_NT ? g_ekey[t][pitch & 127] : 0; }
+float md_each_row(int t, float *nb, float *np)
+{
+    int c;
+    for (c = 0; c < FD_NEACH; c++)
+        nb[c] = g_eon[t] ? g_e[t][c].st[1] : 0, np[c] = g_eon[t] ? g_e[t][c].press : 0;
+    return g_b[t].st;
+}
+float md_each_press(int t, int ch) { return t >= 0 && t < FD_NT && ch > 0 && ch < FD_NEACH ? g_e[t][ch].press : 0; }
+void md_each_rest(int t)
+{
+    int c;
+    memset(g_ekey[t], 0, sizeof g_ekey[t]);
+    for (c = 0; c < FD_NEACH && g_eon[t]; c++)
+        g_eto[t][c] = 0, g_e[t][c].press = 0;
+}
 void md_bend_go(int t, float to, float ms, int how)
 {
     if (t < 0 || t >= FD_NT)
@@ -80,11 +115,21 @@ void md_bend_out(void)
         const fd_track *k = &P.t[t];
         g_b[t].from = g_b[t].st;
         g_b[t].st = m_bends(k) ? (2 * md_expr(t, XS_BEND) - 1) * (float)m_bend_range(k) : 0;
+        if (g_eon[t]) {
+            int c, any = 0;
+            for (c = 1; c < FD_NEACH; c++) {
+                fd_each *e = &g_e[t][c];
+                e->st[0] = e->st[1], e->st[1] = g_eto[t][c];
+                any |= e->st[0] != 0 || e->st[1] != 0 || e->press != 0;
+            }
+            g_eon[t] = (uint8_t)any;
+        }
     }
 }
 void md_bend_for(int t)
 {
     md_st[0] = t >= 0 && t < FD_NT ? g_b[t].from : 0, md_st[1] = t >= 0 && t < FD_NT ? g_b[t].st : 0;
+    md_ch = t >= 0 && t < FD_NT && g_eon[t] && m_bends(&P.t[t]) ? g_e[t] : E0;
 }
 
 void md_init(void)
@@ -92,6 +137,7 @@ void md_init(void)
     int t;
     memset(g_b, 0, sizeof g_b), memset(md_st, 0, sizeof md_st);
     memset(g_outs, 0, sizeof g_outs);
+    memset(g_e, 0, sizeof g_e), memset(g_eto, 0, sizeof g_eto), memset(g_eon, 0, sizeof g_eon), memset(g_ekey, 0, sizeof g_ekey), md_ch = E0;
     memset(g_x, 0, sizeof g_x), memset(g_roll, 0, sizeof g_roll), memset(g_pre, 0, sizeof g_pre), memset(g_froll, 0, sizeof g_froll);
     for (t = 0; t < FD_NT; t++)
         g_x[t][XS_BEND] = 0.5f;
@@ -187,7 +233,7 @@ static uint32_t offs(float *add, int np, uint32_t *w)
     return mask;
 }
 
-static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
+static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w, int ch)     /* ch: the note's place, for its own pressure (807) */
 {
     const fd_track *k = &P.t[t];
     uint32_t mask = 0;
@@ -196,7 +242,7 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
         const fd_map *m = &k->map[i];
         if (m->inst != inst || m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= np || m->param >= (w ? FD_NINSTV : 32))
             continue;
-        add[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : md_expr(t, m->src));
+        add[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? fmaxf(md_expr(t, XS_PRESS), md_each_press(t, ch)) : md_expr(t, m->src));
         if (m->param < 32)
             mask |= 1u << m->param;
         if (w)
@@ -206,12 +252,12 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
 }
 
 uint32_t md_offs(float *add, int np) { return offs(add, np, 0); }
-uint32_t md_live(int t, uint32_t inst, float *add, int np) { return live(t, inst, add, np, 0); }
+uint32_t md_live(int t, uint32_t inst, float *add, int np, int ch) { return live(t, inst, add, np, 0, ch); }
 void md_offs_wide(float *add, int np) { uint32_t w[FD_NINSTV / 32] = { 0 }; offs(add, np, w); }
-void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w)
+void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w, int ch)
 {
     memset(w, 0, sizeof(uint32_t) * (FD_NINSTV / 32));
-    offs(add, np, w), live(t, inst, add, np, w);
+    offs(add, np, w), live(t, inst, add, np, w, ch);
 }
 
 int md_late(int t, int pitch)
