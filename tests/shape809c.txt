@@ -40,6 +40,56 @@ said Strikes the next chord
 note 4 0
 note 16 0
 page mfxdel 1 1
+page mfx 1 1            # (a MONITOR only shows what passes: it carries on)
+wait 1200
+hold 1 400
+note 4 100
+said To the next chord: on
+nosaid Strikes
+wait 50
+drew ON
+nodrew STRIKES
+note 4 0
+note 16 0
+page mfxdel 1 1
+wait 1200
+
+# ---- one note's own reason: a way of more than 48 semitones. Of two notes the second is too far: its reason; the first alone carries on
+page note 1 9 60 4      # C3 and F#5, and after them G#-1
+page note 1 9 90 4
+page note 1 13 20 4
+hold 9 400
+note 4 100
+cc 75 1
+said To the next chord: on. Strikes the next chord: it is more than 48 semitones away
+wait 50
+drew STRIKES
+drew TOO FAR
+shot shape-toofar
+note 4 0
+pad 8 100
+wait 20
+pad 8 0
+said Only C3
+note 4 100
+said To the next chord: on
+nosaid Strikes
+wait 50
+drew ON
+cc 75 127               # off for C3 alone: they differ, and the other's reason stands under it
+said To the next chord: off
+note 4 0
+pad 8 100
+wait 20
+pad 8 0
+said All 2 notes
+note 4 100
+said To the next chord: the notes differ. Strikes the next chord: it is more than 48 semitones away
+wait 50
+drew VARIES
+drew TOO FAR
+note 4 0
+note 24 0
 wait 1200
 
 # ---- instruments that are struck, and one with a single bend for all its notes
@@ -221,3 +271,24 @@ shape 0 0 7 10
 cc 78 1
 nosaid Pressure now
 note 7 0
+tap 56                  # the mapping is a step of undo; the shape of the notes to come is none
+said UNDO PRESSURE
+expect nmap=0
+shape 0 0 7 15
+
+# ---- FM TONE as it comes: nothing on it has room for a pressure, so none is mapped, and it is said at once
+page engine 3 4
+wait 1200
+page note 3 1 60 4
+hold 1 400
+tap 3
+tap 3
+said Bend page, C3
+note 6 100
+cc 77 4
+said Pressure at the start: 20%. Nothing is mapped to pressure
+expect nmap=0
+wait 50
+drew NOT MAPPED
+note 6 0
+note 16 0

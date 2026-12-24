@@ -116,6 +116,15 @@ tap 85
 said Stopped
 wait 50
 led note 82 118
+page shape 1 1 60 4 1   # C3 on step 1, one step long, made to glide on: it sounds until it lands
+wait 1200
+tap 85
+wait 240
+drewbig STEP 1
+rgb note 75 00E050
+tap 85
+page shape 1 1 60 4 0
+wait 1200
 
 # ---- a step held on this page: its notes' own shape, as with the wheel's two presses; and the wheel still is their length
 hold 5 400

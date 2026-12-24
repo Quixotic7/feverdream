@@ -91,7 +91,14 @@ pad 16 100
 wait 20
 pad 16 0
 said Only F3
-note 20 0
+note 0 100
+note 0 0
+wait 50
+drew START
+note 20 0               # the card goes with the step it was about
+wait 50
+nodrew START
+drewbig BEND
 
 # ---- knob 1, START: the card while it is touched, a semitone a click, with Shift a tenth; its light; each note by as much
 hold 1 400

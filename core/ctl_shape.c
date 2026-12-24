@@ -76,23 +76,14 @@ static int goes_to(const fd_clip *c, int st, int pitch)  /* the pitch a note of 
             return pr[n].to;
     return -1;
 }
-/* why TO NEXT strikes the next chord in place of carrying on, for that note: the one place here that asks (NX_CARRY: it carries on) */
-static int why_strikes(const nb_it *q)
-{
-#ifdef FD_NX_FAR                                        /* (the engine has a reason for each note: TOO FAR) */
-    if (q->at >= 0)
-        return m_note_why(T(), c_clip(), q->at);
-#else
-    (void)q;
-#endif
-    return m_next_why(T());
-}
-static int strikes(const nb_it *l, int n)               /* .. for what the knobs are about: the first reason there is */
+/* why TO NEXT strikes the next chord in place of carrying on (NX_CARRY: it carries on): the reason of the first note the knobs are
+ * about that has it on and strikes; for the notes to come, the track's */
+static int strikes(const nb_it *l, int n)
 {
     int i, w = NX_CARRY;
     for (i = 0; i < n && w == NX_CARRY; i++)
         if (l[i].v[NB_NEXT] > 0.5f)
-            w = why_strikes(&l[i]);
+            w = l[i].at < 0 ? m_next_why(T()) : m_note_why(T(), c_clip(), l[i].at);
     return w;
 }
 static int no_bend(int d) { return d <= NB_CURVE && m_shape_has(T()) == SHH_PRESS; }       /* BAD RECEPTION and what else takes pressure alone: the first six do nothing */
@@ -507,7 +498,7 @@ int c_nb_card(gfx *s)
         v = "NEXT", u = "CHORD";
         if (to >= 0)
             snprintf(b, sizeof b, "IS %s", c_note_name(C.trk, to, 0, nm, sizeof nm)), u = b;
-    } else if (!one) v = "VARIES";
+    } else if (!one) v = "VARIES", u = w != NX_CARRY ? FD_NX_WORD[w] : unheard(d, l, n) ? "NOT MAPPED" : "";      /* (what is said of one of them is shown too) */
     else if (w != NX_CARRY) v = "STRIKES", u = FD_NX_WORD[w];
     else v = vtxt(d, l[0].v[d], nm), u = unheard(d, l, n) ? "NOT MAPPED" : unit(d, l[0].v[d]);
     g_tiny(s, 70, 17, v, 1, 2);
