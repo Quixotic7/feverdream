@@ -88,7 +88,7 @@ and keep room for its end before its beginning is taken on. On a track it is one
 Until its memory has come notes pass it: a few milliseconds, or some more where a song opens with many of them. It is counted as its author's `cost` says, a
 class less than an effect of the same word: a light one costs the track nothing.
 
-**Each note's own bend and pressure**, as MPE has them, from the beta after 29 on. A MIDI effect puts `FD_TAKE_EACH` in its
+**Each note's own bend and pressure**, as MPE has them, from beta 30 on. A MIDI effect puts `FD_TAKE_EACH` in its
 `takes` and `FD_DEV_EACH` in its `flags`. The low four bits of `st` are then a channel, both ways: 1 to 15 is a note's own, 0
 the track's.
 
@@ -198,7 +198,7 @@ libraries first, as the Move does. `fd-check --empty` writes the empty project a
 - MIDI effects (`FD_DEV_MIDI`, `fd_miclass`), from beta 29 on. What was built before loads as it did, with no
   new build. An earlier Feverdream does not load a MIDI effect, and its log says so. Built again against this header, a
   device whose description names every field may be told by the compiler that `mi` is missing at the end: a 0 there.
-- Each note's own bend and pressure (`FD_TAKE_EACH`, `FD_DEV_EACH`), from the beta after 29 on. A device that does not ask
+- Each note's own bend and pressure (`FD_TAKE_EACH`, `FD_DEV_EACH`), from beta 30 on. A device that does not ask
   is given what it was. Beta 29 does not load one that does, and its log says so.
 
 ## What changed from draft 0
