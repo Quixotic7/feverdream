@@ -37,6 +37,7 @@ int rx_kept_code(int frames, float rate, float bpm)
     const double six = (double)frames / (15 / (double)bpm * (double)rate);
     return six >= RX_MAXSTEPS + 0.5 ? RX_MAXSTEPS + (int)lround((double)bpm * 10) : six < 1.5 ? 1 : (int)lround(six);
 }
+int rx_kept_is(int code) { return code > 0 && (code <= RX_MAXSTEPS || (code >= RX_MAXSTEPS + 400 && code <= RX_MAXSTEPS + 2400)); }
 int rx_kept_len(int t, int k)
 {
     const int c = t >= 0 && t < FD_NT && k >= 0 && k < NS && rx_is(t) ? P.t[t].sblob[RXB_KEPT + k] : 0;

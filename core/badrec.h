@@ -106,6 +106,7 @@ int rx_kept_len(int t, int k);                          /* how many sixteenths o
 int rx_kept_gone(int t, int k);                         /* .. and that sound is missing */
 int rx_any_kept(int t);                                 /* how many stations are kept sounds */
 int rx_kept_code(int frames, float rate, float bpm);    /* the number a project keeps for a sound that long, kept at that tempo */
+int rx_kept_is(int code);                               /* .. and whether a number is one of those */
 void rx_kept_look(int t, int k);
 const rx_kept *rx_kept_of(int t, int k);                /* 0: none, or its hits are not found yet */
 void rx_serve(void);                                    /* hits are found here, off the sound's thread, a sound a call */

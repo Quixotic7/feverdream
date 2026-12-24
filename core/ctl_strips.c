@@ -591,7 +591,7 @@ void wheel_press(void)
         return;
     }
     if (C.grab) {                                       /* Grab: onto the chosen pad, the sampler or the chosen clip */
-        grab_go(T()->pad_sel & (FD_NPAD - 1));
+        grab_go(c_radio(t) ? C.rx_stn & 7 : T()->pad_sel & (FD_NPAD - 1));
         return;
     }
     if (C.mapv && c_sx_strip() >= 0 && c_shift() && (C.mapv == ML_MAC + 1 || C.mapv == ML_RND + 1)) {     /* a strip's mapping: Shift and a press, macros or random sources (248) */

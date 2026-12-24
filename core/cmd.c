@@ -5898,7 +5898,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : SPLACE(t, k->a);
         if (slot < 0)
             return refuse(r, why);
-        if (RADIO(t)) {                                 /* a radio's station (808): it was read already */
+        if (RADIO(t) && nblob > 8 && !strncmp(blob, "builtin:", 8)) {       /* a radio's station (808) with one of the engine's own sounds: nothing is read */
+            char nm[16];
+            const int own = (name_from(nm, sizeof nm, blob, nblob), atoi(nm + 8));
+            if (own < 0 || own >= FD_NBUILTIN - 1)      /* (the last is what a place that holds nothing says) */
+                return refuse(r, "There is no such sound");
+            r->result = slot;
+            place_keep(k, "SOUND", t, slot);
+            m_pad_sample(&P.t[t].slot[slot]);
+            d_sample_builtin(t, slot, own);
+            name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, nm, (int)strlen(nm));
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)(rx_kept_is(k->b) ? k->b : rx_kept_code(d_sample_frames(t, slot), (float)d_sample_rate(t, slot), P.bpm));
+            touch_track(t);
+            break;
+        }
+        if (RADIO(t)) {                                 /* .. or with a file's: it was read already */
             if (!g_prep || !g_prep->pcm)
                 return refuse(r, "That sound could not be read");
             if (!radio_room(t, slot, g_prep->frames, g_prep->ch, r))
@@ -5906,7 +5920,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             r->result = slot;
             place_keep(k, "SOUND", t, slot);
             m_pad_sample(&P.t[t].slot[slot]);
-            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)rx_kept_code(g_prep->frames, g_prep->rate, P.bpm);
+            P.t[t].sblob[RXB_KEPT + slot] = (int16_t)(rx_kept_is(k->b) ? k->b : rx_kept_code(g_prep->frames, g_prep->rate, P.bpm));     /* (b: what the sound had when it was there last, put back) */
             d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, g_prep->rate, g_prep->name), g_prep->pcm = 0;
             name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, blob, nblob);
             touch_track(t);

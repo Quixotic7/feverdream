@@ -1004,7 +1004,7 @@ static void t_kept_rules(void)
 {
     char *a, *b, line[900], full1[90], full2[90], none[90], twice[90], *q;
     size_t na, nb;
-    int i, pic, good, back, saved, big, miss, clean, copy, stay, grab, builtin, n0, n1;
+    int i, pic, good, back, saved, big, miss, clean, copy, stay, grab, builtin, named, n0, n1;
     /* undo and redo: a sound, another over it, the track again */
     song(), bar_of(300), keep_snd(T, 0, 2, 0, 0, "ONE"), good = kept_is(0, "ONE", 16) && rx_is_to(T, 0) == RXS_KEPT;
     pcm_new(32 * STEP117), tone(0, STEP117, 500, 0.5, 0), keep_snd(T, 1, 2, 0, 0, "TWO"), good &= kept_is(1, "TWO", 32);
@@ -1020,6 +1020,11 @@ static void t_kept_rules(void)
     roll(0.5), undo(0), grab &= rx_kept_len(T, 5) == 0, w_play(0), C(FC_TRACK_MUTE, 0, -1, 1, 0, 0, 0);
     /* saved and opened: a sound of the library by its name; one whose file is not there is a gap, and stays named */
     song(), builtin = C(FC_PAD_BUILTIN, T, -1, 2, 3, 0, 0) != -1000 && rx_is_to(T, 2) == RXS_KEPT, n0 = rx_kept_len(T, 2), n1 = rx_kept_of(T, 2) ? rx_kept_of(T, 2)->nh : -1;
+    /* .. as the Move's browser names it: the same sound, as long as it was where that is said; no sound's name, and a file that is not there, refused */
+    song(), named = full(FC_PAD_FILE, 0, T, -1, -1, 2, 0, 0, 0, "builtin:3", 9) == 2 && rx_kept_len(T, 2) == n0 && rx_kept_of(T, 2) && rx_kept_of(T, 2)->nh == n1 && !strcmp(P.t[T].slot[2].path, "builtin:3");
+    named &= full(FC_PAD_FILE, 0, T, -1, -1, 2, 7, 0, 0, "builtin:3", 9) == 2 && rx_kept_len(T, 2) == 7 && full(FC_PAD_FILE, 0, T, -1, -1, 2, 200, 0, 0, "builtin:3", 9) == 2 && rx_kept_len(T, 2) == n0;
+    named &= full(FC_PAD_FILE, 0, T, -1, -1, 2, 0, 0, 0, "builtin:16", 10) == -1000 && full(FC_PAD_FILE, 0, T, -1, -1, 2, 0, 0, 0, "nowhere.wav", 11) == -1000 && rx_kept_len(T, 2) == n0, undo(0), named &= !rx_kept_len(T, 2);
+    song(), C(FC_PAD_BUILTIN, T, -1, 2, 3, 0, 0);
     a = st_to_text(&P, &na), saved = strstr(a, "builtin:3") != 0, song(), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na);
     saved &= builtin && n0 > 0 && rx_kept_len(T, 2) == n0 && rx_is_to(T, 2) == RXS_KEPT && rx_kept_of(T, 2) && rx_kept_of(T, 2)->nh == n1, b = st_to_text(&P, &nb), saved &= na == nb && !memcmp(a, b, na), free(b);
     q = strstr(a, "builtin:3"), memcpy(q, "gone1.wav", 9), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na);
@@ -1048,6 +1053,7 @@ static void t_kept_rules(void)
     snprintf(line, sizeof line, "opened again %s; a sound that is not there %s; clean %s", saved ? "the same" : "ANOTHER", miss ? "is a gap, and stays named" : "WRONG", clean ? "leaves a station its sound" : "TOOK A STATION'S SOUND");
     ok("its bar in the picture is where it is struck", pic, "a strike a beat, at rest and while it plays");
     ok("a project keeps them by name", saved && miss && clean, line);
+    ok("a sound by its name, as the Move asks for it", named, "the engine's own as its button gives it; as long as it was, put back; no sound's name and a file that is not there are refused");
     snprintf(line, sizeof line, "%s. %s. %s. On a synth: %s", full1, full2, twice, none);
     ok("what the radio cannot hold is refused in words", big && !strcmp(full1, "The radio holds 95 seconds of kept sound. This needs 25 more") && full2[0] && twice[0] && none[0], line);
 }

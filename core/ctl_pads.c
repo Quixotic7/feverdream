@@ -164,6 +164,10 @@ void pad_down(int pad, int vel)
         }
         return;
     }
+    if (c_rx_columns() && !C.grab) {                    /* BAD RECEPTION, a station's list or the sounds for it: the pad's column is the station they are about (808) */
+        rx_choose(pad % 8);
+        return;
+    }
     if (C.ov && C.ov != OV_LAYOUT && !(((C.ov == OV_BROWSE || (C.ov == OV_LIB && C.lib_kit)) && k->type == TY_KIT && C.mode == MODE_NOTE) || (C.ov == OV_LIB && C.lib_kit == 2 && k->type == TY_SYNTH && C.mode == MODE_NOTE)))      /* (a kit's pads stay pads while its sounds are browsed, and while kits are, a synth's while its chains are (139); and any track's while their layout is chosen) */
         return;
     if (C.grab) {                                       /* Grab: the pad pressed takes the bars */

@@ -11,7 +11,7 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM, OV_ARRI };     /* OV_ARRI: an arranger item's list, Shift + a press (622) */
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM, OV_ARRI, OV_STN };     /* OV_ARRI: an arranger item's list, Shift + a press (622) */
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND, CUR_PRESS, CUR_READ };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
@@ -212,7 +212,7 @@ typedef struct {
      * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;
      * the row whose sound the pad holds now; and the times things are due: land, the wheel came to rest on a sound;
      * strike, the sound is to be heard once (the clock stopped); off, that note ends; moved, the list last moved */
-    struct { int place, t, slot, changed, loaded, dir, multi, zones, had; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
+    struct { int place, t, slot, changed, loaded, dir, multi, zones, had, waslen; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press. waslen: how much of its sound a radio's station played, 808) */
              uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
     /* The arranger on the Move (docs/mockups/arranger-move/NOTES.md, M0-AUDIT 620). sarr: Session Mode's wheel stands on ARRANGE, the box
@@ -272,7 +272,7 @@ typedef struct {
     int bk_n, bk_count;
     /* BAD RECEPTION's kept pads (docs/M0-AUDIT.md 808, core/ctl_badrec.c): the one held, one more; its track; it has kept already; it was full as it was pressed; when.
      * (its throws by hand are shown by the numbers above) */
-    uint8_t rx_pad, rx_trk, rx_done, rx_full;
+    uint8_t rx_pad, rx_trk, rx_done, rx_full, rx_stn;  /* rx_stn: the station its list, Grab and the sound browser are on, 0 to 7 */
     uint32_t rx_t;
 } fd_ctl;
 
@@ -294,7 +294,8 @@ void c_bk_step_say(int step, int n, float v, char *out, int cap);
 int c_radio(int t);                             /* track t's instrument is BAD RECEPTION, and with its own pads; its numbers; a station's name; a kept moment; its name as it is said; its way of borrowing at work (ctl_badrec.c, 808) */
 int c_radio_pads(int t);
 const float *c_rx_view(int t);
-const char *c_rx_station(int k);
+const char *c_rx_station(int t, int k);
+int c_rx_columns(void);
 const char *c_rx_gap(int t, int k, const char **said);
 int c_rx_kept(int t, int k, char *num, int cap);
 const char *c_rx_title(int t, char *out, int cap);

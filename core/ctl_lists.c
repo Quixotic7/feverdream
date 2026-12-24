@@ -4,6 +4,7 @@
 /* The control layer (core/ctl_core.c), its part: overlays: lists the wheel walks, and the sound browser.
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
+#include "badrec.h"
 
 /* ------------------------------------------------------------------ overlays: lists the wheel walks */
 static const char *const SPEECH_NAME[3] = { "OFF", "ON", "JOG" };
@@ -38,7 +39,7 @@ void proj_show(const char *folder, char *out, int cap)
 }
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
-static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE", "KEEP THIS SOUND" };
+static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE", "KEEP THIS SOUND", "STATIONS" };
 /* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
 const char *const PT_NAME[PT_N] = { "BAKE", "BAKE NEW", "TRIM", "NORMALIZE" };
 static const char *const PF_CURVE[3] = { "SOFT", "LINEAR", "HARD" }, *const PF_SENS[3] = { "LOW", "MEDIUM", "HIGH" };
@@ -282,6 +283,7 @@ void c_ov_item(int i, char *out, int cap)
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
     case OV_SRC: snprintf(out, (size_t)cap, "%s", i ? m_drum_preset_name(i - 1) : "SAMPLE"); break;
     case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 16] % SH_N]); break;
+    case OV_STN: snprintf(out, (size_t)cap, "%s", rx_list_name(i)); break;
     case OV_LIB:
         if (C.lib_kit == 1 && i >= C.lib_mine) movekit_name(C.browse[i % NBROWSE], out, cap);
         else if (C.lib_kit == 2 && C.lib_fxat > 0 && i >= C.lib_fxat) snprintf(out, (size_t)cap, "FX: %s", C.browse[i % NBROWSE]);     /* an effects rack among the track's racks (281) */
@@ -477,6 +479,10 @@ const char *c_ov_title(void)
         return "MACRO NAME";
     if (C.ov == OV_NAME && C.nm_for == NM_TRACK)
         return "TRACK NAME";
+    if (C.ov == OV_STN) {                               /* BAD RECEPTION's station it is about (808) */
+        snprintf(tb, sizeof tb, "%d %.12s", (C.rx_stn & 7) + 1, c_rx_station(C.trk, C.rx_stn));
+        return tb;
+    }
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
@@ -558,7 +564,8 @@ int c_ov_cur(int row)
         const int at = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         return row == at ? CUR_USE : CUR_DO;
     }
-    case OV_SHEET: return C.sheet[row % 16] == SH_ZADD ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] == SH_SAVEF || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
+    case OV_STN: return row == RXL_TRACK ? (rx_kept_len(C.trk, C.rx_stn) ? CUR_DO : CUR_USE) : row == RXL_SCENE ? CUR_DO : CUR_OPEN;
+    case OV_SHEET: return C.sheet[row % 16] == SH_ZADD || C.sheet[row % 16] == SH_STN ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] == SH_SAVEF || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
     case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
     case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
     case OV_ADDI: return CUR_DO;
@@ -599,6 +606,10 @@ void ov_say(void)
         recm_say(C.ov_sel);
     else if (C.ov == OV_ARRI)
         arri_list_say();
+    else if (C.ov == OV_STN)
+        rx_list_say();
+    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] == SH_STN)
+        say("Stations: what one of its eight plays, its track or a sound that is kept");
     else if (C.ov == OV_PATCH && C.ov_edit == 1)
         say("%s", C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
     else if (C.ov == OV_PATCH && C.ov_edit == 2)
@@ -708,7 +719,7 @@ static void br_fill(void)
     } else {
         snprintf(C.browse[n], 160, "BACK"), C.br.kind[n++] = BR_BACK;
         if (C.br.place == 0)
-            for (i = 0; i < FD_NBUILTIN && n < NBROWSE; i++)
+            for (i = 0; i < FD_NBUILTIN - c_radio(C.br.t) && n < NBROWSE; i++)      /* (for a radio's station the last is no sound: it stands for none, 808) */
                 snprintf(C.browse[n], 160, "%s", FD_BUILTIN_NAME[i]), C.br.kind[n++] = BR_SOUND;
         else
             n += so_lib_dir2(C.br.place - 1, C.br.rel, C.browse + n, C.br.kind + n, NBROWSE - n, C.br.multi);
@@ -786,10 +797,17 @@ void zone_remove(void)
         say("Zone removed. Zones left: %d", k->nzone);
     }
 }
+/* a radio's station (808): one that plays its track holds no sound yet; and one that keeps a sound, how much of it */
+static void br_was_radio(void)
+{
+    C.br.waslen = c_radio(C.br.t) && C.br.slot >= 0 ? P.t[C.br.t].sblob[RXB_KEPT + (C.br.slot & 7)] : 0;
+    if (c_radio(C.br.t) && !C.br.waslen)
+        C.br.was[0] = 0;
+}
 static void br_open(void)
 {
     const fd_track *t = T();
-    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : t->type == TY_SYNTH && t->engine == EN_ELASTI ? el_place(t->synth) : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT: the one of its sixteen its SAMPLE value names, docs/M0-AUDIT.md 110) */
+    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : t->type == TY_SYNTH && t->engine == EN_ELASTI ? el_place(t->synth) : c_radio(C.trk) ? C.rx_stn & 7 : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT: the one of its sixteen its SAMPLE value names, docs/M0-AUDIT.md 110) */
     C.br.multi = t->type == TY_SYNTH && t->engine == EN_MULTI;
     C.br.zones = is_zones(C.trk);                       /* ZONES: a press adds the sound as a new zone; nothing is loaded while the wheel walks */
     if (C.br.multi)
@@ -798,6 +816,7 @@ static void br_open(void)
         C.br.place = -1, C.br.rel[0] = 0;
     C.br.changed = 0, C.br.strike = 0, C.br.had = C.br.slot >= 0 && u_place_newest(C.br.t, C.br.slot);    /* (a step of that place's already: the browsing goes on with it, and Back reloads what it held) */
     snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : C.br.zones && t->nzone ? t->slot[t->zsel & (FD_NSLOT - 1)].path : "");
+    br_was_radio();
     br_seek(C.br.slot >= 0 || (C.br.zones && C.br.was[0] && strncmp(C.br.was, "builtin:", 8)) ? C.br.was : 0);     /* (ZONES: where the chosen zone's sound lies) */
 }
 /* the row's sound onto the pad; heard once, if the clock is stopped */
@@ -874,7 +893,9 @@ void br_back(void)
         if (!C.br.had && u_place_newest(C.br.t, C.br.slot))     /* the step the browsing made: undone, the place has what it held (docs/M0-AUDIT.md 132) */
             cmdq(FC_UNDO, -1, -1, -1, 0, 0, 0, 0, 0, 0);
         else if (C.br.was[0])
-            cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, 0, 0, 0, C.br.was, (int)strlen(C.br.was));
+            cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, C.br.waslen, 0, 0, C.br.was, (int)strlen(C.br.was));
+        else if (c_radio(C.br.t))                       /* (a station that played its track) */
+            cmd(FC_PAD_BUILTIN, C.br.t, -1, C.br.slot, 16, 0, 0);
         else if (P.t[C.br.t].type == TY_KIT)
             cmd(FC_PAD_CLEAR, C.br.t, -1, C.br.slot, 0, 0, 0);
         C.br.changed = 0;
@@ -895,6 +916,7 @@ void br_target(int slot)
         return;
     C.br.slot = slot, C.br.changed = 0, C.br.strike = 0, C.br.had = u_place_newest(C.br.t, slot);
     snprintf(C.br.was, sizeof C.br.was, "%s", P.t[C.br.t].slot[slot].path);
+    br_was_radio();
     br_seek(C.br.was);
 }
 void br_tick(void)
@@ -916,7 +938,7 @@ void br_tick(void)
         if (!Q.playing && C.br.slot >= 0) {             /* heard once: the clock is stopped, so nothing else will play it */
             if (C.br.off)
                 cmd(FC_PAD, C.br.note_t, -1, C.br.note_p, 0, 0, 0);
-            C.br.note_t = C.br.t, C.br.note_p = P.t[C.br.t].type == TY_KIT ? 36 + C.br.slot : 60;
+            C.br.note_t = C.br.t, C.br.note_p = P.t[C.br.t].type == TY_KIT ? 36 + C.br.slot : c_radio(C.br.t) ? 60 + C.br.slot : 60;      /* (a radio's: that station, tuned in) */
             C.br.struck++;
             cmd(FC_PAD, C.br.note_t, -1, C.br.note_p, 100, 0, 0);
             C.br.off = C.now + 350u;
@@ -1103,6 +1125,8 @@ void ov_open(int ov)
         C.ov_n = 0;
         if (c_bk_thrown(C.trk) || c_radio(C.trk))       /* BRACKISH: what a step has thrown, kept as the player's own; only while something is thrown (760). BAD RECEPTION: this moment, on a pad (808) */
             C.sheet[C.ov_n++] = SH_KEEP;
+        if (c_radio(C.trk))                             /* .. and what one of its stations plays */
+            C.sheet[C.ov_n++] = SH_STN;
         if (is_zones(C.trk))                            /* ZONES: a sound as a new zone, and the chosen zone taken out (docs/DEVICES-PLAN.md 4) */
             C.sheet[C.ov_n++] = SH_ZADD, C.sheet[C.ov_n++] = SH_ZDEL;
         if (T()->type == TY_SYNTH)                      /* and its chains: the synth with the track's effects (docs/M0-AUDIT.md 139) */
@@ -1127,6 +1151,10 @@ void ov_open(int ov)
             C.sheet[C.ov_n++] = SH_COPY;
         C.sheet[C.ov_n++] = SH_PASTE;
         break;
+    case OV_STN:
+        C.ov_n = RXL_N, C.ov_sel = rx_kept_len(C.trk, C.rx_stn) ? RXL_BARS : RXL_TRACK;
+        rx_choose(C.rx_stn), ov_say();
+        return;
     case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */
     case OV_RET: {                                      /* what a return can hold: its own three, then every kind of effect a chain can hold. It opens on what it holds */
         const int bus = C.fx_at & 1;
@@ -1155,7 +1183,7 @@ void ov_open(int ov)
     }
     case OV_BROWSE:
         br_open();
-        say("%s", C.br.multi ? "Instruments" : T()->type == TY_KIT ? "Sounds for the pad" : T()->type == TY_AUDIO ? "Sounds for the clip" : "Sounds");
+        say("%s", C.br.multi ? "Instruments" : T()->type == TY_KIT ? "Sounds for the pad" : T()->type == TY_AUDIO ? "Sounds for the clip" : c_radio(C.trk) ? "Sounds for the station" : "Sounds");
         br_say();
         return;
     default: C.ov_n = 0; break;

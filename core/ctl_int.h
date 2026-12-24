@@ -48,7 +48,7 @@ enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SA
 #define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
 /* ctl_lists.c */
-enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_KEEP, SH_N };
+enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_KEEP, SH_STN, SH_N };
 enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
 enum { MO_REPLACE, MO_POWER, MO_REMOVE, MO_LOADP, MO_SAVEP, MO_COPY, MO_PASTE, MO_MACMAP, MO_RND, MO_EXP, MO_MACROS, MO_CLEAR };     /* (RANDOM, HAND MAP, MACROS: the track's, from any device on it: docs/DEVICES-PLAN.md 9.2) */
 enum { MD_MAP, MD_MAPS, MD_REPLACE, MD_POWER, MD_REMOVE, MD_COPY, MD_PASTE, MD_N };
@@ -142,6 +142,11 @@ int rx_how_say(const fd_target *g, const char *sp);
 int rx_pad_down(int pad);
 int rx_pad_up(int pad);
 void rx_tick(void);
+enum { RXL_BARS, RXL_SOUND, RXL_SCENE, RXL_TRACK, RXL_N };      /* a station's list (OV_STN) */
+void rx_choose(int k);
+void rx_list_say(void);
+void rx_list_do(int row);
+const char *rx_list_name(int row);
 void press(btn *b);
 
 /* ctl_bend.c */

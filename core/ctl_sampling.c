@@ -277,9 +277,9 @@ void grab_toggle(void)
         grab_leave();
         return;
     }
-    if (ty != TY_KIT && ty != TY_SAMPLER && ty != TY_AUDIO) {
+    if (ty != TY_KIT && ty != TY_SAMPLER && ty != TY_AUDIO && !c_radio(C.trk)) {
         toast("NO PLACE", "FOR A SOUND");
-        say("Grab puts what was just played onto a kit's pad, a sampler or an audio track's clip. Track %d is none of those", C.trk + 1);
+        say("Grab puts what was just played onto a kit's pad, a sampler, an audio track's clip or a station of Bad Reception. Track %d is none of those", C.trk + 1);
         return;
     }
     if (C.sampling)
@@ -320,7 +320,9 @@ void grab_pad(int pad)
             return;
         cmd(FC_PAD_SELECT, C.trk, -1, kp, 0, 0, 0);
         grab_go(kp);
-    } else
+    } else if (c_radio(C.trk))                          /* BAD RECEPTION: its column's station (808) */
+        grab_go(C.rx_stn = (uint8_t)(pad % 8));
+    else
         grab_go(0);
 }
 void grab_turn(int d)
@@ -388,6 +390,7 @@ void c_grab_done(int ok, int bars, const char *err)
     toast("GRABBED", b);
     if (k->type == TY_KIT) say("The last %d bar%s on pad %d", bars, bars == 1 ? " is" : "s are", C.grab_place + 1);
     else if (k->type == TY_AUDIO) say("The last %d bar%s in clip %d", bars, bars == 1 ? " is" : "s are", k->clip_sel + 1);
+    else if (c_radio(t)) say("Station %d keeps what was just heard, %d bar%s", C.grab_place + 1, bars, bars == 1 ? "" : "s");
     else say("The last %d bar%s the sampler's sound", bars, bars == 1 ? " is" : "s are");
 }
 

@@ -91,7 +91,7 @@ static int tank_rgb(int pad, int rgb[3])
 }
 /* BAD RECEPTION's pads (docs/M0-AUDIT.md 808), a column a station, in its track's colour; one that is only a gap in the air is dark. From the top: tuned to, bright on
  * the station whose tune is heard; its beat, brighter on the one heard, and each lit up as it is struck; its bits, bright while they are let in; and the
- * kept moments, green, dark where there is none. White while it is held, and where a step held has it */
+ * kept moments, green, dark where there is none. White while it is held, and where a step held has it. While a station is chosen for a sound, its columns alone */
 static int radio_rgb(int pad, int rgb[3])
 {
     static const uint8_t GREEN[3] = { 75, 210, 107 };
@@ -100,6 +100,12 @@ static int radio_rgb(int pad, int rgb[3])
     const int t = C.trk, r = pad / 8, k = pad % 8;
     const uint8_t *c = r ? m_track_rgb(k) : GREEN;
     int i, f;
+    if (c_rx_columns() && !C.sampling) {                /* a station's list, the sounds for it, Grab: every pad is its column's station, the one they are about white */
+        c = m_track_rgb(k);
+        for (i = 0; i < 3; i++)
+            rgb[i] = k == (C.rx_stn & 7) ? 255 : c[i] * 110 / 256;
+        return 1;
+    }
     if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.grab || C.mode != MODE_NOTE || c_loop_mode() || !c_radio_pads(t))
         return 0;
     if (at != C.now) {                                  /* (its numbers read once a pass over the pads) */

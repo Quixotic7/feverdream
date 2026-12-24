@@ -18,7 +18,30 @@ const float *c_rx_view(int t)                           /* its numbers (badrec.h
     return v && v[0] >= RX_VIEW ? v + 1 : 0;
 }
 static float mhz(float u) { return 88 + u * 20; }       /* a place on the dial, 0 to 1, in the radio's own numbers */
-const char *c_rx_station(int k) { return P.t[k & (FD_NT - 1)].name; }        /* a station is called what its track is */
+const char *c_rx_station(int t, int k)                  /* a station is called what its track is, or the sound it keeps; one whose file is gone, what the project calls it */
+{
+    static char b[40];
+    const char *p = P.t[t].slot[k & 7].path, *e, *dot;
+    int n;
+    if (!rx_kept_len(t, k))
+        return P.t[k & (FD_NT - 1)].name;
+    if (!d_slot_missing(t, k) && d_sample_data(t, k))
+        return d_sample_name(t, k);
+    e = strrchr(p, '/'), e = e ? e + 1 : !strncmp(p, "page:", 5) || !strncmp(p, "proj:", 5) ? p + 5 : p, dot = strrchr(e, '.');
+    n = (int)(dot && dot > e ? dot - e : (long)strlen(e));
+    if (!strncmp(p, "proj:", 5) && n > 9 && e[n - 9] == '-')     /* (without the mark of what it holds) */
+        n -= 9;
+    snprintf(b, sizeof b, "%.*s", n, e);
+    return b;
+}
+static const char *kept_long(int t, int k, char *out, int cap)  /* how much of its sound a station plays, in words. "": it plays its track */
+{
+    const int n = rx_kept_len(t, k), first = P.t[t].sblob[RXB_KEPT + (k & 7)] > n;
+    out[0] = 0;
+    if (first) snprintf(out, (size_t)cap, "a kept sound, the first 8 bars of it");
+    else if (n) snprintf(out, (size_t)cap, n % 16 ? "a kept sound, %d sixteenth%s" : "a kept sound, %d bar%s", n % 16 ? n : n / 16, n == 1 || n == 16 ? "" : "s");
+    return out;
+}
 int c_rx_kept(int t, int k, char *num, int cap)         /* kept moment k of track t's: its place on the dial. 0: there is none */
 {
     const int16_t *m = &P.t[t].sblob[RXB_MOM + (k & 7) * RX_VMOM];
@@ -68,7 +91,9 @@ const char *c_rx_way(int t, char *why, int cap)
     if (way < 0 || way > 2 || way == (int)lroundf(c_rx_val(t, RX_HOW)))
         return 0;
     why[0] = 0;
-    if (w && v[RXV_M] >= 0)
+    if ((int)lroundf(c_rx_val(t, RX_HOW)) == RXH_DEAL && !rx_any_kept(t))
+        snprintf(why, (size_t)cap, "No station is a kept sound");
+    else if (w && v[RXV_M] >= 0)
         snprintf(why, (size_t)cap, WHY[w], (int)v[RXV_M] + 1);
     return WAY[way];
 }
@@ -154,13 +179,14 @@ int rx_pad_down(int pad)
 {
     const int t = C.trk, k = pad % 8, step = c_held_steps(0);
     const char *why = 0;
-    char a[24], num[12];
+    char a[24], num[12], n[48];
     if (!c_radio_pads(t))
         return 0;
     if (pad > 7 && (c_shift() ? !C.del.down : !step && !C.del.down && !C.copy.down && !C.mute.down)) {      /* .. and one of a gap says why, as it is played too */
         c_rx_note(c_pad_pitch(t, pad), 1, a, sizeof a), c_rx_gap(t, k, &why);
-        if (why) say("%s, %s. Only static there: %s", a, c_rx_station(k), why);
-        else if (c_shift()) say("%s, %s", a, c_rx_station(k));
+        kept_long(t, k, n, sizeof n), C.rx_stn = (uint8_t)k;
+        if (why) say("%s, %s. Only static there: %s", a, c_rx_station(t, k), why);
+        else if (c_shift()) say("%s, %s%s%s", a, c_rx_station(t, k), n[0] ? ", " : "", n);
     }
     if (c_shift() && !C.del.down) {
         C.shift.used = 1;
@@ -197,5 +223,45 @@ void rx_tick(void)
         C.rx_done = 1;
         if (C.rx_trk == C.trk)
             rx_hand(RXA_KEEP, C.rx_pad - 1);
+    }
+}
+
+/* ------------------------------------------------------------------ what a station plays (docs/BAD-RECEPTION-SPEC.md 6)
+ * The radio's list, STATIONS: the last bars, a sound, a scene, or the track itself, for one station; the page's list by the same names. While it is
+ * open, and in Grab and the sound browser, every pad is its column's station: pressed, that is the one it is about */
+static const char *const RXL_NAME[RXL_N] = { "LAST BARS", "A SOUND", "A SCENE", "THE TRACK" };
+const char *rx_list_name(int row) { return RXL_NAME[row & 3]; }
+int c_rx_columns(void) { return c_radio(C.trk) && C.mode == MODE_NOTE && (C.grab || C.ov == OV_STN || C.ov == OV_BROWSE); }
+void rx_choose(int k)
+{
+    const int t = C.trk;
+    char n[48];
+    C.rx_stn = (uint8_t)(k & 7);
+    if (C.ov == OV_BROWSE)
+        br_target(k & 7);
+    kept_long(t, k, n, sizeof n);
+    say("Station %d, %s%s%s", (k & 7) + 1, c_rx_station(t, k), n[0] ? ", " : "", n);
+}
+void rx_list_say(void)
+{
+    static const char *const SAY[RXL_N] = { "The last bars: what was just heard, kept by this station", "A sound: one from the library, kept by this station", "A scene, kept by this station", "The track itself" };
+    say("%s%s", SAY[C.ov_sel & 3], C.ov_sel == RXL_TRACK && !rx_kept_len(C.trk, C.rx_stn) ? ", in use" : "");
+}
+void rx_list_do(int row)
+{
+    const int t = C.trk, k = C.rx_stn & 7;
+    char a[16];
+    if (row == RXL_SCENE) {                             /* (the page plays the scene in an engine of its own; there is no second one here) */
+        toast("PLAY IT", "LAST BARS");
+        say("Play the scene, then keep the last bars");
+        return;
+    }
+    C.ov = OV_NONE;
+    if (row == RXL_BARS) grab_toggle();
+    else if (row == RXL_SOUND) ov_open(OV_BROWSE);
+    else if (!cmd(FC_PAD_BUILTIN, t, -1, k, 16, 0, 0)) refused();
+    else {
+        snprintf(a, sizeof a, "STATION %d", k + 1), toast(a, P.t[k].name);
+        say("Station %d plays track %d, %s, again", k + 1, k + 1, P.t[k].name);
     }
 }

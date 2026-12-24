@@ -282,6 +282,12 @@ wait 50
 said How a beat is borrowed: notes. At work now: OPEN. NOTES needs track 4 muted
 drew OPEN NOW
 shot rx-how-open
+cc 72 122               # DEAL, and there is no kept sound to deal
+wait 50
+said How a beat is borrowed: deal. At work now: OPEN. No station is a kept sound
+cc 72 6
+wait 50
+said How a beat is borrowed: notes
 note 1 0
 pad 27 0
 pad 28 0

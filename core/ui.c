@@ -3302,24 +3302,24 @@ static int rx_page(gfx *s, int t, int idx)
             else n++;
         }
     if (!n && dead < 0) {
-        rx_ink(s, v, idx, 10, v[RXV_A] < 0 ? "" : c_rx_station((int)v[RXV_A]), bk_secs());
+        rx_ink(s, v, idx, 10, v[RXV_A] < 0 ? "" : c_rx_station(t, (int)v[RXV_A]), bk_secs());
         bk_sliders(s, t);
         return 1;
     }
     g_fill(s, 0, 0, GW, 64, 0);
     if (!n) {                                           /* .. why, in the place of how well it is heard */
         const char *why = c_rx_gap(t, dead, 0);
-        rx_word(s, 2, 2, 124, c_rx_station(dead));
+        rx_word(s, 2, 2, 124, c_rx_station(t, dead));
         g_text(s, 2, 42, why ? why : "", 1, 2);
         return 1;
     }
     if (v[RXV_LOST] > 0 || m < 0 || !(held >> m & 1))   /* (its numbers are not of this moment yet) */
         for (m = r = -1, k = RX_NS - 1; k >= 0; k--)
             if (held >> k & 1 && (int)v[RXV_ST + k] < RXS_SELF) r = m, m = k;
-    rx_word(s, 2, 2, n > 1 ? 92 : 124, c_rx_station(m));
+    rx_word(s, 2, 2, n > 1 ? 92 : 124, c_rx_station(t, m));
     if (n > 1) {
         g_text(s, 98, 6, "TUNE", 1, 1), g_hl(s, 0, 31, GW, 1);
-        rx_word(s, 2, 38, 92, c_rx_station(r < 0 ? m : r)), g_text(s, 98, 42, "BEAT", 1, 1);
+        rx_word(s, 2, 38, 92, c_rx_station(t, r < 0 ? m : r)), g_text(s, 98, 42, "BEAT", 1, 1);
         return 1;
     }
     k = (int)lroundf(v[RXV_Q] * 5), rx_ink_bars(s, 4, 60, k < 1 ? 1 : k);
@@ -3338,7 +3338,7 @@ static void rx_focus(gfx *s, const fd_target *g, float raw, const char *num, con
     else b[0] = 0;
     bk_banner(s, g, idle ? idle : b[0] ? b : 0, bk_locked(g->track, id));
     if (v)
-        rx_ink(s, v, id / 8, 16, v[RXV_A] < 0 ? "" : c_rx_station((int)v[RXV_A]), bk_secs());
+        rx_ink(s, v, id / 8, 16, v[RXV_A] < 0 ? "" : c_rx_station(g->track, (int)v[RXV_A]), bk_secs());
     if (idle)                                           /* (the value stays to be read, for it is kept) */
         dv_grey(s, 0, 15, GW, 33);
     snprintf(b, sizeof b, "%s%s", num, unit);
@@ -5367,6 +5367,11 @@ void ui_words(char *out, int cap)
     if (C.tset) {
         snprintf(out, (size_t)cap, k->type == TY_AUDIO ? "Track %d, %s, settings: where its sound goes, its input and its monitor, its level and its pan"
                  : "Track %d, %s, settings: where its sound goes, its input and its monitor, its MIDI channels out and in, the track its notes also play, its level and its pan%s", t + 1, k->name, ". Press the wheel for the track's list: its name, a copy of it, its clips wiped, the track removed");
+        return;
+    }
+    if (C.grab && c_radio(t)) {                         /* a station of BAD RECEPTION's takes them (808) */
+        snprintf(out, (size_t)cap, "Grab, the last %d bar%s. Turn the wheel for how many. Press a station's pad to put them on it, or the wheel for station %d, %s", 1 << (C.set_grab & 3), (C.set_grab & 3) ? "s" : "",
+                 (C.rx_stn & 7) + 1, c_rx_station(t, C.rx_stn));
         return;
     }
     if (C.grab) {
