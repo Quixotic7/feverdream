@@ -80,13 +80,17 @@ const char *rx_idle(const float *v, int id, const char **why);      /* a value t
 void rx_brain(void *state, const void *inctx);          /* the next 32 frames' choices, if they are to be made: before the stretch's notes, so that both agree */
 void rx_tell(int k, double at, float v, float len, float gap, int pitch);       /* station k is struck at that sixteenth of the clock (under 0: it is stopped, now): how hard 0..1, how long it lasts and how long until the next, in sixteenths */
 void rx_epoch(void);                                    /* the clock stopped or began: what was told before is over */
-int rx_cell(int t, int *m, int *r);                     /* track t's radio now: whose tune, whose beat. The way of borrowing at work, RXH_*; -1: one station plays straight, or none */
-float rx_length(int t);                                 /* .. and its LENGTH, a step's lock or throw in it */
+/* track t's radio now. way: the way of borrowing at work, RXH_*, -1 one station plays straight, or none. m, r: whose tune, whose beat. fresh: a sixteenth has just begun.
+ * off: how many sixteenths the song is ahead of the clock. near: the stations whose hits it has a use for, a bit each. length: its LENGTH, a step's lock or throw in it */
+typedef struct { int way, m, r, fresh; long off; unsigned near; float length; } rx_now;
+int rx_now_of(int t, rx_now *w);                        /* 0: it is not playing */
+int rx_early(int t, double at);                         /* a hit at that sixteenth of the clock belongs to a cell that has not begun */
 unsigned rx_hears(int t);                               /* the tracks track t's radio may listen to, a bit each: they are played before it (core/dsp.c, order_make) */
 
 /* what the radio asks of the rest: the check of it alone (tools/badrectest.c) gives its own */
 extern const float *(*rx_air)(int k, int side);         /* station k's sound, this stretch's; 0: none */
 extern int (*rx_station_is)(int t, int k);              /* what station k is to track t's radio, RXS_* */
+extern void (*rx_tap)(int k, double at, float v, float len, float gap, int pitch);       /* 0, or told of every hit while the clock runs */
 extern int (*rx_why)(int t, int k);                     /* why that radio cannot move station k's notes, RXW_* */
 int rx_is_to(int t, int k);                             /* .. as the song has it (badrec_notes.c) */
 int rx_why_not(int t, int k);
@@ -95,7 +99,16 @@ int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in t
 extern unsigned rx_all;                                 /* the tracks that hold one, a bit each: 0 and nothing here is ever called */
 void rx_look(void);                                     /* .. looked up: once a block */
 void rx_before(int64_t t0, int64_t t1);                 /* before a stretch's notes: the choices, and what follows from them for the notes of other tracks */
-int rx_takes(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);     /* 1: that note of track t's clip is not to start: the radio deals it */
-void rx_struck(int t, int64_t tick, int pitch, int vel, int clip, int step, int len);        /* a note reached track t's instrument */
+int rx_takes(int type, int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);        /* a queued note of track t's is about to start. 1: it is not to: the radio deals that track's */
+void rx_given(void);                                    /* .. and has */
+void rx_struck(int t, int pitch, int vel);              /* a note reached track t's instrument */
+void rx_level(int t, const float *l, const float *r, int n);     /* track t's sound of this stretch, after its effects */
 void rx_notes_stop(void);                               /* the clock stopped: nothing is withheld and nothing waits */
+/* what it asks of the sequencer (core/seq.c) and of the mixer (core/dsp.c) */
+typedef struct { int64_t tick; int32_t len; int16_t step; int8_t clip; uint8_t pitch, vel; } rx_note;
+int q_ahead(int t, int64_t until, rx_note *out, int cap);       /* the notes track t's clip starts from now until then, those that wait among them: how many. A chance counts as if it fell well; nothing is moved by it */
+void q_let_go(int t);                                   /* every note the queue holds down on track t ends now */
+void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len);       /* a note of track t's is started there by the radio */
+void d_rx_brain(int t);                                 /* rx_brain, with the clock as that track's instrument is given it */
+int d_sounds(int t);                                    /* track t gets past its own fader: not muted, by itself, a lane or a solo, and its level over nothing */
 #endif

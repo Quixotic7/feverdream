@@ -819,15 +819,24 @@ static int rx_peek(const void *state, const fd_inctx *x, int what, float *out)
     return 1;
 }
 const fd_inclass E_BADREC = { DT_BADREC, sizeof(rad), rx_on, rx_off, rx_all_off, rx_run, 0, rx_peek, rx_lockw };
-int rx_cell(int t, int *m, int *r)
+int rx_now_of(int t, rx_now *w)
 {
     const rad *z = RST[t & (FD_NT - 1)];
-    if (!z || !z->ready || !z->playing || z->way < 0 || z->c.m == z->c.r)
-        return -1;
-    *m = z->c.m, *r = z->c.r;
-    return z->way;
+    memset(w, 0, sizeof *w), w->way = -1, w->length = 0.5f;
+    if (!z || !z->ready || !z->playing)
+        return 0;
+    if (z->way >= 0 && z->c.m != z->c.r)
+        w->way = z->way;
+    w->m = z->c.m, w->r = z->c.r, w->fresh = z->newstep, w->off = z->off, w->length = val(z, RX_LENGTH);
+    w->near = (z->x.a >= 0 ? 1u << z->x.a : 0) | (z->x.b >= 0 ? 1u << z->x.b : 0) | (z->beat >= 0 ? 1u << z->beat : 0) | (z->c.r >= 0 ? 1u << z->c.r : 0);
+    return 1;
 }
-float rx_length(int t) { const rad *z = RST[t & (FD_NT - 1)]; return z && z->ready ? val(z, RX_LENGTH) : 0.5f; }
+int rx_early(int t, double at)
+{
+    const rad *z = RST[t & (FD_NT - 1)];
+    const long b = z ? (long)floor(at + 0.25) + z->off : 0;
+    return z && z->last >= 0 && b > z->last && cell_no(z, b) != cell_no(z, z->last);
+}
 
 void rx_bind(void *state, int t) { rad *z = state; z->track = t + 1, RST[t & (FD_NT - 1)] = z; }
 static struct { uint32_t id; int n; uint64_t at[RX_NP]; rx_sound s[RX_NPAST]; } PAST[FD_NT];      /* (at: when a value was turned last, and one; 0 not since anything else was kept) */

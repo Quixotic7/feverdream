@@ -2375,6 +2375,7 @@ static unsigned want_outs(int t)                        /* where the project say
     unsigned m = (unsigned)(k->outs & ~(1u << t)) << 1;
     return !k->nomst || !m ? m | 1u : m;
 }
+static uint8_t g_hears[FD_NT];                          /* the tracks each track's radio listens to (BAD RECEPTION, 808) */
 static void order_make(void)                            /* the deepest first: a track before whatever its sound passes through */
 {
     int depth[FD_NT] = { 0 }, t, u, g, d, n = 0;
@@ -2384,7 +2385,7 @@ static void order_make(void)                            /* the deepest first: a 
             if (af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t && depth[af - AF_TRACK] <= depth[t] && depth[t] < 2 * FD_NT)
                 depth[af - AF_TRACK] = depth[t] + 1;
             for (u = 0; u < FD_NT; u++)
-                if (u != t && (g_live[t] >> (u + 1) & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)
+                if (u != t && ((g_live[t] >> (u + 1) & 1) || g_hears[u] >> t & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)       /* (.. and before a radio that listens to it: 808) */
                     depth[t] = depth[u] + 1;
         }
     for (d = 2 * FD_NT; d >= 0; d--)
@@ -2422,6 +2423,21 @@ static int mix_held(int t, float *mx)
     g_lmute[t] = (hm >> MX_LMUTE & 1) && hv[MX_LMUTE] > 0.5f;
     return hm & ((1 << MX_NP) - 1);
 }
+int d_sounds(int t)                                     /* track t gets past its fader, as its modulators and its locks have it (BAD RECEPTION, 808) */
+{
+    float mx[MX_NP];
+    memcpy(mx, &P.t[t].level, sizeof mx);
+    md_mod(t, P.t[t].id_mix, mx, MX_NP), mix_held(t, mx);
+    return q_open(t) && !g_lmute[t] && mx[MX_LEVEL] > 0.0005f;
+}
+void d_rx_brain(int t)                                  /* a radio's choices for the stretch to come, before its notes (808) */
+{
+    const in_at *q = inst(t);
+    if (q->st && q->cls == &E_BADREC) {
+        const fd_inctx x = ctx_of(t);
+        rx_brain(q->st, &x);
+    }
+}
 
 static float *g_stems;                                  /* the stems of a render (d_stems): only a page's second engine, which makes a file, asks for them */
 static int g_stemn, g_stemat;
@@ -2445,6 +2461,9 @@ void d_render(float *l, float *r, int n)
     for (t = 0; t < FD_NT; t++)
         if (g_af[t] != P.t[t].afrom)
             g_af[t] = P.t[t].afrom, moved = 1;
+    for (t = 0; t < FD_NT; t++)
+        if (g_hears[t] != rx_hears(t))
+            g_hears[t] = (uint8_t)rx_hears(t), moved = 1;
     if (moved)
         order_make();
     for (t = 0; t < FD_NT; t++)
@@ -2561,6 +2580,8 @@ void d_render(float *l, float *r, int n)
             x_pre_put(t, tl, tr, n, 0);
             x_insert(t, tl, tr, n);
         }
+        if (rx_all)
+            rx_level(t, tl, tr, n);                     /* a BAD RECEPTION listens to the tracks (808) */
         x_key_put(t, tl, tr, n);                        /* its sound after its chain, before its fader: a key for another's DUCK or COMP */
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
