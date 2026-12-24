@@ -277,6 +277,7 @@ typedef struct {
     uint32_t rx_t;
     /* a scene for the station (808): 1 its list shows the scenes, 2 one plays and is recorded; it has begun; how many had been kept as it was asked for; the radio, the scene and its bars; the list's scenes */
     uint8_t rx_sc, rx_play, rx_st, rx_scene, rx_bars, rx_row[FD_NC];
+    uint8_t rx_lt;                                     /* the track its list, STATIONS, was opened on */
     int rx_were;
 } fd_ctl;
 

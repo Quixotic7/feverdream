@@ -2147,6 +2147,15 @@ function keepFile(t, slot, q) {
   if (old && old !== q && asideKey(old) !== asideKey(q)) asideSet(old);
   sampMark(q); userSamples.set(t + ":" + slot, q);
 }
+// A file loaded by hand is kept once the engine has taken it, by its answer to the command just sent (sent: the newest id before it). Refused, as a radio that is full
+// does (808), the place has the file it had: that is what a save or an export finds
+function keepWhenTaken(q, sent) { if (sentId !== sent) proj.fileWaits.push({ id: sentId, q }); }
+function fileAnswer(a) {
+  const i = proj.fileWaits.findIndex((w) => w.id === a.id);
+  if (i < 0) return;
+  const { q } = proj.fileWaits.splice(i, 1)[0];
+  if (a.ok) { keepFile(q.t, q.slot, q); keepSamples(); keepSoon(); }
+}
 function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { asideSet(q); userSamples.delete(t + ":" + slot); keepSamples(); } }
 function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.clear(); keepSamples(); dirty = true; }
 // After any change of the page's copy of the project (an undo or redo by the page or the Move among them), the sound files this page keeps are
@@ -3000,7 +3009,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a); bkAnswer(a); rxAnswer(a);
+  fileAnswer(a); bkAnswer(a); rxAnswer(a); const told = doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -3009,7 +3018,7 @@ function answered(a) {
   const b = proj.kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id) ? proj.kitBack : null;
   const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
   if (b) kitBackEnd(gone);
-  if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
+  if (!gone && !told && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
@@ -3028,9 +3037,10 @@ const freshProj = () => ({
   recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
   pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
   missTold: -1,                                         // how many missing sounds have been told of
+  fileWaits: [],                                        // [{ id, q }]: a sound file sent to the engine, kept under its place once it is taken
   // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
-  rxPlace: null,                                        // { t, k }: the station of a BAD RECEPTION the next sound goes to (23-badrec.js, rxTakes)
+  rxPlace: null,                                        // { t, k, drop }: the station of a BAD RECEPTION the next sound goes to; drop: a sound was let go on it (23-badrec.js, rxTakes)
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
@@ -4782,8 +4792,12 @@ function manyToggle(t, at) {
   manySet(had.some((q) => q.t === t && q.at === at) ? had.filter((q) => q.t !== t || q.at !== at) : [...had, { t, at }]); manySay();
 }
 const manySay = () => say(proj.arrMany.length ? proj.arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
-function whenDone(fn) { proj.doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
-function doneAnswer(a) { for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); }      // (a command may have more than one thing follow it)
+function whenDone(fn, no) { proj.doneWaits.push({ id: sentId, fn, no, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said; or no(answer) is what is done, and says it
+function doneAnswer(a) {                                // (a command may have more than one thing follow it.) 1: refused, and one of them has said so
+  let told = 0;
+  for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); if (q.no) { q.no(a); told = 1; } }
+  return told;
+}
 function doneWatch() { for (const q of [...proj.doneWaits]) if (q.ans && revAt(q.ans.rev)) { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); q.fn(q.ans); } }
 // where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
 // an audio clip on an audio track's row, a note clip on another's)
@@ -6283,9 +6297,10 @@ async function loadMoveKit(rel, label, t) {
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-  if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
   else if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
+  const spot = tr(t).type === 3 ? takeSpot(t) : st >= 0 ? { st } : null;     // (where it was let go, before the wait: 565)
   const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
@@ -6295,7 +6310,7 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
     if (forProj !== proj) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
-  } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
+  } catch { rxMissed(); say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
   const key = place + ":" + rel;
@@ -6312,7 +6327,7 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   const st = isRadio(t) ? rxTakes(t) : -1;
   if (isRadio(t)) { if (st < 0) return; }
   else if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
+  if (path.length >= 160) return rxMissed(), say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
     return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
@@ -9267,7 +9282,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const file = (nm, v) => new File([wavFloat(mk(v), 44100, 1)], nm + ".wav", { type: "audio/wav" });
       await loadFile(file("LOADA448", 0.6)); await loadFile(file("LOADB448", 0.2)); await wait(100);
       out.loadAside = asideHas("LOADA448");
-      for (let i = 0; i < 14; i++) putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i);
+      for (let i = 0; i < 14; i++) { putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i); answered({ id: sentId, ok: true, code: 0, result: 9, rev: 0, words: "" }); }      // (a file is kept once the engine has taken it: 808. Withheld here, its answer is given for it)
       const names = [...samplesAside.values()].map((q) => nameOf(q.name)).filter((n) => /^CAP448/.test(n));
       out.capped = samplesAside.size <= 12 && !names.includes("CAP448N0") && names.includes("CAP448N12");
     } finally {
@@ -13242,7 +13257,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         if (large !== big()) bigToggle("src"); await again(); if (!large) see(); frame1(); const v0 = own(RXP.TUNE), h = pic(), x = h.x + 40, y = h.y + 20;
         ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); for (let k = 1; k <= 4; k++) { ev("pointermove", x + k * 10, y, id); frame1(); } ev("pointerup", x + 40, y, id); frame1();
         out[nm + "Pic"] = await till(() => Math.abs(own(RXP.TUNE) - v0 - 40 / h.w * 0.6) < 0.004); off();
-        const q = dial(), at = Math.round(q.w * 0.7); ev("pointermove", q.x + at, q.y + 9, id); frame1(); ev("pointerdown", q.x + at, q.y + 9, id); frame1(); const jumped = await till(() => Math.abs(own(RXP.TUNE) - at / q.w) < 0.006, 1500); ev("pointermove", q.x + at - 50, q.y + 9, id); frame1(); ev("pointerup", q.x + at - 50, q.y + 9, id); frame1();
+        const q = dial(), at = Math.round(q.w * 0.7); ev("pointermove", q.x + at, q.y + 9, id); frame1(); ev("pointerdown", q.x + at, q.y + 9, id); frame1(); const was0 = own(RXP.TUNE), jumped = id === 1 ? await till(() => Math.abs(own(RXP.TUNE) - at / q.w) < 0.006, 1500) : (await wait(120), frame1(), own(RXP.TUNE) === was0);      /* (a finger's press may still be a scroll: it sets nothing yet) */ ev("pointermove", q.x + at - 50, q.y + 9, id); frame1(); ev("pointerup", q.x + at - 50, q.y + 9, id); frame1();
         out[nm + "Dial"] = jumped && await till(() => Math.abs(own(RXP.TUNE) - (at - 50) / q.w) < 0.006); if (!out[nm + "Dial"]) out[nm + "Saw"] = [jumped, own(RXP.TUNE), at / q.w]; off();
       }
       // ---- the pads of the large view: a station held leans in, slid up it is heard clearer; let go, all of it is over
@@ -13323,7 +13338,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     ui.bopen = false; browseTo("SOUNDS"); frame1(); frame1(); on(pad("bits", 5)); await pick("A SOUND..."); out.browser = ui.bopen && bcat === "SAMPLES" && rxPlaced(T) === 5; frame1(); loadOn(kick(), T); out.starter = await till(() => long(5) > 0 && path(5) === "builtin:0") && rxStation(5) === soundName(CAT, "builtin:0") && await till(() => /^STATION 6 OF .* KEEPS KICK: \d+ SIXTEENTHS?\.$/.test(heard())); out.starterSaid = heard();
     { const h = pad("in", 6); mouse = { x: h.x + 5, y: h.y + 5 }; browserDrop(kick(), T, -1); out.padDrop = await till(() => long(6) > 0 && path(6) === "builtin:0"); const [x, y] = number(7); mouse = { x, y }; browserDrop(kick(), T, -1); out.dialDrop = await till(() => long(7) > 0 && path(7) === "builtin:0"); mouse = { x: 2, y: H - 2 }; }
     // ---- a file: two channels, a bar and a half at this tempo; a longer one gives its first eight bars
-    proj.rxPlace = { t: T, k: 4 }; await loadFile(file("TWOSIDES", 66150, 2)); out.file = await till(() => long(4) === 24 && /^page:TWOSIDES/.test(path(4))) && (userSamples.get(T + ":4") || {}).ch === 2 && await till(() => / KEEPS TWOSIDES: 24 SIXTEENTHS\.$/.test(heard())); await loadFile(file("LONGER", 44100 * 10, 1)); out.eight = await till(() => long(4) === 128 + 2400) && rxLongW(T, 4) === "THE FIRST 8 BARS OF IT";
+    proj.rxPlace = { t: T, k: 4 }; await loadFile(file("TWOSIDES", 66150, 2)); out.file = await till(() => long(4) === 24 && /^page:TWOSIDES/.test(path(4))) && (userSamples.get(T + ":4") || {}).ch === 2 && await till(() => / KEEPS TWOSIDES: 24 SIXTEENTHS\.$/.test(heard())); proj.rxPlace = { t: T, k: 4 }; await loadFile(file("LONGER", 44100 * 10, 1)); out.eight = await till(() => long(4) === 128 + 2400) && rxLongW(T, 4) === "THE FIRST 8 BARS OF IT";
     // ---- more than it holds: refused, in words, and the station keeps what it had
     { const had = path(4); for (const k of [0, 1]) { proj.rxPlace = { t: T, k }; putSound(T, k, sine(44100 * 40, 2, 100 + k), "BIG" + k, 2); await till(() => long(k) > 0); } putSound(T, 2, sine(44100 * 30, 2), "BIG2", 2); out.full = await till(() => /The radio holds 95 seconds of kept sound\. This needs \d+ more/i.test(heard())) && long(2) === 0; out.fullSaid = heard(); for (const k of [0, 1]) { send("w_builtin", T, k, 16); await till(() => long(k) === 0); } out.stays = path(4) === had; }
     // ---- a scene: every track but the radio, as long as its longest clip, and what rings over its end at its beginning
@@ -13333,7 +13348,17 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.sceneCount = [[16, 5, 0, 1], [17, 5, 0, 2], [16, 5, 1, 2], [12, 5, 1, 1], [16, 3, 0, 2], [24, 4, 0, 2], [32, 7, 0, 1], [48, 6, 1, 3], [256, 5, 0, 8], [48, 2, 0, 8]].map(([len, speed, feel, bars]) => { Object.assign(q, { len, speed, feel }); return rxSceneBars(T, 0) === bars ? "" : [len, speed, feel, rxSceneBars(T, 0)].join("/"); }).filter(Boolean).join(" "); [q.len, q.speed, q.feel] = was;
         model.tracks[0].clips = [...L0, { ...q, i: k, name: "MADE", notes: [], locks: [], trigs: [] }]; out.sceneMade = k !== undefined && slotUsed(0, k) && rxSceneBars(T, k) === 0; model.tracks[0].clips = L0; }
       out.sceneBars = n === 16 && !out.sceneCount; out.sceneStart = +(d.slice(0, 8).reduce((m, v) => m + Math.abs(v), 0) / 8).toFixed(4); out.sceneRings = out.sceneStart > 0.06;      // (what rings over its end is there from its first frame: 0.18; a first time round has only its sounds coming up, 0.016)
-      const loud1 = model.tracks.map((q, i) => i).filter((i) => i !== T && !model.tracks[i].mute); for (const i of loud1) send("w_mute", i, 1); await till(() => loud1.every((i) => model.tracks[i].mute)); on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); out.sceneAlone = await till(() => /^NOTHING SOUNDS IN /.test(heard()), 60000) && long(2) === n; await till(() => !rendering); for (const i of loud1) send("w_mute", i, 0); await till(() => loud1.every((i) => !model.tracks[i].mute)); }
+      const loud1 = model.tracks.map((q, i) => i).filter((i) => i !== T && !model.tracks[i].mute); for (const i of loud1) send("w_mute", i, 1); await till(() => loud1.every((i) => model.tracks[i].mute)); on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); out.sceneAlone = await till(() => /^NOTHING SOUNDS IN /.test(heard()), 60000) && long(2) === n; await till(() => !rendering); for (const i of loud1) send("w_mute", i, 0); await till(() => loud1.every((i) => !model.tracks[i].mute));
+      // not kept after all: why is said, and the station has what it had. No memory for it in the engine, which refuses without a word (js/worklet.js); a refusal in words; and longer than a place holds
+      { const port = node.port, post = port.postMessage, had = path(2), file = userSamples.get(T + ":2"), lost = async (words) => { port.postMessage = function (m, ...r) { if (m && m.name === "PAD_SAMPLE") return void setTimeout(() => answered({ id: m.id, ok: false, code: 1, result: -1, rev: 0, words }), 0); return post.call(this, m, ...r); };
+          try { on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); const ok = await till(() => /NOTHING WAS KEPT\.$/.test(heard()), 60000); await wait(100); return ok && long(2) === n && path(2) === had && userSamples.get(T + ":2") === file && (await till(() => !rendering)) ? heard() : "NOT SO: " + heard(); } finally { delete port.postMessage; } };
+        out.sceneNoMem = await lost(""); say("."); out.sceneRefused = await lost("The radio holds 95 seconds of kept sound. This needs 3 more"); say("."); await rxScene({ x: {}, run() {}, song: { bpm: 20 }, lost: [] }, { n: 128, t: T, st: 2, k: 0, name: "LONG ONE", proj }, ""); out.sceneTooLong = heard();
+        out.sceneLost = /^THERE WAS NO MEMORY FOR .+\. NOTHING WAS KEPT\.$/.test(out.sceneNoMem) && out.sceneRefused === "THE RADIO HOLDS 95 SECONDS OF KEPT SOUND. THIS NEEDS 3 MORE. NOTHING WAS KEPT." && out.sceneTooLong === "LONG ONE IS 96 SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS 60 AT MOST. NOTHING WAS KEPT." && long(2) === n; } }
+    // ---- another instrument over it, and undone: every station has its sound again, and its file; none is offered to the clean-up
+    { const at = [2, 3, 4], was = at.map((k) => path(k) + long(k)).join(), files = at.map((k) => (userSamples.get(T + ":" + k) || {}).name).join(); out.others = "";
+      for (const eng of [6, 5]) { send("w_engine", T, eng, 0); const off = await till(() => !isRadio(T)); await wait(300); send("w_undo"); const on2 = await till(() => isRadio(T) && at.map((k) => path(k) + long(k)).join() === was); await wait(300); frame1();
+        const back = at.map((k) => (userSamples.get(T + ":" + k) || {}).name).join() === files && await till(() => rx.V && at.every((k) => rx.V.st[k] === RXS.KEPT)); if (!off || !on2 || !back) out.others += " " + eng + ": " + [off, on2, back].join(); }
+      cleanSounds(); await wait(300); out.otherUndone = !out.others && at.every((k) => userSamples.has(T + ":" + k) && path(k)); }
     // ---- saved, opened, its files with it, at another tempo; the second engine has them all, as long as they were; clean leaves them
     send("w_bpm", 200); await till(() => Math.abs(S.state[1] - 200) < 0.1);
     { const bytes = await stProject(), refs = refsOf(model).filter((r) => r.t === T), L = JSON.stringify((src().blob || []).slice(0, 10)); out.refs = refs.map((r) => r.slot).join() === "2,3,4"; const e = await songEngine(bytes); out.second = e.lost.length === 0; const at = e.x.w_save(), J = fromSnapshot(utf8.decode(new Uint8Array(e.x.memory.buffer, at, e.x.w_savelen()))); out.secondLong = JSON.stringify(find(J.tracks[T].devices, "src").blob.slice(0, 10)) === L;
@@ -13345,9 +13370,73 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- a preset of the radio has its universe, and leaves the stations' sounds alone
     { send("w_instact", T, 2, 417); await till(() => src().blob[0] === 417); const p = presetOf(model, T, -1, CAT, "MINE"); send("w_instact", T, 2, 88); await till(() => src().blob[0] === 88); const n = [2, 3, 4].map(long).join(); loadPreset(p, T); out.preset = await till(() => src().blob[0] === 417) && [2, 3, 4].map(long).join() === n; }
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "sceneBars", "sceneMade", "sceneRings", "sceneAlone", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
+    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "sceneBars", "sceneMade", "sceneRings", "sceneAlone", "sceneLost", "otherUndone", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.rad808keptResult = out; console.log("BAD RECEPTION'S KEPT SOUNDS page check", JSON.stringify(out));
+    return out;
+  },
+  // BAD RECEPTION by a hand that does not finish (docs/M0-AUDIT.md 808): two fingers put down on the dial or the picture, a drag broken off and a hold leave TUNE as it was, a tap
+  // sets it; a station's number held opens its list, a held pad does not; a KEPT pad broken off, joined by a second finger or slid off does nothing; a drag goes on in no other
+  // track; the station chosen for a sound is let go once the sound is there, or the browser shut; a sound that is refused leaves the station the file it had, in an export too;
+  // the layout's name on a track without the instrument; the words, for a mouse and for a finger. -> fdSelfTest.rad808handsResult
+  rad808hands: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); frame1(); } return !!f(); }, rest = async (ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); } }, heard = () => (flash && flash.text) || "";
+    const T = 6, src = (t = T) => find(model.tracks[t].devices, "src"), own = (id) => { const d = src(), v = (d.p || {})[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; }, tune = () => own(RXP.TUNE), long = (k) => ((src().blob || [])[2 + k]) | 0, path = (k) => (model.tracks[T].sounds || [])[k] || "";
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 100, bubbles: true })); frame1(); };
+    const big = () => bigKey === "src", inBig = (h) => h.y >= SY && h.y < TABY, top = (f) => hits.filter((h) => inBig(h) === big() && f(h)).pop(), dial = () => top((h) => h.rxDial), pic = () => top((h) => h.rxPic), pad = (kind, k) => top((h) => h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k), mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const see = () => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); }, number = (k) => { const d = dial(); return [d.x + Math.round(rx.V.place[k] / 8 * d.w), d.y + d.h - 13]; }, off = () => { menu = null; lastPtr = "mouse"; mouse = { x: 2, y: H - 2 }; frame1(); }, is = (v) => Math.abs(tune() - v) < 1e-3, stays = async (v, ms = 250) => { let ok = is(v); const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); ok = ok && is(v) && Math.abs(par.get(RXP.TUNE).v - v) < 1e-3; } return ok; };
+    const post = node.port.postMessage; let tunes = 0; node.port.postMessage = function (m, x) { if (m && m.name === "PARAM_SET" && m.k && m.k.id === RXP.TUNE) tunes++; return post.call(this, m, x); };
+    try {
+      if (showMaster) { showMaster = false; strip = -1; }
+      if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+      setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, 5); off();
+      send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T) && par.get(RXP.LEVEL)); await wait(200); frame1(); see();
+      out.shown = await till(() => !!rx.V && !!dial() && !!pic()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808handsResult = out; }
+      const put = async (v) => { send("w_set", T, 2, RXP.TUNE, v, 0); await till(() => is(v)); await wait(60); frame1(); };
+      // ---- a finger on the dial and on the picture, in the rack and in the large view
+      for (const large of [false, true]) {
+        const n = large ? "Big" : ""; if (large !== big()) bigToggle("src"); await wait(200); if (!large) see(); off();
+        await put(0.2); { const d = dial(), x = d.x + Math.round(d.w * 0.6), y = d.y + 6; ev("pointerdown", x, y, 7); const held = await stays(0.2, 120); ev("pointerup", x, y, 7); out["tap" + n] = held && await till(() => Math.abs(tune() - (x - d.x) / d.w) < 0.006, 1500); off(); }
+        await put(0.2); tunes = 0; { const [x, y] = number(2); ev("pointerdown", x, y, 7); const same = await stays(0.2, 500); out["number" + n] = same && !!menu && menu.title === "STATION 3: " + names[2]; ev("pointerup", x, y, 7); out["numberStays" + n] = await stays(0.2) && !!menu && tunes === 0; off(); }
+        for (const [nm, h] of [["two", dial], ["twoPic", pic]]) { await put(0.2); tunes = 0; const q = h(), x = q.x + (q.w >> 1), y = q.y + 8, s0 = scrollX; ev("pointerdown", x, y, 7); await wait(15); ev("pointerdown", x + 30, y, 108); for (let i = 1; i <= 8; i++) { ev("pointermove", x - 6 * i, y, 7); ev("pointermove", x + 30 - 6 * i, y, 108); await wait(10); } ev("pointerup", x - 48, y, 7); ev("pointerup", x - 18, y, 108); out[nm + n] = await stays(0.2) && tunes === 0 && !rx.tune; scrollX = s0; two = null; off(); }
+        for (const [nm, h] of [["broken", dial], ["brokenPic", pic]]) { await put(0.2); const q = h(), x = q.x + (q.w >> 1), y = q.y + 8; ev("pointerdown", x, y, 7); for (let i = 1; i <= 5; i++) { ev("pointermove", x + 12 * i, y, 7); await wait(20); } const went = await till(() => tune() > 0.25, 1500); ev("pointercancel", x + 60, y, 7); out[nm + n] = went && await till(() => is(0.2), 1500) && await stays(0.2) && !drag && !rx.tune; off(); }
+      }
+      // (the same with a step chosen: no lock is left on it; one it had is as it was)
+      { await put(0.2); const locks = () => (clipOf(model, T, 5).locks || []).filter((l) => l[2] === RXP.TUNE).map((l) => l[0] + ":" + (+l[3]).toFixed(2)).join(), go = async () => { const q = dial(), x = q.x + (q.w >> 1), y = q.y + 8; ev("pointerdown", x, y, 7); for (let i = 1; i <= 5; i++) { ev("pointermove", x + 12 * i, y, 7); await wait(20); } const went = await till(() => locks() !== was, 1500); ev("pointercancel", x + 60, y, 7); const r = went && await till(() => locks() === was, 1500); off(); return r; };
+        send("w_toggle", T, 5, 4, 62); await wait(200); lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); let was = ""; out.brokenStep = await go(); send("w_lockput", T, 5, 4, src().id, RXP.TUNE, 0.4); await till(() => locks() === "4:0.40"); was = locks(); await wait(100); frame1(); out.brokenLock = was === "4:0.40" && await go(); send("w_lockdel", T, 5, 4, 0, -1); lockStep = -1; lockSet.clear(); send("w_toggle", T, 5, 4, 62); await wait(200); off(); }
+      // ---- a pad held by a finger is a pad: no list, however long
+      { const [x, y] = mid(pad("in", 1)); ev("pointerdown", x, y, 7); await rest(700); out.padHeld = !menu && rx.V.held === 2; ev("pointerup", x, y, 7); await rest(200); out.padHeld = out.padHeld && !menu && rx.down.size === 0; off(); }
+      // ---- a KEPT pad that holds something, and a hand that does not finish
+      { const [x, y] = mid(pad("kept", 0)), mom = () => { const m = rxMoment(T, 0); return m ? m.tune.toFixed(2) : ""; }; await put(0.3); ev("pointermove", x, y); ev("pointerdown", x, y); await rest(420); ev("pointerup", x, y); out.kept = await till(() => mom() === "0.30"); off(); await put(0.8);
+        ev("pointerdown", x, y, 7); await wait(80); ev("pointercancel", x, y, 7); out.keptBroken = await stays(0.8, 400); off(); await put(0.8);
+        ev("pointerdown", x, y, 7); await wait(40); ev("pointerdown", BWID + 12, SY + 6, 108); await wait(40); ev("pointerup", x, y, 7); ev("pointerup", BWID + 12, SY + 6, 108); out.keptTwo = await stays(0.8, 400); two = null; off(); await put(0.8);
+        { const [a, b] = mid(pad("in", 3)); ev("pointerdown", x, y, 7); await wait(40); ev("pointerdown", a, b, 108); await wait(40); ev("pointerup", x, y, 7); ev("pointerup", a, b, 108); out.keptPad = await stays(0.8, 400) && rx.down.size === 0 && rx.fingers.size === 0; off(); await put(0.8); }
+        for (const [nm, id] of [["keptOff", 1], ["keptOffFinger", 7]]) { ev("pointermove", x, y, id); ev("pointerdown", x, y, id); await wait(40); ev("pointermove", x + 6, y - 50, id); ev("pointermove", x + 40, y - 90, id); await wait(40); ev("pointerup", x + 40, y - 90, id); out[nm] = await stays(0.8, 400); off(); await put(0.8); }
+        ev("pointermove", x, y); ev("pointerdown", x, y); await wait(40); ev("pointermove", x + 40, y - 90); await rest(1650); out.keptLong = mom() === "0.30"; ev("pointerup", x + 40, y - 90); await wait(150); out.keptLong = out.keptLong && mom() === "0.30"; off();
+        ev("pointerdown", x, y, 7); await wait(60); ev("pointermove", x + 3, y + 2, 7); ev("pointerup", x + 3, y + 2, 7); out.keptTap = await till(() => is(0.3), 1500); off(); }
+      // ---- another track chosen while the dial or the picture is held: nothing of it changes, whatever its instrument (a second radio too)
+      { send("w_tracktype", 7, 0, 1); send("w_engine", 7, 13, 0); await till(() => isRadio(7)); const vals = (t) => JSON.stringify(src(t).p || {}); for (const [nm, h, to] of [["other", dial, 1], ["otherPic", pic, 1], ["otherRadio", dial, 7]]) { select(T, 5); await wait(150); frame1(); if (!big()) bigToggle("src"); await put(0.2); const q = h(), x = q.x + 60, y = q.y + 8, was = vals(to); ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointermove", x + 20, y); await wait(60); select(to, 0); await wait(150); frame1(); const mine = tune(); for (let i = 3; i < 9; i++) { ev("pointermove", x + 20 * i, y); await wait(20); } await wait(150); ev("pointerup", x + 180, y); await wait(200); frame1(); out[nm] = vals(to) === was && tune() === mine && !rx.tune; off(); }
+        select(T, 5); send("w_tracktype", 7, 4, 0); await wait(200); frame1(); if (!big()) bigToggle("src"); await wait(100); off(); }
+      // ---- the station chosen for a sound: let go once it is there, or the browser shut; a sound let go nowhere is not guessed a place
+      { const item = (w, i) => sampleItem(w, { builtin: i }, ""), choose = async (k) => { ui.bopen = false; browseTo("SOUNDS"); frame1(); rxStationMenu({ x: 200, y: 200 }, k); const q = menu.items.find((i) => i.label === "A SOUND..."); menu = null; q.pick(); await rest(80); return rxPlaced(T) === k && ui.bopen; };
+        out.chosen = await choose(2); loadOn(item("KICK", 0), T); out.placed = await till(() => path(2) === "builtin:0") && await till(() => !proj.rxPlace, 1500); const h = pic(); mouse = { x: h.x + 40, y: h.y + 20 }; browserDrop(item("SNARE", 1), T, -1); await wait(250); out.once = path(2) === "builtin:0" && /WHICH STATION\?/.test(heard()); off();
+        await choose(3); await rest(120); const still = rxPlaced(T) === 3; ui.bopen = false; frame1(); await till(() => !proj.rxPlace, 800); out.shut = still && !proj.rxPlace; loadOn(item("SNARE", 1), T); await wait(250); out.shut = out.shut && long(3) === 0;
+        { const q = pad("in", 4); mouse = { x: q.x + 5, y: q.y + 5 }; rxDropAt(T); const at1 = rxPlaced(T); await loadFile(new File(["no sound"], "BAD.wav")); out.unread = at1 === 4 && !proj.rxPlace && /COULD NOT READ/.test(heard()); rxDropAt(T); loadHostFile(T, "x".repeat(170), "LONG"); out.unread = out.unread && !proj.rxPlace; off(); } }
+      // ---- a sound that is refused: the station's own file stays the page's, and an export has it. The next one the engine takes is kept
+      { const sine = (n, ch, hz) => { const f = new Float32Array(n * ch); for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) f[c * n + i] = 0.4 * Math.sin(i * hz * 2 * Math.PI / 44100) * Math.exp(-(i % 11025) / 3000); return f; }, file = (nm, secs, ch) => new File([wavFloat(sine(44100 * secs, ch, 220), 44100, ch)], nm + ".wav", { type: "audio/wav" }), mine = (k) => { const q = userSamples.get(T + ":" + k); return q ? q.name + " " + Math.round(q.data.byteLength / 4 / 44100 / q.ch) : ""; }, load = async (k, nm, secs) => { proj.rxPlace = { t: T, k, drop: true }; await loadFile(file(nm, secs, secs > 9 ? 2 : 1)); };
+        await load(0, "SMALL", 1); await till(() => mine(0) === "SMALL 1", 3000); await load(1, "BIGA", 55); await till(() => long(1) > 0); await till(() => mine(1) === "BIGA 55", 3000); out.taken = mine(0) === "SMALL 1" && mine(1) === "BIGA 55"; await load(0, "BIGB", 55); out.refused = await till(() => /The radio holds 95 seconds/i.test(heard()), 4000); await wait(200); out.refusedKept = mine(0) === "SMALL 1" && path(0).startsWith("page:SMALL") && !proj.fileWaits.length; if (!out.refusedKept) out.refusedSaw = [mine(0), path(0)];
+        const bytes = await stProject(), got = new Map(); for (const r of refsOf(model).filter((q) => q.t === T)) { const q = userSamples.get(r.t + ":" + r.slot); if (q) got.set(r.t + ":" + r.slot, { file: fileFor(q.name, new Float32Array(q.data)), bytes: wavFloat(new Float32Array(q.data), 44100, q.ch) }); } const b = bundle(bytes, got, "x"); out.export = [...got.values()].some((q) => /SMALL/.test(q.file)) && ![...got.values()].some((q) => /BIGB/.test(q.file)) && b.lost.filter((r) => r.t === T).length === 0;
+        await load(0, "OTHER", 2); out.next = await till(() => mine(0) === "OTHER 2" && path(0).startsWith("page:OTHER"), 3000); send("w_undo", 0); out.nextUndone = await till(() => path(0).startsWith("page:SMALL") && mine(0) === "SMALL 1", 4000); }
+      // ---- the words: how a station gets a sound, for a mouse and for a finger; a project whose scenes hold no clip of another track
+      { const tips = () => { frame1(); return [(pad("in", 1) || {}).tip || "", (pad("bits", 1) || {}).tip || ""]; }, RC = "Right-click for a sound of its own", HO = "Hold its number on the dial for a sound of its own"; lastPtr = "mouse"; const a = tips(); lastPtr = "touch"; const b = tips(); out.words = a.every((w) => w.includes(RC) && !w.includes(HO)) && b.every((w) => w.includes(HO) && !w.includes(RC)); proj.rxPlace = null; rxTakes(T); const c = heard(); lastPtr = "mouse"; rxTakes(T); out.which = /HOLD ITS NUMBER ON THE DIAL/.test(c) && /RIGHT-CLICK THE PAD/.test(heard()); off(); }
+      // ---- the pads' layout by its name: an instrument's own only with that instrument
+      { if (big()) bigToggle("src"); ui.keys = true; const nm = () => { frame1(); const h = hits.find((q) => typeof q.tip === "string" && q.tip.startsWith("Layout: ")); return h ? h.tip.slice(8).split(",")[0] : "?"; }, seen = []; for (const [en, lay] of [[13, 6], [12, 5], [10, 4]]) { send("w_tracktype", T, 0, 1); send("w_engine", T, en, 0); await till(() => model.tracks[T].layout === lay, 2000); const a = keyLayOf(T); send("w_tracktype", T, 1, 0); await till(() => model.tracks[T].type === 1, 2000); await wait(150); frame1(); seen.push(a === lay && model.tracks[T].layout === lay && keyLayOf(T) === 0 && nm() === "iso key" ? "" : [en, a, model.tracks[T].layout, keyLayOf(T), nm()].join("/")); } out.layouts = seen.join("") === "" || seen.join(" "); ui.keys = false; }
+    } finally { node.port.postMessage = post; }
+    projectReplaced("w_newempty", "AN EMPTY PROJECT"); await wait(600); send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T)); select(T, 0); rxSceneMenu({ x: 100, y: 100 }, T, 0); out.noScene = heard() === "NO SCENE HOLDS A CLIP OF ANOTHER TRACK YET." && !menu;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", ...["", "Big"].flatMap((n) => ["tap", "number", "numberStays", "two", "twoPic", "broken", "brokenPic"].map((q) => q + n)), "brokenStep", "brokenLock", "padHeld", "kept", "keptBroken", "keptTwo", "keptPad", "keptOff", "keptOffFinger", "keptLong", "keptTap", "other", "otherPic", "otherRadio", "chosen", "placed", "once", "shut", "unread", "taken", "refused", "refusedKept", "export", "next", "nextUndone", "words", "which", "layouts", "noScene"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808handsResult = out; console.log("BAD RECEPTION'S HANDS page check", JSON.stringify(out));
     return out;
   },
   // BAD RECEPTION put in view on track t (docs/M0-AUDIT.md 808): its rack, or its large view, on the project that is open. For a look from the console. -> what is drawn of it
@@ -14322,7 +14411,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept", "rad808hands"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -22001,6 +22090,11 @@ function trackScale(t) {                                 // the scale a track fo
 }
 const KEYLAY = ["ISO KEY", "ISO CHROM", "PIANO"];
 const KEYLAYW = ["only the scale's notes, a row three of its steps above the row below, as the Move's pads in key: no wrong note to hit", "every semitone, a row a fourth above the row below", "a piano, as the Move's two and four octave layouts, in dark blocks so that white can still mean now"];
+// the layout the Move's pads really have on track t: an instrument's own (STRUM, TANKS, RADIO), on a track without that instrument, is the one in key (core/model.c, m_layout)
+function keyLayOf(t) {
+  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0);
+  return lay > 3 && !(lay === 4 ? isStrum(t) : lay === 5 ? isBrackish(t) : isRadio(t)) ? 0 : lay;
+}
 function drawKeys() {
   const KH = keysH();
   if (!KH) return;
@@ -22010,7 +22104,7 @@ function drawKeys() {
   for (const kt of keyHeld.values()) if (kt !== t) { keysLet(); break; }      // another track chosen: its held keys are let go
   text(4, y + 2, "KEYS");
   if (showMaster || T.type === 3 || !model) { text(x0, y + 2, showMaster ? "THE RETURNS AND THE MASTER HAVE NO KEYS." : "AN AUDIO TRACK HAS NO KEYS.", DIM); return; }
-  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
+  const Tm = model.tracks[t] || {}, lay = keyLayOf(t), li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
   const chosen = lockSet.size > 0 && lockStep >= 0, hold = !!ui.keyHold, tum = S.seq[t] === 2, all = clipOf(model, t, sel.c).notes, play = T.clip === sel.c && S.state[0] > 0 ? T.step : -1;
   // what is lit
   const handSet = new Set(chosen ? all.filter((n) => lockSet.has(n[0])).map((n) => n[2]) : kit ? [lastPitch] : handOf(t).map((h) => h[0])), nowSet = new Set([...keyNow, ...keyHeld.keys()]);
@@ -22473,7 +22567,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e) || rxFingerUp(e) || pbFingerUp(e)) return true;
+  if (bkFingerUp(e) || rxFingerUp(e, cancelled) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -22645,11 +22739,12 @@ async function decodeSound(arrayBuffer, own = false, secs = 60) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
-  keepSamples(); keepSoon();
-  (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
+  const q = { t, slot, name, data: data.slice(), ch }, sent = sentId;      // (kept, the file it had is set aside, so an undo finds it: 429, 448)
+  if (!back) { send("w_sample", t, slot, data, name, ch); return keepWhenTaken(q, sent); }
+  keepFile(t, slot, q); keepSamples(); keepSoon();
+  sendBack("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip), or { st }: which station of the radio
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -22660,7 +22755,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  const st = isRadio(t) ? rxTakes(t) : -1;             // a radio: the station that was chosen for it
+  const st = !isRadio(t) ? -1 : spot && spot.st >= 0 ? spot.st : rxTakes(t);      // a radio: the station that was chosen for it
   if (isRadio(t)) { if (st < 0) return; }
   else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
@@ -22692,7 +22787,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
     keepSamples(); keepSoon();
     send("w_sample", t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
-  } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
+  } catch (err) { rxMissed(); say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 // A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
 // and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
@@ -22700,6 +22795,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
 const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 function pickSound(more = false) { pickNew = more; picker.click(); }
+picker.addEventListener("cancel", rxMissed);
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)
@@ -23323,7 +23419,7 @@ function phoneStepsPage(y, room) {
 // The fourth, the piano's keys with only the scale's notes, is the page's (ui.phKey)
 const PKIN = "IN KEY", PKALL = "CHROM";
 function phoneKeyLay(t) {
-  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0), piano = lay >= 2, scale = trackScale(t).ivs;
+  const lay = keyLayOf(t), piano = lay >= 2, scale = trackScale(t).ivs;
   return { piano, key: !!scale && (piano ? !!ui.phKey : lay === 0), can: !!scale };
 }
 function phoneKeyLaySet(t, piano, key) {
@@ -23939,8 +24035,9 @@ const RXB = { MOM: 10, VMOM: 26 };                      // where the kept moment
 // what the page keeps of it. V: the picture, read this frame, of track t; at: when; old: the last track's, still there for a moment; since: from when
 // this one is looked at; A: what its skies are doing; did, count, act: what was last thrown or nudged, for the blocks' movement; wait: a press whose
 // answer is still to come; part: which of its three pages a narrow large view shows; tip: what a screen reader is told of it; dev: the device that was
-// chosen; down: the pads held, by what holds them; keep: the KEPT pad held; press: the pressure last sent; fingers: the second finger's and the third's
-const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map() };
+// chosen; down: the pads held, by what holds them; keep: the KEPT pad held; press: the pressure last sent; fingers: the second finger's and the third's; tune: the hand on
+// the picture or the dial (rxGrab)
+const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map(), tune: null };
 const isRadio = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "badrec"; };
 const rxMhz = (v) => wordsOf(CAT, par.get(RXP.TUNE).q, v);      // a place on the dial, 0 to 1, in the radio's own numbers
 // the sound station k of the radio on track t keeps: { n: how long (core/badrec.h, RXB_KEPT), path, name }; null: it plays its track
@@ -23983,6 +24080,7 @@ function rxName(t) {
   const nm = !dice && devName(t) ? devName(t) : dice || uni !== (RX_UNI[at] || 0) ? "DICE " + uni : (d && (CAT.presets[CAT.byType.get(d.type).kind] || [])[at]) || "";
   return nm + (n > 0 ? " +" + n : "");
 }
+const rxOwnHelp = () => rxHelp(lastPtr === "mouse" ? "STATION" : "STATION BY TOUCH");      // (how a station gets a sound of its own: with a finger a held pad is a pad, and its number on the dial has its list)
 const rxHelp = (w) => { const q = HELP.controls && HELP.controls["BAD RECEPTION/" + w]; return q ? "\n" + q : ""; };
 // why a value does nothing now, in the engine's own words (rx_idle in core/badrec.c); "": it does something. The rack, the large view and the Move grey the same
 function rxIdle(id) {
@@ -24031,8 +24129,8 @@ function rxTick() {
       else if (m) say((q.k === "keep" ? "Kept on pad " : "Kept ") + n + ", " + rxMhzOf(q.t, m.tune));
     }
   }
-  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t))) proj.rxPlace = null;      // (another track chosen: the station waits for a sound no longer)
-  if (rx.keep && !rx.keep.done && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
+  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t) || (!proj.rxPlace.drop && !PHONE && !ui.bopen))) proj.rxPlace = null;      // (another track chosen, or the browser closed: the station waits for a sound no longer)
+  if (rx.keep && !rx.keep.done && !rx.keep.off && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
   let press = 0, t = -1;
   for (const h of rx.down.values()) if (h.kind === "in") { if (!h.slid) h.lean = Math.min(0.78, 0.45 + 0.165 * (t0 - h.t0) / 1000); press = Math.max(press, h.lean); t = h.t; }      // (a hand that stays leans in: two seconds from 0.45 to 0.78)
   if (t >= 0 && Math.abs(press - rx.press) > 0.008 && t0 - rx.sent > 40) { rx.press = press; rx.sent = t0; send("w_expr", t, 3, press); }
@@ -24056,7 +24154,7 @@ function rxBlock(k, x, y, w, h) {
 // to K have: a step chosen takes the note, TUMBLE's polygon gets a ball
 function rxDown(id, kind, k) {
   const t = sel.t, t0 = performance.now();
-  if (kind === "kept") { rx.keep = { id, k, t, t0, full: !!rxMoment(t, k), done: false }; return; }
+  if (kind === "kept") { rx.keep = { id, k, t, t0, full: !!rxMoment(t, k), done: false, off: false }; return; }
   const p = RX_ROWS.find((q) => q[1] === kind)[2] + k, vel = kind === "in" ? 57 : 100;      // (57: a reception of 0.45, from where it leans in)
   if (rx.down.has(id)) rxUp(id);
   rx.down.set(id, { kind, k, t, p, t0, lean: 0.45, slid: false });
@@ -24065,11 +24163,13 @@ function rxDown(id, kind, k) {
   noteFlash(); send("w_pad", t, p, vel, 0);
 }
 function rxSlide(id, up) { const h = rx.down.get(id); if (h && h.kind === "in" && (h.slid || Math.abs(up) > 3)) { h.slid = true; h.lean = clamp(0.45 + up / 45, 0.05, 1); } }      // up is harder, and the reception clears
-function rxUp(id) {
+// where the hand that holds a KEPT pad is: off the pad it keeps nothing, and let go there nothing happens (a finger: as near as a press on it may be)
+function rxOver(id, p) { const q = rx.keep, on = (h) => h.rxPad && h.rxPad[0] === "kept" && h.rxPad[1] === q.k; if (q && q.id === id) q.off = !(lastPtr === "mouse" ? under(p, on) : nearby(p, on)); }
+function rxUp(id, gone = false) {                       // gone: broken off, by the system or by a second finger
   if (rx.keep && rx.keep.id === id) {                   // a KEPT pad: a tap goes back to it; one held long enough has kept already
     const q = rx.keep;
     rx.keep = null;
-    if (!q.done && q.t === sel.t && performance.now() - q.t0 < 300) { if (q.full) rxDo("recall", q.k); else say("Kept pad " + (q.k + 1) + " is empty. Hold it to keep what you hear"); }
+    if (!gone && !q.off && !q.done && q.t === sel.t && performance.now() - q.t0 < 300) { if (q.full) rxDo("recall", q.k); else say("Kept pad " + (q.k + 1) + " is empty. Hold it to keep what you hear"); }
     return;
   }
   const h = rx.down.get(id);
@@ -24083,13 +24183,14 @@ addEventListener("blur", () => { for (const id of [...rx.down.keys()]) rxUp(id);
 function rxFinger(e) {
   if (!rx.fingers.size && !(drag && drag.r && drag.r.rxPad)) return false;
   const p = at(e), r = two ? null : under(p, (q) => q.rxPad || q.click || q.drag);
+  rx.keep = null;                                       // (a KEPT pad under the first is let be: that was no press by itself)
   if (!r || !r.rxPad) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   rx.fingers.set(e.pointerId, p.y); rxDown("f" + e.pointerId, ...r.rxPad);
   return true;
 }
-function rxFingerMove(e) { if (!rx.fingers.has(e.pointerId)) return false; rxSlide("f" + e.pointerId, rx.fingers.get(e.pointerId) - at(e).y); return true; }
-function rxFingerUp(e) { if (!rx.fingers.has(e.pointerId)) return false; rx.fingers.delete(e.pointerId); rxUp("f" + e.pointerId); return true; }
+function rxFingerMove(e) { if (!rx.fingers.has(e.pointerId)) return false; rxSlide("f" + e.pointerId, rx.fingers.get(e.pointerId) - at(e).y); rxOver("f" + e.pointerId, at(e)); return true; }
+function rxFingerUp(e, gone) { if (!rx.fingers.has(e.pointerId)) return false; rx.fingers.delete(e.pointerId); rxUp("f" + e.pointerId, gone); return true; }
 // The computer's keys on a radio: 1 to 8 tune in to its stations, 9 NUDGE, 0 DICE. True: taken
 function rxKey(e) {
   if (!(e.key >= "0" && e.key <= "9") || e.repeat || !isRadio(sel.t)) return false;
@@ -24101,10 +24202,20 @@ const RX_PADW = { in: "Tune in ", beat: "Beat of ", bits: "Bits of ", kept: "Kep
 function rxPadHit(kind, k, x, y, w, h, V) {             // a press on a pad, wherever it is drawn
   const m = kind === "kept" ? rxMoment(sel.t, k) : null, gap = kind !== "kept" && rxGap(V, k) ? "\n- Only static there: " + rxGapWhy(V, k) : "";
   const own = kind !== "kept" && rxKept(sel.t, k), words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) + (own ? ", a kept sound, " + rxLongW(sel.t, k).toLowerCase() : "") : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
-  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxHelp("STATION") : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => rxSlide("pad", -d.dy), end: () => rxUp("pad") });
+  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxOwnHelp() : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => { rxSlide("pad", -d.dy); rxOver("pad", mouse); }, end: (gone) => rxUp("pad", gone) });
 }
 
 // ---- the picture and the dial
+// A hand on TUNE, by the picture or the dial (rx.tune, from its press to its end): on which track, where TUNE was, the value it goes on from. A press of the
+// mouse on the dial sets it at once. A finger's may still be a scroll or a hold for the station's list: it is set when the finger is lifted, or drawn along.
+// Broken off, TUNE is where it was. Another track chosen meanwhile, by the Move or another page: the hand turns nothing there
+function rxGrab(v, now1) { const p = par.get(RXP.TUNE); rx.tune = { t: sel.t, was: p.v, had: p.lock === 2, v, set: false }; if (now1) rxTuneTo(v); return rx.tune; }
+function rxTuneTo(v) { const s = rx.tune; if (s && s.t === sel.t && isRadio(s.t)) { s.set = true; setPar(2, par.get(RXP.TUNE), clamp(v)); } }
+function rxTuneEnd(gone) {
+  const s = rx.tune;
+  if (gone && s && s.set) { if (lockStep >= 0 && !s.had && s.t === sel.t) send("w_unlock", s.t, RXP.TUNE, instOf(s.t, 2)); else rxTuneTo(s.was); }
+  rx.tune = null;
+}
 const rxCanvas = () => { const c = document.createElement("canvas"); c.width = c.height = 1; return c; };
 const rxRackAt = { pic: rxCanvas(), dial: rxCanvas() }, rxBigAt = { pic: rxCanvas(), dial: rxCanvas() };      // each view's own: rows of the picture are pulled aside on it, before it is put on the page whole
 function rxOn(c, w, h, draw) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const q = c.getContext("2d"); q.imageSmoothingEnabled = false; draw(q); return c; }
@@ -24112,29 +24223,31 @@ function rxPic(x, y, w, h, V, at) {                     // drag it across, and t
   const p = par.get(RXP.TUNE);
   if (V) g.drawImage(rxOn(at.pic, w, h, (q) => rxPicture(q, w, h, V, rx.A, now / 1000, rxCols(), { calm: bkCalm, still: V.step < 0 && !V.held })), x, y); else rect(x, y, w, h, WELL);
   rx.pic = [x + OX, y, w, h];
-  hit(x, y, w, h, { tip: rx.tip + rxHelp("PICTURE"), rxPic: true, start: () => p.v, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w * 0.6)), menu: pmenu(2, p), par: p, pdv: 2 });
+  hit(x, y, w, h, { tip: rx.tip + rxHelp("PICTURE"), rxPic: true, start: () => rxGrab(p.v, false), drag: (d, s) => rxTuneTo(s.v + d.dx / w * 0.6), end: rxTuneEnd, menu: pmenu(2, p), par: p, pdv: 2 });
 }
 const rxCols = () => [0, 1, 2, 3, 4, 5, 6, 7].map(tcol);
 function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the needle goes where it is pressed, and follows
   const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
   if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
   const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
-  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxOwnHelp() : ""), rxDial: label, cursor: "ew-resize", start: (q) => rxGrab(clamp((q.x - ox - x) / w), lastPtr === "mouse"), drag: (d, s) => rxTuneTo(s.v + d.dx / w), click: () => { if (rx.tune && !rx.tune.set) rxTuneTo(rx.tune.v); }, end: rxTuneEnd, menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
 }
 
 // ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
 const rxPlaced = (t) => (proj.rxPlace && proj.rxPlace.t === t && isRadio(t) ? proj.rxPlace.k : -1);      // the station the next sound goes to; -1: none is chosen
 function rxTakes(t) {                                   // .. asked for by a sound on its way: with none chosen it is not guessed, and what to do is said
   const k = rxPlaced(t);
-  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR RIGHT-CLICK THE PAD, CHOOSE A SOUND, AND LOAD IT THEN.");
+  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR " + (lastPtr === "mouse" ? "RIGHT-CLICK THE PAD" : "HOLD ITS NUMBER ON THE DIAL") + ", CHOOSE A SOUND, AND LOAD IT THEN.");
   return k;
 }
+function rxMissed() { if (proj.rxPlace && (proj.rxPlace.drop || PHONE)) proj.rxPlace = null; }      // the sound did not come: it could not be read or fetched, or none was picked on the phone
 function rxDropAt(t) {                                  // something let go over a pad, or a station's number on the dial: that station takes it
   if (t !== sel.t || showMaster || !isRadio(t)) return;
   const r = under(mouse, (q) => q.rxPad || q.rxDial), k = !r ? -1 : r.rxPad ? (r.rxPad[0] === "kept" ? -1 : r.rxPad[1]) : r.rxDial(mouse);
-  if (k >= 0) proj.rxPlace = { t, k };
+  if (k >= 0) proj.rxPlace = { t, k, drop: true };
 }
-function rxLanded(t, k, label) { whenDone(() => { if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
+// a sound sent to station k: once it has landed the station chosen for it waits for no other; one let go on a station was for that sound alone, landed or refused
+function rxLanded(t, k, label) { const p = proj.rxPlace, q = p && p.t === t && p.k === k ? p : null; if (q && q.drop) proj.rxPlace = null; whenDone(() => { if (q && proj.rxPlace === q) proj.rxPlace = null; if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
 function rxStationMenu(pt, k) {                         // a station's list: what it plays
   const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
   openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
@@ -24157,15 +24270,18 @@ const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T
 })) / 16 - 0.01), 0, 8);
 function rxSceneMenu(pt, t, k) {
   const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
-  if (!rows.length) return say("NO SCENE HOLDS A CLIP YET.");
+  if (!rows.length) return say("NO SCENE HOLDS A CLIP OF ANOTHER TRACK YET.");
   openMenu(pt.x, pt.y, "A SCENE FOR STATION " + (k + 1), rows.map(({ i, n }) => ({ label: (i + 1) + (snames[i] ? " " + snames[i] : ""), tip: "Scene " + (i + 1) + (snames[i] ? ", " + snames[i] : "") + ": " + n + (n === 1 ? " bar" : " bars") + ", as every track but this radio plays it. A muted track is not in it",
     pick: () => renderAsk({ to: "station", t, st: k, k: i, a: 0, n: n * 16, name: (snames[i] || "SCENE " + (i + 1)).toUpperCase() }) })));
 }
 // The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
 // rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
 async function rxScene({ x, run, song, lost }, q, words) {
-  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), D = new Float32Array(n * 2), stems = x.w_stems(1), no = " NOTHING WAS KEPT.";
-  let peak = 0;
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), no = " NOTHING WAS KEPT.", most = sndSecs(model.tracks[q.t]), noMem = () => say("THERE WAS NO MEMORY FOR " + q.name + "." + no);
+  if (n > most * 44100) return say(q.name + " IS " + Math.ceil(n / 44100) + " SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS " + most + " AT MOST." + no);
+  let D, peak = 0;
+  try { D = new Float32Array(n * 2); } catch { return noMem(); }
+  const stems = x.w_stems(1);
   run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
   for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
     if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
@@ -24181,8 +24297,9 @@ async function rxScene({ x, run, song, lost }, q, words) {
   if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
   if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
   if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
-  putSound(q.t, q.st, D, q.name.slice(0, 23), 2);
-  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); });
+  try { putSound(q.t, q.st, D, q.name.slice(0, 23), 2); } catch { return noMem(); }
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); },
+    (a) => (!a.words || /^That sound could not be taken in/.test(a.words) ? noMem() : say(String(a.words).toUpperCase() + "." + no)));      // (its length is right: what is left is memory, which the engine refuses without a word)
 }
 
 // ---- values

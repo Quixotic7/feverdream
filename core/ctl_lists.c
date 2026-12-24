@@ -1152,7 +1152,7 @@ void ov_open(int ov)
         C.sheet[C.ov_n++] = SH_PASTE;
         break;
     case OV_STN:
-        C.rx_sc = 0, C.ov_n = RXL_N, C.ov_sel = rx_kept_len(C.trk, C.rx_stn) ? RXL_BARS : RXL_TRACK;
+        C.rx_sc = 0, C.rx_lt = (uint8_t)C.trk, C.ov_n = RXL_N, C.ov_sel = rx_kept_len(C.trk, C.rx_stn) ? RXL_BARS : RXL_TRACK;
         rx_choose(C.rx_stn), ov_say();
         return;
     case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */

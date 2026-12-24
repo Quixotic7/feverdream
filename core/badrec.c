@@ -152,7 +152,7 @@ static rad *RST[FD_NT];
 const float *(*rx_air)(int k, int side) = x_key_at;
 int (*rx_station_is)(int t, int k) = rx_is_to;
 int (*rx_why)(int t, int k) = rx_why_not;
-void (*rx_count)(int r, double at, int *i, int *n) = rx_beats;
+void (*rx_count)(int t, int r, double at, int *i, int *n) = rx_beats;
 
 int rx_is(int t) { return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BADREC; }
 static const thrown_t *top(const rad *z) { return z->nthrown ? &z->thrown[z->nthrown - 1] : 0; }
@@ -305,7 +305,7 @@ static void deal(rad *z, const hit_t *h, double l, double gain, double gone)
     if (B)
         i = rx_kept_which(B, s, at, &nb);
     else
-        rx_count(z->c.r, p, &i, &nb);
+        rx_count(z->track > 0 ? z->track - 1 : 0, z->c.r, p, &i, &nb);
     nb = nb < 1 ? 1 : nb;
     if (na)
         j = a[na <= nb ? i % na : i * na / nb < na ? i * na / nb : na - 1];
@@ -346,19 +346,20 @@ static void kept_look(rad *z)                           /* .. and the sounds tha
             z->mg[k] = K->mg;
     }
 }
-static void way_of(rad *z)                              /* HOW is the wish; what the tune's station allows is done */
+static int way_for(const rad *z, const cell_t *c, int *why)     /* HOW is the wish; what the tune's station allows is done */
 {
-    const int how = pick(z, RX_HOW), t = z->track > 0 ? z->track - 1 : 0;
-    z->why = RXW_CAN;
-    if (z->c.m == z->c.r)
-        z->way = -1;
-    else if (how == RXH_OPEN)
-        z->way = RXH_OPEN;
-    else if (z->is[z->c.m] == RXS_KEPT)
-        z->way = RXH_DEAL;
-    else
-        z->why = rx_why(t, z->c.m), z->way = z->why == RXW_CAN ? RXH_NOTES : RXH_OPEN;
+    const int how = pick(z, RX_HOW);
+    *why = RXW_CAN;
+    if (c->m == c->r)
+        return -1;
+    if (how == RXH_OPEN)
+        return RXH_OPEN;
+    if (z->is[c->m] == RXS_KEPT)
+        return RXH_DEAL;
+    *why = rx_why(z->track > 0 ? z->track - 1 : 0, c->m);
+    return *why == RXW_CAN ? RXH_NOTES : RXH_OPEN;
 }
+static void way_of(rad *z) { z->way = way_for(z, &z->c, &z->why); }
 static void brain(rad *z)
 {
     double p0 = clock_of(z, z->now);
@@ -1018,6 +1019,25 @@ int rx_early(int t, double at)
     const long b = z ? (long)floor(at + 0.25) + z->off : 0;
     return z && z->last >= 0 && b > z->last && cell_no(z, b) != cell_no(z, z->last);
 }
+int rx_now_at(int t, double at, rx_now *w)
+{
+    rad *z = RST[t & (FD_NT - 1)];
+    const int is = rx_now_of(t, w);
+    if (is && rx_early(t, at)) {                        /* a cell to come: from its numbers, as brain() will make it when it begins, if nobody touches it till then */
+        const long b = (long)floor(at + 0.25) + z->off;
+        const uint32_t lk = z->lk;
+        aim_t x;
+        cell_t c;
+        int why;
+        if (b - z->off >= z->lkend)                     /* (a step's locks may be over by then) */
+            z->lk = 0;
+        aim(z, (double)b, &x), c = cell(z, b, &x), w->way = way_for(z, &c, &why), z->lk = lk;
+        w->m = c.m, w->r = c.r;
+        if (why == RXW_TAKEN)                           /* (another radio's now: who has it then is for the caller to find) */
+            w->way = RXH_NOTES;
+    }
+    return is;
+}
 
 void rx_bind(void *state, int t) { rad *z = state; z->track = t + 1, RST[t & (FD_NT - 1)] = z; }
 static struct { uint32_t id; int n; uint64_t at[RX_NP]; rx_sound s[RX_NPAST]; } PAST[FD_NT];      /* (at: when a value was turned last, and one; 0 not since anything else was kept) */
@@ -1364,7 +1384,7 @@ int rx_view(int t, float *o)
         if (o[RXV_ST + i] == RXS_KEPT) {
             memcpy(vel[i], rx_kept_bar(t, i), sizeof vel[i]);
         } else if (o[RXV_ST + i] != RXS_MISSING)
-            rx_bar(i, vel[i], pit[i]);
+            rx_bar(t, i, vel[i], pit[i]);
     }
     for (i = 0; i < RX_NKEPT; i++) {
         const int16_t *m = &k->sblob[RXB_MOM + i * RX_VMOM];

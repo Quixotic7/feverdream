@@ -210,7 +210,7 @@ function phoneStepsPage(y, room) {
 // The fourth, the piano's keys with only the scale's notes, is the page's (ui.phKey)
 const PKIN = "IN KEY", PKALL = "CHROM";
 function phoneKeyLay(t) {
-  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0), piano = lay >= 2, scale = trackScale(t).ivs;
+  const lay = keyLayOf(t), piano = lay >= 2, scale = trackScale(t).ivs;
   return { piano, key: !!scale && (piano ? !!ui.phKey : lay === 0), can: !!scale };
 }
 function phoneKeyLaySet(t, piano, key) {

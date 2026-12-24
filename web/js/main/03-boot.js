@@ -380,6 +380,15 @@ function keepFile(t, slot, q) {
   if (old && old !== q && asideKey(old) !== asideKey(q)) asideSet(old);
   sampMark(q); userSamples.set(t + ":" + slot, q);
 }
+// A file loaded by hand is kept once the engine has taken it, by its answer to the command just sent (sent: the newest id before it). Refused, as a radio that is full
+// does (808), the place has the file it had: that is what a save or an export finds
+function keepWhenTaken(q, sent) { if (sentId !== sent) proj.fileWaits.push({ id: sentId, q }); }
+function fileAnswer(a) {
+  const i = proj.fileWaits.findIndex((w) => w.id === a.id);
+  if (i < 0) return;
+  const { q } = proj.fileWaits.splice(i, 1)[0];
+  if (a.ok) { keepFile(q.t, q.slot, q); keepSamples(); keepSoon(); }
+}
 function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { asideSet(q); userSamples.delete(t + ":" + slot); keepSamples(); } }
 function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.clear(); keepSamples(); dirty = true; }
 // After any change of the page's copy of the project (an undo or redo by the page or the Move among them), the sound files this page keeps are

@@ -515,7 +515,7 @@ void q_cut(int t, int pitch)
             ended(t, pitch, 0);
         }
 }
-int q_waits(int t, int clip, int step, int wp)
+int q_comes(int t, int clip, int step, int wp)
 {
     int i;
     for (i = 0; i < ne; i++)
@@ -1797,6 +1797,8 @@ static void fire(int64_t until)
                 if (!own && !far && !out) {
                     if (came)
                         gl_lose(e.track, &gn);
+                    if (rx_all)
+                        rx_given();                     /* (it is not: what is played by hand next is a hit of its own, 808) */
                     continue;
                 }
                 if (came && gl_land(e.track, &gn, own, fars, out)) {     /* a note glided here and goes on as this one: it is not struck (809) */
@@ -1858,11 +1860,18 @@ int q_ahead(int t, int64_t until, rx_note *out, int cap)
     memcpy(LN[t], ln0, sizeof ln0);
     return n;
 }
-void q_let_go(int t)
+int q_waits(int t, int pitch, int64_t until)
+{
+    int i, n = 0;
+    for (i = 0; i < ne; i++)
+        n += E[i].type == 1 && E[i].track == t && E[i].pitch == pitch && E[i].tick < until;
+    return n;
+}
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end))
 {
     int i;
     for (i = 0; i < ne; i++)
-        if (E[i].type == 0 && E[i].track == t) {
+        if (E[i].type == 0 && E[i].track == t && !(stays && stays(t, E[i].pitch, E[i].tick))) {
             const int pitch = E[i].pitch;
             E[i--] = E[--ne];
             ended(t, pitch, 0);

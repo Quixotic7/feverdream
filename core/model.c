@@ -245,6 +245,8 @@ int m_own_layout(const fd_track *k)
 {
     return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS) || (k->engine == EN_BADREC && k->layout == LY_RADIO));
 }
+/* the layout its pads really have: an instrument's own, on a track that does not have that instrument any more, is the one in key (c_pad_pitch, ctl_steps.c) */
+int m_layout(const fd_track *k) { return k->layout >= LY_STRUM && !m_own_layout(k) ? LY_INKEY : k->layout; }
 int m_pad_bend(const fd_track *k) { return k->bend && m_bends(k) && !m_own_layout(k); }
 int m_bend_range(const fd_track *k)
 {
@@ -2551,7 +2553,7 @@ typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane a
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { uint32_t id; fd_map hmap; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, hm, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[7]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { uint32_t id; fd_map hmap; char what[24]; int8_t t, c, ps, pb, qs, kv, ts, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, hm, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[7]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2582,6 +2584,7 @@ static void u_gone(int i)
     ownk_free(U[i].id);
     if (U[i].c == -2 || U[i].c == -6) u_pad_drop(U[i].ps), U[i].c = -3;
     else if (U[i].c == -5) u_type_drop(U[i].ps), U[i].c = -3;
+    else if (U[i].c == -1 && U[i].ts) u_type_drop(U[i].ts - 1), U[i].ts = 0, U[i].c = -3;
     else if (U[i].c == -9) u_row_drop(U[i].ps), U[i].c = -3;
     else if (U[i].c == -14) sxn_free(U[i].ps), U[i].c = -3;     /* (-14: a strip whole, its clips in one of a few places: 276) */    /* (-9: a scene's row copied, put in or taken out, kept by cmd.c as its ps) */   /* (-5: a track as it was before it became another kind, kept by cmd.c as its ps: a few at a time) */
 }      /* a step leaves the journal: what a pad's step kept is let go */
@@ -2805,7 +2808,7 @@ static int u_room(const char *what, int t, int c)
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", u_gname ? u_gname : what);
     U[u_n].id = ++g_uid ? g_uid : ++g_uid;
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb), memset(U[u_n].kept, 0, sizeof U[u_n].kept);
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].ts = 0, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb), memset(U[u_n].kept, 0, sizeof U[u_n].kept);
     U[u_n].non[0] = 0, U[u_n].nat = -1, U[u_n].nby = 0, U[u_n].nrows = 0, U[u_n].nl[0] = -1, U[u_n].hm = 0;
     for (i = 0; i < FD_NT; i++)                         /* every track's chosen clip as the step found it (H2, 501) */
         U[u_n].psel[i] = U[u_n].asel[i] = P.t[i].clip_sel;
@@ -3169,21 +3172,24 @@ void u_rename(const char *what, int t, int c)
  * steps (-12 to -14, t its strip) or the project's (-7 tempo, -8 LAUNCH AT, -9 scene rows, t 0), whose t is no track's (BETA-18-REVIEW-2
  * R5, docs/M0-AUDIT.md 308) */
 static int u_of_devices(int i, int t) { return U[i].t == t && (U[i].c == -1 || U[i].c == -2 || U[i].c == -4 || U[i].c == -6); }
-void u_track_devices_gone(int t)
+static void u_devices_gone(int t, int to)                /* .. of the first `to` steps */
 {
     int i;
-    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+    for (i = 0; i < to && i < NUNDO; i++)
         if (u_of_devices(i, t)) {
             const int c = U[i].c == -6 ? U[i].pb : -3;          /* (a clip given a place's sound: the clip's part stays) */
             u_gone(i);
             U[i].c = (int8_t)c;
         }
 }
+void u_track_devices_gone(int t) { u_devices_gone(t, u_n + u_r); }
 void u_type_oldest_gone(void)
 {
     int i;
     for (i = 0; i < u_n + u_r && i < NUNDO; i++)
-        if (U[i].c == -5) {
+        if (U[i].c == -5 || (U[i].c == -1 && U[i].ts)) {
+            if (i < u_n)                                /* (the steps before it are of the devices it would have given back: 808) */
+                u_devices_gone(U[i].t, i);
             u_gone(i);
             return;
         }
@@ -3317,6 +3323,7 @@ void u_push_chain(const char *what, int t)
     }
     u_n++, u_r = 0;
 }
+void u_chain_sounds(int ts) { if (u_n && U[u_n - 1].c == -1) U[u_n - 1].ts = (int8_t)(ts + 1); }
 
 /* A mapping made with a clip's edit, a note's first pressure (NOTE_SHAPE, 809): taken out with the step, and made again with it.
  * U[].hm: 0 none; 1 made, hmap which; 2 taken out by the undo, hmap as it was then; 3 it was gone already, and stays so */
@@ -3426,6 +3433,8 @@ static const char *u_swap(int i)
     else if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);
+        if (U[i].ts)                                    /* the places it kept, with their sounds: before the values, which may name places too (a ZONES') */
+            u_type_swap(U[i].ts - 1);
         chain_put(&P.t[U[i].t], &U[i].chain);
         U[i].chain = now;
         qs_swap(i);

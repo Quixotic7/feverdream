@@ -285,7 +285,7 @@ void gl_run(int64_t to, double now, int frames)
                     set(&u, g, i, at_b(g, x) + g->eb * rest_of(g), g->l.p0 + g->l.p1 * x + g->ep * rest_of(g));
                 else
                     set(&u, g, i, at_b(g, x), g->l.p0 + g->l.p1 * x);
-                if (g->next && g->tick + g->len < to && !q_waits(t, g->clip, g->ts, g->tw))
+                if (g->next && g->tick + g->len < to && !q_comes(t, g->clip, g->ts, g->tw))
                     lose(t, g);                         /* nobody came: it ends where it would have landed */
             } else if (g->on == GO_NOT) {
                 if (e0 > 0)

@@ -34,7 +34,7 @@ void gl_said(int t, uint8_t keys[16]);                  /* the keys an instrumen
 void gl_init(void);
 
 /* the queue's part (seq.c) and the far end's (midifx.c) */
-int q_waits(int t, int clip, int step, int wp);         /* that note of the clip is in the queue, not started yet */
+int q_comes(int t, int clip, int step, int wp);         /* that note of the clip is in the queue, not started yet */
 void q_cut(int t, int pitch);                           /* the clip's note of that pitch ends now, its end taken out of the queue */
 void q_deliver(int t, int pitch, int key, int vel, int clip, int step, int slide, int own, unsigned fars, int out);
 void z_on_at(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out, int ch);        /* z_on for a clip's note that has a place */
