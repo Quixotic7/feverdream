@@ -20270,7 +20270,7 @@ An instrument with no sound of its own but the air: static, whistles, a needle o
 
 **An older version** keeps the instrument as text and is silent on that track. If it saves the project, the pads' layout is the scale's afterwards and a kept sound has lost its name: a gap called NO SOUND, never another sound in its place. Its file stays in the folder.
 
-**No bend:** it has no note of its own to bend, and says so. `held-test` leaves it out: its values are choices of the air, not a held note's.
+**No bend:** it has no note of its own to bend, and says so; `bend-test` checks that a bend leaves it as it is. `held-test` leaves it out: its values are choices of the air, not a held note's.
 
 **What is known**
 - A kept sound's hit that is struck into a ringing sound can be missed: of the mockup's 68 notes 4 are.

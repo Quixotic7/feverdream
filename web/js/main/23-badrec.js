@@ -194,7 +194,7 @@ function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the 
   const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
   if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
   const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
-  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(sel.t, at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxHelp("STATION") : ""), rxDial: label, cursor: "ew-resize", start: (q) => { const v = clamp((q.x - ox - x) / w); setPar(2, p, v); return v; }, drag: (d, v0) => setPar(2, p, clamp(v0 + d.dx / w)), menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
 }
 
 // ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
@@ -214,7 +214,7 @@ function rxStationMenu(pt, k) {                         // a station's list: wha
   const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
   openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
     ...[1, 2, 4, 8].map((b) => ({ label: "KEEP THE LAST " + b + (b === 1 ? " BAR" : " BARS"), tip: "What was just heard, " + b + (b === 1 ? " bar" : " bars") + " of it, becomes this station's own sound. While it plays the bars end on the bar line last passed. About thirty-five seconds are kept: fewer bars are taken below 64 beats a minute, or when less has played" + undo,
-      pick: () => { grabWait = { t, place: k, c: -1, bars: grabFits(b), was: grabSig(t, k), at: performance.now() }; send("w_grab", t, k, b); } })),
+      pick: () => grabSend(t, k, -1, b) })),
     { sep: true },
     { label: "A SOUND...", tip: "A sound file for this station: " + (PHONE ? "choose one on this device" : "load one from the browser's samples, or let one go on its pad") + ". It plays eight bars of it at most" + undo,
       pick: () => { proj.rxPlace = { t, k }; if (PHONE) return pickSound(); ui.bopen = true; browseTo("SAMPLES"); keep(); say("THE NEXT SOUND YOU LOAD GOES TO " + st + ": DOUBLE-CLICK ONE IN THE BROWSER."); } },

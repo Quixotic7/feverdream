@@ -772,6 +772,10 @@ function grabSig(t, place) {                            // what the place holds,
   if (T.type === 1) { const d = T.devices && find(T.devices, "src"); return JSON.stringify(d ? [d.id, d.type, d.path] : 0); }
   return String((T.sounds || [])[place] || "") + (radioT(T) ? rxLong(t, place) : "");
 }
+function grabSend(t, place, c, b) {                     // the last b bars go into a place of track t; c: the clip that plays it, -1 none
+  grabWait = { t, place, c, bars: grabFits(b), was: grabSig(t, place), at: performance.now() };
+  send("w_grab", t, place, b);
+}
 function grabMenu(pt, t, place, c = -1) {
   const T = tr(t), where = T.type === 2 ? "PAD " + (place + 1) : T.type === 1 ? "THE SAMPLER" : "CLIP " + (c + 1), what = T.type === 2 ? "this pad's sound" : T.type === 1 ? "the sampler's sound" : "this clip's sound";
   const undo = T.type === 2 ? "Undo brings back what the pad held" : T.type === 1 ? "Undo brings back the sound the sampler had" : "It goes into a place of the track's sixteen that no clip plays, and the clip is made as long as it. One undo gives the clip back what it played and the place what it held";
@@ -779,8 +783,7 @@ function grabMenu(pt, t, place, c = -1) {
     pick: () => {
       const at = T.type === 3 ? grabPlace(t) : T.type === 1 ? 0 : place;
       if (at < 0) return say(trackName(t) + " HOLDS SIXTEEN SOUNDS, AND A CLIP PLAYS EACH. EMPTY A CLIP FIRST.");
-      grabWait = { t, place: at, c, bars: grabFits(b), was: grabSig(t, at), at: performance.now() };
-      send("w_grab", t, at, b);
+      grabSend(t, at, c, b);
     } })));
 }
 function grabWatch() {                                  // the grabbed sound has arrived, or never came (a refusal is said in the engine's own words)

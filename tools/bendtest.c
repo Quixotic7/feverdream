@@ -393,15 +393,16 @@ int main(int argc, char **argv)
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
         for (i = 0; i < 5; i++) {
             double f0, f1;
+            const int st = e == EN_BADREC ? 0 : B[i].st;        /* (a radio has no note of its own to bend: it stays where it is, 808) */
             if (e == EN_JUNE && B[i].range > 12)
                 continue;
             setup(e), range(B[i].range);                /* the same key struck twice from the same start: left alone, and bent */
             C(FC_PAD, 0, KEY, 100, 0, 0), rec(1.05), f0 = tone((long)(0.3 * FD_SR));
             setup(e), range(B[i].range);
             C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.15), bend(B[i].to, 40), rec(0.9), f1 = tone((long)(0.3 * FD_SR));
-            snprintf(n, sizeof n, "%s %+d semitones (range %d)", name, B[i].st, B[i].range);
-            snprintf(d, sizeof d, "%.2f Hz, then %.2f: %+.1f cents, %+.2f off", f0, f1, cents(f1, f0), cents(f1, f0) - 100 * B[i].st);
-            ok(n, fabs(cents(f1, f0) - 100 * B[i].st) < 3, d);
+            snprintf(n, sizeof n, "%s %+d semitones (range %d)%s", name, B[i].st, B[i].range, e == EN_BADREC ? " do nothing to it" : "");
+            snprintf(d, sizeof d, "%.2f Hz, then %.2f: %+.1f cents, %+.2f off", f0, f1, cents(f1, f0), cents(f1, f0) - 100 * st);
+            ok(n, fabs(cents(f1, f0) - 100 * st) < 3, d);
         }
     }
     for (e = SAMPLER; e < EN_N; e++) {                  /* the fastest sweep, all the way and back, up and then down: never a sharper corner than the sound has standing still at either end */
