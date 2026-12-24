@@ -17,6 +17,7 @@
 #include "multi.h"
 #include "strum.h"
 #include "evil.h"
+#include "badrec.h"
 #include "brackish.h"
 #include "elasti.h"
 #include "waves.h"
@@ -367,7 +368,7 @@ int w_tele_fx(int t, int nfx, const int *slot, const int *n, uint8_t *out, int c
     if (cap < 4)
         return 0;
     for (i = 0; i < nfx; i++) {
-        const float *v = (slot[i] >= 0 && slot[i] < FD_NINS) || slot[i] == BK_SLOT || slot[i] == BK_SLOT_ALL ? x_fx_view(t, slot[i], n[i]) : 0;
+        const float *v = (slot[i] >= 0 && slot[i] < FD_NINS) || slot[i] == BK_SLOT || slot[i] == BK_SLOT_ALL || slot[i] == RX_SLOT ? x_fx_view(t, slot[i], n[i]) : 0;
         int k = v ? (int)v[0] : 0;
         if (at + 8 > cap)
             break;

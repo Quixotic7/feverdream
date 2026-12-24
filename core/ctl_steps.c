@@ -330,6 +330,8 @@ int c_pad_pitch(int t, int pad)
         p = r ? (r - 1) * 8 + c : 60 + 12 * k->oct + m_t_scale_pitch(k, c);
         return p > 127 ? -1 : p;
     }
+    if (k->layout == LY_RADIO && k->type == TY_SYNTH && k->engine == EN_BADREC)       /* BAD RECEPTION's: a column a station, from the bottom its kept moments (no notes), its bits, its beat, tuned to (badrec.h) */
+        return r == 0 ? -1 : r == 3 ? 60 + c : (r - 1) * 8 + c;
     if (m_pad_bend(k) && --c < 0)                       /* PAD BEND: the left column bends, and the notes stand one pad to the right, the last column's gone (793) */
         return -1;
     switch (k->layout) {

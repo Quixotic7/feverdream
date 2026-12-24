@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "core.h"
 #include "tone.h"
 #include "elasti.h"
@@ -380,7 +381,7 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
@@ -411,7 +412,7 @@ static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
 static float XPG[FD_NT][FD_NSLOT];                      /* its share of the last hit (a layer's, docs/M0-AUDIT.md 82): how loud it is heard */
 static in_at *xp(int t, int s);
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_BADREC ? &E_BADREC : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 /* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
  * pulses of any width but a half and STRUM's soft pick leave one, as the real things' would before it (review A6):
@@ -480,6 +481,8 @@ static in_at *inst(int t)
             ev_unbind(q->st);
         if (q->cls == &E_BRACKISH)
             bk_unbind(q->st);
+        if (q->cls == &E_BADREC)
+            rx_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -504,6 +507,8 @@ static in_at *inst(int t)
         ev_bind(q->st, t);                              /* .. and an EVIL GENIUS's: its own shapes, its picture (docs/DEVICES-PLAN.md 5.5) */
     if (c == &E_BRACKISH && q->st)
         bk_bind(q->st, t);                              /* .. and a BRACKISH's: its seed, its tanks' notes, its pressure (docs/M0-AUDIT.md 751) */
+    if (c == &E_BADREC && q->st)
+        rx_bind(q->st, t);                              /* .. and a BAD RECEPTION's: which track is itself, its universe, its key (docs/M0-AUDIT.md 808) */
     return q;
 }
 int d_plan(void)
@@ -2770,6 +2775,7 @@ void d_fresh(void)
     g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
     bk_fresh();                                         /* (a BRACKISH of the project before may have the same id as this one's: 755) */
+    rx_fresh();
 }
 void d_init(void)
 {
@@ -2779,7 +2785,7 @@ void d_init(void)
     {
         int t;
         el_forget();                                    /* first: it frees what the states it knew still hold */
-        wv_forget(), st_forget(), ev_forget(), bk_forget();
+        wv_forget(), st_forget(), ev_forget(), bk_forget(), rx_forget();
         for (t = 0; t < FD_NT; t++) {                   /* not on the thread that makes the sound: an instrument's state is simply freed */
             int sl;
             free(PLT[t].st);
@@ -2787,7 +2793,7 @@ void d_init(void)
                 free(XPT[t][sl].st);
         }
         memset(PLT, 0, sizeof PLT), memset(XPT, 0, sizeof XPT), memset(XPN, 0, sizeof XPN);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size), pool_of(E_BADREC.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();

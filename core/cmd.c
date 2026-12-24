@@ -15,6 +15,7 @@
 #include "core.h"
 #include "elasti.h"
 #include "evil.h"
+#include "badrec.h"
 #include "brackish.h"
 #include "june.h"
 #include "multi.h"
@@ -1700,6 +1701,8 @@ static void bk_named(fd_track *k)
 {
     if (k->type == TY_SYNTH && k->engine == EN_BRACKISH)
         memset(k->sblob, 0, sizeof k->sblob[0] * BK_BLOB);
+    if (k->type == TY_SYNTH && k->engine == EN_BADREC)  /* (its universe is part of its sound and stays; no nudges since) */
+        k->sblob[RXB_NUDGES] = 0;
 }
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
@@ -3882,10 +3885,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 u_push_chain("PRESET", t);
             if (!chain && ty->kind == EN_BRACKISH)
                 bk_keep(t);                             /* (a step of its own history too, 756) */
+            if (!chain && ty->kind == EN_BADREC)
+                rx_keep(t);
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
             else
                 bk_own(t);                              /* (a BRACKISH's own preset: what its steps threw is gone, what swims in it swims on: 755) */
+            if (ty->kind == EN_BADREC && P.t[t].engine == EN_BADREC)
+                rx_own(t);
             {
                 const int was = conv ? -1 : P.t[t].engine;
                 m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);
@@ -3895,7 +3902,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (par[i].id < FD_NSYNV)
                     P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
             if (g_prep->has_blob && ty->blob)            /* its data beside its values: STRUM's edited shapes (docs/DEVICES-PLAN.md 1.1.2) */
+            {
+                int16_t was[RX_BLOB];
+                memcpy(was, P.t[t].sblob, sizeof was);
                 memcpy(P.t[t].sblob, g_prep->pblob, sizeof P.t[t].sblob);
+                if (ty->kind == EN_BADREC)              /* its universe, and its kept moments if it has any; the sounds the stations play are the track's own (808) */
+                    rx_blob_loaded(P.t[t].sblob, was);
+            }
             snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
             bk_named(&P.t[t]);
             if (ty->kind == EN_ELASTI && g_prep->ppath[0]) {            /* ELASTICAT's preset names the sound it reads, as a sampler's does (docs/M0-AUDIT.md 110) */
@@ -5238,7 +5251,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
                 }
                 if (dv == DV_SOUND && !g_putback && !(k->b == -1 && c < 0 && lanes_rec(t)))   /* (turned, and not into a lane: a step of a BRACKISH's own history, 756) */
-                    bk_turn(t, k->a, v);
+                    bk_turn(t, k->a, v), rx_turn(t, k->a, v);
                 if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574; and a step of undo, as its notes' are: 589) */
                     edit(k, t, tr->clip_sel % FD_NCA);
                 dev_set(t, dv, k->a, v);
@@ -5250,8 +5263,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_INST_ACT:                                   /* (docs/M0-AUDIT.md 751) */
+        if (rx_is(t)) {                                 /* a radio's: UNDO, NUDGE and DICE as a BRACKISH's; KEEP puts what is heard on one of its eight pads, RECALL brings it back (808) */
+            static const char *const WHAT[] = { "NUDGE", "DICE", "UNDO SOUND", "KEEP", "KEPT SOUND" };
+            rx_sound to;
+            int did;
+            if (k->a < RXA_NUDGE || k->a > RXA_RECALL)
+                return refuse(r, "No such thing to do to it");
+            if (k->a == RXA_DICE && k->b >= RX_SIDES)
+                return refuse(r, "There are 1023 universes, 1 to 1023");
+            if (k->a >= RXA_KEEP && k->b >= RX_NKEPT)
+                return refuse(r, "It keeps eight, 0 to 7");
+            if (k->a == RXA_NUDGE && k->b >= BK_SEEDS)
+                return refuse(r, "A nudge is 0 to 999999");
+            r->result = did = rx_change(t, k->a, k->b, &to);
+            if (did <= 0)
+                break;
+            u_push_chain(WHAT[k->a - RXA_NUDGE], t);
+            rx_change_to(t, k->a, did, &to);
+            m_mac_apply(&P, t, -1);
+            touch_track(t);
+            break;
+        }
         if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_BRACKISH)
-            return refuse(r, "Only a BRACKISH has dice to throw");
+            return refuse(r, "Only a BRACKISH and a BAD RECEPTION have dice to throw");
         if (k->a < BKA_NUDGE || k->a > BKA_KEEP)
             return refuse(r, "No such thing to do to it");
         if (k->b >= (k->a == BKA_DICE ? BK_SIDES : BK_SEEDS))
@@ -5308,6 +5342,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         u_push_chain("INSTRUMENT", t);
         if (k->a == EN_BRACKISH)
             bk_keep(t);                                 /* (one of its own presets: a step of its own history too, 756) */
+        if (k->a == EN_BADREC)
+            rx_keep(t), rx_own(t);
         {
             const int was = P.t[t].engine;
             m_engine_set(&P.t[t], k->a, k->b);

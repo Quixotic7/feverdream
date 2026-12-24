@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* BAD RECEPTION, a radio whose stations are the song's eight tracks (docs/M0-AUDIT.md 808): its values by id, its notes,
+ * its picture, and what the rest of the engine calls. The air and the sound are badrec.c, the notes it moves on other
+ * tracks badrec_notes.c, its description devices.c; the tables are badrec_tab.h, made from the approved mockup. */
+#ifndef FD_BADREC_H
+#define FD_BADREC_H
+#include <stdint.h>
+
+/* three pages of eight; an id is what a project keeps: never renumber */
+enum { RX_TUNE, RX_RECEP, RX_REACH, RX_LOCK, RX_DRIFT, RX_FADE, RX_PACE, RX_SLIP,
+       RX_BORROW, RX_HOW, RX_GRID, RX_PAT, RX_LENGTH, RX_BLEED, RX_FAR, RX_ONHIT,       /* (ON HIT: a step's own, m_own_steps) */
+       RX_STATIC, RX_PULSE, RX_WHISTLE, RX_RANGE, RX_GLIDE, RX_DIRT, RX_SET, RX_LEVEL, RX_NP };
+enum { RXH_OPEN, RXH_DEAL, RXH_NOTES };                 /* HOW, and the way of borrowing at work */
+/* what is done to it: ON HIT's choices, and INST_ACT's a. KEEP puts what is heard on KEPT pad b, RECALL brings that back */
+enum { RXA_OFF, RXA_NUDGE, RXA_DICE, RXA_UNDO, RXA_KEEP, RXA_RECALL };
+#define RX_NS 8                 /* stations, one a track */
+#define RX_SIDES 1024           /* universes: 0 is home, the dice throw 1 to 1023 */
+#define RX_NKEPT 8
+#define RX_MAXSTEPS 128         /* a kept sound's longest, in sixteenths */
+
+/* its notes: under RX_NOTE_TOP a held note is no station but what is done with one; from there up a note tunes in to
+ * station (note - 60) mod 8. So the Move's pads are notes: they are recorded and a clip plays them */
+enum { RXN_BITS = 0, RXN_BEAT = 8, RX_NOTE_TOP = 24 };
+static inline int rx_station(int pitch) { return ((pitch - 60) % RX_NS + RX_NS) % RX_NS; }
+
+/* the numbers beside its values (the track's sblob): the universe, the nudges since, how many sixteenths of kept sound
+ * each station plays (0: its track, live), and the eight kept moments: the universe and one (0: empty), its nudges, its
+ * values, 0 to 9999 */
+#define RX_VMOM (2 + RX_NP)
+enum { RXB_UNI, RXB_NUDGES, RXB_KEPT, RXB_MOM = RXB_KEPT + RX_NS, RX_BLOB = RXB_MOM + RX_NKEPT * RX_VMOM };
+_Static_assert(RX_BLOB == 218, "what a project keeps of it");
+
+/* what a station is, as the dial and its pad say it */
+enum { RXS_LIVE, RXS_KEPT, RXS_SELF, RXS_INTO, RXS_RADIO, RXS_EMPTY, RXS_MISSING };       /* (from RXS_SELF on: a gap) */
+/* why NOTES cannot move a station's notes, so that OPEN is at work: 0 it can */
+enum { RXW_CAN, RXW_HEARD, RXW_SENT, RXW_NOCLIP, RXW_AUDIO, RXW_PLAYS, RXW_TAKEN, RXW_OFF };
+
+/* The picture, asked for as an effect's is (x_fx_view, w_tele_fx) by a slot of its own. RXV_STEP: where in the bar, 0 to
+ * 16. RXV_WAY: the way of borrowing at work, RXH_* and one, 0 none; RXV_WHY: RXW_*. RXV_PLAN: the bar's sixteen cells, six
+ * numbers each: whose tune, whose beat, whose bits (-1 none), lost, how hard that beat hits there, the tune's note there.
+ * RXV_KEPT: each kept moment, 0 empty, else its TUNE and one */
+#define RX_SLOT 66
+enum { RXV_LAYOUT, RXV_DID, RXV_WHAT, RXV_MOVED, RXV_THROWN, RXV_UNI, RXV_NUDGES, RXV_UNDO, RXV_OWNUNI, RXV_OWNNUDGES,
+       RXV_RUN, RXV_U, RXV_A, RXV_B, RXV_PHI, RXV_M, RXV_R, RXV_C, RXV_LOST, RXV_Q, RXV_STEP, RXV_WA0, RXV_WA1, RXV_WN0, RXV_WN1, RXV_AIR,
+       RXV_WAY, RXV_WHY, RXV_LOCKED, RXV_HELD, RXV_BEAT, RXV_BITS,
+       RXV_VAL, RXV_HITS = RXV_VAL + RX_NP, RXV_ST = RXV_HITS + RX_NS, RXV_PLACE = RXV_ST + RX_NS, RXV_POW = RXV_PLACE + RX_NS,
+       RXV_KEPT = RXV_POW + RX_NS, RXV_PLAN = RXV_KEPT + RX_NKEPT, RX_VIEW = RXV_PLAN + 16 * 6 };
+
+/* the air's choices, all drawn from whole numbers: the same on every machine */
+double rx_hash(int32_t a, int32_t b, int32_t c);        /* the mockup's hash, 0 to 1 */
+typedef struct { int n, order[RX_NS], side[RX_NS]; double place[RX_NS], pow[RX_NS]; } rx_uni;
+void rx_universe(int n, rx_uni *u);
+void rx_throw(int uni, float *v);                       /* universe 1..1023: every value but TUNE, SLIP, LEVEL and ON HIT, into v */
+int rx_nudge(float *v, int seed);                       /* four values moved a little: how many */
+int rx_preset_n(void);
+const char *rx_preset_name(int i);
+void rx_preset(int i, float *v, int16_t *blob);         /* its values, and its universe into blob (what is kept there stays) */
+
+int rx_is(int t);                                       /* track t holds one */
+void rx_bind(void *state, int t);
+void rx_unbind(void *state);
+void rx_forget(void);
+void rx_fresh(void);
+void rx_own(int t);                                     /* what steps threw on track t's is gone */
+typedef struct { float v[RX_NP]; int16_t blob[2]; uint8_t preset; char name[12]; } rx_sound;        /* its whole sound: its values, and all its name is made of */
+int rx_change(int t, int act, int b, rx_sound *to);     /* as bk_change: what act would make of track t's. INST_ACT's result; 0 nothing to do; -1 no such thing */
+void rx_change_to(int t, int act, int b, const rx_sound *to);
+#define RX_NPAST 60             /* steps of its own history */
+void rx_keep(int t);                                    /* track t's sound is about to change: as it is now, into its history */
+void rx_turn(int t, int id, float v);                   /* a value of it is about to be turned to v by hand */
+float rx_heard(int t, int id);                          /* a value as it is heard: thrown by a step, or the player's own */
+void rx_blob_loaded(int16_t *b, const int16_t *was);     /* a preset's numbers have come over what the track had: what is the track's own is put back */
+void rx_title(int t, int heard, char *out, int cap);    /* the player's own name, DICE 417, or the preset's, and " +2" for two nudges */
+int rx_view(int t, float *out);                         /* RX_SLOT's numbers: how many, 0 if the track holds none */
+const char *rx_idle(const float *v, int id, const char **why);      /* a value that does nothing as things stand, for the Move's dark box, and why, for the voice; 0: it does something */
+
+/* ---- between it and the sequencer (core/seq.c, core/badrec_notes.c) */
+void rx_brain(void *state, const void *inctx);          /* the next 32 frames' choices, if they are to be made: before the stretch's notes, so that both agree */
+void rx_tell(int k, double at, float v, float len, float gap, int pitch);       /* station k is struck at that sixteenth of the clock (under 0: it is stopped, now): how hard 0..1, how long it lasts and how long until the next, in sixteenths */
+void rx_epoch(void);                                    /* the clock stopped or began: what was told before is over */
+int rx_cell(int t, int *m, int *r);                     /* track t's radio now: whose tune, whose beat. The way of borrowing at work, RXH_*; -1: one station plays straight, or none */
+float rx_length(int t);                                 /* .. and its LENGTH, a step's lock or throw in it */
+unsigned rx_hears(int t);                               /* the tracks track t's radio may listen to, a bit each: they are played before it (core/dsp.c, order_make) */
+
+/* what the radio asks of the rest: the check of it alone (tools/badrectest.c) gives its own */
+extern const float *(*rx_air)(int k, int side);         /* station k's sound, this stretch's; 0: none */
+extern int (*rx_station_is)(int t, int k);              /* what station k is to track t's radio, RXS_* */
+extern int (*rx_why)(int t, int k);                     /* why that radio cannot move station k's notes, RXW_* */
+int rx_is_to(int t, int k);                             /* .. as the song has it (badrec_notes.c) */
+int rx_why_not(int t, int k);
+int rx_bar(int k, float *vel, float *pitch);            /* station k's hits in this bar's sixteen steps, for the picture: how hard, and its highest note */
+
+extern unsigned rx_all;                                 /* the tracks that hold one, a bit each: 0 and nothing here is ever called */
+void rx_look(void);                                     /* .. looked up: once a block */
+void rx_before(int64_t t0, int64_t t1);                 /* before a stretch's notes: the choices, and what follows from them for the notes of other tracks */
+int rx_takes(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);     /* 1: that note of track t's clip is not to start: the radio deals it */
+void rx_struck(int t, int64_t tick, int pitch, int vel, int clip, int step, int len);        /* a note reached track t's instrument */
+void rx_notes_stop(void);                               /* the clock stopped: nothing is withheld and nothing waits */
+#endif

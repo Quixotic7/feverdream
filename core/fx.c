@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "brackish.h"
 #include "cmd.h"
 #include "core.h"
@@ -1677,6 +1678,11 @@ static void key_write(int k, const float *l, const float *r, int n)
     }
     KW[k] = g_kat + (uint64_t)n;
 }
+/* a track's sound of this very stretch, for an instrument that listens to it (BAD RECEPTION, docs/M0-AUDIT.md 808): it was played before (core/dsp.c, order_make). 0: it was not */
+const float *x_key_at(int t, int side)
+{
+    return t >= 0 && t < FD_NT && KW[t] >= g_kat + g_kn ? key_of(t + 1, side) : 0;
+}
 void x_key_put(int t, const float *l, const float *r, int n)
 {
     if (t >= 0 && t < FD_NT && n <= MAXN)
@@ -2462,6 +2468,11 @@ const float *x_fx_view(int t, int s, int n)
     int i;
     if (s == BK_SLOT || s == BK_SLOT_ALL) {             /* no effect: a BRACKISH's own picture, asked for as theirs are (docs/M0-AUDIT.md 751) */
         i = t < 0 || t >= FD_NT ? 0 : s == BK_SLOT ? bk_view(t, n, v + 1) : bk_view_all(t, v + 1);
+        v[0] = (float)i;
+        return i ? v : 0;
+    }
+    if (s == RX_SLOT) {                                 /* .. and a BAD RECEPTION's (docs/M0-AUDIT.md 808) */
+        i = t < 0 || t >= FD_NT ? 0 : rx_view(t, v + 1);
         v[0] = (float)i;
         return i ? v : 0;
     }

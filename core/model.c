@@ -13,6 +13,7 @@
 #include "waves.h"
 #include "strum.h"
 #include "evil.h"
+#include "badrec.h"
 #include "brackish.h"
 
 fd_project P;
@@ -25,7 +26,7 @@ const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD"
                                          "JUMP", "JUMP PG", "REPEAT" };
 const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
 const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO", "EMPTY" };
-const char *const FD_LAYOUT_NAME[LY_N] = { "ISO KEY", "ISO CHROM", "2 OCTAVES", "4 OCTAVES", "STRUM", "TANKS" };
+const char *const FD_LAYOUT_NAME[LY_N] = { "ISO KEY", "ISO CHROM", "2 OCTAVES", "4 OCTAVES", "STRUM", "TANKS", "RADIO" };
 const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
                                                "HARM MIN", "MEL MIN", "MAJ PENT", "MIN PENT", "BLUES" };
@@ -190,22 +191,25 @@ static const float DR_INIT[NDRUM][DR_NP] = {
     { 3, 67, 0, 0.1f, 0.4f, 0, 0.1f, 0.5f, 0, 0.5f, 0.6f },
     { 0, 60, 1, 0.55f, 0.3f, 0, 0.1f, 0.5f, 0.3f, 0.5f, 0.7f } };
 
-int m_preset_n(int engine) { return engine == EN_TONE ? tn_preset_n() : engine == EN_JUNE ? ju_preset_n() : engine == EN_QUARTET ? qt_preset_n() : engine == EN_WAVES ? wv_preset_n() : engine == EN_STRUM ? st_preset_n() : engine == EN_EVIL ? ev_preset_n() : engine == EN_BRACKISH ? bk_preset_n() : engine >= EN_N || engine == EN_MULTI || engine == EN_ELASTI || engine == EN_ZONES ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
+int m_preset_n(int engine) { return engine == EN_TONE ? tn_preset_n() : engine == EN_JUNE ? ju_preset_n() : engine == EN_QUARTET ? qt_preset_n() : engine == EN_WAVES ? wv_preset_n() : engine == EN_STRUM ? st_preset_n() : engine == EN_EVIL ? ev_preset_n() : engine == EN_BRACKISH ? bk_preset_n() : engine == EN_BADREC ? rx_preset_n() : engine >= EN_N || engine == EN_MULTI || engine == EN_ELASTI || engine == EN_ZONES ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
 const char *m_preset_name(int engine, int i)
 {
     i = (i % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
-    return engine == EN_TONE ? tn_preset_name(i) : engine == EN_JUNE ? ju_preset_name(i) : engine == EN_QUARTET ? qt_preset_name(i) : engine == EN_WAVES ? wv_preset_name(i) : engine == EN_STRUM ? st_preset_name(i) : engine == EN_EVIL ? ev_preset_name(i) : engine == EN_BRACKISH ? bk_preset_name(i) : engine >= EN_N || engine == EN_ELASTI ? "INIT" : engine == EN_MULTI ? "MULTI" : engine == EN_ZONES ? "ZONES" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
+    return engine == EN_TONE ? tn_preset_name(i) : engine == EN_JUNE ? ju_preset_name(i) : engine == EN_QUARTET ? qt_preset_name(i) : engine == EN_WAVES ? wv_preset_name(i) : engine == EN_STRUM ? st_preset_name(i) : engine == EN_EVIL ? ev_preset_name(i) : engine == EN_BRACKISH ? bk_preset_name(i) : engine == EN_BADREC ? rx_preset_name(i) : engine >= EN_N || engine == EN_ELASTI ? "INIT" : engine == EN_MULTI ? "MULTI" : engine == EN_ZONES ? "ZONES" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
 }
 void m_engine_set(fd_track *t, int engine, int preset)
 {
     engine = engine < 0 || (engine >= EN_N && !r_inclass(engine)) ? EN_SUB : engine;       /* one of the engine's own, or an instrument from outside */
     preset = (preset % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
-    if (engine != t->engine)
+    const int same = engine == t->engine;
+    int16_t kept[RX_BLOB];
+    if (!same)
         t->id_src = 0;                                  /* another instrument is another device: m_ids_fix gives it its id */
     if (engine == EN_ZONES && t->engine != EN_ZONES)    /* ZONES begins with none, its groups as they come */
         m_zones_clear(t);
     t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
     memset(t->synth, 0, sizeof t->synth), memset(t->cut, 0, sizeof t->cut);
+    memcpy(kept, t->sblob, sizeof kept);
     memset(t->sblob, 0, sizeof t->sblob);              /* (its data beside its values: a preset is a whole sound, edits and all) */
     if (engine == EN_TONE) tn_preset(preset, t->synth);                 /* FIZZ's own sounds, from its engine */
     else if (engine == EN_JUNE) ju_preset(preset, t->synth);           /* JUNE's, made by ear (june.c) */
@@ -214,6 +218,11 @@ void m_engine_set(fd_track *t, int engine, int preset)
     else if (engine == EN_STRUM) st_preset(preset, t->synth);          /* STRUM's (strum.c) */
     else if (engine == EN_EVIL) ev_preset(preset, t->synth, t->sblob);   /* EVIL GENIUS's, from the firmware's own (evil.c) */
     else if (engine == EN_BRACKISH) bk_preset(preset, t->synth);       /* BRACKISH's, the approved mockup's (brackish_tab.h): its side of the dice and its nudges are none again */
+    else if (engine == EN_BADREC) {                                    /* BAD RECEPTION's (badrec_tab.h), its universe with it; the stations and the moments kept in it stay (808) */
+        if (same)
+            memcpy(t->sblob, kept, sizeof kept);
+        rx_preset(preset, t->synth, t->sblob);
+    }
     else if (engine >= EN_N || engine == EN_MULTI || engine == EN_ELASTI || engine == EN_ZONES) dev_defaults(dev_engine(engine), t->synth, FD_NSYNV);         /* what its own description says each value starts at */
     else if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
     else if (engine == EN_PLUCK) memcpy(t->synth, PL_INIT[preset], sizeof PL_INIT[0]);
@@ -221,7 +230,7 @@ void m_engine_set(fd_track *t, int engine, int preset)
 }
 void m_engine_layout(fd_track *t, int was)
 {
-    static const struct { uint8_t engine, layout; } OWN[] = { { EN_STRUM, LY_STRUM }, { EN_BRACKISH, LY_TANKS } };      /* an instrument with pads of its own brings them, and takes them along as it goes */
+    static const struct { uint8_t engine, layout; } OWN[] = { { EN_STRUM, LY_STRUM }, { EN_BRACKISH, LY_TANKS }, { EN_BADREC, LY_RADIO } };      /* an instrument with pads of its own brings them, and takes them along as it goes */
     size_t i;
     for (i = 0; i < sizeof OWN / sizeof OWN[0]; i++)
         if (t->engine != OWN[i].engine && t->layout == OWN[i].layout)
@@ -234,7 +243,7 @@ void m_engine_layout(fd_track *t, int was)
 int m_bends(const fd_track *k) { return k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine < EN_N); }
 int m_own_layout(const fd_track *k)
 {
-    return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS));
+    return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS) || (k->engine == EN_BADREC && k->layout == LY_RADIO));
 }
 int m_pad_bend(const fd_track *k) { return k->bend && m_bends(k) && !m_own_layout(k); }
 int m_bend_range(const fd_track *k)
@@ -1556,12 +1565,12 @@ int m_map_far(const fd_track *k, uint32_t inst)
 }
 /* a track's or a strip's mappings, macros and modulators: t 0..7 a track, FD_NT + s a strip (part 37; docs/M0-AUDIT.md 248) */
 fd_mm *m_mm(fd_project *p, int t) { return t >= FD_NT ? &p->sxm[(t - FD_NT) % 3] : &p->t[t < 0 ? 0 : t].mm; }
-/* a value that works on its own steps only: BRACKISH's ON HIT. A lane that plays by itself puts its value again on every step, which would
+/* a value that works on its own steps only: BRACKISH's ON HIT, and BAD RECEPTION's. A lane that plays by itself puts its value again on every step, which would
  * throw the dice on every one; so its lane is always a step's own (LANE_TRIG), and no timeline's lane and no macro holds it (docs/M0-AUDIT.md 751) */
 const char *const M_OWN_STEPS = "ON HIT works on its own steps only";
 int m_own_steps(const fd_project *p, int t, uint32_t inst, int param)
 {
-    return param == BK_ONHIT && inst && t >= 0 && t < FD_NT && p->t[t].id_src == inst && p->t[t].type == TY_SYNTH && p->t[t].engine == EN_BRACKISH;
+    return inst && t >= 0 && t < FD_NT && p->t[t].id_src == inst && p->t[t].type == TY_SYNTH && ((param == BK_ONHIT && p->t[t].engine == EN_BRACKISH) || (param == RX_ONHIT && p->t[t].engine == EN_BADREC));
 }
 const char *const M_MAP_MAC_REACH = "A macro reaches the instrument, its pads, the effects, the MIDI effects, the mix and the modulators";
 const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
@@ -2620,7 +2629,7 @@ static void chain_take(const fd_track *k, fd_chain *o)
     o->path[0] = o->dname[0] = 0;
     if (k->type == TY_SYNTH && (k->engine == EN_MULTI || k->engine == EN_ELASTI))
         memcpy(o->path, k->slot[0].path, sizeof o->path), memcpy(o->dname, k->dname, sizeof o->dname);
-    if (k->type == TY_SYNTH && k->engine == EN_BRACKISH)
+    if (k->type == TY_SYNTH && (k->engine == EN_BRACKISH || k->engine == EN_BADREC))
         memcpy(o->dname, k->dname, sizeof o->dname);    /* (the dice take a BRACKISH's own name off it, and the undo gives it back: 756) */
     o->nzone = 0;
     if (k->type == TY_SYNTH && k->engine == EN_ZONES) {
@@ -2673,7 +2682,7 @@ static void chain_put(fd_track *k, const fd_chain *o)
     memcpy(k->mod, o->mod, sizeof o->mod), memcpy(k->modp, o->modp, sizeof o->modp), memcpy(k->id_mod, o->id_mod, sizeof o->id_mod), k->modoff = o->modoff;
     if (k->type == TY_SYNTH && (o->engine == EN_MULTI || o->engine == EN_ELASTI))
         memcpy(k->slot[0].path, o->path, sizeof o->path), memcpy(k->dname, o->dname, sizeof o->dname);
-    if (k->type == TY_SYNTH && o->engine == EN_BRACKISH)
+    if (k->type == TY_SYNTH && (o->engine == EN_BRACKISH || o->engine == EN_BADREC))
         memcpy(k->dname, o->dname, sizeof o->dname);
     if (k->type == TY_SYNTH && o->engine == EN_ELASTI) {
         int i;
