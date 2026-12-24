@@ -55,6 +55,12 @@ const eight = (v) => SHAPE_PLAIN.map((x, i) => (v && Number.isFinite(v[i]) ? v[i
 export const shaped = (n) => n.length > 8;
 export const shapeOf = (n) => eight(shaped(n) ? n.slice(8, 16) : null);
 export const defShapeOf = (track) => eight(track.defshape);      // .. and a track's shape for new notes, which it has only where that is not a plain one
+// What a shape does on the track the page shows, from the message of what moves (`sh`: worklet.js, remote.js; core/view.c, w_shapehere). The engine's own answers, never worked out here:
+// has: 0 nothing (a kit, an audio track), 1 its pressure alone, 2 bend and pressure; why: why TO NEXT strikes on the track, a place in the third line of `trignames`, "WORD:said" (0: it
+// carries on); press: what hears pressure, 0 nothing can, 1 the instrument by itself, 2 a mapping, 3 nothing is mapped to it
+export const shapeHere = (msg) => { const [has = 0, why = 0, press = 0] = (msg && msg.sh) || []; return { has, why, press }; };
+export const TOO_FAR = 6;                                        // .. and for one note, from its pitch to the one it goes to (core/shape.c, m_way_why)
+export const noteWhy = (here, from, to) => here.why || (Math.abs(to - from) > 48 ? TOO_FAR : 0);
 
 // the same thing written the same way whatever order its keys were made in: for comparing two copies
 export function canon(v) {
