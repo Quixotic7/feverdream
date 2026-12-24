@@ -346,19 +346,20 @@ static void kept_look(rad *z)                           /* .. and the sounds tha
             z->mg[k] = K->mg;
     }
 }
-static void way_of(rad *z)                              /* HOW is the wish; what the tune's station allows is done */
+static int way_for(const rad *z, const cell_t *c, int *why)     /* HOW is the wish; what the tune's station allows is done */
 {
-    const int how = pick(z, RX_HOW), t = z->track > 0 ? z->track - 1 : 0;
-    z->why = RXW_CAN;
-    if (z->c.m == z->c.r)
-        z->way = -1;
-    else if (how == RXH_OPEN)
-        z->way = RXH_OPEN;
-    else if (z->is[z->c.m] == RXS_KEPT)
-        z->way = RXH_DEAL;
-    else
-        z->why = rx_why(t, z->c.m), z->way = z->why == RXW_CAN ? RXH_NOTES : RXH_OPEN;
+    const int how = pick(z, RX_HOW);
+    *why = RXW_CAN;
+    if (c->m == c->r)
+        return -1;
+    if (how == RXH_OPEN)
+        return RXH_OPEN;
+    if (z->is[c->m] == RXS_KEPT)
+        return RXH_DEAL;
+    *why = rx_why(z->track > 0 ? z->track - 1 : 0, c->m);
+    return *why == RXW_CAN ? RXH_NOTES : RXH_OPEN;
 }
+static void way_of(rad *z) { z->way = way_for(z, &z->c, &z->why); }
 static void brain(rad *z)
 {
     double p0 = clock_of(z, z->now);
@@ -1017,6 +1018,25 @@ int rx_early(int t, double at)
     const rad *z = RST[t & (FD_NT - 1)];
     const long b = z ? (long)floor(at + 0.25) + z->off : 0;
     return z && z->last >= 0 && b > z->last && cell_no(z, b) != cell_no(z, z->last);
+}
+int rx_now_at(int t, double at, rx_now *w)
+{
+    rad *z = RST[t & (FD_NT - 1)];
+    const int is = rx_now_of(t, w);
+    if (is && rx_early(t, at)) {                        /* a cell to come: from its numbers, as brain() will make it when it begins, if nobody touches it till then */
+        const long b = (long)floor(at + 0.25) + z->off;
+        const uint32_t lk = z->lk;
+        aim_t x;
+        cell_t c;
+        int why;
+        if (b - z->off >= z->lkend)                     /* (a step's locks may be over by then) */
+            z->lk = 0;
+        aim(z, (double)b, &x), c = cell(z, b, &x), w->way = way_for(z, &c, &why), z->lk = lk;
+        w->m = c.m, w->r = c.r;
+        if (why == RXW_TAKEN)                           /* (another radio's now: who has it then is for the caller to find) */
+            w->way = RXH_NOTES;
+    }
+    return is;
 }
 
 void rx_bind(void *state, int t) { rad *z = state; z->track = t + 1, RST[t & (FD_NT - 1)] = z; }

@@ -33,7 +33,9 @@ static int64_t g_hb, g_bar;                             /* the half bar at hand,
 static struct { int on, t, quiet, len; int64_t tick; } CUR;     /* the note being started (fire) */
 /* a track's notes: what its clip played last; what it would be holding now; the half bar at hand; its last hit; what deals it */
 static struct { uint32_t n; rx_note q[NLOG]; } LOG[FD_NT];
-static struct { int n; rx_note q[NHOLD]; } HOLD[FD_NT];
+/* is: H_OUT, it was withheld, and H_OWN, it sounds by itself, for a cell that had not begun when it started; H_STOOD, that cell has begun, and it still does. t0: when its clip began */
+enum { H_NONE, H_OUT, H_OWN, H_STOOD };
+static struct { int n; struct { rx_note e; int is; int64_t t0; } q[NHOLD]; } HOLD[FD_NT];
 typedef struct { int64_t at; int first, n, len; uint8_t vel, pitch; } group;        /* one hit: a chord, or a kit's pads together */
 static struct { int ok, clip, n, ng; int64_t hb, t0; rx_note q[NPLAN]; group g[NPLAN]; } PLAN[FD_NT];
 static struct { int64_t at, half; float v, len, gap; int on, n, before; unsigned dealt; } LAST[FD_NT];     /* (n: hits this half bar; before: in the last one) */
@@ -236,6 +238,56 @@ int rx_bar(int k, float *vel, float *pitch)
 
 /* ------------------------------------------------------------------ NOTES */
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+static int soon(int64_t tick)                           /* a note at that tick belongs to a cell of some radio's that has not begun: it is up to a quarter of a sixteenth before that cell's edge */
+{
+    int t, n = 0;
+    for (t = 0; t < FD_NT; t++)
+        n |= (rx_all >> t & 1) && q_plays(t) && rx_early(t, (double)(tick - g_from) / FD_STEP);
+    return n;
+}
+static int dealer(int k, int64_t tick)                  /* the radio that deals track k's notes in the cell that note belongs to, and one; 0: none does */
+{
+    int t;
+    for (t = 0; t < FD_NT; t++) {
+        rx_now w;
+        if ((rx_all >> t & 1) && q_plays(t) && rx_now_at(t, (double)(tick - g_from) / FD_STEP, &w) && w.way == RXH_NOTES && w.m == k)
+            return t + 1;
+    }
+    return 0;
+}
+static int stays(int k, int pitch, int64_t end)         /* a note that sounds by itself goes on over the edge of the cell before its own */
+{
+    int i, n = 0;
+    for (i = 0; i < HOLD[k].n; i++)
+        n += HOLD[k].q[i].is == H_OWN && HOLD[k].q[i].e.pitch == pitch && HOLD[k].q[i].e.tick + HOLD[k].q[i].e.len == end;
+    return n;
+}
+static int stood(int k, int64_t at)                     /* .. and stands for what would be dealt before its sixteenth is a quarter over (a hand has changed the plan): never two strikes */
+{
+    int i, n = 0;
+    for (i = 0; i < HOLD[k].n; i++)
+        n += HOLD[k].q[i].is >= H_OWN && at - g_from < ((HOLD[k].q[i].e.tick - g_from + QUARTER) / FD_STEP) * FD_STEP + QUARTER;
+    return n;
+}
+static void again(int k, int i, int64_t least)          /* what its clip would be holding is struck again */
+{
+    const rx_note *e = &HOLD[k].q[i].e;
+    const int64_t left = e->tick + e->len - g_now;
+    q_deal(k, g_now, e->clip, e->step, e->pitch, e->vel, (int)(left > least ? left : least));
+}
+/* The cells that have begun: a note withheld for one that does not deal it after all (a hand has changed the plan since) is struck now: never none */
+static void settle(int k, int dealt)
+{
+    int i;
+    for (i = 0; i < HOLD[k].n; i++)
+        if (HOLD[k].q[i].is == H_OUT || HOLD[k].q[i].is == H_OWN) {
+            if (soon(HOLD[k].q[i].e.tick))
+                continue;
+            if (HOLD[k].q[i].is == H_OUT && !dealt && HOLD[k].q[i].e.clip == Q.tr[k].clip && HOLD[k].q[i].t0 == Q.tr[k].t0 && !(P.t[k].off & OFF_SEQ))
+                again(k, i, 12), HOLD[k].q[i].is = H_OWN;
+            HOLD[k].q[i].is = HOLD[k].q[i].is == H_OWN ? H_STOOD : H_NONE;
+        }
+}
 /* a hit of the beat's: one of the tune's notes of this half bar, or a chord, is played at tick `at`, for `l` sixteenths */
 static void beats(int r, int64_t at, int *which, int *of)      /* the beat's hits in the half bar at hand: how many, and which of them the one at that tick is */
 {
@@ -255,7 +307,7 @@ static void deal(int k, int i, int nb, int64_t at, float v, float l)    /* .. on
     group one;
     const group *g = 0;
     int a0, na, j, n;
-    if (D[k].last && at - D[k].last < QUARTER)          /* (a chord of the beat's deals once) */
+    if ((D[k].last && at - D[k].last < QUARTER) || stood(k, at))       /* (a chord of the beat's deals once) */
         return;
     plan(k), na = in_half(k, &a0);
     if (na)
@@ -276,7 +328,7 @@ static void deal(int k, int i, int nb, int64_t at, float v, float l)    /* .. on
     if (!n)
         return;
     D[k].last = at;
-    q_let_go(k);
+    q_let_go(k, 0);
     for (j = 0; j < n; j++) {
         const float vel = (float)q[j].vel * (0.5f + 0.5f * v) * (1 + 0.6f * clampf(1 - l, 0, 1));
         const int len = (int)(l * 0.96f * FD_STEP);
@@ -314,15 +366,18 @@ static void deal_kept(int k, const rx_kept *K, long off, int64_t t0, int64_t t1,
         D[k].hit = at, deal(k, j, n, t0, K->h[w].v, clampf(K->h[w].gap - (float)(a - at), 0.5f, 16));
     }
 }
-static void leave(int k, int again)                     /* its dealt notes end now. again: what its clip would be holding is struck again, if a sixteenth or more of it is left */
+/* its dealt notes end now. go: what its clip would be holding is struck again, if a sixteenth or more of it is left before its clip strikes that pitch itself. A note that
+ * is its clip's own again already sounds on; one that waits for a cell to come is settled when that begins */
+static void leave(int k, int go)
 {
     int i;
-    q_let_go(k);
+    q_let_go(k, stays);
     D[k].by = 0, D[k].last = 0, D[k].hit = -1;
-    for (i = 0; again && i < HOLD[k].n; i++) {
-        const rx_note *e = &HOLD[k].q[i];
-        if (e->tick + e->len - g_now >= FD_STEP)
-            q_deal(k, g_now, e->clip, e->step, e->pitch, e->vel, (int)(e->tick + e->len - g_now));
+    for (i = 0; go && i < HOLD[k].n; i++) {
+        const rx_note *e = &HOLD[k].q[i].e;
+        if ((HOLD[k].q[i].is == H_NONE || HOLD[k].q[i].is == H_STOOD) && e->tick + e->len - g_now >= FD_STEP && e->clip == Q.tr[k].clip && HOLD[k].q[i].t0 == Q.tr[k].t0
+            && !q_waits(k, e->pitch, g_now + FD_STEP))
+            again(k, i, 0);
     }
 }
 
@@ -376,19 +431,22 @@ static void hit(int k, int64_t tick, int pitch, float v, float len)
 int rx_takes(int type, int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
 {
     const rx_note e = { tick, len, (int16_t)step, (int8_t)clip, (uint8_t)pitch, (uint8_t)(vel ? vel : 1) };
-    int i;
+    int i, by = D[t].by;
     CUR.on = 1, CUR.t = t, CUR.quiet = type != 1, CUR.len = len, CUR.tick = tick;
     if (type != 1)                                      /* dealt, or struck again: it is played, and is no hit */
         return 0;
     if (clip >= 0 && !(rx_all >> t & 1)) {
+        const int ahead = soon(tick);
+        if (ahead)                                      /* a little before a cell's edge: it is the next cell's already, whose choices are known */
+            by = dealer(t, tick);
         LOG[t].q[LOG[t].n++ % NLOG] = e;
         for (i = 0; i < HOLD[t].n; i++)                 /* what is over goes, and the same note again takes its place */
-            if (slide || HOLD[t].q[i].pitch == pitch || HOLD[t].q[i].tick + HOLD[t].q[i].len <= tick)
+            if (slide || HOLD[t].q[i].e.pitch == pitch || HOLD[t].q[i].e.tick + HOLD[t].q[i].e.len <= tick)
                 HOLD[t].q[i--] = HOLD[t].q[--HOLD[t].n];
-        if (HOLD[t].n < NHOLD)
-            HOLD[t].q[HOLD[t].n++] = e;
+        i = HOLD[t].n < NHOLD ? HOLD[t].n++ : (int)(LOG[t].n % NHOLD);
+        HOLD[t].q[i].e = e, HOLD[t].q[i].is = !ahead ? H_NONE : by ? H_OUT : H_OWN, HOLD[t].q[i].t0 = Q.tr[t].t0;
     }
-    if (!D[t].by || clip < 0)
+    if (!by || clip < 0)
         return 0;
     CUR.on = 0;
     if (P.t[t].type != TY_KIT || pitch < 36 || m_pad_heard(&P.t[t], pitch - 36))
@@ -456,7 +514,10 @@ void rx_look(void)
         if (D[t].by && !(all >> (D[t].by - 1) & 1))     /* its radio is gone */
             leave(t, 1);
     }
-    if (!rx_all)
+    if (!all)                                           /* .. and it was the last: what waited for a cell of its is struck */
+        for (rx_all = 0, t = 0; t < FD_NT; t++)
+            settle(t, 0);
+    if (!rx_all && all)
         anew();
     rx_all = all;
 }
@@ -495,10 +556,11 @@ void rx_before(int64_t t0, int64_t t1)
             HOLD[k].n = 0;
         if (was && (!by[k] || moved))
             leave(k, !moved && rx_why_not(was - 1, k) == RXW_CAN);
+        if (by[k] && (!was || moved))                   /* its own notes that sound end here */
+            q_let_go(k, stays), D[k].last = 0, D[k].hit = -1;
+        settle(k, by[k]);
         if (!by[k])
             continue;
-        if (!was || moved)                              /* its own notes that sound end here */
-            q_let_go(k), D[k].last = 0, D[k].hit = -1;
         D[k].by = by[k], D[k].r = r[k], D[k].clip = p->clip, D[k].t0 = p->t0;
         if (rx_kept_len(by[k] - 1, r[k])) {
             const rx_kept *K = rx_kept_of(by[k] - 1, r[k]);

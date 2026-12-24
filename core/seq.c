@@ -1666,8 +1666,11 @@ static void fire(int64_t until)
                 const unsigned fars = gate(e.track, 0) ? evs_of(e.track) : 0;     /* the tracks its notes go to as well (docs/M0-AUDIT.md 136) */
                 const int own = q_plays(e.track), far = fars != 0;
                 const int out = P.t[e.track].mo && gate(e.track, 0);      /* and out as MIDI, whether or not its own instrument is on */
-                if (!own && !far && !out)
+                if (!own && !far && !out) {
+                    if (rx_all)
+                        rx_given();                     /* (it is not: what is played by hand next is a hit of its own, 808) */
                     continue;
+                }
                 if (q_tap)
                     q_tap(e.track, e.pitch, e.vel, e.tick);
                 if (own && e.clip >= 0)                 /* a trig: its locks on the track's effects hold from here */
@@ -1709,11 +1712,18 @@ int q_ahead(int t, int64_t until, rx_note *out, int cap)
     memcpy(LN[t], ln0, sizeof ln0);
     return n;
 }
-void q_let_go(int t)
+int q_waits(int t, int pitch, int64_t until)
+{
+    int i, n = 0;
+    for (i = 0; i < ne; i++)
+        n += E[i].type == 1 && E[i].track == t && E[i].pitch == pitch && E[i].tick < until;
+    return n;
+}
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end))
 {
     int i;
     for (i = 0; i < ne; i++)
-        if (E[i].type == 0 && E[i].track == t) {
+        if (E[i].type == 0 && E[i].track == t && !(stays && stays(t, E[i].pitch, E[i].tick))) {
             const int pitch = E[i].pitch;
             E[i--] = E[--ne];
             note_off(t, pitch);

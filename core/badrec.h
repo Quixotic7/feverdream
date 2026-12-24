@@ -86,6 +86,7 @@ void rx_epoch(void);                                    /* the clock stopped or 
 typedef struct { int way, m, r, fresh; long off; unsigned near; float length; } rx_now;
 int rx_now_of(int t, rx_now *w);                        /* 0: it is not playing */
 int rx_early(int t, double at);                         /* a hit at that sixteenth of the clock belongs to a cell that has not begun */
+int rx_now_at(int t, double at, rx_now *w);             /* rx_now_of, in the cell that hit belongs to: way, m and r of one that has not begun */
 unsigned rx_hears(int t);                               /* the tracks track t's radio may listen to, a bit each: they are played before it (core/dsp.c, order_make) */
 
 /* what the radio asks of the rest: the check of it alone (tools/badrectest.c) gives its own */
@@ -135,7 +136,8 @@ void rx_notes_stop(void);                               /* the clock stopped: no
 /* what it asks of the sequencer (core/seq.c) and of the mixer (core/dsp.c) */
 typedef struct { int64_t tick; int32_t len; int16_t step; int8_t clip; uint8_t pitch, vel; } rx_note;
 int q_ahead(int t, int64_t until, rx_note *out, int cap);       /* the notes track t's clip starts from now until then, those that wait among them: how many. A chance counts as if it fell well; nothing is moved by it */
-void q_let_go(int t);                                   /* every note the queue holds down on track t ends now */
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end));      /* every note the queue holds down on track t ends now, but those that stay (0: none does) */
+int q_waits(int t, int pitch, int64_t until);           /* a note of its clip's, at that pitch, waits to start before then */
 void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len);       /* a note of track t's is started there by the radio */
 void d_rx_brain(int t);                                 /* rx_brain, with the clock as that track's instrument is given it */
 int d_sounds(int t);                                    /* track t gets past its own fader: not muted, by itself, a lane or a solo, and its level over nothing */
