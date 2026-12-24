@@ -1411,6 +1411,8 @@ void rc_scene_over(int kept);                           /* what played before is
 int rc_scene_on(void);                                  /* 1: it plays. No track follows its arrangement meanwhile */
 int rc_scene_out(int t);                                /* 1: it plays, and track t is the radio it is for: as if muted */
 int rc_scenes(int more);                                /* how many were kept; more: one more is */
+void rc_scene_lost(const char *brief, const char *why); /* the last one was whole and could not be kept: why, in eleven letters and in words */
+const char *rc_scene_why(const char **brief);           /* .. asked; "": it was kept, or called off */
 int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
 void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */

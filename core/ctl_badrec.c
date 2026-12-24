@@ -324,9 +324,11 @@ void rx_scene_asked(int ok, const char *err)            /* app.c has begun it, o
 }
 static void scene_off(void)
 {
+    const char *brief, *why = rc_scene_why(&brief);
     C.rx_sc = 0;
-    toast("NOT KEPT", "");
-    say("Not kept. Nothing changed");
+    toast("NOT KEPT", brief);
+    if (why[0]) say("Not kept. %s. Nothing changed", why);
+    else say("Not kept. Nothing changed");
 }
 void rx_scene_back(void)
 {
@@ -341,7 +343,7 @@ static void scene_tick(void)
     const int k = C.rx_stn & 7;
     if (!rx_busy() || !C.rx_play || rc_get()->sc)
         return;
-    if (rc_scenes(0) == C.rx_were) {                    /* called off here; or stopped, the tempo changed or Record switched on, on a page */
+    if (rc_scenes(0) == C.rx_were) {                    /* it found no memory, no room or no radio; or it was called off here; or stopped, the tempo changed or Record switched on, on a page */
         scene_off();
         return;
     }

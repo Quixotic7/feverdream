@@ -3009,7 +3009,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  fileAnswer(a); doneAnswer(a); bkAnswer(a); rxAnswer(a);
+  fileAnswer(a); bkAnswer(a); rxAnswer(a); const told = doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -3018,7 +3018,7 @@ function answered(a) {
   const b = proj.kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id) ? proj.kitBack : null;
   const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
   if (b) kitBackEnd(gone);
-  if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
+  if (!gone && !told && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
@@ -4792,8 +4792,12 @@ function manyToggle(t, at) {
   manySet(had.some((q) => q.t === t && q.at === at) ? had.filter((q) => q.t !== t || q.at !== at) : [...had, { t, at }]); manySay();
 }
 const manySay = () => say(proj.arrMany.length ? proj.arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
-function whenDone(fn) { proj.doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
-function doneAnswer(a) { for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); }      // (a command may have more than one thing follow it)
+function whenDone(fn, no) { proj.doneWaits.push({ id: sentId, fn, no, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said; or no(answer) is what is done, and says it
+function doneAnswer(a) {                                // (a command may have more than one thing follow it.) 1: refused, and one of them has said so
+  let told = 0;
+  for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); if (q.no) { q.no(a); told = 1; } }
+  return told;
+}
 function doneWatch() { for (const q of [...proj.doneWaits]) if (q.ans && revAt(q.ans.rev)) { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); q.fn(q.ans); } }
 // where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
 // an audio clip on an audio track's row, a note clip on another's)
@@ -13344,7 +13348,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.sceneCount = [[16, 5, 0, 1], [17, 5, 0, 2], [16, 5, 1, 2], [12, 5, 1, 1], [16, 3, 0, 2], [24, 4, 0, 2], [32, 7, 0, 1], [48, 6, 1, 3], [256, 5, 0, 8], [48, 2, 0, 8]].map(([len, speed, feel, bars]) => { Object.assign(q, { len, speed, feel }); return rxSceneBars(T, 0) === bars ? "" : [len, speed, feel, rxSceneBars(T, 0)].join("/"); }).filter(Boolean).join(" "); [q.len, q.speed, q.feel] = was;
         model.tracks[0].clips = [...L0, { ...q, i: k, name: "MADE", notes: [], locks: [], trigs: [] }]; out.sceneMade = k !== undefined && slotUsed(0, k) && rxSceneBars(T, k) === 0; model.tracks[0].clips = L0; }
       out.sceneBars = n === 16 && !out.sceneCount; out.sceneStart = +(d.slice(0, 8).reduce((m, v) => m + Math.abs(v), 0) / 8).toFixed(4); out.sceneRings = out.sceneStart > 0.06;      // (what rings over its end is there from its first frame: 0.18; a first time round has only its sounds coming up, 0.016)
-      const loud1 = model.tracks.map((q, i) => i).filter((i) => i !== T && !model.tracks[i].mute); for (const i of loud1) send("w_mute", i, 1); await till(() => loud1.every((i) => model.tracks[i].mute)); on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); out.sceneAlone = await till(() => /^NOTHING SOUNDS IN /.test(heard()), 60000) && long(2) === n; await till(() => !rendering); for (const i of loud1) send("w_mute", i, 0); await till(() => loud1.every((i) => !model.tracks[i].mute)); }
+      const loud1 = model.tracks.map((q, i) => i).filter((i) => i !== T && !model.tracks[i].mute); for (const i of loud1) send("w_mute", i, 1); await till(() => loud1.every((i) => model.tracks[i].mute)); on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); out.sceneAlone = await till(() => /^NOTHING SOUNDS IN /.test(heard()), 60000) && long(2) === n; await till(() => !rendering); for (const i of loud1) send("w_mute", i, 0); await till(() => loud1.every((i) => !model.tracks[i].mute));
+      // not kept after all: why is said, and the station has what it had. No memory for it in the engine, which refuses without a word (js/worklet.js); a refusal in words; and longer than a place holds
+      { const port = node.port, post = port.postMessage, had = path(2), file = userSamples.get(T + ":2"), lost = async (words) => { port.postMessage = function (m, ...r) { if (m && m.name === "PAD_SAMPLE") return void setTimeout(() => answered({ id: m.id, ok: false, code: 1, result: -1, rev: 0, words }), 0); return post.call(this, m, ...r); };
+          try { on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); const ok = await till(() => /NOTHING WAS KEPT\.$/.test(heard()), 60000); await wait(100); return ok && long(2) === n && path(2) === had && userSamples.get(T + ":2") === file && (await till(() => !rendering)) ? heard() : "NOT SO: " + heard(); } finally { delete port.postMessage; } };
+        out.sceneNoMem = await lost(""); say("."); out.sceneRefused = await lost("The radio holds 95 seconds of kept sound. This needs 3 more"); say("."); await rxScene({ x: {}, run() {}, song: { bpm: 20 }, lost: [] }, { n: 128, t: T, st: 2, k: 0, name: "LONG ONE", proj }, ""); out.sceneTooLong = heard();
+        out.sceneLost = /^THERE WAS NO MEMORY FOR .+\. NOTHING WAS KEPT\.$/.test(out.sceneNoMem) && out.sceneRefused === "THE RADIO HOLDS 95 SECONDS OF KEPT SOUND. THIS NEEDS 3 MORE. NOTHING WAS KEPT." && out.sceneTooLong === "LONG ONE IS 96 SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS 60 AT MOST. NOTHING WAS KEPT." && long(2) === n; } }
     // ---- saved, opened, its files with it, at another tempo; the second engine has them all, as long as they were; clean leaves them
     send("w_bpm", 200); await till(() => Math.abs(S.state[1] - 200) < 0.1);
     { const bytes = await stProject(), refs = refsOf(model).filter((r) => r.t === T), L = JSON.stringify((src().blob || []).slice(0, 10)); out.refs = refs.map((r) => r.slot).join() === "2,3,4"; const e = await songEngine(bytes); out.second = e.lost.length === 0; const at = e.x.w_save(), J = fromSnapshot(utf8.decode(new Uint8Array(e.x.memory.buffer, at, e.x.w_savelen()))); out.secondLong = JSON.stringify(find(J.tracks[T].devices, "src").blob.slice(0, 10)) === L;
@@ -13356,7 +13365,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- a preset of the radio has its universe, and leaves the stations' sounds alone
     { send("w_instact", T, 2, 417); await till(() => src().blob[0] === 417); const p = presetOf(model, T, -1, CAT, "MINE"); send("w_instact", T, 2, 88); await till(() => src().blob[0] === 88); const n = [2, 3, 4].map(long).join(); loadPreset(p, T); out.preset = await till(() => src().blob[0] === 417) && [2, 3, 4].map(long).join() === n; }
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "sceneBars", "sceneMade", "sceneRings", "sceneAlone", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
+    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "sceneBars", "sceneMade", "sceneRings", "sceneAlone", "sceneLost", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.rad808keptResult = out; console.log("BAD RECEPTION'S KEPT SOUNDS page check", JSON.stringify(out));
     return out;
@@ -24263,8 +24272,11 @@ function rxSceneMenu(pt, t, k) {
 // The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
 // rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
 async function rxScene({ x, run, song, lost }, q, words) {
-  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), D = new Float32Array(n * 2), stems = x.w_stems(1), no = " NOTHING WAS KEPT.";
-  let peak = 0;
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), no = " NOTHING WAS KEPT.", most = sndSecs(model.tracks[q.t]), noMem = () => say("THERE WAS NO MEMORY FOR " + q.name + "." + no);
+  if (n > most * 44100) return say(q.name + " IS " + Math.ceil(n / 44100) + " SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS " + most + " AT MOST." + no);
+  let D, peak = 0;
+  try { D = new Float32Array(n * 2); } catch { return noMem(); }
+  const stems = x.w_stems(1);
   run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
   for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
     if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
@@ -24280,8 +24292,9 @@ async function rxScene({ x, run, song, lost }, q, words) {
   if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
   if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
   if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
-  putSound(q.t, q.st, D, q.name.slice(0, 23), 2);
-  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); });
+  try { putSound(q.t, q.st, D, q.name.slice(0, 23), 2); } catch { return noMem(); }
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); },
+    (a) => (!a.words || /^That sound could not be taken in/.test(a.words) ? noMem() : say(String(a.words).toUpperCase() + "." + no)));      // (its length is right: what is left is memory, which the engine refuses without a word)
 }
 
 // ---- values

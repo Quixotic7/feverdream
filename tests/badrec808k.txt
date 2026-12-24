@@ -280,6 +280,38 @@ wait 20
 cc 3 0
 cc 14 2
 
+# .. played to its end, and no memory for it: that is said, and the station has what it had
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Scene 1 plays once, for station 7
+wait 300
+expect play=1
+page nomem
+said Not kept. There was no memory for it. Nothing changed
+expect toast=NOT KEPT/NO MEMORY
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+
 # ---- a sound: tried as the wheel rests on it, struck on its station with the clock stopped; Back gives the station what it had
 cc 14 127
 said A sound: one from the library, kept by this station

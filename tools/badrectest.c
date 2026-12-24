@@ -1224,6 +1224,31 @@ static void t_scene(void)
     }
     snprintf(line, sizeof line, "dropped, ended, stopped, begun again, another tempo, Record on, the radio gone%s", off ? bad : ": nothing kept, nothing changed");
     ok(".. called off: nothing is kept, and the song stands where it stood", !off, line);
+    /* whole, and not kept after all: no memory for its copy, the radio filled meanwhile, or gone. What it had stays, nothing is to be undone, and why is there to be said */
+    for (i = 0, off = 0, bad[0] = 0; i < 4; i++) {
+        static const char *const WHY[4][2] = { { "NO MEMORY", "There was no memory for it" }, { "NO ROOM", "The radio holds 95 seconds of kept sound" }, { "", "That track is no radio any more" }, { "", "" } };
+        const char *brief, *said;
+        int u0, was;
+        scene_song(), keep_snd(T, 2, 1, 0, 0, "OLD"), was = rx_kept_len(T, 2), SCENE(T, 0, 2), roll(1);
+        if (i == 1) w_bpm(20), C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0), fd_rec_settle(), SCENE(T, 0, 2), roll(0.5), pcm_new(59 * FD_SR), keep_snd(T, 0, 2, 0, 0, "A"), pcm_new(33 * FD_SR), keep_snd(T, 1, 2, 0, 0, "B");
+        if (i == 2) w_engine(T, EN_SUB, 0);
+        if (i == 3) C(FC_AUDIO_REC, T, -1, 2, 0, 0, 0);
+        while (rc_scene_on())
+            w_render(128);
+        u0 = u_depth(), n = rc_scenes(0);
+        if (i == 0) {                                   /* (the host's part, where there is none to be had) */
+            fd_cmd k = { 0 };
+            k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = T, k.c = 0, k.dv = k.pad = -1, k.a = 3, fd_cmd_apply2(&k, 0, 0, 0, 0);
+        } else
+            fd_rec_settle();
+        said = rc_scene_why(&brief);
+        if (strcmp(brief, WHY[i][0]) || strncmp(said, WHY[i][1], strlen(WHY[i][1])) || (i == 3 && said[0]) || rc_scenes(0) != n || q->state != RC_IDLE || u_depth() != u0 || (i != 2 && !kept_is(2, "OLD", was)))
+            off++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %d: '%s', '%s', kept %d", i, brief, said, rc_scenes(0) - n);
+        else if (i < 3)
+            snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "%s%s", i ? ". " : "", said);
+        w_play(0);
+    }
+    ok(".. whole and yet not kept: why is said, and the station has what it had", !off, bad);
     /* how long a scene is: the page's own count is tried by the same numbers (web/js/main/09-selftest.js, rad808kept) */
     for (i = 0, off = 0, bad[0] = 0; i < 10; i++) {
         static const int L[10][4] = { { 16, 5, 0, 1 }, { 17, 5, 0, 2 }, { 16, 5, 1, 2 }, { 12, 5, 1, 1 }, { 16, 3, 0, 2 }, { 24, 4, 0, 2 }, { 32, 7, 0, 1 }, { 48, 6, 1, 3 }, { 256, 5, 0, 8 }, { 48, 2, 0, 8 } };

@@ -346,6 +346,13 @@ int main(int argc, char **argv)
                 for (si = 0; si < sb * 4; si++)
                     fd_test_cmd2(FC_NOTE_PUT, atoi(b) - 1, atoi(c) - 1, si * 4, 60, 100, 24, 0);
             }
+            else if (!strcmp(a, "nomem")) {              /* page nomem: the recording under way is waited for, and put away as where there is no memory for its copy (808) */
+                fd_cmd nk = { 0 };
+                int nw = 60000;
+                while (!fd_rec_waiting() && nw--)
+                    run(1);
+                nk.op = FC_AUDIO_REC, nk.flags = FD_CF_CONT, nk.c = nk.dv = nk.pad = -1, nk.a = 3, fd_cmd_apply2(&nk, 0, 0, 0, 0);
+            }
             else if (!strcmp(a, "audio")) {              /* page audio T C: T made an audio track, one of the engine's own sounds in its clip C, a bar long, and launched (808) */
                 fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, 3, 0), fd_test_cmd(FC_PAD_BUILTIN, atoi(b) - 1, -1, 0, 0);
                 fd_test_cmd(FC_AUDIO_CLIP, atoi(b) - 1, atoi(c) - 1, 0, 0), fd_test_cmd(FC_CLIP_LEN, atoi(b) - 1, atoi(c) - 1, 16, 0), fd_test_cmd(FC_LAUNCH, atoi(b) - 1, atoi(c) - 1, 1, 0);

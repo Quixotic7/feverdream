@@ -256,8 +256,11 @@ function rxSceneMenu(pt, t, k) {
 // The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
 // rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
 async function rxScene({ x, run, song, lost }, q, words) {
-  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), D = new Float32Array(n * 2), stems = x.w_stems(1), no = " NOTHING WAS KEPT.";
-  let peak = 0;
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), no = " NOTHING WAS KEPT.", most = sndSecs(model.tracks[q.t]), noMem = () => say("THERE WAS NO MEMORY FOR " + q.name + "." + no);
+  if (n > most * 44100) return say(q.name + " IS " + Math.ceil(n / 44100) + " SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS " + most + " AT MOST." + no);
+  let D, peak = 0;
+  try { D = new Float32Array(n * 2); } catch { return noMem(); }
+  const stems = x.w_stems(1);
   run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
   for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
     if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
@@ -273,8 +276,9 @@ async function rxScene({ x, run, song, lost }, q, words) {
   if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
   if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
   if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
-  putSound(q.t, q.st, D, q.name.slice(0, 23), 2);
-  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); });
+  try { putSound(q.t, q.st, D, q.name.slice(0, 23), 2); } catch { return noMem(); }
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); },
+    (a) => (!a.words || /^That sound could not be taken in/.test(a.words) ? noMem() : say(String(a.words).toUpperCase() + "." + no)));      // (its length is right: what is left is memory, which the engine refuses without a word)
 }
 
 // ---- values

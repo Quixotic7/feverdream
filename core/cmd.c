@@ -6526,8 +6526,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (sc) {                                   /* a scene is the station's now (808), one step of undo; or is none: called off, or the radio is gone */
                 d_trash(rc_take());
                 r->result = 0;
-                if (dead || !RADIO(rt) || !g_prep || !g_prep->pcm || !radio_room(rt, slot, g_prep->frames, 1, r))
+                if (dead)
                     break;
+                if (!RADIO(rt) || !g_prep || !g_prep->pcm || !radio_room(rt, slot, g_prep->frames, 1, r)) {       /* (why is said by who asked for it: ctl_badrec.c) */
+                    if (!RADIO(rt)) rc_scene_lost("", "That track is no radio any more");
+                    else if (!g_prep || !g_prep->pcm) rc_scene_lost("NO MEMORY", "There was no memory for it");
+                    else rc_scene_lost("NO ROOM", r->err);
+                    break;
+                }
                 grab_keep("SCENE KEPT", rt, slot);
                 P.t[rt].sblob[RXB_KEPT + slot] = (int16_t)six;
                 q_hush(rt);

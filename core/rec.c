@@ -117,6 +117,9 @@ void rc_render_over(int laid)
 static int8_t g_heads[FD_NT + 3];
 static int g_scenes;
 int rc_scenes(int more) { return g_scenes += more; }
+static char g_brief[12], g_why[96];
+void rc_scene_lost(const char *brief, const char *why) { snprintf(g_brief, sizeof g_brief, "%s", brief), snprintf(g_why, sizeof g_why, "%s", why); }
+const char *rc_scene_why(const char **brief) { *brief = g_brief; return g_why; }
 int rc_scene_on(void) { return R.sc && (R.state == RC_ON || R.state == RC_END); }
 int rc_scene_out(int t) { return rc_scene_on() && R.t == t; }
 int rc_scene(int t, int scene, int slot, int n, float *buf, int cap)
@@ -128,6 +131,7 @@ int rc_scene(int t, int scene, int slot, int n, float *buf, int cap)
     q_play(0);                                          /* (what waited to start is what plays: as Stop does) */
     if (!rc_start(t, scene, slot, RS_MIX, 0, buf, cap))
         return 0;
+    rc_scene_lost("", "");
     R.sc = scene + 1, R.ln = n, R.was = was, R.back = back, R.bpm = P.bpm;
     if (P.scene[scene][0]) snprintf(R.name, sizeof R.name, "%s", P.scene[scene]);
     else snprintf(R.name, sizeof R.name, "SCENE %d", scene + 1);
