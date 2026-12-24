@@ -561,9 +561,11 @@ static fd_inctx ctx_of(int t)
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
     fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS), 0, REST, REST };
     x.beats = x.playing ? x_beats() : 0;
-    if (r_eachin(P.t[t].engine))                        /* (807) */
+    if (r_eachin(P.t[t].engine)) {                      /* (807) */
         x.bend = md_each_row(t, NB[t], NP[t]), x.nbend = NB[t], x.npress = NP[t];
-    else if (P.t[t].engine >= EN_N)                     /* one that knows only the track's: pressed as hard as the hardest of its notes */
+        if (!r_shapein(P.t[t].engine))                  /* (a shaped note is at place 0 there: 809) */
+            x.press = fmaxf(x.press, z_shape_top(t));
+    } else if (P.t[t].engine >= EN_N)                   /* one that knows only the track's: pressed as hard as the hardest of its notes */
         x.press = fmaxf(x.press, z_each_top(t));
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
@@ -2042,7 +2044,8 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                 lw[0] = lm;
             }
             {
-                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, md_each_of(t, pitch) };
+                const int ch = md_each_of(t, pitch);
+                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, ch >= FD_SEQCH && tr->engine >= EN_N && !r_shapein(tr->engine) ? 0 : ch };
                 fd_inctx x;
                 md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
                 x = ctx_of(t);

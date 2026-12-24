@@ -956,7 +956,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const rec = (blocks) => { for (let b = 0; b < blocks; b++) { const p = x.w_render(128) >> 2, n = x.w_midioutn(), q = n ? new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5) : [];
     snd.push(...new Float32Array(x.memory.buffer).subarray(p, p + 128)); for (let i = 0; i < n; i++) ev.push([at + q[i * 5], q[i * 5 + 1], q[i * 5 + 2], q[i * 5 + 3]]); at += 128; } };
   const cat = catalogFrom(str(x.w_catalog())), fx = cat.types.find((q) => q.uid === "test.eachnote"), ins = cat.types.find((q) => q.uid === "test.eachsine");
-  ok("devices that take each note's own bend and pressure are loaded", ds.length === 2 && ds[0].isMidi && ds[0].takes === 16 && ds[0].flags === 12 && ds[1].isInstrument && ds[1].flags === 8 && e.loaded.length === 2 && !e.refused.length && !!fx && !!ins && old.loaded.length === 0, e.refused.join("; "));
+  ok("devices that take each note's own bend and pressure are loaded", ds.length === 3 && ds[0].isMidi && ds[0].takes === 16 && ds[0].flags === 12 && ds[1].isInstrument && ds[1].flags === 8 && ds[2].flags === 24 && e.loaded.length === 3 && !e.refused.length && !!fx && !!ins && old.loaded.length === 0, e.refused.join("; "));
   x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_route(5, 35, 1, 17);     // the second track's notes out as MPE (core.h, FD_MPE)
   [[0, 1], [3, 2], [6, 3], [10, 1], [14, 4]].forEach(([s, len], i) => { x.w_toggle(1, 0, s, 48 + 3 * i); x.w_note(1, 0, s, 48 + 3 * i, 60 + 10 * i, len); });
   x.w_mfx(1, 1, -1, fx.kind);
@@ -971,6 +971,15 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const low = hz(200, 1500), mid = hz(11025 - 700, 1400), end = hz(40000, 8000), quiet = pk(200, 1500), loud = pk(40000, 8000);
   ok("an instrument from outside bends each note by its own bend and plays it as hard as its own pressure", Math.abs(end - 220) < 0.5 && Math.abs(low / 440 - 1) < 0.06 && Math.abs(mid / 311.1 - 1) < 0.03 && loud > 5 * quiet, "begins at " + low.toFixed(1) + " Hz, halfway " + mid.toFixed(1) + ", ends at " + end.toFixed(1) + "; its peak " + quiet.toFixed(4) + ", then " + loud.toFixed(4));
   x.w_pad(1, 57, 0); rec(20); x.w_mfx(1, 0, 0, 0); x.w_engine(1, 0, 0); rec(4);
+  // a note with a shape (809): an octave above its pitch at its start, there a second later, and on to the next, a fifth up. Only the one that says it takes a shaped note
+  // (core/device.h, FD_DEV_SHAPE) hears that; the other was made for 64 places, and is given none past them
+  const line = (uid) => { const y = cat.types.find((q) => q.uid === uid); x.w_play(0); x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_engine(1, y.kind, 0); x.w_noteput(1, 0, 0, 57, 100, 192); x.w_noteput(1, 0, 8, 64, 100, 192);
+    [[SHAPE.START, 12], [SHAPE.IN, 100], [SHAPE.PRESS0, 100], [SHAPE.PRESS1, 100], [SHAPE.NEXT, 1]].forEach(([d, v]) => x.w_noteshape(1, 0, 0, 57, d, v)); x.w_launch(1, 0); rec(40);
+    x.w_play(0); x.w_play(1); snd = []; rec(600); return [hz(1000, 2000), hz(50000, 8000), pk(1000, 2000), shapeHere({ sh: new Uint8Array(x.memory.buffer, x.w_shapehere(1), 3) })]; };
+  const is = line("test.shapesine"), not = line("test.eachsine");
+  ok("a note's shape is heard on one that says it takes it; one that does not hears the pitch as it is, the pressure as the track's, and is said to have one bend", Math.abs(is[0] / 422 - 1) < 0.03 && Math.abs(is[1] - 329.63) < 0.5 && is[3].has === 2 && !is[3].why
+    && Math.abs(not[0] - 220) < 0.5 && Math.abs(not[1] - 329.63) < 0.5 && Math.abs(not[2] / is[2] - 1) < 0.05 && not[3].has === 1 && not[3].why === 5, "one begins at " + is[0].toFixed(1) + " Hz, " + is[1].toFixed(1) + " a second on; the other at " + not[0].toFixed(1) + ", then " + not[1].toFixed(1) + "; " + is[2].toFixed(3) + " and " + not[2].toFixed(3) + " loud; " + JSON.stringify([is[3], not[3]]));
+  x.w_play(0); x.w_engine(1, 0, 0); rec(4);
   ok("taken out they leave no state behind", e.live() === 0, e.live() + " states exist");
 }
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it

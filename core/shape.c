@@ -202,11 +202,12 @@ int m_pairs(const fd_clip *c, int step, fd_pair out[FD_CHORD], int *to, int *gap
 }
 
 /* ------------------------------------------------------------------ what it does on a track */
+static int bends_each(const fd_track *k) { return m_bends(k) && (k->type != TY_SYNTH || k->engine < EN_N || r_shapein(k->engine)); }      /* (one from outside may bend, and know nothing of the places a shaped note has) */
 int m_shape_has(const fd_track *k)
 {
     if (k->type == TY_KIT || k->type == TY_AUDIO)
         return SHH_NONE;
-    if (m_bends(k) || k->mo == FD_MPE)                  /* (MIDI OUT as MPE: the synth out there bends, whatever plays here) */
+    if (bends_each(k) || k->mo == FD_MPE)               /* (MIDI OUT as MPE: the synth out there bends, whatever plays here) */
         return SHH_BOTH;
     return k->type == TY_SYNTH ? SHH_PRESS : SHH_NONE;
 }
@@ -233,7 +234,7 @@ int m_next_why(const fd_track *k)
         return NX_CARRY;
     if (k->engine == EN_PLUCK || k->engine == EN_STRUM || k->engine == EN_BRACKISH)
         return NX_STRUCK;
-    return k->engine == EN_ELASTI || !m_bends(k) ? NX_ONE_BEND : NX_CARRY;
+    return k->engine == EN_ELASTI || !bends_each(k) ? NX_ONE_BEND : NX_CARRY;
 }
 int m_way_why(const fd_track *k, int from, int to)
 {

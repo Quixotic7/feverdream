@@ -480,14 +480,18 @@ int z_each(int t)
     return any;
 }
 void z_key_press(int t, int pitch, int v) { if (t >= 0 && t < FD_NT) KP[t][pitch & 127] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
-float z_each_top(int t)
+static float top_of(int t, int from)                    /* .. of the notes at the places from there on */
 {
     int p, top = 0;
-    for (p = 0; p < 128; p++)
-        if (ZC[t][p] && EV[t][md_each_of(t, key_of(t, p))].press > top)
-            top = EV[t][md_each_of(t, key_of(t, p))].press;
+    for (p = 0; p < 128; p++) {
+        const int ch = ZC[t][p] ? md_each_of(t, key_of(t, p)) : -1;
+        if (ch >= from && EV[t][ch].press > top)
+            top = EV[t][ch].press;
+    }
     return fmaxf((float)top / 127.0f, gl_top(t));
 }
+float z_each_top(int t) { return top_of(t, 0); }
+float z_shape_top(int t) { return top_of(t, FD_SEQCH); }
 static void x_free(int kind, void *st)
 {
     if (z_drop_hook)

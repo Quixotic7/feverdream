@@ -32,7 +32,7 @@ const API = 1;                                          // core/device.h, FD_DEV
 const NINSTV = 128;                                     // core/device.h, FD_NINSTV: the most values an instrument has
 const NEACH = 80;                                       // core/device.h, FD_NEACH: the places of its notes' own bends and pressures (64 the MIDI effects', 16 the sequencer's: 809)
 const PAD = 1;                                          // core/device.h, FD_DEV_PAD: an instrument that may be a kit pad's sound
-const EACH = 8;                                         // core/device.h, FD_DEV_EACH: it has to do with each note's own bend and pressure
+const EACH = 8;                                         // core/device.h, FD_DEV_EACH: it has to do with each note's own bend and pressure (one without FD_DEV_SHAPE, 16, is never given a note past the first 64: the engine sees to it)
 const MIDI = 4;                                         // core/device.h, FD_DEV_MIDI: a MIDI effect, its calls at the description's end
 const MIN = 1024, MOUT = 256;                           // the most messages a MIDI effect is given, and may give, in a stretch (core/midifx.c: 806 and 256)
 

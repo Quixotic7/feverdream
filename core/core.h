@@ -811,7 +811,7 @@ int m_next_chord(const fd_clip *c, int step, int *gap); /* that step alone */
 int m_step_chord(const fd_clip *c, int step, int idx[FD_CHORD]);     /* a step's notes from the lowest, as places in c->n: how many */
 void m_sh_pairs(const uint8_t *a, int n, const uint8_t *b, int m, uint8_t *to);      /* .. of two chords' pitches, each from the lowest */
 /* what a note's shape does on a track: SHH_NONE nothing (a kit, an audio track), SHH_PRESS its pressure alone (BAD RECEPTION, an
- * instrument from outside that does not take each note), SHH_BOTH. m_shape_why: why it does not bend, in words, or 0 */
+ * instrument from outside that does not take a shaped note: device.h, FD_DEV_SHAPE), SHH_BOTH. m_shape_why: why it does not bend, in words, or 0 */
 enum { SHH_NONE, SHH_PRESS, SHH_BOTH };
 int m_shape_has(const fd_track *k);
 const char *m_shape_why(const fd_track *k);
@@ -1184,6 +1184,7 @@ const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is 
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
 uint32_t r_ver(const fd_devtype *y);                    /* the version a project keeps beside it: one from outside says its own (device.h), else its type's */
 int r_eachin(int engine);                               /* 1: that instrument from outside bends, and reads each note's own bend and pressure (FD_DEV_EACH: 807) */
+int r_shapein(int engine);                              /* 1: .. at the sequencer's places too, so a note's shape is heard on it (FD_DEV_SHAPE: 809) */
 int r_padable(int engine);                              /* 1: that instrument from outside may be a kit pad's sound (device.h, FD_DEV_PAD) */
 const struct fd_fxclass *fx_class(int kind);            /* the engine's own kind of effect (core/fx.c), for the checks */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
@@ -1576,6 +1577,7 @@ int z_each(int t);                                      /* track t has a MIDI ef
 void z_key_press(int t, int pitch, int v);              /* how hard the key of a hand's note is pressed, 0..127: for such a track, whose pads' pressure is not the track's */
 int z_each_at(int t, int ch, int *bend, int *press);    /* what place ch was last told, as MIDI has it (8192 and 0 at rest); 0: no such place */
 float z_each_top(int t);                                /* the hardest of the notes sounding, 0..1 */
+float z_shape_top(int t);                               /* .. of those with a shape */
 int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */
 void x_bend_lane(int t, int held, float v);             /* what the lane BEND holds it at instead, said each stretch by the one who records it: 1 at v, 0 nowhere, -1 as the lane has it (796) */
 float md_expr(int t, int src);
