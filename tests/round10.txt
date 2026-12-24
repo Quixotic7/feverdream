@@ -74,9 +74,11 @@ said page 5 of 5
 cc 14 124               # to SUB's first page
 said MAIN, page 1 of 5
 cc 14 127               # back past it: the last page of SEQ, the device before
-said Sequencer, CLIP, page 2 of 2
+said Sequencer, CLIP, page 3 of 3
+cc 14 127               # (SUB's notes bend: BEND is between them, 809)
+said Sequencer, BEND, page 2 of 3
 cc 14 127
-said Sequencer, TRIG, page 1 of 2
+said Sequencer, TRIG, page 1 of 3
 cc 14 127               # the start of the chain: it stops there (MACROS is not inside a device)
 nosaid
 cc 49 127               # WHEEL back to ONE DEVICE (a setting is kept from one test to the next)

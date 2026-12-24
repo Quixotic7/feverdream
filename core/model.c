@@ -1509,7 +1509,7 @@ void m_ids_fix(fd_project *p)
 }
 
 /* ------------------------------------------------------------------ mappings (core.h, docs/M0-AUDIT.md 80) */
-const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH" };
+const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "PRESSURE" };
 
 int mm_map_find(const fd_mm *t, uint32_t inst, int param, int layer)
 {
@@ -1963,11 +1963,20 @@ int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro)
     if (c->nn >= FD_NN || m_step_notes(c, step, 0) >= FD_CHORD)
         return -1;
     n = &c->n[c->nn];
+    memset(n, 0, sizeof *n);                            /* (plain: whoever puts a note in by hand gives it the track's shape, 809) */
     n->step = (uint8_t)step, n->pitch = (uint8_t)pitch, n->vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
     n->len = (uint16_t)(len < 1 ? 1 : len), n->micro = (int8_t)micro;
     n->nch = (uint8_t)(100 - c->t[step].chance), n->cond = c->t[step].cond, n->nrt = (uint8_t)(c->t[step].ratch - 1);      /* its step's chance, condition and ratchet, its own under LANES */
     c->used = 1;
     return c->nn++;
+}
+/* a note put in by hand, or made by a clip tool: a new one takes track k's shape for new notes (809). A kit's do not bend */
+int m_note_new(const fd_track *k, fd_clip *c, int step, int pitch, int vel, int len, int micro)
+{
+    const int was = c->nn, i = m_note_add(c, step, pitch, vel, len, micro);
+    if (i >= 0 && c->nn > was && k->type != TY_KIT && k->type != TY_AUDIO)
+        m_shape_give(&c->n[i], &k->defshape);
+    return i;
 }
 
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param)
@@ -2405,7 +2414,7 @@ int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int
                     m_note_del(c, i);
             for (i = 0; i < n; i++)
                 if ((i * hits) % n < hits && !m_dead(c, a + i))
-                    m_note_add(c, a + i, pitch, vel, notelen, 0);
+                    m_note_new(k, c, a + i, pitch, vel, notelen, 0);
         } else
             for (s = a; s < a + n; s++) {               /* a step that had the note loses it; one that had none gets it */
                 int had = 0;
@@ -2413,7 +2422,7 @@ int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int
                     if (c->n[i].step == s && c->n[i].pitch == pitch)
                         m_note_del(c, i), had = 1;
                 if (!had && !m_dead(c, s))
-                    m_note_add(c, s, pitch, vel, notelen, 0);
+                    m_note_new(k, c, s, pitch, vel, notelen, 0);
             }
         break;
     case TL_ROTATE:
@@ -2459,7 +2468,7 @@ int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int
                     for (i = 0; i < c->nn; i++)
                         has |= c->n[i].step == s && c->n[i].pitch == pitch;
                     if (!has)
-                        m_note_add(c, s, pitch, vel, notelen, 0);
+                        m_note_new(k, c, s, pitch, vel, notelen, 0);
                 }
         }
         break;
@@ -2544,7 +2553,7 @@ typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane a
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, ts, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[7]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { uint32_t id; fd_map hmap; char what[24]; int8_t t, c, ps, pb, qs, kv, ts, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, hm, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3], nrows; int nat, nby, nl[7]; char non[24]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2582,6 +2591,7 @@ static void u_gone(int i)
 static int u_n, u_r;
 static fd_clip u_tmp;
 int u_was_chain, u_was_track;
+unsigned u_turns;                                       /* how many undos and redos there were, whoever asked for them */
 const char *u_was_what = "";                           /* what the last undo or redo was of, by the name it was kept under */
 /* .. and of a change to the timeline, what the arranger's strip says of it and shows (802): the clip or the clips it was of, or where, and what it moved out of the way or
  * back: from sixteenth u_was_at on, the rows of u_was_rows by u_was_by (as this undo or redo moved them) */
@@ -2800,7 +2810,7 @@ static int u_room(const char *what, int t, int c)
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", u_gname ? u_gname : what);
     U[u_n].id = ++g_uid ? g_uid : ++g_uid;
     U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].ts = 0, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb), memset(U[u_n].kept, 0, sizeof U[u_n].kept);
-    U[u_n].non[0] = 0, U[u_n].nat = -1, U[u_n].nby = 0, U[u_n].nrows = 0, U[u_n].nl[0] = -1;
+    U[u_n].non[0] = 0, U[u_n].nat = -1, U[u_n].nby = 0, U[u_n].nrows = 0, U[u_n].nl[0] = -1, U[u_n].hm = 0;
     for (i = 0; i < FD_NT; i++)                         /* every track's chosen clip as the step found it (H2, 501) */
         U[u_n].psel[i] = U[u_n].asel[i] = P.t[i].clip_sel;
     U[u_n].rshape = (uint8_t)(c >= 0 && c < FD_NCA && t >= 0 && t < FD_NT && q_rec_clip(t) == c);      /* kept while REC_CLIP records into it: its shape is the recording's (453) */
@@ -3316,9 +3326,37 @@ void u_push_chain(const char *what, int t)
 }
 void u_chain_sounds(int ts) { if (u_n && U[u_n - 1].c == -1) U[u_n - 1].ts = (int8_t)(ts + 1); }
 
+/* A mapping made with a clip's edit, a note's first pressure (NOTE_SHAPE, 809): taken out with the step, and made again with it.
+ * U[].hm: 0 none; 1 made, hmap which; 2 taken out by the undo, hmap as it was then; 3 it was gone already, and stays so */
+void u_join_map(int t, int c, const fd_map *m)
+{
+    if (u_n && !u_r && u_newest_clip(t, c))
+        U[u_n - 1].hm = 1, U[u_n - 1].hmap = *m;
+}
+void u_push_map(const char *what, int t, const fd_map *m)      /* -17: .. or by itself, on track t: a step of its own */
+{
+    const int i = u_room(what, t, -17);
+    U[i].hm = 1, U[i].hmap = *m;
+    u_n++, u_r = 0;
+}
+static void map_turn(int i)
+{
+    fd_mm *const mm = &P.t[U[i].t].mm;
+    fd_inst in;
+    if (U[i].hm == 1) {
+        const int at = mm_map_find(mm, U[i].hmap.inst, U[i].hmap.param, ML_EXP), it = at >= 0 && mm->map[at].src == U[i].hmap.src;
+        if (it)
+            U[i].hmap = mm->map[at], mm_map_del(mm, at);
+        U[i].hm = it ? 2 : 3;
+    } else if (U[i].hm) {
+        if (U[i].hm == 2 && mm->nmap < FD_NMAP && r_find(&P, U[i].t, U[i].hmap.inst, &in) && mm_map_find(mm, U[i].hmap.inst, U[i].hmap.param, ML_EXP) < 0)
+            mm->map[mm->nmap++] = U[i].hmap;
+        U[i].hm = 1;
+    }
+}
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15 && U[i].c != -16, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15 && U[i].c != -16 && U[i].c != -17, u_was_track = U[i].t;
     u_was_what = U[i].what;
     ownk_swap(U[i].id);
     if (U[i].mt >= 0)
@@ -3358,6 +3396,8 @@ static const char *u_swap(int i)
         if (jb >= 0 && k->type == TY_SYNTH && k->engine == EN_JUNE)
             k->synth[JU_BEND] = jb;
     }
+    else if (U[i].c == -17)                             /* a mapping made by itself (809) */
+        map_turn(i);
     else if (U[i].c == -9)
         u_row_swap(U[i].ps);
     else if (U[i].c == -13) {                           /* the strips' effects (234) */
@@ -3415,6 +3455,7 @@ static const char *u_swap(int i)
                                                            length and its playhead's phase stay; the other side keeps the live clip whole (453) */
             live->la = u_tmp.la, live->lo = u_tmp.lo, live->len = u_tmp.len, live->pages = u_tmp.pages;
         m_clip_bound(live);                             /* (a clip put back is within its bounds, whatever it was kept as: 395) */
+        map_turn(i);
     }
     return U[i].what;
 }
@@ -3455,6 +3496,7 @@ const char *u_undo(void)
     src_end();
     u_items_kept(u_n);
     memcpy(U[u_n].asel, now, sizeof now);               /* (the chosen clips as the undo found them: what its redo is to compare with, 501) */
+    u_turns++;
     return w;
 }
 /* the chosen clip of track t before the group the last undo took (redo 0), or as the undo of the group the last redo took found it (redo 1) (H2, 501) */
@@ -3485,6 +3527,7 @@ const char *u_redo(void)
     while (u_r && U[u_n].j);
     src_end();
     u_items_kept(first);
+    u_turns++;
     return w;
 }
 

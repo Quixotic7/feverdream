@@ -170,6 +170,16 @@ static void ev_off(void *state, const fd_inctx *x, int pitch)
         if (EV[k].on && EV[k].gate && EV[k].pitch == pitch)
             EV[k].gate = 0, EV[k].stage = 2;
 }
+/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+int fm_held(const void *state, int key)
+{
+    const e_voice *const EV = ((const ev_t *)state)->v;
+    int k;
+    for (k = 0; k < NEV; k++)
+        if (EV[k].on && EV[k].gate && EV[k].pitch == key && (EV[k].stage == 0 || EV[k].aenv > 0.001f))
+            return 1;
+    return 0;
+}
 static void ev_all_off(void *state)
 {
     e_voice *const EV = ((ev_t *)state)->v;

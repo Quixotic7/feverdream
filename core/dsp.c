@@ -14,6 +14,7 @@
 
 #include "badrec.h"
 #include "core.h"
+#include "glide.h"
 #include "tone.h"
 #include "elasti.h"
 #include "device.h"
@@ -385,6 +386,9 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
 extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
+/* a note struck at that key still sounds, its key held, and it has not died away (d_held) */
+#define QUIET_ENV 0.001f        /* an envelope under this has died away: -60 dB */
+int fm_held(const void *state, int key), mu_held(const void *state, int key), ju_held(const void *state, int key), qt_held(const void *state, int key), wv_held(const void *state, int key), ev_held(const void *state, int key), tn_held(const void *state, int key);
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
@@ -410,6 +414,7 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
+static int g_said[FD_NT];                               /* how many voices each one said were sounding, as it last rendered; at least one from a note's start */
 /* a kit's pads' instruments from outside, a place each (below, xp) */
 static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
@@ -557,9 +562,11 @@ static fd_inctx ctx_of(int t)
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
     fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS), 0, REST, REST };
     x.beats = x.playing ? x_beats() : 0;
-    if (r_eachin(P.t[t].engine))                        /* (807) */
+    if (r_eachin(P.t[t].engine)) {                      /* (807) */
         x.bend = md_each_row(t, NB[t], NP[t]), x.nbend = NB[t], x.npress = NP[t];
-    else if (P.t[t].engine >= EN_N)                     /* one that knows only the track's: pressed as hard as the hardest of its notes */
+        if (!r_shapein(P.t[t].engine))                  /* (a shaped note is at place 0 there: 809) */
+            x.press = fmaxf(x.press, z_shape_top(t));
+    } else if (P.t[t].engine >= EN_N)                   /* one that knows only the track's: pressed as hard as the hardest of its notes */
         x.press = fmaxf(x.press, z_each_top(t));
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
@@ -1983,7 +1990,12 @@ void d_lay_hear(int t, int pad, int layer, int vel)
 static uint64_t g_clockf, g_non[FD_NT], g_noff[FD_NT];
 static uint8_t g_npitch[FD_NT];
 static uint32_t g_lnn[FD_NT];                           /* any track's newest note (d_note_last): how many, which, how hard, held */
-static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT];
+static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT], g_lnk[FD_NT];      /* (lnk: the key it was struck at, where it is another pitch by now: 809) */
+void d_note_went(int t, int key, int pitch)
+{
+    if (g_lnk[t &= FD_NT - 1] == (uint8_t)key && g_lnh[t])
+        g_lnp[t] = (uint8_t)pitch;
+}
 uint32_t d_note_last(int t, int *pitch, int *vel, int *held)
 {
     t &= FD_NT - 1;
@@ -2005,7 +2017,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         g_non[t] = g_clockf + 1, g_noff[t] = 0, g_npitch[t] = (uint8_t)pitch;
     if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
-    g_lnn[t]++, g_lnp[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
+    g_lnn[t]++, g_lnp[t] = g_lnk[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
@@ -2033,12 +2045,14 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                 lw[0] = lm;
             }
             {
-                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, md_each_of(t, pitch) };
+                const int ch = md_each_of(t, pitch);
+                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, ch >= FD_SEQCH && tr->engine >= EN_N && !r_shapein(tr->engine) ? 0 : ch };
                 fd_inctx x;
                 md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
                 x = ctx_of(t);
                 q->cls->note_on(q->st, &x, &on);
                 md_bend_for(-1);
+                g_said[t] += !g_said[t];                /* (it sounds from now, before it has rendered) */
             }
         }
     } else if (tr->type == TY_KIT) {
@@ -2054,7 +2068,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 
 void d_note_off(int t, int pitch)
 {
-    if (g_lnp[t & (FD_NT - 1)] == (uint8_t)pitch)
+    if (g_lnk[t & (FD_NT - 1)] == (uint8_t)pitch)
         g_lnh[t & (FD_NT - 1)] = 0;
     if (P.t[t].type == TY_SYNTH && g_non[t] && !g_noff[t] && g_npitch[t] == (uint8_t)pitch)
         g_noff[t] = g_clockf + 1;
@@ -2072,9 +2086,36 @@ void d_note_off(int t, int pitch)
     }
 }
 
+/* 1: the instrument still sounds the note struck at that key, or cannot say. One it has given up for another, or that has died away while its key is
+ * held, is not there to go on as the next (core/glide.c): that one is struck */
+int d_held(int t, int key)
+{
+    const fd_track *k = &P.t[t];
+    const in_at *q = inst(t);
+    int i;
+    if (k->type == TY_SAMPLER) {
+        for (i = 0; i < NMV; i++)
+            if (SMP[t].v[i].on && SMP[t].v[i].gate && SMP[t].v[i].pitch == key)
+                return 1;
+        return 0;
+    }
+    if (k->type != TY_SYNTH || !q->st)
+        return 1;
+    if (q->cls == &C_SUB) {
+        const syn_t *s = q->st;
+        for (i = 0; i < NSV; i++)
+            if (s->v[i].on && s->v[i].gate && s->v[i].pitch == key && (s->v[i].astage == 0 || s->v[i].aenv > QUIET_ENV))
+                return 1;
+        return 0;
+    }
+    return q->cls == &E_FM ? fm_held(q->st, key) : q->cls == &E_MULTI ? mu_held(q->st, key) : q->cls == &E_JUNE ? ju_held(q->st, key) : q->cls == &E_QUARTET ? qt_held(q->st, key)
+         : q->cls == &E_WAVES ? wv_held(q->st, key) : q->cls == &E_EVIL ? ev_held(q->st, key) : q->cls == &E_TONE ? tn_held(q->st, key)
+         : k->engine < EN_N || g_said[t] > 0;           /* (one from outside says how many voices sound, each time it makes some) */
+}
 void d_all_off(int t)
 {
     int k;
+    gl_cut(t);                                          /* what glides ends as well (809) */
     if (PLT[t].st)                                      /* whatever instrument holds state for the track, even one about to give way */
         PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
@@ -2559,7 +2600,7 @@ void d_render(float *l, float *r, int n)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
                 md_bend_for(t);
-                g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                g_voices += g_said[t] = q->cls->render(q->st, &x, tl, tr, n);
                 md_bend_for(-1);
                 {
                     const float tg = out_trim(k->engine);

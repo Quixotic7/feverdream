@@ -226,7 +226,44 @@ static const fd_dev *lanes_dev(void)
     }
     return &dev;
 }
-static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : laning(t) ? lanes_dev() : dev_of(t, DV_SEQ); }
+/* .. and where a track's notes have a shape: its pages and one more, BEND, after TRIG (docs/M0-AUDIT.md 809). It has no values of its
+ * own, so the knobs, the lanes and the maps find none there: what they do on it is ctl_shape.c's. The page in a browser has SEQ as it was */
+static const fd_dev *shape_dev(void)
+{
+    static fd_page page[3];
+    static fd_dev dev;
+    if (!dev.name) {
+        const fd_dev *step = dev_of(0, DV_SEQ);
+        page[0] = step->page[0], page[1] = (fd_page){ "BEND", 0, { 0 } }, page[2] = step->page[1];
+        dev = *step, dev.page = page, dev.npage = 3;
+    }
+    return &dev;
+}
+static const fd_dev *fall_dev(void)                     /* .. and TUMBLE's: its own page, then BEND, for its strikes have the track's shape */
+{
+    static fd_page page[2];
+    static fd_dev dev;
+    if (!dev.name) {
+        page[0] = dev_tumble()->page[0], page[1] = (fd_page){ "BEND", 0, { 0 } };
+        dev = *dev_tumble(), dev.page = page, dev.npage = 2;
+    }
+    return &dev;
+}
+int c_tumble_dev(const fd_dev *d) { return d == dev_tumble() || d == fall_dev(); }
+int c_nb_page(const fd_dev *d, int pg) { return pg == 1 && (d == shape_dev() || d == fall_dev()); }
+static const fd_dev *seq_dev(int t)
+{
+    static const fd_dev *was[FD_NT];
+    const fd_dev *d = c_tumbling(t) ? c_nb_has(t) ? fall_dev() : dev_tumble() : laning(t) ? lanes_dev() : c_nb_has(t) ? shape_dev() : dev_of(t, DV_SEQ);
+    int *const pg = &C.page[t][DV_SEQ];
+    if (was[t] && was[t] != d && *pg > 0 && (c_nb_page(was[t], 1) || c_nb_page(d, 1))) {     /* the track or its sequencer is another kind now: the page of that name, CLIP or BEND; one it has not is the first */
+        const char *nm = was[t]->page[*pg < was[t]->npage ? *pg : was[t]->npage - 1].name;
+        for (*pg = d->npage - 1; *pg > 0 && strcmp(d->page[*pg].name, nm); --*pg)
+            ;
+    }
+    was[t] = d;
+    return d;
+}
 
 /* A kit's sound as the wheel finds it: the chosen pad's device, a sampler or a drum synth, with one page more, PAD,
  * which is the pad's own strip (docs/M6-PLAN.md, stage 5). Its level and its pan are the device's own values. Its
@@ -1034,6 +1071,8 @@ const fd_page *c_page(int *count)
         *count = d->npage;
     if (!d->npage)
         return 0;                                       /* the +: it has no values, and the eight knobs are dark and dead */
+    if (C.trig_view == 2 && c_nb())                     /* BEND: no values of a device's (809) */
+        return &shape_dev()->page[1];
     if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
         return &d->page[0];
     pg = C.page[t][dv];

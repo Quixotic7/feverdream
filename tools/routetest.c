@@ -1131,17 +1131,17 @@ int main(void)
         fresh();
         OUT(1, 1, 1);
         take(), nev = 0;
-        for (i = 0; i < 300; i++)
+        for (i = 0; i < 900; i++)
             C(FC_PAD, 1, -1, 30 + i % 60, 100, 0, 0);
-        for (i = 0; i < 300; i++)
+        for (i = 0; i < 900; i++)
             C(FC_PAD, 1, -1, 30 + i % 60, 0, 0, 0);
         take();
         ons = count(0x90, 0), offs = count(0x80, 0);
-        snprintf(d, sizeof d, "300 notes begun and ended with nobody taking them: %d beginnings were kept and %d endings, of room for 192; %u were dropped and counted", ons, offs, (unsigned)Q.dropped);
+        snprintf(d, sizeof d, "900 notes begun and ended with nobody taking them: %d beginnings were kept and %d endings, of room for %d; %u were dropped and counted", ons, offs, FD_NMO, (unsigned)Q.dropped);
         /* (a key struck again while it sounds ends first: one key, one note, docs/DEVICES-PLAN.md 1.1. So endings come
-         * between the beginnings too; beginnings stop at three quarters of the queue, endings fill the rest. Every beginning
+         * between the beginnings too; beginnings stop at three quarters of the queue, and there is room for the end of each that went out. Every beginning
          * refused is counted; the end of a note that never went out is not owed, so not counted: review G, 153) */
-        ok("when nobody takes the notes the queue keeps room for endings", ons <= 144 && offs >= 48 && ons + offs == 192 && (int)Q.dropped >= 300 - ons, d);
+        ok("when nobody takes the notes the queue keeps room for endings", ons > 200 && ons < 900 && offs == ons && ons + offs <= FD_NMO && (int)Q.dropped >= 900 - ons, d);
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

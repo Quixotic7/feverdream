@@ -30,9 +30,9 @@
 const NEEDS = ["memory", "fd_device", "malloc", "free", "__indirect_function_table"];
 const API = 1;                                          // core/device.h, FD_DEVICE_API
 const NINSTV = 128;                                     // core/device.h, FD_NINSTV: the most values an instrument has
-const NEACH = 64;                                       // core/device.h, FD_NEACH: the places of its notes' own bends and pressures
+const NEACH = 80;                                       // core/device.h, FD_NEACH: the places of its notes' own bends and pressures (64 the MIDI effects', 16 the sequencer's: 809)
 const PAD = 1;                                          // core/device.h, FD_DEV_PAD: an instrument that may be a kit pad's sound
-const EACH = 8;                                         // core/device.h, FD_DEV_EACH: it has to do with each note's own bend and pressure
+const EACH = 8;                                         // core/device.h, FD_DEV_EACH: it has to do with each note's own bend and pressure (one without FD_DEV_SHAPE, 16, is never given a note past the first 64: the engine sees to it)
 const MIDI = 4;                                         // core/device.h, FD_DEV_MIDI: a MIDI effect, its calls at the description's end
 const MIN = 1024, MOUT = 256;                           // the most messages a MIDI effect is given, and may give, in a stretch (core/midifx.c: 806 and 256)
 
@@ -243,10 +243,10 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
         if (k < 0) why = cstr(x.w_ext_why());
         else {
           // where a stretch of sound (64 frames a side), the values (FD_NINSTV), a note's locks and their bits, the context, a note, and the notes' own bends and pressures lie in the device's memory
-          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(2176), fn = (i) => (i ? table.get(i) : null);
-          new Uint8Array(dev.ex.memory.buffer, mem, 2176).fill(0);
+          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(1664 + 8 * NEACH), fn = (i) => (i ? table.get(i) : null);
+          new Uint8Array(dev.ex.memory.buffer, mem, 1664 + 8 * NEACH).fill(0);
           devs[k] = { ex: dev.ex, size: d.size, process: fn(d.process), meter: fn(d.meter), on: fn(d.on), off: fn(d.off), allOff: fn(d.allOff), render: fn(d.render), lock1: fn(d.lock), lockw: fn(d.lockw),
-            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1600, nb: mem + 1664, np: mem + 1920, each: !!(d.flags & EACH), run: fn(d.run), reset: fn(d.reset), ev: d.isMidi ? dev.ex.malloc((MIN + MOUT) * 8) : 0, F: null, D: null, I: null };
+            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1600, nb: mem + 1664, np: mem + 1664 + 4 * NEACH, each: !!(d.flags & EACH), run: fn(d.run), reset: fn(d.reset), ev: d.isMidi ? dev.ex.malloc((MIN + MOUT) * 8) : 0, F: null, D: null, I: null };
           out.loaded.push({ uid: d.uid, name: d.name }); made++;
           log(from + ": " + d.name + " (" + d.uid + ") is loaded");
         }

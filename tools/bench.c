@@ -20,6 +20,8 @@
  *   fd-bench --stretch [--scale X] [--spread N]        what an audio clip's modes and ELASTICAT's warps cost; N WARP
  *                                                      searches a block done early (2; 0 for each when due)
  *
+ *   fd-bench --shapes [--seconds N]                    what notes with a bend of their own cost, sixty-four at a time (809)
+ *
  *   A kind's cost is measured against the same session without it: an instrument holding eight notes, a kit's
  *   sixteen pads all struck, four of an effect on a track that is sounding. --scale multiplies the times before
  *   they are classed: run on a desk, 15 is about what the Move is slower by (docs/M0-AUDIT.md 11); run on the Move,
@@ -50,6 +52,7 @@
 #include "evil.h"
 #include "brackish.h"
 #include "device.h"
+#include "glide.h"
 extern const fd_inclass E_BRACKISH;
 #include "evilhash.h"
 #include "elasti.h"
@@ -530,6 +533,58 @@ static int moves(double scale)
     return 0;
 }
 
+/* ------------------------------------------------------------------ notes that bend (docs/M0-AUDIT.md 809): eight tracks with a chord of eight, held */
+static void wheels(long i)                              /* every track's own wheel on its way, as a hand moves it */
+{
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        K(FC_EXPR, t, -1, -1, 1, 0, 0, 0.5f + 0.4f * sinf((float)i * 0.02f));
+}
+static int shapes(double seconds)
+{
+    static const struct { int en; const char *name; } EN[] = { { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_TONE, "FM TONE" }, { EN_JUNE, "JUNE" }, { EN_WAVES, "WAVES" }, { EN_EVIL, "EVIL GENIUS" } };
+    static const int KEYS[8] = { 48, 52, 55, 59, 62, 64, 67, 71 };
+    const long blocks = (long)(seconds * FD_SR / 128);
+    int e, w, t, k, r;
+    printf("a block lasts %.0f us; eight tracks, a chord of eight notes on each, in us a block: the notes plain; the tracks' wheels moving; each note with a shape of its own, START, END and CURVE; each gliding to the next chord all its length\n", BLOCK_US);
+    printf("%-12s %8s %8s %8s %8s   %s\n", "instrument", "plain", "wheels", "shaped", "gliding", "of that, the places' own sums and their rows");
+    for (e = 0; e < (int)(sizeof EN / sizeof EN[0]); e++) {
+        double us[4] = { 1e9, 1e9, 1e9, 1e9 }, own = 1e9;
+        for (r = 0; r < 12; r++) {                      /* (three goes each, one after another, and the quickest: the machine's own ups and downs left out) */
+            w = r & 3;
+            w_init(), w_new(), w_master(0.3f);
+            for (t = 0; t < FD_NT; t++) {
+                K(FC_TRACK_TYPE, t, -1, -1, TY_SYNTH, 0, 0, 0), K(FC_ENGINE, t, -1, -1, EN[e].en, 0, 0, 0);
+                K(FC_CLIP_OP, t, 0, -1, 0, 0, 0, 0), K(FC_CLIP_LEN, t, 0, -1, 16, 0, 0, 0);
+                for (k = 0; k < 8; k++) {
+                    K(FC_NOTE_PUT, t, 0, -1, 0, KEYS[k], 100, 8 * FD_SUB), K(FC_NOTE_PUT, t, 0, -1, 8, KEYS[k] + 3, 100, 8 * FD_SUB);
+                }
+                for (k = 0; k < 16; k += 8) {
+                    if (w == 2)
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_START, -7), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_END, 5),
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_CURVE, 40);
+                    if (w == 3)
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_NEXT, 1), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_OUT, 100), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_CURVE, 40);
+                }
+                K(FC_LAUNCH, t, 0, -1, 1, 0, 0, 0);
+            }
+            w_play(1);
+            {
+                const double m = block_us(blocks, w == 1 ? wheels : 0);
+                us[w] = m < us[w] ? m : us[w];
+            }
+            if (w == 3) {
+                const double t0 = now_us();
+                for (k = 0; k < 40000; k++)
+                    gl_run(Q.tick, (double)Q.tick + Q.frac, 0);
+                own = fmin(own, (now_us() - t0) / 10000);        /* (four stretches a block) */
+            }
+        }
+        printf("%-12s %8.2f %8.2f %8.2f %8.2f   %.2f\n", EN[e].name, us[0], us[1], us[2], us[3], own);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const fd_scene *sc = 0;
@@ -550,6 +605,8 @@ int main(int argc, char **argv)
             devs = 5;
         else if (!strcmp(argv[i], "--instruments"))
             devs = 3;
+        else if (!strcmp(argv[i], "--shapes"))
+            devs = 6;
         else if (!strcmp(argv[i], "--spread") && i + 1 < argc)
             d_wp_each(atoi(argv[++i]));
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc)
@@ -566,7 +623,7 @@ int main(int argc, char **argv)
     if (devs) {
         if (ftz)
             flush_to_zero();
-        return devs == 5 ? moves(scale) : devs == 4 ? strips(scale) : devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
+        return devs == 6 ? shapes(seconds > 10 ? 5 : seconds) : devs == 5 ? moves(scale) : devs == 4 ? strips(scale) : devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
     }
     if (seconds < 2)
         seconds = 2;

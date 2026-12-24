@@ -243,7 +243,7 @@ static float target_get(const fd_target *g)
         if (l)
             return l->v;
     }
-    if (g->d == dev_tumble())                           /* TUMBLE's shape: the sequencer's own values */
+    if (c_tumble_dev(g->d))                           /* TUMBLE's shape: the sequencer's own values */
         return P.t[g->track].seqp[g->p->id % TB_NP];
     if (g->dv == DV_SEQ && g->p->id >= LN_LEN) {        /* the chosen pad's lane: 0 is "as the clip has it" */
         const fd_lane *l = &c_clip()->lane[P.t[g->track].pad_sel & (FD_NLANE - 1)];
@@ -264,7 +264,7 @@ void edit_steps(const int *hs, int nh, int what, int d)
     const fd_clip *c = c_clip();
     char num[16] = "-", unit[8] = "", nm[16] = "-";
     float bar = 0;
-    int i, j, k, first = 1;
+    int i, j, k, first = 1, went = 0;
     if (what == 2 && LT()->type == TY_KIT)
         return;
     if (c_lo() >= FD_NT && (what == 0 || what == 2)) {  /* a strip's step plays no note: it has no pitch and no velocity to change (257) */
@@ -286,10 +286,13 @@ void edit_steps(const int *hs, int nh, int what, int d)
         for (i = 0; i < m; i++) {
             const fd_note *n = &c->n[at[i]];
             const int to = what == 0 ? clampi(n->vel + d, 1, 127) : what == 1 ? clampi(n->len + d, 3, 64 * FD_SUB)
-                           : what == 2 ? clampi(n->pitch + d, 0, 127) : clampi(n->micro + d, -23, 23);
-            clip(FC_NOTE_EDIT, hs[k], n->pitch, what == 3 ? 3 : what, (float)to);
+                           : what == 2 ? clampi(n->pitch + d, 0, 127) : clampi(n->micro + d, -23, 23), was = n->pitch;
+            if (clip(FC_NOTE_EDIT, hs[k], n->pitch, what == 3 ? 3 : what, (float)to) && what == 2 && was + 1 == C.nb_sel)
+                went = to + 1;
         }
     }
+    if (went)                                           /* BEND: the choice goes with the note it is on, and not to the one that comes to its pitch (809) */
+        C.nb_sel = went;
     for (k = 0; k < nh; k++)
         for (i = 0; i < c->nn; i++) {
             const fd_note *n = &c->n[i];
@@ -469,6 +472,28 @@ static void cb_trig(int s, const fd_trig *g)
     clip(FC_TRIG_SET, s, 6, (g->flags & TF_MUTE) != 0, 0);
 }
 
+/* notes put in whole on a step, their shapes with them (NOTE_GROUP a 4, docs/M0-AUDIT.md 809). A kit's and a strip's have none: put in one by one */
+static void cb_notes(int s, const cb_step *o)
+{
+    uint8_t b[FD_CHORD * (9 + FD_SHBYTES)], *w = b;
+    int i;
+    for (i = 0; i < o->n && (LT()->type == TY_KIT || c_lo() >= FD_NT); i++) {
+        clip(FC_NOTE_PUT, s, o->note[i].pitch, o->note[i].vel, (float)o->note[i].len);
+        if (o->note[i].micro)
+            clip(FC_NOTE_EDIT, s, o->note[i].pitch, 3, (float)o->note[i].micro);
+    }
+    if (i || !o->n)
+        return;
+    for (i = 0; i < o->n; i++, w += 9 + FD_SHBYTES) {
+        const fd_note *n = &o->note[i];
+        const fd_shape q = m_shape_of(n);
+        w[0] = (uint8_t)s, w[1] = (uint8_t)n->micro, w[2] = n->pitch, w[3] = n->vel, w[4] = (uint8_t)(n->len & 255), w[5] = (uint8_t)(n->len >> 8);
+        w[6] = w[7] = w[8] = 0;                         /* (a kit's pad's own chance, condition and ratchet: nothing here) */
+        m_sh_bytes(&q, w + 9);
+    }
+    if (!cmdq(FC_NOTE_GROUP, c_lo(), c_lo_sel(c_lo()), -1, 4, 0, 0, 0, b, (int)(w - b)))
+        refused();
+}
 static int g_dropped;                                   /* locks a paste could not carry (261) */
 void cb_put(int s, const cb_step *o)
 {
@@ -494,11 +519,7 @@ void cb_put(int s, const cb_step *o)
     }
     if (!clip(FC_STEP_CLEAR, s, 0, 0, 0) && g_hush)
         return;                                         /* (refused: nothing more of the step: 465) */
-    for (i = 0; i < o->n; i++) {
-        clip(FC_NOTE_PUT, s, o->note[i].pitch, o->note[i].vel, (float)o->note[i].len);
-        if (o->note[i].micro)
-            clip(FC_NOTE_EDIT, s, o->note[i].pitch, 3, (float)o->note[i].micro);
-    }
+    cb_notes(s, o);
     cb_trig(s, &o->trig);                               /* after the notes: the first of them gave the step the track's own */
     for (i = 0; i < o->nl; i++) {                       /* a lock: onto the same kind of device on the lane owner it is pasted to, or dropped (261) */
         uint32_t in;

@@ -155,6 +155,14 @@ void rx_scene_back(void);                               /* Back or Play: it is c
 void rx_scene_asked(int ok, const char *err);
 void press(btn *b);
 
+/* ctl_shape.c */
+void nb_open(void);
+void nb_all(void);
+void nb_look(void);
+void nb_touch(int d, int on);
+void nb_turn(int d, int clicks);
+int nb_pad(int st, int pitch);
+void nb_added(int st, int pitch);
 /* ctl_bend.c */
 const char *c_bend_idle(int t, int id, const char **why);
 int c_bend_target(int i, fd_target *o);

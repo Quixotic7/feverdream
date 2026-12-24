@@ -148,8 +148,9 @@ export class RemotePort {
     const mv = at + 32 <= buf.byteLength ? new Uint8Array(buf, at, 32).slice() : null;       // and each modulator (view.c, w_modview: 4 bytes a slot)
     at += 32;
     // last, the track's instrument's own picture, for those the engine draws (view.c, w_tele; docs/DEVICES-PLAN.md 9.4):
-    // a byte saying whose (1 EVIL GENIUS, 2 STRUM, 3 WAVES), three of padding, then its numbers
+    // a byte saying whose (1 EVIL GENIUS, 2 STRUM, 3 WAVES), three that say what a note's shape does on the track (js/model.js, shapeHere; 0 from a host from before 809), then its numbers
     const kind = at + 4 <= buf.byteLength ? new Uint8Array(buf, at, 1)[0] : 0, pic = (n) => { const a = at + n * 4 <= buf.byteLength ? new Float32Array(buf, at, n).slice() : null; at += n * 4; return a; };
+    const sh = at + 4 <= buf.byteLength ? new Uint8Array(buf, at + 1, 3).slice() : null;
     at += 4;
     const evview = kind === 1 ? pic(385) : null, sview = kind === 2 ? pic(1 + 6 + 6 * 28 + 2) : null, sshapes = kind === 2 ? pic(121 * 7) : null, wview = kind === 3 ? pic(1 + 2 * (5 + 128 + 12 * 64)) : null;
     // then the effects' pictures asked for (view.c, w_tele_fx): a count, then each one's slot, size and numbers
@@ -168,7 +169,7 @@ export class RemotePort {
     // none after the pictures, or after a strip's 1192 bytes, and nothing is being recorded as far as this page knows
     const left = buf.byteLength - at, end = left >= 1192 ? at + 1192 : left >= 1156 ? at + 1156 : at;
     const rtl = end + 16 <= buf.byteLength ? new Float32Array(buf.slice(end, end + 16)) : new Float32Array([-1, 0, 0, 0]);
-    return { state, rtl, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview, fxv, snow, smv };
+    return { state, rtl, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview, sh, fxv, snow, smv };
   }
 }
 

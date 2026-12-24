@@ -63,7 +63,8 @@ typedef struct fd_fxclass {
  * and makes sound. The same rules hold: all zeros is a fresh one; the calls are made by the thread that makes the
  * sound and take no lock, no memory and no file. */
 #define FD_NINSTV 128           /* the most values an instrument has (the first 32 can be told by a bit of lockmask; all of them by lockw) */
-#define FD_NEACH 64             /* the places of nbend and npress */
+#define FD_NEACH 80             /* the places of nbend and npress: 0 to 63 the MIDI effects', 64 to 79 the sequencer's (docs/M0-AUDIT.md 809), which only an instrument that says FD_DEV_SHAPE is sent.
+                                   Read the place a note came on, and never size a device's own memory by this number */
 
 typedef struct {
     float rate;                 /* frames a second: the engine's own rate, the same on the Move, the desk host and in a page */
@@ -92,7 +93,8 @@ typedef struct {
     uint32_t lockmask;
     const float *lockv;         /* FD_NINSTV of them, by id; only those with their bit set mean anything */
     const uint32_t *lockw;      /* the same told for every value: bit i of lockw[i / 32], FD_NINSTV bits. lockmask is its first word. (The engine's own instruments may be handed 0) */
-    int chan;                   /* its place in fd_inctx's nbend and npress, 0..FD_NEACH - 1; 0: it has no bend or pressure of its own. Only for an instrument that says FD_DEV_EACH */
+    int chan;                   /* its place in fd_inctx's nbend and npress, 0..FD_NEACH - 1; 0: it has no bend or pressure of its own. Only for an instrument that says FD_DEV_EACH; 0..63
+                                   without FD_DEV_SHAPE */
 } fd_noteon;
 
 typedef struct fd_inclass {
@@ -101,7 +103,7 @@ typedef struct fd_inclass {
     void (*note_on)(void *state, const fd_inctx *x, const fd_noteon *n);
     void (*note_off)(void *state, const fd_inctx *x, int pitch);
     void (*all_off)(void *state);                       /* every note let go; what sounds may ring out */
-    /* n frames added to l and r; returns how many voices are sounding */
+    /* n frames added to l and r; returns how many voices are sounding, 0 once nothing is heard: a note that glides on to the next chord is then struck there (docs/M0-AUDIT.md 809) */
     int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
     /* 0, or: a step with locks and no note; the notes sounding take the values */
     void (*lock)(void *state, uint32_t lockmask, const float *lockv);
@@ -186,8 +188,11 @@ enum {                          /* fd_devdesc.flags */
     FD_DEV_PRESS = 2,           /* an instrument that reads fd_inctx's press: a Feverdream too old to give it does not load the device, where without this flag it would
                                    load it and hand it a number that means nothing. Not needed to be given it */
     FD_DEV_MIDI = 4,            /* a MIDI effect: `mi`, at the end of its description, is there; fx and in are 0. A Feverdream before these does not load it */
-    FD_DEV_EACH = 8             /* it has to do with each note's own bend and pressure: a MIDI effect that takes FD_TAKE_EACH, or an instrument that reads fd_noteon's chan and
+    FD_DEV_EACH = 8,            /* it has to do with each note's own bend and pressure: a MIDI effect that takes FD_TAKE_EACH, or an instrument that reads fd_noteon's chan and
                                    fd_inctx's bend, nbend and npress (which it must say to be given them; it then bends as the engine's own do). Beta 29 and before do not load it */
+    FD_DEV_SHAPE = 16           /* with FD_DEV_EACH, an instrument that takes a note on any of the FD_NEACH places, 64 to 79 too: those are the notes with a shape (docs/M0-AUDIT.md 809). One
+                                   that does not say so was made for 64: a note with a shape reaches it with chan 0, its bend not heard, how hard it is pressed told in press,
+                                   and one that would glide to the next chord ends, and the next is struck. Beta 30 and before do not load one that says it */
 };
 
 typedef struct fd_devdesc {

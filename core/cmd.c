@@ -649,6 +649,8 @@ static int clip_blank(const fd_clip *cl)
 }
 int fd_clip_blank(const fd_clip *cl) { return clip_blank(cl); }     /* (the Move sends REC_CLIP only where this would take it: beta 19's answer 10, 535) */
 void rows_forget(void);
+static uint32_t g_unpress[FD_NT];                       /* a track whose mapping of PRESSURE a hand took away, by its instrument's id: no pressure makes one there (press_map, 809). Not kept: another instrument
+                                                           is another id, and another project forgets them */
 static void halt(void)
 {
     int t;
@@ -662,6 +664,7 @@ static void halt(void)
     rc_drop();                                          /* a recording under way is not this project's any more */
     clip_held_forget(), g_ahold.n = g_ahold.nc = 0;                                 /* (a clip held is the other project's: forgotten, docs/M0-AUDIT.md 366) */
     rows_forget();                                      /* (and a copied scene: the owner's answer 8, 500) */
+    memset(g_unpress, 0, sizeof g_unpress);
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
@@ -1858,6 +1861,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
     case FC_FN:                                         /* (QUANTIZE, HUMANIZE, SWING and LENGTH on a return's or the master's clip: 280) */
+    case FC_NOTE_SHAPE: case FC_SHAPE_DEF:              /* (refused in words: its steps play no notes, 809) */
         return 1;
     case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
         return (k->dv == DV_SEQ && k->a >= CL_SPEED && k->d <= 0) || (k->b >= 0 && k->d != 0);
@@ -3019,6 +3023,63 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     r->result = n;
     return 1;
 }
+/* A note's shape, and the track's for new ones (NOTE_SHAPE, SHAPE_DEF, docs/M0-AUDIT.md 809) */
+static const char *shape_no(int t)
+{
+    return SXT(t) ? "Its steps play no notes" : P.t[t].type == TY_KIT ? "A kit's notes do not bend" : P.t[t].type == TY_AUDIO ? "An audio track has no notes" : 0;
+}
+/* a pressure set on a track where nothing hears one: a mapping of PRESSURE to its instrument's CUTOFF, or what it has in place of one, by 40 %.
+ * It goes with the clip's step of undo; the track's own shape (c -1) has none, so there the mapping is one by itself.
+ * Result: one more than the value it moves; 0: none was made */
+static int press_map(int t, int c)
+{
+    fd_track *const k = &P.t[t];
+    const int id = m_press_param(k);
+    int at;
+    if (id < 0 || g_unpress[t] == k->id_src || m_map_why(&P, t, k->id_src, id, ML_EXP, XS_PRESS) || (at = m_map_put(&P, t, k->id_src, id, ML_EXP, XS_PRESS)) < 0)
+        return 0;
+    k->map[at].a = 0.4f, k->map[at].flags &= (uint8_t)~MF_OFF;
+    if (c >= 0)
+        u_join_map(t, c, &k->map[at]);
+    else
+        u_push_map("PRESSURE", t, &k->map[at]);
+    touch_track(t);
+    return id + 1;
+}
+static int shape_cmd(const fd_cmd *k, fd_reply *r)
+{
+    const int t = k->t, def = k->op == FC_SHAPE_DEF, d = k->d, press = d == NB_PRESS0 || d == NB_PRESS1;
+    fd_clip *const cl = def ? 0 : SXCL(t, k->c);
+    float v[NB_N] = { 0 };
+    int i, n = 0;
+    if (shape_no(t))
+        return refuse(r, shape_no(t));
+    for (i = 0; !def && i < cl->nn; i++)
+        n += cl->n[i].step == k->a && (k->b == -1 || cl->n[i].pitch == k->b);
+    if (!def && !n)
+        return refuse(r, "No such note");
+    if (d < -1 || d >= NB_N)
+        return refuse(r, "No such value of a note's shape");
+    if (d >= 0 && !(k->v == k->v))
+        return refuse(r, "That is not a number");
+    if (!def) {
+        const char *const what = press ? "PRESSURE" : "BEND";
+        if (!g_name)
+            g_name = what;
+        edit(k, t, k->c);
+        if ((k->flags & FD_CF_CONT) && u_newest_clip(t, k->c) && u_newest_is("EDIT", t))     /* (a gesture begun by a mark that named nothing) */
+            u_rename(what, t, k->c);
+    }
+    for (i = 0; !def && i < cl->nn; i++)
+        if (cl->n[i].step == k->a && (k->b == -1 || cl->n[i].pitch == k->b)) {
+            const fd_shape s = (m_shape_set(&cl->n[i], d, k->v), m_shape_of(&cl->n[i]));
+            m_sh_read(&s, v);
+        }
+    if (def)
+        m_sh_set(&P.t[t].defshape, d, k->v), m_sh_read(&P.t[t].defshape, v), touch_track(t);
+    r->result = press && v[d] > 0 && m_press_heard(&P.t[t]) == PH_NOT_MAPPED ? press_map(t, def ? -1 : k->c) : 0;
+    return 1;
+}
 /* Several notes of a clip at once (NOTE_GROUP, docs/M0-AUDIT.md 585) */
 static int note_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
 {
@@ -3026,19 +3087,23 @@ static int note_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     static fd_trig was[FD_NS];
     static uint8_t in[FD_NN], left[FD_NS];              /* named; the notes a step keeps */
     fd_clip *const cl = &P.t[k->t].clip[k->c];
-    const int put = k->a == 3, n = nb / (put ? 9 : 3);
+    const int put = k->a == 3 || k->a == 4, each = k->a == 4 ? 9 + FD_SHBYTES : 9, n = nb / (put ? each : 3);      /* (4: as 3, with each note's shape, 809) */
     int i, j;
-    if (!b || n < 1 || n > FD_NN || k->a < 0 || k->a > 3)
+    if (!b || n < 1 || n > FD_NN || k->a < 0 || k->a > 4)
         return refuse(r, "No notes named");
     if (k->b < -FD_NS * FD_SUB || k->b > FD_NS * FD_SUB)
         return refuse(r, "No such step");
     memset(in, 0, sizeof in), memset(left, 0, sizeof left);
-    for (i = 0; i < n && put; i++, b += 9) {            /* put in: each whole, as it was copied; one of its pitch on its step gives way (named, as it were) */
+    for (i = 0; i < n && put; i++, b += each) {            /* put in: each whole, as it was copied; one of its pitch on its step gives way (named, as it were) */
         const int len = b[4] | b[5] << 8, mi = (int8_t)b[1];
         if (b[2] > 127 || b[3] < 1 || b[3] > 127 || mi < -(FD_SUB - 1) || mi > FD_SUB - 1 || len < 1 || len > FD_NS * FD_SUB || b[6] > 100)
             return refuse(r, "No such note");
         memset(&at[i], 0, sizeof at[i]);
         at[i].step = b[0], at[i].micro = (int8_t)mi, at[i].pitch = b[2], at[i].vel = b[3], at[i].len = (uint16_t)len, at[i].nch = b[6] > 99 ? 99 : b[6], at[i].cond = b[7] < FD_NCOND ? b[7] : 0, at[i].nrt = b[8] > 7 ? 7 : b[8];
+        if (each > 9 && !shape_no(k->t)) {              /* (a kit's and an audio track's stay plain) */
+            fd_shape sh;
+            m_sh_from(&sh, b + 9), m_shape_give(&at[i], &sh);
+        }
         g[i] = at[i];
         for (j = 0; j < cl->nn; j++)
             in[j] |= cl->n[j].step == b[0] && cl->n[j].pitch == b[2];
@@ -5038,11 +5103,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             t < FD_NT ? touch_track(t) : touch_project();
             break;
         }
+        const int unpress = t < FD_NT && layer == ML_EXP && at >= 0 && tr->map[at].src == XS_PRESS;     /* (809: taken away, or given to another of the hand's) */
         if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
             const char *why = m_map_why(&P, t, inst, k->a, layer, src);
             const float a = v < -1 ? -1 : v > 1 ? 1 : v;
             if (why)                                    /* (a macro's reach: code 6, as a macro's hold, so the Move shows it as it did: 496) */
                 return refuse_code(r, why == M_MAP_MAC_REACH ? FD_E_HELD_BY_MACRO : FD_E_REFUSED, why);
+            if (unpress && src != XS_PRESS)
+                g_unpress[t] = P.t[t].id_src;
             if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
                 m_mac_let(t, at);                      /* (it may be going to another macro: it starts again from its MIN) */
             if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)
@@ -5064,6 +5132,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (what == 0 || what == 4) {
                 if (layer == ML_MAC && !(tr->map[at].flags & MF_OFF))
                     m_mac_let(t, at);
+                if (unpress)
+                    g_unpress[t] = P.t[t].id_src;
                 mm_map_del(tr, at);
             } else if (what == 3) {
                 if (layer == ML_MAC && v <= 0.5f && !(tr->map[at].flags & MF_OFF))
@@ -6064,7 +6134,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         {                                               /* the step's own values, drawn while it had no note (core.h, fd_trig): on a kit, of a step with nothing on it */
             const fd_trig *g = &cl->t[k->a];
             const int own = tk->type != TY_KIT || !n;
-            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : 100, own && g->glen ? g->glen : tk->deflen, own ? g->gmicro : 0);
+            m_note_new(tk, cl, k->a, k->b, own && g->gvel ? g->gvel : 100, own && g->glen ? g->glen : tk->deflen, own ? g->gmicro : 0);
         }
         if (!Q.playing && !SXT(t))                      /* (a strip's step plays no note to hear) */
             q_audition(t, cl, k->a, P.t[t].type == TY_KIT ? k->b : -1);     /* on a kit the note put there, not its step's other pads */
@@ -6141,7 +6211,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 *g = tk->deftrig;
                 g->gvel = was.gvel, g->gmicro = was.gmicro, g->glen = was.glen;
             }
-            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : k->d < 1 ? 1 : k->d > 127 ? 127 : k->d,
+            m_note_new(tk, cl, k->a, k->b, own && g->gvel ? g->gvel : k->d < 1 ? 1 : k->d > 127 ? 127 : k->d,
                        own && g->glen ? g->glen : len > 0 ? len : tk->deflen, own ? g->gmicro : 0);
         }
         cl->used = 1;
@@ -6239,6 +6309,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_NOTE_GROUP:
         return note_group(k, blob, nblob, r);
+    case FC_NOTE_SHAPE: case FC_SHAPE_DEF:
+        return shape_cmd(k, r);
     case FC_STEP_CLEAR:
         if (k->a < 0 || k->a >= FD_NS)
             return refuse(r, "No such step");

@@ -5,6 +5,8 @@ core/cmd_clip.c
 core/view.c
 core/demo.c
 core/model.c
+core/shape.c
+core/glide.c
 core/mod.c
 core/devices.c
 core/registry.c

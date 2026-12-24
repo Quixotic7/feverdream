@@ -934,6 +934,18 @@ static void wv_off(void *state, const fd_inctx *x, int pitch)
         if (z->v[k].on && z->v[k].gate && z->v[k].pitch == pitch)
             let_go(&z->v[k]);
 }
+/* the note struck at that key still sounds, its key held (dsp.c d_held: 809). In MONO and LEGATO any key on the stack is held by the one voice */
+int wv_held(const void *state, int key)
+{
+    const waves_t *z = state;
+    int k, mono = 0;
+    for (k = 0; k < z->nstack && z->track; k++)
+        mono |= z->stack[k] == key && (int)P.t[z->track - 1].synth[WV_MODE] != WV_POLY;
+    for (k = 0; k < NWV; k++)
+        if (z->v[k].on && z->v[k].gate && (z->v[k].pitch == key || (mono && !k)) && (z->v[k].e[0].stage == 0 || z->v[k].e[0].v > 0.001f))
+            return 1;
+    return 0;
+}
 static void wv_all_off(void *state)
 {
     waves_t *z = state;

@@ -36,13 +36,13 @@ static int g_g;
 #define g_hb GRID[g_g].hb
 #define g_bar GRID[g_g].bar
 #define PLAN PLANS[g_g]
-static struct { int on, t, quiet, len; int64_t tick; } CUR;     /* the note being started (fire) */
+static struct { int on, t, quiet, len, log; int64_t tick; } CUR;       /* the note being started (fire); log: where LOG has it, -1 nowhere */
 /* a track's notes: what its clip played last; what it would be holding now; the half bar at hand; its last hit; what deals it */
 static struct { uint32_t n; rx_note q[NLOG]; } LOG[FD_NT];
 /* is: H_OUT, it was withheld, and H_OWN, it sounds by itself, for a cell that had not begun when it started; H_STOOD, that cell has begun, and it still does. t0: when its clip began */
 enum { H_NONE, H_OUT, H_OWN, H_STOOD };
 static struct { int n; struct { rx_note e; int is; int64_t t0; } q[NHOLD]; } HOLD[FD_NT];
-typedef struct { int64_t at; int first, n, len; uint8_t vel, pitch; } group;        /* one hit: a chord, or a kit's pads together */
+typedef struct { int64_t at; int first, n, len, hits; uint8_t vel, pitch; } group;  /* one hit: a chord, or a kit's pads together. hits: how many of its notes are struck; 0, a chord glides on as it: a note of the tune, but no hit (809) */
 static struct { int ok, clip, n, ng; int64_t hb, t0; rx_note q[NPLAN]; group g[NPLAN]; } PLANS[2][FD_NT];
 static struct { int64_t at, half[2]; float v, len, gap; int on, n[2], before[2]; unsigned dealt; } LAST[FD_NT];     /* (n: hits this half bar, of either grid; before: in the last one) */
 static struct { int by, r, clip; int64_t t0, last; double hit; } D[FD_NT];     /* by: the radio that deals it, and one; 0 none. hit: the last one of a kept sound's it was dealt on */
@@ -171,12 +171,18 @@ static void add(int k, const rx_note *e)                /* into the plan, by whe
         PLAN[k].q[i] = PLAN[k].q[i - 1];
     PLAN[k].q[i] = *e, PLAN[k].n++;
 }
+/* into the picture's bar, at sixteenth s: how hard, and how high. One that is struck comes before those a chord only glides to, which stand there under 0 (809) */
+static void drawn(float *vel, float *pitch, int64_t s, float v, int pit, int struck)
+{
+    if (s >= 0 && s < 16 && (struck ? v > vel[s] : vel[s] <= 0 && v > -vel[s]))
+        vel[s] = struck ? v : -v, pitch[s] = (float)pit;
+}
 static void plan(int k)                                 /* station k's hits from this half bar's beginning on, looked up once in it */
 {
     static rx_note far[NPLAN];
     const fd_play *p = &Q.tr[k];
     uint32_t j;
-    int i, n;
+    int i, n, had;
     if (PLAN[k].ok && PLAN[k].hb == g_hb && PLAN[k].clip == p->clip && PLAN[k].t0 == p->t0)
         return;
     PLAN[k].ok = 1, PLAN[k].hb = g_hb, PLAN[k].clip = p->clip, PLAN[k].t0 = p->t0, PLAN[k].n = PLAN[k].ng = 0;
@@ -185,7 +191,9 @@ static void plan(int k)                                 /* station k's hits from
         if (e->tick + QUARTER >= g_hb && e->clip == p->clip)
             add(k, e);
     }
-    n = q_ahead(k, g_hb + AHEAD, far, NPLAN);
+    for (had = PLAN[k].n, n = q_ahead(k, g_hb + AHEAD, far, NPLAN), i = 0; i < n; i++)
+        for (j = 0; j < (uint32_t)had && !far[i].came; j++)     /* (what has passed was perhaps withheld, so it is in no voice) */
+            far[i].came = (uint8_t)q_glides(k, &PLAN[k].q[j], &far[i]);
     for (i = 0; i < n; i++)
         add(k, &far[i]);
     for (i = 0; i < PLAN[k].n; i++) {
@@ -197,15 +205,14 @@ static void plan(int k)                                 /* station k's hits from
             g = &PLAN[k].g[PLAN[k].ng++];
             memset(g, 0, sizeof *g), g->at = e->tick, g->first = i;
         }
-        g->n = i - g->first + 1, g->vel = e->vel > g->vel ? e->vel : g->vel, g->pitch = e->pitch > g->pitch ? e->pitch : g->pitch, g->len = e->len > g->len ? e->len : g->len;
+        g->n = i - g->first + 1, g->vel = e->vel > g->vel ? e->vel : g->vel, g->pitch = e->pitch > g->pitch ? e->pitch : g->pitch, g->len = e->len > g->len ? e->len : g->len, g->hits += !e->came;
     }
     for (i = g_hb > g_bar ? 8 : 0; i < 16; i++)
         BV[g_g][k][i] = BP[g_g][k][i] = 0;
     for (i = 0; i < PLAN[k].ng; i++) {
         const group *g = &PLAN[k].g[i];
-        const int64_t s = (g->at - g_bar + QUARTER) / FD_STEP;
-        if (g->at + QUARTER >= g_bar && s < 16 && (float)g->vel / 127.0f > BV[g_g][k][s])
-            BV[g_g][k][s] = (float)g->vel / 127.0f, BP[g_g][k][s] = g->pitch;
+        if (g->at + QUARTER >= g_bar)
+            drawn(BV[g_g][k], BP[g_g][k], (g->at - g_bar + QUARTER) / FD_STEP, (float)g->vel / 127.0f, g->pitch, g->hits);
     }
 }
 static int in_half(int k, int *first)                   /* its hits in the half bar at hand: how many, and which is the first */
@@ -224,6 +231,17 @@ static const group *group_at(int k, int64_t tick)       /* the hit of station k'
             return &PLAN[k].g[i];
     return 0;
 }
+static int glided_to(int k, const fd_clip *q, int i)    /* note i of a clip that stands: one before it in the clip would glide on to it (809) */
+{
+    fd_pair p[FD_CHORD];
+    int j, h, n, to, gap;
+    for (j = 0; j < q->nn; j++)
+        if (q->n[j].sn && q->n[j].step < q->n[i].step && m_next_chord(q, q->n[j].step, &gap) == q->n[i].step)
+            for (h = 0, n = m_pairs(q, q->n[j].step, p, &to, &gap); h < n; h++)
+                if (p[h].from == q->n[j].pitch && p[h].to == q->n[i].pitch && !m_way_why(&P.t[k], p[h].from, p[h].to))
+                    return 1;
+    return 0;
+}
 int rx_bar(int t, int k, float *vel, float *pitch)
 {
     int i, any = 0;
@@ -238,8 +256,8 @@ int rx_bar(int t, int k, float *vel, float *pitch)
         const fd_clip *q = c >= 0 && P.t[k].type != TY_AUDIO && P.t[k].seq != SQ_TUMBLE ? &P.t[k].clip[c] : 0;
         for (i = 0; q && i < q->nn; i++) {
             const int at = q->n[i].step - m_clip_start(q), s = at < 0 || at >= q->len ? 99 : at * q_step_ticks(q, 0) / FD_STEP;
-            if (s < 16 && (float)q->n[i].vel / 127.0f > vel[s])
-                vel[s] = (float)q->n[i].vel / 127.0f, pitch[s] = q->n[i].pitch, any = 1;
+            if (s < 16)
+                drawn(vel, pitch, s, (float)q->n[i].vel / 127.0f, q->n[i].pitch, !glided_to(k, q, i)), any = 1;
         }
     }
     return any;
@@ -278,11 +296,11 @@ static int stood(int k, int64_t at)                     /* .. and stands for wha
         n += HOLD[k].q[i].is >= H_OWN && at - g_from < ((HOLD[k].q[i].e.tick - g_from + QUARTER) / FD_STEP) * FD_STEP + QUARTER;
     return n;
 }
-static void again(int k, int i, int64_t least)          /* what its clip would be holding is struck again */
+static void again(int k, int i, int64_t least)          /* what its clip would be holding is struck again, its shape where it would be by now (809) */
 {
     const rx_note *e = &HOLD[k].q[i].e;
     const int64_t left = e->tick + e->len - g_now;
-    q_deal(k, g_now, e->clip, e->step, e->pitch, e->vel, (int)(left > least ? left : least));
+    q_again(k, g_now, e, (int)(left > least ? left : least));
 }
 /* The cells that have begun: a note withheld for one that does not deal it after all (a hand has changed the plan since) is struck now: never none */
 static void settle(int k, int dealt)
@@ -300,12 +318,17 @@ static void settle(int k, int dealt)
 /* a hit of the beat's: one of the tune's notes of this half bar, or a chord, is played at tick `at`, for `l` sixteenths */
 static void beats(int r, int64_t at, int *which, int *of)      /* the beat's hits in the half bar at hand: how many, and which of them the one at that tick is */
 {
-    int b0, nb, i;
-    plan(r), nb = in_half(r, &b0), i = LAST[r].half[g_g] == g_hb ? LAST[r].n[g_g] - 1 : 0;
-    if (nb) {
-        for (i = 0; i + 1 < nb && PLAN[r].g[b0 + i + 1].at - at < QUARTER; i++)
-            ;
-    } else                                              /* a beat that is not looked up (an audio track's, a hand's): as many as the last half bar had */
+    int j, nb = 0, i = 0;
+    plan(r);
+    for (j = 0; j < PLAN[r].ng; j++)                    /* (a chord that is only glided to is none) */
+        if (PLAN[r].g[j].hits && half_of(PLAN[r].g[j].at)) {
+            if (PLAN[r].g[j].at - at < QUARTER)
+                i = nb;
+            nb++;
+        }
+    if (!nb)
+        i = LAST[r].half[g_g] == g_hb ? LAST[r].n[g_g] - 1 : 0;
+    if (!nb)                                              /* a beat that is not looked up (an audio track's, a hand's): as many as the last half bar had */
         nb = LAST[r].before[g_g] > i + 1 ? LAST[r].before[g_g] : i + 1;
     *which = i < 0 ? 0 : i, *of = nb;
 }
@@ -404,7 +427,7 @@ static int near_any(int k)                              /* a radio has a use for
     }
     return 0;
 }
-static void hit(int k, int64_t tick, int pitch, float v, float len)
+static void hit(int k, int64_t tick, int pitch, float v, float len, int taken)     /* taken: a note of its clip's that is not played, as its notes are dealt */
 {
     const double at = Q.playing ? (double)(tick - g_from) / FD_STEP : -1;
     const group *g = 0;
@@ -417,8 +440,10 @@ static void hit(int k, int64_t tick, int pitch, float v, float len)
         const int one = LAST[k].on && tick - LAST[k].at < QUARTER && LAST[k].at - tick < QUARTER;      /* (another note of the same hit) */
         if (near_any(k)) {
             plan(k), g = group_at(k, tick);
+            if (taken && g && !g->hits)                 /* (it would only be glided to) */
+                return;
             for (i = 0; i < PLAN[k].ng; i++)
-                if (PLAN[k].g[i].at - tick >= QUARTER) {
+                if (PLAN[k].g[i].hits && PLAN[k].g[i].at - tick >= QUARTER) {
                     gap = (float)(PLAN[k].g[i].at - tick) / FD_STEP;
                     break;
                 }
@@ -442,39 +467,45 @@ static void hit(int k, int64_t tick, int pitch, float v, float len)
     } else
         rx_tell(k, at, v, len, gap, pitch);
 }
-int rx_takes(int type, int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
+int rx_takes(int type, int t, const rx_note *e, int slide)
 {
-    const rx_note e = { tick, len, (int16_t)step, (int8_t)clip, (uint8_t)pitch, (uint8_t)(vel ? vel : 1) };
+    const int64_t tick = e->tick;
+    const int clip = e->clip, pitch = e->pitch;
     int i, by = D[t].by;
-    CUR.on = 1, CUR.t = t, CUR.quiet = type != 1, CUR.len = len, CUR.tick = tick;
+    CUR.on = 1, CUR.t = t, CUR.quiet = type != 1, CUR.len = e->len, CUR.tick = tick, CUR.log = -1;
     if (type != 1)                                      /* dealt, or struck again: it is played, and is no hit */
         return 0;
     if (clip >= 0 && !(rx_all >> t & 1)) {
         const int ahead = soon(tick);
         if (ahead)                                      /* a little before a cell's edge: it is the next cell's already, whose choices are known */
             by = dealer(t, tick);
-        LOG[t].q[LOG[t].n++ % NLOG] = e;
+        CUR.log = (int)(LOG[t].n % NLOG), LOG[t].q[LOG[t].n++ % NLOG] = *e;
         for (i = 0; i < HOLD[t].n; i++)                 /* what is over goes, and the same note again takes its place */
             if (slide || HOLD[t].q[i].e.pitch == pitch || HOLD[t].q[i].e.tick + HOLD[t].q[i].e.len <= tick)
                 HOLD[t].q[i--] = HOLD[t].q[--HOLD[t].n];
         i = HOLD[t].n < NHOLD ? HOLD[t].n++ : (int)(LOG[t].n % NHOLD);
-        HOLD[t].q[i].e = e, HOLD[t].q[i].is = !ahead ? H_NONE : by ? H_OUT : H_OWN, HOLD[t].q[i].t0 = Q.tr[t].t0;
+        HOLD[t].q[i].e = *e, HOLD[t].q[i].is = !ahead ? H_NONE : by ? H_OUT : H_OWN, HOLD[t].q[i].t0 = Q.tr[t].t0;
     }
     if (!by || clip < 0)
         return 0;
     CUR.on = 0;
     if (P.t[t].type != TY_KIT || pitch < 36 || m_pad_heard(&P.t[t], pitch - 36))
-        hit(t, tick, pitch, (float)e.vel / 127.0f, (float)len / FD_STEP);
+        hit(t, tick, pitch, (float)e->vel / 127.0f, (float)e->len / FD_STEP, 1);
     return 1;
 }
-void rx_given(void) { CUR.on = 0; }
+void rx_given(int came)
+{
+    if (CUR.on && came && CUR.log >= 0)
+        LOG[CUR.t].q[CUR.log].came = 1;
+    CUR.on = 0;
+}
 void rx_struck(int t, int pitch, int vel)
 {
     if (CUR.on && CUR.t == t && CUR.quiet)
         return;
     if (P.t[t].type == TY_KIT && pitch >= 36 && !m_pad_heard(&P.t[t], pitch - 36))
         return;
-    hit(t, CUR.on ? CUR.tick : Q.tick, pitch, (float)vel / 127.0f, CUR.on ? (float)CUR.len / FD_STEP : 1);
+    hit(t, CUR.on ? CUR.tick : Q.tick, pitch, (float)vel / 127.0f, CUR.on ? (float)CUR.len / FD_STEP : 1, 0);
 }
 /* A track's sound as it leaves its effects (core/dsp.c): what is alive; and an audio track, which has no notes, is struck
  * where its sound rises by 6 dB or more within 10 ms, as hard as it rises, at most once a thirty-second */
@@ -495,7 +526,7 @@ void rx_level(int t, const float *l, const float *r, int n)
     old = AIR[t].was[(AIR[t].k + 1) & 15], old = old > 0.004f ? old : 0.004f;       /* (14 stretches of 32 back) */
     if (AIR[t].env >= 2 * old && Q.tick - AIR[t].hit >= FD_STEP / 2) {
         AIR[t].hit = Q.tick;
-        hit(t, Q.tick, 0, clampf(__builtin_log2f(AIR[t].env / old) / 4, 0.3f, 1), 1);
+        hit(t, Q.tick, 0, clampf(__builtin_log2f(AIR[t].env / old) / 4, 0.3f, 1), 1, 0);
     }
 }
 

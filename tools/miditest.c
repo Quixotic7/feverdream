@@ -402,9 +402,9 @@ static void efresh(void)
     MPE_OUT(0), ADD(0, g_ekind), run(0.02), nev = nlg = nll = 0;
 }
 /* a pure instrument for them, from outside: what it is told */
-static struct { int chan, on; float bend, nb, np, press; } IG[2];
+static struct { int chan, on, top; float bend, nb, np, press; } IG[2];      /* top: the highest place it was given */
 typedef struct { int pitch, chan, on; } ig_t;
-static void ig_on(void *s, const fd_inctx *x, const fd_noteon *n, int w) { ig_t *z = s; (void)x; z->pitch = n->pitch, z->chan = n->chan, z->on = 1, IG[w].chan = w ? n->chan : 0, IG[w].on++; }
+static void ig_on(void *s, const fd_inctx *x, const fd_noteon *n, int w) { ig_t *z = s; (void)x; z->pitch = n->pitch, z->chan = n->chan, z->on = 1, IG[w].chan = w ? n->chan : 0, IG[w].on++, IG[w].top = IG[w].chan > IG[w].top ? IG[w].chan : IG[w].top; }
 static void ig_on0(void *s, const fd_inctx *x, const fd_noteon *n) { ig_on(s, x, n, 0); }
 static void ig_on1(void *s, const fd_inctx *x, const fd_noteon *n) { ig_on(s, x, n, 1); }
 static void ig_off(void *s, const fd_inctx *x, int pitch) { (void)x; if (((ig_t *)s)->pitch == pitch) ((ig_t *)s)->on = 0; }
@@ -414,11 +414,12 @@ static int ig_run1(void *s, const fd_inctx *x, float *l, float *r, int n)
 {
     const ig_t *z = s;
     (void)l, (void)r, (void)n;
-    IG[1].press = x->press, IG[1].bend = x->bend, IG[1].nb = x->nbend[z->chan & (FD_NEACH - 1)], IG[1].np = x->npress[z->chan & (FD_NEACH - 1)];
+    IG[1].press = x->press, IG[1].bend = x->bend, IG[1].nb = x->nbend[z->chan % FD_NEACH], IG[1].np = x->npress[z->chan % FD_NEACH];
     return z->on;
 }
 static const fd_inclass CIG0 = { 0, sizeof(ig_t), ig_on0, ig_off, ig_alloff, ig_run0, 0, 0, 0 }, CIG1 = { 0, sizeof(ig_t), ig_on1, ig_off, ig_alloff, ig_run1, 0, 0, 0 };
-static const fd_devdesc DIG0 = { FD_DEVICE_API, "test.ig0", "IG0", "Plain", 1, 1, PV, 0, &CIG0, 1, 0, 0 }, DIG1 = { FD_DEVICE_API, "test.ig1", "IG1", "Each", 1, 1, PV, 0, &CIG1, 1, FD_DEV_EACH, 0 };
+static const fd_devdesc DIG0 = { FD_DEVICE_API, "test.ig0", "IG0", "Plain", 1, 1, PV, 0, &CIG0, 1, 0, 0 }, DIG1 = { FD_DEVICE_API, "test.ig1", "IG1", "Each", 1, 1, PV, 0, &CIG1, 1, FD_DEV_EACH, 0 },
+    DIG2 = { FD_DEVICE_API, "test.ig2", "IG2", "Each, and shapes", 1, 1, PV, 0, &CIG1, 1, FD_DEV_EACH | FD_DEV_SHAPE, 0 };      /* (the same calls: only what it says of itself is another) */
 
 /* what the review of it found (807): each of these was wrong once */
 static void each_found(void)
@@ -535,7 +536,10 @@ static void each(void)
         fd_devdesc q = { FD_DEVICE_API, "test.eachfx", "EACHFX", "x", 1, 0, 0, &OLDFX, 0, 1, FD_DEV_EACH, 0 };
         i = reg(&q, why);
         ok("an effect that says it reads each note's bend is refused, in words", !i && why[0], why);
-        ok("the devices that do are taken", reg(&DEACH, why) && reg(&DLOOK, why) && reg(&DIG0, why) && reg(&DIG1, why), why);
+        ok("the devices that do are taken", reg(&DEACH, why) && reg(&DLOOK, why) && reg(&DIG0, why) && reg(&DIG1, why) && reg(&DIG2, why), why);
+        q = DIG2, q.uid = "test.bad", q.flags = FD_DEV_SHAPE, i = reg(&q, why);
+        q = DEACH, q.uid = "test.bad", q.flags |= FD_DEV_SHAPE, i |= reg(&q, why);
+        ok("one that says it takes a shaped note, and is no instrument or does not say it takes each note's bend, is refused, in words", !i && why[0], why);
         g_ekind = r_type_uid("test.each")->kind, g_lkind = r_type_uid("test.look")->kind;
     }
     /* ---- what it is given */
@@ -750,6 +754,28 @@ static void each(void)
         PAD(0, 64, 0), PAD(0, 70, 0), run(0.02);
     }
     each_found();
+    /* ---- a note with a shape (809): only one that says so (FD_DEV_SHAPE) is given its place, 64 to 79. One made for 64 of them is given none, hears how hard it is
+     * pressed as the track's, and is struck where the other glides on */
+    for (k = 0; k < 2; k++) {
+        const int e = r_type_uid(k ? "test.ig2" : "test.ig1")->kind;
+        float nb, np, press, nb2;
+        int on;
+        fresh(), C(FC_ENGINE, 1, -1, e, 0, 0, 0), run(0.05);
+        K(FC_NOTE_PUT, 1, 0, -1, 0, 60, 100, 8 * FD_SUB), K(FC_NOTE_PUT, 1, 0, -1, 8, 65, 100, 8 * FD_SUB);
+        K(FC_NOTE_SHAPE, 1, 0, -1, 0, 60, NB_START, 7), K(FC_NOTE_SHAPE, 1, 0, -1, 0, 60, NB_IN, 100), K(FC_NOTE_SHAPE, 1, 0, -1, 0, 60, NB_PRESS0, 80), K(FC_NOTE_SHAPE, 1, 0, -1, 0, 60, NB_PRESS1, 80);
+        K(FC_NOTE_SHAPE, 1, 0, -1, 0, 60, NB_NEXT, 1);
+        while (P.t[1].nmap)                             /* (its first pressure's mapping, which is not asked about here) */
+            mm_map_del(&P.t[1].mm, 0);
+        K(FC_LAUNCH, 1, 0, -1, 1, 0, 0, 0), memset(IG, 0, sizeof IG), w_play(1), run(0.1);
+        nb = IG[1].nb, np = IG[1].np, press = IG[1].press, run(1), nb2 = IG[1].nb, on = IG[1].on, w_play(0), run(0.05);
+        snprintf(d, sizeof d, "place %d at the highest; bent %.2f and pressed %.2f there, the track %.2f; %d struck, then bent %.2f; %s, %s", IG[1].top, nb, np, press, on, nb2, FD_NX_WORD[m_next_why(&P.t[1])], m_shape_why(&P.t[1]) ? m_shape_why(&P.t[1]) : "it bends");
+        if (k)
+            ok("an instrument from outside that takes a shaped note is given its place, 64 to 79, bends by it and glides on", IG[1].top >= 64 && IG[1].top < 80 && nb > 5 && nb < 7 && fabsf(np - 0.8f) < 1e-3f && press == 0 && on == 1 && fabsf(nb2 - 5) < 1e-3f
+               && !m_next_why(&P.t[1]) && m_shape_has(&P.t[1]) == SHH_BOTH, d);
+        else
+            ok("one that does not say so is never given a place past 63: no bend, its pressure as the track's, and the next is struck", IG[1].top == 0 && IG[1].on && nb == 0 && np == 0 && fabsf(press - 0.8f) < 5e-3f && on == 2 && nb2 == 0
+               && m_next_why(&P.t[1]) == NX_ONE_BEND && m_shape_has(&P.t[1]) == SHH_PRESS, d);
+    }
     {   /* the same messages at the same frames as the page's engine, where the device is WebAssembly */
         static char want[20000];
         FILE *f = fopen("tests/fixtures/each.txt", "r");

@@ -1463,5 +1463,7 @@ void note_step_up(int i)
             say("Step %d on", i + 1);
         }
     }
+    if (b->down && b->held && C.pop == POP_ENC && c_nb())      /* BEND: its card goes with the step it was about (809) */
+        C.pop = POP_NONE;
     b->down = b->held = b->used = 0;
 }

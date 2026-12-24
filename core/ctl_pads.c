@@ -311,7 +311,10 @@ void pad_down(int pad, int vel)
         const int velpad = k->type == TY_KIT && pad % 8 >= 4 && !m_kit_both(k);
         if (velpad)
             say("Step %d, %s, velocity %d", hs[0] % 16 + 1, c_pad_name(t, (pitch - 36) & (FD_NPAD - 1)), vel);
+        const int bend = c_nb();                        /* on BEND a pad that is lit chooses its note, and takes none away (809) */
         use_held();
+        if (bend && nb_pad(hs[0], pitch))
+            return;
         keep_once("STEP NOTES");
         for (i = 0; i < nh; i++) {
             int idx[FD_CHORD], n = m_step_notes(c, hs[i], idx), j, found = -1;
@@ -322,11 +325,14 @@ void pad_down(int pad, int vel)
                 clip(FC_NOTE_PUT, hs[i], pitch, vel, 0);
                 if (found < 0)
                     grow(hs[i]);
-            } else if (found >= 0)
-                clip(FC_NOTE_DEL, hs[i], pitch, 0, 0);
-            else {
+            } else if (found >= 0) {
+                if (!bend)
+                    clip(FC_NOTE_DEL, hs[i], pitch, 0, 0);
+            } else {
                 const uint8_t pp = (uint8_t)pitch, pv = (uint8_t)vel;
                 ctl_step_fill(hs[i], &pp, &pv, 1);
+                if (bend && !i)
+                    nb_added(hs[0], pitch);
             }
         }
         set_last(c, hs[0]);
