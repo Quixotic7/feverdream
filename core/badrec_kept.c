@@ -150,6 +150,13 @@ static rx_kept *find(const ask_t *a, int ok(const ask_t *, void *), void *o)
 }
 
 /* ------------------------------------------------------------------ asked for, found and taken */
+/* ASK is written and read piece by piece, each piece whole: what is read while it is written is thrown away (its count has moved), but may be read */
+static void ask_copy(ask_t *to, const ask_t *a)
+{
+#define PIECE(m) do { __typeof__(a->m) x; __atomic_load(&a->m, &x, __ATOMIC_RELAXED), __atomic_store(&to->m, &x, __ATOMIC_RELAXED); } while (0)
+    PIECE(d); PIECE(r); PIECE(n); PIECE(code); PIECE(rate);
+#undef PIECE
+}
 static void wanted(int t, int k, ask_t *a)              /* what station k is to play: nothing, or the sound in its place */
 {
     memset(a, 0, sizeof *a);
@@ -163,8 +170,9 @@ void rx_kept_look(int t, int k)                         /* the sound's thread: i
     wanted(t, k, &now);
     if (!same(&now, &ASKED[t][k])) {
         const uint32_t seq = ASKSEQ[t][k];
-        __atomic_store_n(&ASKSEQ[t][k], seq + 1, __ATOMIC_RELEASE);
-        ASK[t][k] = now;
+        __atomic_store_n(&ASKSEQ[t][k], seq + 1, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+        ask_copy(&ASK[t][k], &now);
         __atomic_store_n(&ASKSEQ[t][k], seq + 2, __ATOMIC_RELEASE);
         ASKED[t][k] = now;
         if (KEPT[t][k])
@@ -202,8 +210,9 @@ static void serve(int all)                              /* one a call, but where
             rx_kept *mk, *old;
             if ((seq & 1u) || seq == done[q[0]][q[1]])
                 continue;
-            a = ASK[q[0]][q[1]];
-            if (__atomic_load_n(&ASKSEQ[q[0]][q[1]], __ATOMIC_ACQUIRE) != seq)
+            ask_copy(&a, &ASK[q[0]][q[1]]);
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            if (__atomic_load_n(&ASKSEQ[q[0]][q[1]], __ATOMIC_RELAXED) != seq)
                 continue;
             if (!a.d) {
                 done[q[0]][q[1]] = seq;
