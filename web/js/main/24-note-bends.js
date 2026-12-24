@@ -8,7 +8,7 @@
 // the roll), or with none chosen the track's for new notes. Which notes are chosen is the roll's own, the same in both. The picture is the approved
 // mock-up's (docs/mockups/note-bends/browser.js), the sums are js/shape.js. Nothing is kept here of what is dragged: that is the press's own (drag.v0),
 // gone with it, and every value sent in one press is one step of undo (js/cmds.js, gesture)
-const NBN = 8, NBPHONE = 44, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; IN and OUT, and an end that glides on
+const NBN = 8, NBPHONE = 44, NBTALL = 34, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; the PRESSURE lane's height where there is room; IN and OUT, and an end that glides on
 const NBLO = [-24, 5, 5, -24, 0, -100, 0, 0], NBHI = [24, 100, 100, 24, 1, 100, 100, 100], NBBY = [1, 5, 5, 1, 1, 10, 5, 5];      // (core/shape.c; the last: a step of a drag)
 const NBNAME = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "PRESS START", "PRESS END"], NBLAB = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "P START", "P END"];
 const NBTIP = ["Start: how far off its pitch a note begins, in semitones", "In: how much of the note it takes to come to its pitch", "Out: how much of the note the way to its end takes", "End: how far off its pitch a note ends, in semitones",
@@ -23,6 +23,7 @@ const nbend = { key: "", at: new Map(), step: -1, drawn: -1, told: "", last: "",
 let NBWHY = [];                                        // [as shown, as said], the engine's own with its first message (w_trignames, the third line)
 function nbWhyIs(line) { nbend.old = !line; NBWHY = (line || "").split("|").map((q) => [q.split(":")[0], q.split(":").slice(1).join(":")]); }      // (a host from before 809 has no such line and does not know the commands: it gets no BEND)
 const nbDoes = () => { const h = shapeHere(S); return { bends: h.has === 2, next: h.why, heard: h.press }; };
+const nbHeard = (v, bends) => (bends ? v : [...SHAPE_PLAIN.slice(0, SHAPE.PRESS0), v[SHAPE.PRESS0], v[SHAPE.PRESS1]]);      // what is heard of a shape is what is drawn: where nothing bends, its pressure on a level line (as on the Move)
 const nbAnyPress = (t) => { const T = model.tracks[t], v = defShapeOf(T); return v[SHAPE.PRESS0] > 0 || v[SHAPE.PRESS1] > 0 || T.clips.some((q) => (q.notes || []).some((n) => shaped(n) && (n[14] > 0 || n[15] > 0))); };
 
 // ---- the two ways, and the notes chosen
@@ -30,7 +31,7 @@ const nbCan = (t) => { const y = t >= 0 && !nbend.old ? tr(t).type : 3; return y
 const nbOn = (t) => nbCan(t) && ui.rbend === 1;
 function nbMode(t, on) {
   ui.rbend = on ? 1 : 0; keep();
-  say(!on ? "NOTES: A DRAG MOVES A NOTE." : "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." + (nbDoes().bends ? "" : " THIS INSTRUMENT DOES NOT BEND."));
+  say(!on ? "NOTES: A DRAG MOVES A NOTE." : nbDoes().bends ? "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." : "BEND: THIS INSTRUMENT DOES NOT BEND.");
 }
 const nbNotes = (t, c) => clipOf(model, t, c).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
 function nbChosen(t, c) {                               // the chosen notes as the project has them: several, one, or none
@@ -77,7 +78,8 @@ function nbLine(G, o, c, over) {                        // the line: two dots th
   const f = G.dur ? nbInto(n, geo.L, G.dur) : -1, fx = geo.x0 + f * geo.w;
   if (f >= 0 && fx < geo.lim) nbDot(fx, nbY(G, geo.p + shapeBend(n.sh, f, geo.end)), 2, NBGREEN);      // where it is now
 }
-function nbEnds(G, n, on) {                             // a note's places to take hold of: both ends, and on a chosen one IN and OUT. z: how much nearer another has to be to be taken first; show: it is drawn
+function nbEnds(G, n, on) {                             // a note's places to take hold of, none where nothing bends: both ends, and on a chosen one IN and OUT. z: how much nearer another has to be to be taken first; show: it is drawn
+  if (!G.bends) return [];
   const o = nbGeo(G, n), v = n.sh, xe = Math.min(o.x0 + o.w, o.lim - 1), xOut = o.x0 + (1 - v[SHAPE.OUT] / 100) * o.w, c = on ? INK : G.col, z = on ? 0 : 3, out = [];
   out.push({ d: SHAPE.START, n, o, x: o.x0 + 2, y: nbY(G, n.p + v[SHAPE.START]), z, r: 2, c, show: on || !!v[SHAPE.START] }, { d: SHAPE.END, n, o, x: xe - 2, y: nbY(G, n.p + o.end), z, r: 2, c: v[SHAPE.NEXT] ? NBBLUE : c, show: on || !!v[SHAPE.END] || !!v[SHAPE.NEXT] });
   if (on && v[SHAPE.START]) out.push({ d: SHAPE.IN, n, o, x: o.x0 + v[SHAPE.IN] / 100 * o.w, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
@@ -191,12 +193,12 @@ function nbClick(G, p, twice) {                         // a click chooses a not
   noteIs(h.n.p); nbSaid(t, c);
 }
 function nbRollHit(G) {                                 // the roll takes the pointer: a handle, a note, or a box over empty roll
-  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(), no = w.bends ? "" : ". This instrument does not bend";
+  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(), no = ". This instrument does not bend";
   const name = (n) => noteSaid(n.p, t) + ", step " + (n.s + 1), n = e ? e.n : h ? h.n : null, st = (v) => nbTxt(SHAPE.START, v) + (Math.abs(v) === 1 ? " semitone" : " semitones");
-  const strikes = n && n.sh[SHAPE.NEXT] && w.bends ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
+  const strikes = n && n.sh[SHAPE.NEXT] ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
   const tip = !G.inG ? "" : e ? (e.d === SHAPE.START ? "The start of " + name(n) + ": " + st(n.sh[SHAPE.START]) + " off its pitch. Drag it up or down, with Shift by tenths" : e.d === SHAPE.END ? "The end of " + name(n) + ": " + (glides || st(n.sh[SHAPE.END]) + " off its pitch") + ". Drag it up or down, with Shift by tenths; pull it onto the next chord to glide there"
-    : e.d === SHAPE.IN ? "In: " + name(n) + " comes to its pitch in " + n.sh[SHAPE.IN] + "% of the note. Drag it along" : "Out: the way to the end of " + name(n) + " takes " + n.sh[SHAPE.OUT] + "% of the note. Drag it along") + no
-    : h ? name(n) + (n.sh[SHAPE.NEXT] ? ": it " + glides : "") + ". Click to choose it, double-click for its chord; drag an end to bend it" + no : "Click a note to choose it, double-click for its chord; drag over empty rows to choose the notes a box covers";
+    : e.d === SHAPE.IN ? "In: " + name(n) + " comes to its pitch in " + n.sh[SHAPE.IN] + "% of the note. Drag it along" : "Out: the way to the end of " + name(n) + " takes " + n.sh[SHAPE.OUT] + "% of the note. Drag it along")
+    : h ? name(n) + (n.sh[SHAPE.NEXT] ? ": it " + glides : "") + ". Click to choose it, double-click for its chord" + (w.bends ? "; drag an end to bend it" : no) : "Click a note to choose it, double-click for its chord; drag over empty rows to choose the notes a box covers";
   hit(G.gx, G.gy, G.gwid, G.ghei, { nbRoll: G, tip, cursor: e ? "grab" : h ? "pointer" : "default",
     start: (p) => {
       const e2 = nbNear(G, p), more = nbTenths();
@@ -206,7 +208,7 @@ function nbRollHit(G) {                                 // the roll takes the po
     },
     drag: (d, v) => {
       if (v.box) return G.boxTo(v.box);
-      if (!v.e || (v.k && v.k.dead)) return;
+      if (!v.e || (v.k && v.k.dead) || !nbDoes().bends) return;
       if (!v.k) v.k = nbGrab(G, v.e) || { dead: true };
       if (!v.k.dead && nbLives(v.k, v.e.n.s, v.e.n.p)) nbPull(G, v.e, v.k, d);
     },
