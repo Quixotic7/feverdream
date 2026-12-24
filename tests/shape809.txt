@@ -1,0 +1,333 @@
+# BEND, the page of a note's shape (docs/M0-AUDIT.md 809; docs/mockups/note-bends): a step held and the wheel pressed twice. Its
+# notes chosen on the pads, the eight knobs, their cards, the lights, the words, Delete with a knob, undo by the touch.
+# Track 1 a SUB in C minor. Its pads: C3 (60) is 8, 13 and 18, D#3 (63) 15, 20 and 25, G3 (67) 22 and 27, F3 (65) 16, 21 and 26, C2 (48) 1.
+page type 1 0
+wait 1200
+page note 1 1 60 4
+page note 1 1 63 4
+page note 1 1 67 4
+page note 1 5 65 4
+page note 1 9 60 4
+speech 1
+
+# ---- getting there: TRIG as it was, BEND, back; and it stays when the step is let go
+hold 1 400
+said Step 1: C3 D#3 G3
+led note 75 120         # .. on every other page the step's notes are lit as they were
+tap 3
+said Trig page
+expect trig=1
+tap 3
+said Bend page, all 3 notes
+expect trig=2
+wait 50
+drewbig ALL 3
+drewbig BEND
+shot shape-all
+tap 3
+said Step 1: C3 D#3 G3
+expect trig=0
+tap 3
+said Trig page
+tap 3
+said Bend page, all 3 notes
+note 16 0
+wait 50
+expect trig=2
+drewbig BEND
+nodrewbig ALL 3
+
+# ---- the lights: the step's notes white, on both pads of one pitch; one chosen, the others in the track's colour at three quarters
+hold 1 400
+said Step 1, all 3 notes
+rgb note 75 FFFFFF
+rgb note 80 FFFFFF
+rgb note 82 FFFFFF
+rgb note 87 FFFFFF
+rgb note 89 FFFFFF
+pad 22 100
+wait 20
+pad 22 0
+said Only G3
+wait 50
+drewbig G3
+rgb note 94 FFFFFF
+rgb note 82 BF520F
+rgb note 75 BF520F
+rgb note 80 BF520F
+rgb note 84 2A2A2A      # (a note of the scale that is not on the step: at half its light)
+rgb note 68 361704      # (.. the root)
+pad 22 100              # the same pad again: all of them
+wait 20
+pad 22 0
+said All 3 notes
+rgb note 75 FFFFFF
+notes 1 0 5             # .. and none was taken away
+pad 1 100               # a dark pad: its note put in
+wait 20
+pad 1 0
+said C2 on
+notes 1 0 6
+rgb note 68 FFFFFF
+tap 56
+said UNDO STEP NOTES
+notes 1 0 5
+pad 20 100              # the other pad of one pitch chooses the same note
+wait 20
+pad 20 0
+said Only D#3
+note 16 0
+wait 50
+hold 1 400              # another hold: all of them again
+said Step 1, all 3 notes
+rgb note 75 FFFFFF
+note 16 0
+wait 50
+hold 5 400              # one note on the step: it, not "all 1 notes"
+said Step 5, F3
+wait 50
+drewbig F3
+pad 16 100
+wait 20
+pad 16 0
+said Only F3
+note 20 0
+
+# ---- knob 1, START: the card while it is touched, a semitone a click, with Shift a tenth; its light; each note by as much
+hold 1 400
+note 0 100
+said Start: on the note's pitch
+wait 50
+drew START
+drew K1
+drew SEMITONES
+rgb cc 71 1A0B02        # nothing: a tenth of the track's colour
+cc 71 5
+said Start: 5 semitones above
+wait 50
+drew +5
+shape 1 60 0 5
+shape 1 63 0 5
+shape 1 67 0 5
+shape 5 65 0 0
+cc 71 122               # six back
+said Start: 1 semitone below
+wait 50
+drew -1
+drew SEMITONE
+nodrew SEMITONES
+cc 49 127
+cc 71 125
+cc 49 0
+said Start: 1.3 semitones below
+wait 50
+drew -1.3
+drew SEMITONES
+note 0 0
+pad 15 100              # D#3 alone, two semitones more: then they differ
+wait 20
+pad 15 0
+said Only D#3
+wait 50
+nodrew START            # (the card goes with a choice)
+note 0 100
+said Start: 1.3 semitones below
+cc 71 2
+said Start: 1 semitone above
+shape 1 63 0 1
+shape 1 60 0 -1.3
+note 0 0
+pad 15 100
+wait 20
+pad 15 0
+said All 3 notes
+note 0 100
+said Start: the notes differ
+wait 50
+drew VARIES
+nodrew SEMITONES
+shot shape-varies
+cc 71 1                 # each by the same: a whole semitone from -1.3 is 0
+said Start: the notes differ
+shape 1 60 0 0
+shape 1 63 0 2
+note 0 0
+wait 50
+tap 56                  # one touch is one step of undo, with the step held too
+said UNDO BEND
+shape 1 60 0 -1.3
+shape 1 63 0 1
+tap 56
+shape 1 63 0 -1.3
+shape 1 60 0 -1.3
+tap 56
+shape 1 60 0 0
+shape 1 63 0 0
+notes 1 0 5
+
+# ---- Delete and a knob: its value back to plain, of the notes chosen; one step of undo
+note 0 100
+cc 71 7
+note 0 0
+pad 15 100
+wait 20
+pad 15 0
+said Only D#3
+cc 119 127
+note 0 100
+said Start: on the note's pitch
+note 0 0
+cc 119 0
+shape 1 63 0 0
+shape 1 60 0 7
+shape 1 67 0 7
+tap 56
+shape 1 63 0 7
+notes 1 0 5             # (and Delete let go took nothing away)
+note 16 0
+wait 1500
+
+# ---- the other knobs
+hold 1 400
+nosaid Nothing
+note 1 100
+said In: 25% of the note
+wait 50
+drew IN
+drew K2
+drew 25%
+drew OF THE NOTE
+cc 72 3
+said In: 40% of the note
+shape 1 60 1 40
+rgb cc 72 753309
+cc 72 100
+said In: 5% of the note
+shape 1 60 1 5
+note 1 0
+note 2 100
+said Out: 40% of the note
+wait 50
+drew OUT
+drew K3
+cc 73 127
+said Out: 35% of the note
+shape 1 67 2 35
+note 2 0
+note 5 100
+said Curve: straight
+wait 50
+drew CURVE
+drew K6
+drew STRAIGHT
+cc 76 5
+said Curve: 50%, fast first
+wait 50
+drew +50
+drew FAST FIRST
+shape 1 60 5 50
+cc 76 118
+said Curve: 50%, slow first
+wait 50
+drew -50
+drew SLOW FIRST
+shape 1 60 5 -50
+note 5 0
+note 3 100
+said End: on the note's pitch
+wait 50
+drew END
+drew K4
+cc 74 12
+said End: 12 semitones above
+shape 1 60 3 12
+rgb cc 74 8C3D0B
+cc 74 30
+said End: 24 semitones above
+rgb cc 74 FF6E14
+note 3 0
+
+# ---- TO NEXT: right is on, left is off; END then is the next chord, and the notes it glides to are blue
+note 4 100
+said To the next chord: off
+wait 50
+drew TO NEXT
+drew K5
+drew OFF
+rgb cc 75 1A0B02
+rgb note 84 2A2A2A
+cc 75 1
+said To the next chord: on
+wait 50
+drew ON
+nodrew STRIKES
+rgb cc 75 FF6E14
+shape 1 60 4 1
+shape 1 63 4 1
+rgb note 83 286EFF      # F3, on all its pads
+rgb note 88 286EFF
+rgb note 76 2A2A2A      # (F2 is not it)
+cc 75 1                 # on already: nothing more
+cc 75 127
+said To the next chord: off
+shape 1 60 4 0
+cc 75 2
+said To the next chord: on
+note 4 0
+wait 1200
+note 3 100
+said End: the next chord
+wait 50
+drew NEXT
+drew CHORD
+rgb cc 74 FF6E14
+note 3 0
+pad 22 100
+wait 20
+pad 22 0
+said Only G3
+wait 50
+shot shape-next
+note 3 100
+said End: the next chord
+wait 50
+drew NEXT
+drew IS F3
+cc 74 2                 # END turned: TO NEXT goes off, and it starts at the note
+said End: 2 semitones above
+shape 1 67 4 0
+shape 1 67 3 2
+shape 1 60 4 1
+note 3 0
+
+# ---- the wheel stays the notes' length, on this page too; Copy and the rest go on as on every page
+cc 14 1
+said Length: 4
+wait 50
+expect trig=2
+tap 56
+note 16 0
+wait 1500
+
+# ---- a step with nothing on it
+hold 3 400
+said Step 3, no notes
+wait 50
+drewbig EMPTY
+drewbig BEND
+rgb cc 71 000000
+note 0 100
+said No notes on this step
+wait 50
+drewbig EMPTY
+cc 71 1
+said No notes on this step
+wait 50
+drewbig NO NOTES
+drewbig HERE
+cc 71 1                 # said once
+nosaid
+note 0 0
+note 18 0
+tap 51                  # Back: out of it
+expect trig=0

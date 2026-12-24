@@ -149,7 +149,8 @@ static void hs_card(gfx *s, const fd_target *g, float raw, char *num, int cap)
 static void corner(gfx *s)
 {
     const int x = 117, y = 33;
-    if (Q.rec || Q.fill || C.trig_view || C.shift_latch || (C.shift.down && C.shift.held) || (C.toggle.down && C.toggle.held)
+    const int trig = C.trig_view && !c_nb();            /* (BEND says its name itself: 809) */
+    if (Q.rec || Q.fill || trig || C.shift_latch || (C.shift.down && C.shift.held) || (C.toggle.down && C.toggle.held)
         || C.loop_latch)
         g_fill(s, x - 2, y - 2, 13, 15, 0);             /* a notch, so it reads over the boxes */
     if (Q.rec)
@@ -157,7 +158,7 @@ static void corner(gfx *s)
     else if (Q.fill) {
         g_rect(s, x, y, 11, 9, 1);
         g_dith(s, x, y, 11, 9);
-    } else if (C.trig_view) {
+    } else if (trig) {
         g_rect(s, x, y, 11, 11, 1);
         g_text(s, x + 3, y + 2, "T", 1, 1);
     } else if (C.shift_latch || (C.shift.down && C.shift.held) || (C.toggle.down && C.toggle.held)) {
@@ -832,7 +833,7 @@ static int bk_card(gfx *s);                             /* .. and DICE or NUDGE 
 static int rx_page(gfx *s, int t, int idx);             /* BAD RECEPTION's, the same three (808) */
 static void rx_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit);
 static int rx_card(gfx *s);
-static int draw_enc(gfx *s) { return dv_focus(s); }
+static int draw_enc(gfx *s) { return c_nb() ? c_nb_card(s) : dv_focus(s); }
 
 /* the page turned while a knob is touched: its header and its name (and the strip, ui_draw), for 0.6 s; then the card again */
 static void head_over(gfx *s, int t);
@@ -4539,6 +4540,11 @@ static void draw_note(gfx *s)
         belt(s, ic, n, sel, C.belt_off, d->name, struck);
         return;
     }
+    if (c_nb()) {                                       /* BEND: the step's notes with their lines, or what plays (809) */
+        c_nb_draw(s);
+        corner(s);
+        return;
+    }
     if (held_step() >= 0 && (C.trig_view || !C.indev[t])) {   /* a step held: the screen is the step */
         draw_held(s, C.spage[t] * 16 + held_step());
         return;
@@ -5445,6 +5451,8 @@ void ui_words(char *out, int cap)
                  C.spage[t] + 1);
         return;
     }
+    if (c_nb_words(out, cap))                           /* BEND (809) */
+        return;
     if (c_held_steps(hs)) {
         step_text(c_clip(), hs[0], b, sizeof b);
         step_facts(c_clip(), hs[0], f, sizeof f);

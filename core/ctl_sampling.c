@@ -789,6 +789,10 @@ static void enc_turned(int i, int d)
     float cur, nv;
     if (!C.ov && i < 8 && arr_knob(i, d))               /* the arranger's knobs (M0-AUDIT 620) */
         return;
+    if (i < 8 && c_nb()) {                              /* BEND: the values of the step's notes, or of the notes to come (809) */
+        nb_turn(i, d);
+        return;
+    }
     if (!C.ov && i < 2 && c_ev_own(C.trk) >= 0 && c_arp_held() >= 0) {     /* EVIL GENIUS's OWN, a step held: knob 1 its LENGTH, knob 2 its LOOP, one in three clicks */
         C.acc[i] += d;
         if (C.acc[i] / 3) {

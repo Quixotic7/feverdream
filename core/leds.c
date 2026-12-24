@@ -865,8 +865,12 @@ void leds_update(uint32_t now)
             led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? m_track_col(C.trk) : m_track_dim(C.trk));
             continue;
         }
-        if (kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb) || radio_rgb(i, rgb) || c_bend_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
-        else lo_send(N_PAD0 + i, pad_led(i, blink));
+        if (c_nb_pad(i, rgb) || kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb) || radio_rgb(i, rgb) || c_bend_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);     /* (BEND's first: 809) */
+        else {
+            const int v = pad_led(i, blink);
+            if (c_nb_dim(v, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
+            else lo_send(N_PAD0 + i, v);
+        }
     }
     for (i = 0; i < 16; i++) {
         if (c_arr() && !shift && (!C.ov || arri_song_list())) arr_step_led(i);     /* the arranger: the ruler (620) */
@@ -899,6 +903,12 @@ void leds_update(uint32_t now)
         }
         if (c_arr()) {                                  /* the arranger's knobs (620) */
             arr_knob_led(i);
+            continue;
+        }
+        if (c_nb()) {                                   /* BEND: in the track's colour (809) */
+            int rgb[3];
+            c_nb_knob(i, rgb);
+            led_rgb(1, CC_KNOB1 + i, rgb[0], rgb[1], rgb[2]);
             continue;
         }
         if (!c_target(i, &g)) {

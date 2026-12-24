@@ -226,7 +226,31 @@ static const fd_dev *lanes_dev(void)
     }
     return &dev;
 }
-static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : laning(t) ? lanes_dev() : dev_of(t, DV_SEQ); }
+/* .. and where a track's notes have a shape: its pages and one more, BEND, after TRIG (docs/M0-AUDIT.md 809). It has no values of its
+ * own, so the knobs, the lanes and the maps find none there: what they do on it is ctl_shape.c's. The page in a browser has SEQ as it was */
+static const fd_dev *shape_dev(void)
+{
+    static fd_page page[3];
+    static fd_dev dev;
+    if (!dev.name) {
+        const fd_dev *step = dev_of(0, DV_SEQ);
+        page[0] = step->page[0], page[1] = (fd_page){ "BEND", 0, { 0 } }, page[2] = step->page[1];
+        dev = *step, dev.page = page, dev.npage = 3;
+    }
+    return &dev;
+}
+int c_nb_page(const fd_dev *d, int pg) { return d == shape_dev() && pg == 1; }
+static const fd_dev *seq_dev(int t)
+{
+    static uint8_t was[FD_NT];                          /* 1: SEQ without BEND, 2: with it */
+    const fd_dev *d = c_tumbling(t) ? dev_tumble() : laning(t) ? lanes_dev() : c_nb_has(t) ? shape_dev() : dev_of(t, DV_SEQ);
+    int *const pg = &C.page[t][DV_SEQ];
+    const int now = d == shape_dev() ? 2 : 1;
+    if (was[t] && was[t] != now && *pg > 0)             /* the track is another kind now: CLIP stays CLIP, and BEND, which it has not, is TRIG */
+        *pg = now == 2 ? 2 : *pg == 2 && d->npage > 1 ? 1 : 0;
+    was[t] = (uint8_t)now;
+    return d;
+}
 
 /* A kit's sound as the wheel finds it: the chosen pad's device, a sampler or a drum synth, with one page more, PAD,
  * which is the pad's own strip (docs/M6-PLAN.md, stage 5). Its level and its pan are the device's own values. Its
@@ -1031,6 +1055,8 @@ const fd_page *c_page(int *count)
         *count = d->npage;
     if (!d->npage)
         return 0;                                       /* the +: it has no values, and the eight knobs are dark and dead */
+    if (C.trig_view == 2 && c_nb())                     /* BEND: no values of a device's (809) */
+        return &shape_dev()->page[1];
     if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
         return &d->page[0];
     pg = C.page[t][dv];

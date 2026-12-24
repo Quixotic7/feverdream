@@ -1,0 +1,223 @@
+# BEND (docs/M0-AUDIT.md 809): what an instrument can do of it, shown and said. TO NEXT where it strikes and why; pressure, mapped the first
+# time where nothing hears it, and where nothing is mapped any more; an instrument that takes pressure alone.
+page type 1 0
+wait 1200
+page note 1 1 60 4
+page note 1 5 63 4
+speech 1
+
+# ---- a SUB: TO NEXT carries on; a MIDI effect before it, and it strikes
+hold 1 400
+tap 3
+tap 3
+said Bend page, C3
+note 4 100
+cc 75 1
+said To the next chord: on
+nosaid Strikes
+wait 50
+drew ON
+note 4 0
+note 16 0
+page mfx 1 2            # (TRANSPOSE)
+wait 1200
+hold 1 400
+note 4 100
+said To the next chord: on. Strikes the next chord: a MIDI effect needs the note
+wait 50
+drew TO NEXT
+drew STRIKES
+drew MIDI FX
+nodrew ON
+shot shape-strikes
+cc 75 127               # OFF: a plain card
+nosaid Strikes
+wait 50
+drew OFF
+nodrew STRIKES
+cc 75 1
+said Strikes the next chord
+note 4 0
+note 16 0
+page mfxdel 1 1
+wait 1200
+
+# ---- instruments that are struck, and one with a single bend for all its notes
+page engine 1 2
+wait 100
+hold 1 400
+note 4 100
+said To the next chord: on. Strikes the next chord: this sound is struck
+wait 50
+drew STRIKES
+drew STRUCK SOUND
+note 4 0
+note 16 0
+page engine 1 5
+wait 1200
+hold 1 400
+note 4 100
+said To the next chord: on. Strikes the next chord: this instrument has one bend
+wait 50
+drew ONE BEND
+note 4 0
+note 16 0
+page engine 1 0
+wait 1200
+
+# ---- pressure: the first above nothing is mapped, once, and undone with it. (The filter shut first, so there is room for it)
+tap 51
+wait 1200
+note 0 100
+said Filter Frequency
+cc 71 90
+note 0 0
+wait 1200
+expect nmap=0
+hold 1 400
+tap 3
+tap 3
+expect trig=2
+note 6 100
+said Pressure at the start: 0%
+nosaid mapped
+wait 50
+drew PRESS START
+drew K7
+drew 0%
+nodrew NOT MAPPED
+cc 77 4
+said Pressure now moves Cutoff
+expect nmap=1
+shape 1 60 6 20
+wait 50
+drew 20%
+shot shape-press
+cc 77 2
+said Pressure at the start: 30%
+nosaid Pressure now
+expect nmap=1
+note 6 0
+note 7 100
+cc 78 20
+said Pressure at the end: 100%
+nosaid Pressure now
+wait 50
+drew PRESS END
+drew K8
+rgb cc 78 FF6E14
+note 7 0
+wait 50
+tap 56
+said UNDO PRESSURE
+shape 1 60 7 0
+shape 1 60 6 30
+expect nmap=1
+tap 56
+said UNDO PRESSURE
+shape 1 60 6 0
+expect nmap=0
+wait 1500
+
+# ---- .. its mapping taken out: it is said, and shown, for as long as there is a pressure
+note 6 100
+cc 77 4
+said Pressure now moves
+note 6 0
+note 16 0
+tap 51
+wait 1200
+page unmap 1
+wait 100
+expect nmap=0
+hold 1 400
+tap 3
+tap 3
+note 6 100
+said Pressure at the start: 20%. Nothing is mapped to pressure
+wait 50
+drew 20%
+drew NOT MAPPED
+cc 77 127               # (less: nothing is mapped by that)
+said Pressure at the start: 15%. Nothing is mapped to pressure
+note 6 0
+note 7 100              # .. and the other end has none
+said Pressure at the end: 0%
+nosaid Nothing
+note 7 0
+note 16 0
+wait 1200
+
+# ---- one that hears pressure by itself: nothing is mapped
+page engine 1 7
+wait 100
+hold 1 400
+note 6 100
+said Pressure at the start: 15%
+nosaid mapped
+cc 77 2
+nosaid Pressure now
+expect nmap=0
+note 6 0
+note 16 0
+wait 1200
+
+# ---- BAD RECEPTION: pressure alone. The first six knobs do nothing, say so and are at their dimmest; the lines are level
+page engine 1 13
+wait 100
+hold 1 400
+expect trig=2
+wait 50
+drewbig BEND
+shot shape-flat
+rgb cc 71 1A0B02
+rgb cc 75 1A0B02
+note 0 100
+said Start: on the note's pitch. This instrument does not bend
+wait 50
+drew START
+drew NO BEND
+shot shape-nobend
+cc 71 5
+said This instrument does not bend
+shape 1 60 0 0
+note 0 0
+note 4 100
+said This instrument does not bend
+wait 50
+drew NO BEND
+cc 75 127
+shape 1 60 4 1          # (what the note had, it keeps)
+note 4 0
+note 6 100
+said Pressure at the start: 25%
+nosaid bend
+cc 77 1
+said Pressure at the start: 30%
+shape 1 60 6 30
+note 6 0
+note 16 0
+wait 1200
+
+# ---- no step held, SEQ's page: the first pressure for the notes to come is mapped too, and it is said
+tap 51
+tap 41
+page type 3 0
+wait 1200
+expect nmap=0
+cc 71 90
+wait 1200
+cc 14 126
+wait 1200
+tap 3
+cc 14 1
+said Sequencer, BEND, page 2 of 3
+note 7 100
+said Pressure at the end: 0%, for new notes
+cc 78 2
+said Pressure now moves Cutoff
+expect nmap=1
+shape 0 0 7 10
+cc 78 1
+nosaid Pressure now
+note 7 0
