@@ -26,7 +26,7 @@ const nbDoes = () => { const h = shapeHere(S); return { bends: h.has === 2, next
 const nbAnyPress = (t) => { const T = model.tracks[t], v = defShapeOf(T); return v[SHAPE.PRESS0] > 0 || v[SHAPE.PRESS1] > 0 || T.clips.some((q) => (q.notes || []).some((n) => shaped(n) && (n[14] > 0 || n[15] > 0))); };
 
 // ---- the two ways, and the notes chosen
-const nbCan = (t) => { const y = t >= 0 && !(showMaster && strip >= 0) && !nbend.old ? tr(t).type : 3; return y < 2 || (y === 4 && shapeHere(S).has > 0); };      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps play none; an empty track has them only where MIDI OUT as MPE plays them
+const nbCan = (t) => { const y = t >= 0 && !nbend.old ? tr(t).type : 3; return y < 2 || (y === 4 && shapeHere(S).has > 0); };      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps (t below 0) play none; an empty track has them only where MIDI OUT as MPE plays them
 const nbOn = (t) => nbCan(t) && ui.rbend === 1;
 function nbMode(t, on) {
   ui.rbend = on ? 1 : 0; keep();
@@ -103,14 +103,14 @@ function nbNear(G, p) {                                 // the handle meant at p
   return best && !(G.noteAt(p.x, p.y) && bd > 7 * R / 11) ? best : null;
 }
 
-// ---- what a press holds: the notes it changes with their values as it began, and what was sent last. It is over when its clip, its project or its view is
-// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (An item of the timeline that becomes its own clip as it is first changed: it goes with it)
-const nbTake = (t, c, l) => (nbend.told = "", { nb: true, proj, t, c, dead: false, asked: false, any: nbAnyPress(t), last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
+// ---- what a press holds: the notes it changes with their values as it began, and what was sent last. It is over when its clip or its view is
+// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (Another project drops every drag by itself: projectGone.) (An item of the timeline that becomes its own clip as it is first changed: it goes with it)
+const nbTake = (t, c, l) => (nbend.told = "", { nb: true, t, c, dead: false, asked: false, any: nbAnyPress(t), last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
 const nbTakeDef = (t, c) => ({ ...nbTake(t, c, []), def: true, l: [{ s: -1, p: -1, v: defShapeOf(model.tracks[t]) }] });
 function nbLives(k, s = -1, p = -1) {
   const own = proj.ownTo;
-  if (!k.dead && k.proj === proj && sel.t === k.t && sel.c !== k.c && own && own.t === k.t && own.from === k.c && own.to === sel.c) k.c = sel.c;
-  if (k.dead || k.proj !== proj || sel.t !== k.t || sel.c !== k.c || !nbOn(k.t) || nbend.drawn < drawnN - 1) { k.dead = true; return false; }
+  if (!k.dead && sel.t === k.t && sel.c !== k.c && own && own.t === k.t && own.from === k.c && own.to === sel.c) k.c = sel.c;
+  if (k.dead || sel.t !== k.t || sel.c !== k.c || !nbOn(k.t) || nbend.drawn < drawnN - 1) { k.dead = true; return false; }
   const l = k.def ? null : nbNotes(k.t, k.c);
   if (l && !(s >= 0 ? nbIn(l, s, p) : k.l.some((q) => nbIn(l, q.s, q.p)))) { k.dead = true; return false; }
   return true;
@@ -193,7 +193,7 @@ function nbClick(G, p, twice) {                         // a click chooses a not
 function nbRollHit(G) {                                 // the roll takes the pointer: a handle, a note, or a box over empty roll
   const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(), no = w.bends ? "" : ". This instrument does not bend";
   const name = (n) => noteSaid(n.p, t) + ", step " + (n.s + 1), n = e ? e.n : h ? h.n : null, st = (v) => nbTxt(SHAPE.START, v) + (Math.abs(v) === 1 ? " semitone" : " semitones");
-  const strikes = n && n.sh[SHAPE.NEXT] ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
+  const strikes = n && n.sh[SHAPE.NEXT] && w.bends ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
   const tip = !G.inG ? "" : e ? (e.d === SHAPE.START ? "The start of " + name(n) + ": " + st(n.sh[SHAPE.START]) + " off its pitch. Drag it up or down, with Shift by tenths" : e.d === SHAPE.END ? "The end of " + name(n) + ": " + (glides || st(n.sh[SHAPE.END]) + " off its pitch") + ". Drag it up or down, with Shift by tenths; pull it onto the next chord to glide there"
     : e.d === SHAPE.IN ? "In: " + name(n) + " comes to its pitch in " + n.sh[SHAPE.IN] + "% of the note. Drag it along" : "Out: the way to the end of " + name(n) + " takes " + n.sh[SHAPE.OUT] + "% of the note. Drag it along") + no
     : h ? name(n) + (n.sh[SHAPE.NEXT] ? ": it " + glides : "") + ". Click to choose it, double-click for its chord; drag an end to bend it" + no : "Click a note to choose it, double-click for its chord; drag over empty rows to choose the notes a box covers";
@@ -207,7 +207,7 @@ function nbRollHit(G) {                                 // the roll takes the po
     drag: (d, v) => {
       if (v.box) return G.boxTo(v.box);
       if (!v.e || (v.k && v.k.dead)) return;
-      if (!v.k) v.k = (proj === G.proj && nbGrab(G, v.e)) || { dead: true };
+      if (!v.k) v.k = nbGrab(G, v.e) || { dead: true };
       if (!v.k.dead && nbLives(v.k, v.e.n.s, v.e.n.p)) nbPull(G, v.e, v.k, d);
     },
     drop: () => { if (proj.noteBox) nbSaid(t, c); }, end: () => { G.boxNone(); nbLetGo(); },
@@ -239,7 +239,7 @@ function nbLane(G, ly, LH, left, right0) {
     start: (p) => { const px = p.x - G.ox, a = of(px); pickIs("notes"); return a ? { p, d: sides(a, px), l: mine(a), k: null, nb: true } : {}; },
     drag: (d, v) => {
       if (!v.l || (v.k && v.k.dead)) return;
-      if (!v.k) { const have = proj === G.proj ? nbNotes(t, c) : [], l = v.l.map((n) => nbIn(have, n.s, n.p)).filter(Boolean); v.k = l.length ? nbTake(t, c, l) : { dead: true }; }
+      if (!v.k) { const have = nbNotes(t, c), l = v.l.map((n) => nbIn(have, n.s, n.p)).filter(Boolean); v.k = l.length ? nbTake(t, c, l) : { dead: true }; }
       if (v.k.dead || !nbLives(v.k)) return;
       const a = nbHold(Math.round((lb - v.p.y - d.dy) / (lh - 1) * 20) * 5, v.d);
       if (nbSend(v.k, v.d, v.k.l.map((n) => [n, a]))) say(NBNAME[v.d] + " " + a + "%" + nbWho(v.k) + nbAfter(v.k, v.d));
@@ -258,7 +258,7 @@ function nbNumbers(t, c, col, x, y, w, cols, rh, rows = NBN) {
   const set = (k, d, vals) => { if (!nbLives(k) || !nbSend(k, d, vals)) return; const n = vals.map((q) => q[1]), one = n.every((a) => a === n[0]); say(NBNAME[d] + " " + (one ? nbTxt(d, n[0]) : "VARIES") + nbWho(k) + nbAfter(k, d, d === SHAPE.NEXT && n[0] > 0)); };
   for (let d = 0; d < Math.min(NBN, rows * cols); d++) {
     const cx = x + (d % cols) * (w1 + 2), cy = y + 9 + Math.floor(d / cols) * rh, ch = rh - 1, next = v.map((q) => q[SHAPE.NEXT]), at = d === SHAPE.END && next.every((q) => q) ? "NEXT" : v.every((q) => q[d] === v[0][d]) && !(d === SHAPE.END && next.some((q) => q)) ? nbTxt(d, v[0][d]) : "VARIES";
-    const none = nbPress(d) ? does.heard === 0 : !does.bends, strikes = d === SHAPE.NEXT && next[0] ? nbStrikes(t, c, l.map((n) => ({ s: n[0], p: n[2] }))) : "";
+    const none = nbPress(d) ? does.heard === 0 : !does.bends, strikes = d === SHAPE.NEXT && next[0] && does.bends ? nbStrikes(t, c, l.map((n) => ({ s: n[0], p: n[2] }))) : "";
     const step = (k, by) => { const f = nbSemi(d) && nbTenths() ? 0.1 : NBBY[d]; return k.l.map((q) => { const was = q.now !== undefined ? q.now : d === SHAPE.END && q.v[SHAPE.NEXT] ? 0 : q.v[d]; q.now = nbHold(was + by * f, d); return [q, q.now]; }); };
     const over = hit(cx, cy, w1, ch, { nbNum: d, cursor: "ns-resize", tip: NBTIP[d] + ". " + (l.length ? "Of " : "For ") + who + ": " + at + (strikes ? ", but it strikes the next chord: " + strikes : "") + (d === SHAPE.NEXT ? ". Click for on or off" : ". Drag up or down" + (nbSemi(d) ? ", with Shift by tenths" : "") + "; double-click for plain")
         + (none ? (nbPress(d) ? ". This instrument hears no pressure" : ". This instrument does not bend") : nbPress(d) && does.heard === 3 ? ". Nothing is mapped to pressure yet" : ""),

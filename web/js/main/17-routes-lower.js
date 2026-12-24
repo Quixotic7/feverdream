@@ -724,7 +724,7 @@ function drawClip() {
     }
   }
   { const dim = (s0, s1) => { const u0 = Math.max(s0, sx), u1 = Math.min(s1, sx + cols); if (u1 > u0) dith(sxOf(u0) + 1, gy, (u1 - u0) * cw - 1, ghei, "d50", WELL); }; dim(0, lpA); dim(lpB, len); }     // outside the loop: dimmer, as hollow pages in the page strip
-  const dur = 15000 / Math.max(1, S.state[1]) * stepLen16(S.steps[2] & 7), Gb = { t, c, q: Ql, col, notes, len, lpB, gx, gy, gwid, ghei, RH, top, rowList, ox, xOf, posOf, bend, proj, dur: S.state[0] > 0 && play >= 0 ? dur : 0,
+  const dur = 15000 / Math.max(1, S.state[1]) * stepLen16(S.steps[2] & 7), Gb = { t, c, q: Ql, col, notes, len, lpB, gx, gy, gwid, ghei, RH, top, rowList, ox, xOf, posOf, bend, dur: S.state[0] > 0 && play >= 0 ? dur : 0,
     on: (n) => isMany(n) || (!many && !!chosen && chosen.s === n.s && chosen.p === n.p) };
   nbClock(Gb, S.state[0] > 0 ? play : -1, dur); nbDraw(Gb, drawn);      // the notes' lines, and in BEND what is taken hold of (24-note-bends.js)
   g.restore();
