@@ -243,6 +243,7 @@ typedef struct {
     float gl[QD_POOL_MAX], gr[QD_POOL_MAX];     /* each voice's side gains at the last block */
     uint32_t lk[(TN_NP + 31) / 32];     /* the newest note's locks, for its picture (docs/DEVICES-PLAN.md 7.2) */
     float lv[TN_NP];
+    tn_comb comb;                       /* its voices' comb lines (qd_config.h) */
     uint8_t of[128];                    /* the place each pitch's newest note's own bend is at (core.h, md_ch: 807); 0 none */
 } tn_state;
 
@@ -260,8 +261,10 @@ static void uni_follow(qd_uni_t *u, uint32_t *udet, const tn_place *pl, const in
         *udet = u->det;
 }
 
-static void ready(tn_state *s, const fd_inctx *x)
+tn_comb *tn_comb_now;
+static void ready(tn_state *s, const fd_inctx *x)      /* (first in every call that starts a voice or runs one) */
 {
+    tn_comb_now = &s->comb;
     if (s->ready)
         return;
     tn_setup();

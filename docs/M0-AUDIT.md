@@ -6240,7 +6240,9 @@ name FM TONE; FIZZ's factory sounds as its sounds, and FIZZ's own sound files lo
 
 **What was taken.** FIZZ is MPL-2.0, as Feverdream's core is, so its code is here unchanged
 (`core/third_party/fmtone/`, from FIZZ at commit 7647770: `core/voice/quad/*`, `core/voice/pool.c/.h`,
-`seq/qd_div.h`), each file with its licence line. Only `qd_config.h` is written for this build. `core/tone.c`,
+`seq/qd_div.h`), each file with its licence line. Only `qd_config.h` is written for this build. (One change since: the
+comb filter's lines lie in the instrument's own memory and not in the program's, two `#ifndef`s in `quad_ext.c`; a
+track that was given another instrument left its voices named in a list the other tracks read.) `core/tone.c`,
 `tone_voice.c` and `tone_pool.c` fit it to Feverdream's instrument interface. It is integer DSP at 44.1 kHz in
 blocks of 32 samples; eight voices.
 
