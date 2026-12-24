@@ -5222,7 +5222,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       },
       inout: async () => {
         await scene("plain", [[0, 63]]); out.noKnees = !end(0, 63, D.IN) && !end(0, 63, D.OUT); send("w_noteshape", T, C, 0, 63, D.START, 2); send("w_noteshape", T, C, 0, 63, D.END, -2); await till(() => is(0, 63, D.END, -2)); const o = nbGeo(G(), G().notes.find((q) => q.s === 0 && q.p === 63));
-        { const a = end(0, 63, D.IN); await pull(a, [a[0] + Math.round(o.w * 0.25), a[1]]); out.in = await till(() => is(0, 63, D.IN, 50)) && /^IN 50% OF THE NOTE, D#4 OF STEP 1\.$/.test(heard()); if (!out.in) out.inSaw = [val(0, 63).join(), heard()]; }
+        { const a = end(0, 63, D.IN); await pull(a, [a[0] + Math.round(o.w * 0.15), a[1]]); out.in = await till(() => is(0, 63, D.IN, 40)) && /^IN 40% OF THE NOTE, D#4 OF STEP 1\.$/.test(heard()); if (!out.in) out.inSaw = [val(0, 63).join(), heard()]; }
         { const a = end(0, 63, D.OUT); await pull(a, [a[0] + Math.round(o.w * 0.3), a[1]]); out.out = await till(() => is(0, 63, D.OUT, 10)) && /^OUT 10%/.test(heard()); if (!out.out) out.outSaw = [val(0, 63).join(), heard()]; }
         { const a = end(0, 63, D.OUT); await pull(a, [a[0] + o.w, a[1]]); out.least = await till(() => is(0, 63, D.OUT, 5)); }
       },
@@ -5259,11 +5259,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       },
       lane: async () => {
         await scene("plain", []); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
-        out.laneName = !!hitOf("The first lane is the notes' pressure"); const m0 = (model.tracks[T].maps || []).length, was = text1();
+        out.laneName = ((h) => !!h && h.y >= L().y && h.y + h.h <= L().y + L().h)(hitOf("The first lane is the notes' pressure")); const m0 = (model.tracks[T].maps || []).length, was = text1();
         await pull([X(4, 0.75), y(0)], [X(4, 0.75), y(1)], { hold: true }); out.right = await till(() => [56, 60, 65].every((p) => is(4, p, D.PRESS1, 100) && is(4, p, D.PRESS0, 0))) && /^PRESS END 100%, 3 NOTES\.$/.test(heard()); if (!out.right) out.rightSaw = [val(4, 60).join(), heard()]; ev("pointerup", X(4, 0.75), y(1)); frame1();
         out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes().heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
         out.laneUndo = await undo(was) && (model.tracks[T].maps || []).length === m0; notesSet(T, C, [nKey(8, 65)]); await pull([X(8, 0.2), y(0)], [X(8, 0.2), y(0.4)]); out.left = await till(() => is(8, 65, D.PRESS0, 40)) && is(8, 70, D.PRESS0, 0) && is(8, 65, D.PRESS1, 0); if (!out.left) out.leftSaw = [val(8, 65).join(), val(8, 70).join()];
-        { const w2 = text1(); click([X(0, 0.2), y(1)]); await wait(60); out.laneClick = text1() === w2; } ui.rbend = 0; frame1(); out.laneBack = !lane() && !!hitOf("Lane "); ui.rbend = 1;
+        { const w2 = text1(), sent = count; click([X(0, 0.2), y(1)]); await wait(60); out.laneClick = text1() === w2 && count === sent; } ui.rbend = 0; frame1(); out.laneBack = !lane() && !!hitOf("Lane "); ui.rbend = 1;
       },
       others: async () => {
         await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 0, 67, D.NEXT, 1); await till(() => val(0, 67)[D.NEXT] === 1); out.carries = nbDoes().bends && nbDoes().next === 0 && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
