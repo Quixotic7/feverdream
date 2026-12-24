@@ -602,13 +602,15 @@ void wheel_press(void)
         map_next(c_shift() ? -1 : 1);
         return;
     }
-    if (c_held_steps(0)) {                              /* a step held: the encoders go to TRIG, and back (7.2) */
+    if (c_held_steps(0)) {                              /* a step held: the encoders go to TRIG, to BEND, and back (7.2, 809) */
         use_held();
         if (!C.trig_view) {
             C.trig_view = 1;
             say("Trig page");
-        } else {
-            C.trig_view = 0;
+        } else if (C.trig_view == 1 && c_lo() < FD_NT && c_nb_has(t))     /* pressed again: BEND, where the track's notes have a shape (809); and again: back */
+            nb_open();
+        else {
+            C.trig_view = 0, nb_all();
             say_view();
         }
         return;

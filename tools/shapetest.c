@@ -4,10 +4,11 @@
 /* Checks of the notes that bend (docs/M0-AUDIT.md 809): the line against the mock-up's own sums, a shaped note against the
  * same bend by the whole track on every instrument, chords that glide round and round, when they land, where the next
  * chord is struck all the same, everything that can happen in the middle of a glide, the file, every way to copy a note,
- * MIDI out as MPE message for message, and the mapping a first pressure makes. No sound card.
+ * MIDI out as MPE message for message, the mapping a first pressure makes, and a BAD RECEPTION that borrows the notes. No
+ * sound card.
  *
  *   node tools/shapemodel.mjs | fd-shapetest DIR [part ..]     DIR: an empty folder, to write MULTI's and ZONES' sound into.
- *   A part is one of main's PARTS, or `rest`: all but the four that take seconds, which the Makefile runs side by side */
+ *   A part is one of main's PARTS, or `rest`: all but the six that take seconds, which the Makefile runs side by side */
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -94,16 +95,17 @@ static int outs_on(void)
         n += p[i];
     return n;
 }
-static void frames(int n, int bs)
+static void frames(int n, int bs)                       /* in blocks of bs, 128 at the most (w_render): the left side in the first half of its room, the right in the second */
 {
     for (; n > 0; n -= bs) {
         const float *o;
         int i;
         mu_service(), o = w_render(bs);
         for (i = 0; i < bs * 2; i++) {
+            const float v = o[i < bs ? i : 128 + i - bs];
             uint32_t w;
-            memcpy(&w, &o[i], 4), HEARD = (HEARD ^ w) * 16777619u;
-            LOUD = fabsf(o[i]) > LOUD ? fabsf(o[i]) : LOUD;
+            memcpy(&w, &v, 4), HEARD = (HEARD ^ w) * 16777619u;
+            LOUD = fabsf(v) > LOUD ? fabsf(v) : LOUD;
         }
         watch();
     }
@@ -283,7 +285,7 @@ static void model(void)
 /* ------------------------------------------------------------------ 2: four chords, all to the next, round and round */
 static void loop(void)
 {
-    static const int BS[4] = { 32, 37, 128, 512 };
+    static const int BS[4] = { 32, 37, 64, 128 };
     static const float BPM[3] = { 90, 141.7f, 300 };
     static const int CH[4][3] = { { 60, 63, 67 }, { 56, 60, 65 }, { 58, 65, 70 }, { 62, 67, 70 } };
     char d[300];
@@ -303,7 +305,7 @@ static void loop(void)
                 fd_shnow o[16];
                 const double p = pos(), f = p - floor(p);
                 const int at = (int)p & 3;
-                LOUD = 0, frames(BS[b], BS[b]);
+                LOUD = 0, frames(BS[b] < 64 ? BS[b] * 4 : BS[b] * 2, BS[b]);     /* (a few ms at a time: longer than half a wave of the lowest note) */
                 if (f < 0.4 && p > 1 && (int)p != last) {      /* early in a step: each voice stands on its chord's pitch */
                     float nb[FD_NEACH], np[FD_NEACH];
                     const int n = q_shapes(0, o);
@@ -321,12 +323,12 @@ static void loop(void)
                 }
             }
             restruck += nst - 3, rounds += 200;
-            w_play(0), frames(FD_SR * 14, 512);
+            w_play(0), frames(FD_SR * 4, 128);
             if (!why)
                 why = all_off();
         }
     snprintf(d, sizeof d, "%d rounds in 12 ways: %d struck again, %d silent, %d with other notes, %.5f semitones off", rounds, restruck, gap, bad, drift);
-    ok("four chords, all TO NEXT, 200 times round at 3 tempos and in blocks of 32, 37, 128 and 512: three voices for ever, in tune", !restruck && !gap && !bad && drift < 1e-4, d);
+    ok("four chords, all TO NEXT, 200 times round at 3 tempos and in blocks of 32, 37, 64 and 128: three voices for ever, in tune", !restruck && !gap && !bad && drift < 1e-4, d);
     ok("and stopped, nothing hangs", !why, why);
 }
 
@@ -439,7 +441,7 @@ static void lands(void)
     for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
         const int n = against(W[i].set, 70, 5 + i, 0, &struck, &came, w);
         const char *why;
-        w_play(0), frames(FD_SR * 14, 512), why = all_off();
+        w_play(0), frames(FD_SR * 4, 128), why = all_off();
         snprintf(d, sizeof d, "%d struck, %d landed, %.2f semitones to go at the most. %s%s", struck, came, (double)LEFT, w, why ? why : "");
         ok(W[i].name, !n && !why && (!W[i].glides || came > struck / 2) && (W[i].glides < 2 || LEFT < 0.5f), d);
     }
@@ -447,7 +449,7 @@ static void lands(void)
     for (i = 0; i < 160; i++) {
         const int n = against(s_chance_all, 20, 1000 + i, i & 1, &struck, &came, w);
         const char *why;
-        w_play(0), g_ring = i % 20 != 0, frames(g_ring ? 512 : FD_SR * 14, 512), why = all_off(), g_ring = 0;
+        w_play(0), g_ring = i % 20 != 0, frames(g_ring ? 128 : FD_SR * 4, 128), why = all_off(), g_ring = 0;
         s += struck, l += came;
         if ((n || why) && !bad++)
             snprintf(d, sizeof d, "clip %d: %s %s. ", i, w, why ? why : "");
@@ -496,7 +498,7 @@ static void strikes(void)
         snprintf(d, sizeof d, "%d struck, %d landed on; \"%s\", \"%s\"", nst, nla, FD_NX_WORD[w], FD_NX_SAY[w]);
         {
             const int all = nst + nla;
-            w_play(0), frames(FD_SR * 14, 512), why = all_off();
+            w_play(0), frames(FD_SR * 4, 128), why = all_off();
             ok(W[i].name, w == W[i].why && nst == W[i].n && all == (W[i].set == m_far ? 8 : 24) && !why, why ? why : d);
         }
     }
@@ -576,7 +578,7 @@ static void shown(void)
                 bad++, snprintf(d + strlen(d) % 300, 90, "chord %d: the HARMONOSCOPE holds %d notes, %d %d %d. ", i + 1, o[2], o[3], o[4], o[5]);
         }
         h[k] = HEARD;
-        w_play(0), frames(FD_SR * 14, 512);
+        w_play(0), frames(FD_SR * 4, 128);
         if (all_off())
             bad++, snprintf(d + strlen(d) % 300, 90, "%.80s. ", all_off());
     }
@@ -626,7 +628,7 @@ static void mpe(void)
     bad += ch[0] == ch[1] || ch[1] == ch[2] || ch[0] == ch[2];
     snprintf(d, sizeof d, "%d notes begun, %d ended at the keys they began on, %d bends, %d pressures, %d wrong", ons, offs, after, press, bad);
     ok("as MPE a glide over two chords is three notes: each begins bent, on a channel of its own, bends to the next chord and ends once", ons == 3 && offs == 3 && !bad && after > 100 && press > 100, d);
-    w_play(0), frames(FD_SR * 14, 512);
+    w_play(0), frames(FD_SR * 4, 128);
     ok("and out there nothing is left on, or bent", !all_off(), all_off());
 }
 
@@ -654,7 +656,7 @@ static void keys(void)
     ok("a hand's note there too", k60 > 0 && k60 != 60 && fabs(k60 + (double)nb[own] - 60) < 1e-4, "");
     upto(7), C(FC_PAD, 0, 60, 0, 0, 0), upto(9);
     ok(".. and let go, the glide lands", nla == 1 && nst == 1 && z_key(0, 60) < 0 && z_key(0, 72) == 60, "");
-    w_play(0), frames(FD_SR * 14, 512);
+    w_play(0), frames(FD_SR * 4, 128);
     ok("nothing hangs", !all_off(), all_off());
 }
 
@@ -920,7 +922,7 @@ static void middle(void)
                 bad++, snprintf(d, sizeof d, "%d landed on the second chord, not %d", land, W[i].land);
             if (shows_more() >= 0)
                 bad++, snprintf(d, sizeof d, "the MONITOR still shows the note %d", shows_more());
-            w_play(0), frames(FD_SR * 14, 512), why = all_off();
+            w_play(0), frames(FD_SR * 4, 128), why = all_off();
             if (why || d_voices())
                 bad++, snprintf(d, sizeof d, "%s, %d voices", why ? why : "", d_voices());
         }
@@ -946,7 +948,7 @@ static void middle(void)
                 bad++, snprintf(d, sizeof d, "way %d: %d struck", jump, nst);
             if (jump == 0 && (gl_air[0] || gl_on[0]))
                 bad++, snprintf(d, sizeof d, "still gliding after its item");
-            frames(FD_SR * 4, 128), w_play(0), frames(FD_SR * 14, 512), why = all_off();
+            frames(FD_SR * 4, 128), w_play(0), frames(FD_SR * 4, 128), why = all_off();
             if (why || d_voices())
                 bad++, snprintf(d, sizeof d, "way %d: %s", jump, why ? why : "a voice hangs");
         }
@@ -971,9 +973,18 @@ static void tumbles(void)
         for (i = 0; i < n; i++)
             seen++, bad += o[i].to != 255 || o[i].come || o[i].clip != -1, lo = o[i].bend < lo ? o[i].bend : lo;
     }
-    w_play(0), frames(FD_SR * 14, 512);
+    w_play(0), frames(FD_SR * 4, 128);
     snprintf(d, sizeof d, "%d struck, %d landed on, bent to %.2f", nst, nla, (double)lo);
     ok("TUMBLE's strikes bend by the track's shape and go to no next", nst > 2 && !nla && seen && !bad && lo < -4.5f && !all_off(), d);
+}
+
+#define RADIO_T 7
+#define AIRS 72                                         /* the sixteenths of a run */
+static void val_to(int id, float v) { K(FC_PARAM_SET, RADIO_T, -1, DV_SOUND, id, -1, 0, v); }
+static void air_radio(int uni, int grid)
+{
+    engine(RADIO_T, EN_BADREC), P.t[RADIO_T].sblob[RXB_UNI] = (int16_t)uni;
+    val_to(RX_DRIFT, 0), val_to(RX_FADE, 0), val_to(RX_LOCK, 0), val_to(RX_REACH, 1), val_to(RX_TUNE, 0.12f), val_to(RX_RECEP, 0.35f), val_to(RX_BORROW, 0.6f), val_to(RX_HOW, RXH_NOTES), val_to(RX_GRID, (float)grid), val_to(RX_LENGTH, 0.1f);
 }
 
 /* ------------------------------------------------------------------ 11: anything at all, by chance, with shapes about */
@@ -989,18 +1000,25 @@ static void afresh(int seed, const int *EN)             /* eight tracks, each wi
                 note(t, c, s, 40 + pick(40), 4), note(t, c, s, 40 + pick(40), 2), CC(FC_NOTE_SHAPE, t, c, s, -1, NB_NEXT, 1);
     w_play(1);
 }
-static void chance(void)
+/* radio: the last track is a BAD RECEPTION, which borrows the notes of others and is turned, tuned and thrown while it does (808) */
+static void anything(int from, int things, int radio)
 {
     static const int EN[12] = { EN_SUB, EN_FM, EN_PLUCK, EN_TONE, EN_ELASTI, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, SAMPLER, EN_JUNE };
     char d[400] = "";
-    int k, t, hung = 0, struck = 0, land = 0;
-    for (k = 0; k < 20000; k++) {
+    int k, t, hung = 0, struck = 0, land = 0, dealt = 0;
+    for (k = from; k < from + things; k++) {
         int c, s, p, to;
-        if (k % 1000 == 0)
+        if (k % 1000 == 0) {
             afresh(809 + k, EN);
+            if (radio) {                                /* (glides on the odd tracks, a beat on the even ones, most of them heard through the radio alone) */
+                for (t = 0; t < FD_NT - 1; t++)
+                    engine(t, t % 2 ? t % 4 == 1 ? EN_SUB : EN_JUNE : EN_FM), C(FC_TRACK_MUTE, t, pick(5) > 0, 0, 0, 0), K(FC_LAUNCH, t, 0, -1, 1, 0, 0, 0);
+                air_radio(k / 1000 * 11, 1);
+            }
+        }
         c = pick(3), s = pick(16), p = 40 + pick(40), to = pick(FD_NT);
         t = pick(FD_NT);
-        switch (pick(46)) {
+        switch (radio && pick(4) == 0 ? 46 + pick(10) : pick(46)) {
         case 0: case 1: case 2: case 3: case 4: case 5: note(t, c, s, p, 1 + pick(8)); break;
         case 6: case 7: case 8: case 9: case 10: CC(FC_NOTE_SHAPE, t, c, P.t[t].clip[c].nn ? P.t[t].clip[c].n[pick(P.t[t].clip[c].nn)].step : 0, -1, NB_NEXT, (float)(pick(4) > 0)); break;
         case 11: case 12: CC(FC_NOTE_SHAPE, t, c, P.t[t].clip[c].nn ? P.t[t].clip[c].n[pick(P.t[t].clip[c].nn)].step : 0, -1, pick(8), (float)(pick(200) - 100)); break;
@@ -1032,6 +1050,14 @@ static void chance(void)
         case 43: K(FC_ARR_PUT, t, -1, -1, pick(4), 1 + pick(2), c, 0); break;
         case 44: K(FC_PARAM_SET, t, c, DV_SEQ, pick(2) ? CL_DIR : CL_SPEED, -1, 0, (float)(pick(4) + 1)); break;
         case 45: C(FC_EXPR, t, XS_BEND, pick(3) - 1, 0, (float)pick(3) / 2); break;
+        case 46: case 47: val_to(RX_TUNE, (float)pick(100) / 99); break;
+        case 48: case 49: val_to(pick(RX_ONHIT), (float)pick(100) / 99); break;
+        case 50: val_to(RX_HOW, pick(5) ? RXH_NOTES : (float)pick(3)), val_to(RX_GRID, (float)pick(4)); break;
+        case 51: C(FC_INST_ACT, RADIO_T, 1 + pick(5), pick(8), 0, 0); break;
+        case 52: C(FC_TRACK_MUTE, pick(FD_NT - 1), 1, 0, 0, 0); break;
+        case 53: C(FC_PAD, RADIO_T, 60 + pick(8), pick(3) ? 100 : 0, 0, 0); break;
+        case 54: if (!pick(4)) C(FC_PAD_BUILTIN, RADIO_T, pick(8), pick(3) ? 16 : pick(16), 0, 0); break;
+        case 55: C(FC_ENGINE, RADIO_T, pick(3) ? EN_BADREC : EN_WAVES, 0, 0, 0); break;
         }
         frames(32 * (1 + pick(40)), pick(3) ? 32 : 37);
         for (t = 0; t < FD_NT; t++) {
@@ -1043,6 +1069,10 @@ static void chance(void)
                     hung++, snprintf(d, sizeof d, "after %d: a bend of %f, a pressure of %f. ", k, (double)o[i].bend, (double)o[i].press);
         }
         struck += nst, land += nla, nst = nla = nmsg = 0;
+        if (radio) {
+            rx_now w;
+            dealt += rx_now_of(RADIO_T, &w) && w.way == RXH_NOTES && gl_on[w.m] == 0;
+        }
         if (k % 1000 == 999) {                          /* all of it stopped, and every key let go: silence */
             const char *why;
             w_play(0);
@@ -1052,15 +1082,24 @@ static void chance(void)
                     C(FC_PAD, t, q, 0, 0, 0);
                 C(FC_EXPR, t, XS_BEND, -1, 0, 0.5f);
             }
-            frames(FD_SR * 14, 512), why = all_off();
+            for (t = 60; t < 68 && radio; t++)
+                C(FC_PAD, RADIO_T, t, 0, 0, 0);
+            frames(FD_SR * 4, 128), why = all_off();
             if (why && !hung++)
                 snprintf(d, sizeof d, "after %d things: %s. ", k + 1, why);
+            for (t = 0; t < FD_NT - 1 && radio; t++)
+                if (d_meter(t) > 0.002f && !hung++)
+                    snprintf(d, sizeof d, "after %d things: track %d still sounds. ", k + 1, t + 1);
             memset(OUTN, 0, sizeof OUTN), nout_bad = 0;
         }
     }
     snprintf(d + strlen(d), sizeof d - strlen(d), "%d struck, %d landed on", struck, land);
-    ok("20,000 things done by chance: nothing hangs, everything comes to rest", !hung && land > 1000, d);
+    if (radio)
+        snprintf(d + strlen(d), sizeof d - strlen(d), ", a radio dealt a track's notes at %d of them", dealt);
+    ok(radio ? "8,000 more with a radio that borrows notes: nothing hangs, nothing sounds at the end" : "20,000 things done by chance: nothing hangs, everything comes to rest", !hung && land > (radio ? 400 : 1000) && (!radio || dealt > 800), d);
 }
+static void chance(void) { anything(0, 20000, 0); }
+static void airchance(void) { anything(0, 8000, 1); }
 
 /* ------------------------------------------------------------------ 12: a landed step's locks, and its SLIDE */
 static void locks(void)
@@ -1359,9 +1398,323 @@ static void presses(void)
            && one(FC_NOTE_SHAPE, 0, 3, 60, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, 0, 0, 60, NB_N, 2) == -1, "");
 }
 
+/* ------------------------------------------------------------------ 16: a track a BAD RECEPTION takes the notes from (808) */
+/* four chords that glide round and round on track 0, a beat of eighths on track 1, both heard through the radio alone, which goes between the two of them */
+static void air_on(int uni, int grid)
+{
+    int s;
+    engine(1, EN_SUB), CC(FC_CLIP_OP, 1, 0, 0, 0, 0, 0), CC(FC_CLIP_LEN, 1, 0, 16, 0, 0, 0);
+    for (s = 0; s < 16; s += 2)
+        note(1, 0, s, 40, 1);
+    air_radio(uni, grid);
+    C(FC_TRACK_MUTE, 0, 1, 0, 0, 0), C(FC_TRACK_MUTE, 1, 1, 0, 0, 0), K(FC_LAUNCH, 1, 0, -1, 1, 0, 0, 0);
+}
+static void air_song(int uni, int grid, int micro, int nexts)
+{
+    int i;
+    fresh(EN_SUB), four();
+    for (i = 0; i < P.t[0].clip[0].nn; i++) {
+        fd_note *n = &P.t[0].clip[0].n[i];
+        n->micro = (int8_t)micro, n->sa = -30, n->si = 40, n->sp = 20, n->sq = 80, n->sn = nexts & 1;
+    }
+    air_on(uni, grid);
+}
+static uint8_t AIRC[AIRS + 2];                          /* 1: that sixteenth's notes are dealt */
+typedef struct { int64_t tick; uint8_t on, air; } trace;
+static trace TR[AIRS * 200];
+static int ntr, aline, aoff;                            /* the stretches; shapes looked at while they sound, and those that were off their line */
+static int ntold;                                       /* what the radio is told of the tracks it hears: when, how long, how long until the next */
+static struct { int k; double at; float len, gap; } AT[4096];
+static void told(int k, double at, float v, float len, float gap, int pitch) { (void)v, (void)pitch; if (ntold < 4096) AT[ntold].k = k, AT[ntold].at = at, AT[ntold].len = len, AT[ntold++].gap = gap; }
+static void air_tap(int t, int pitch, int vel, int64_t tick)    /* a note is on its line from its very first stretch, too */
+{
+    const fd_clip *c = &P.t[0].clip[0];
+    const double p = (double)(tick - T0) / FD_STEP;
+    fd_shnow o[16];
+    int i, j, n;
+    tap(t, pitch, vel, tick);
+    for (i = 0, n = t || p < 4 ? 0 : q_shapes(0, o); i < n; i++)
+        for (j = 0; j < c->nn && o[i].now == pitch && !o[i].come; j++)
+            if (c->n[j].step == o[i].step && c->n[j].pitch == pitch) {
+                double x = (p - (double)c->n[j].micro / FD_SUB - o[i].step) / 4;
+                x -= floor(x + 0.001), aline++;
+                aoff += fabsf(o[i].bend - m_shape_bend(&c->n[j], (float)fmax(x, 0), o[i].to == 255 ? 0 : (float)(o[i].to - pitch), 0)) > 0.02f;
+            }
+}
+static void air_run(void)
+{
+    int s = 0;
+    go(), ntr = aline = aoff = ntold = 0, memset(AIRC, 0, sizeof AIRC), q_tap = air_tap, rx_tap = told;
+    while (pos() < AIRS) {
+        fd_shnow o[16];
+        rx_now w;
+        int i, j, n;
+        frames(32, 32);
+        if (pos() >= s + 0.02 && s < AIRS)
+            AIRC[s++] = rx_now_of(RADIO_T, &w) && w.way == RXH_NOTES && w.m == 0;
+        if (ntr < (int)(sizeof TR / sizeof TR[0]))
+            TR[ntr++] = (trace){ Q.tick - T0, gl_on[0], gl_air[0] };
+        for (i = 0, n = q_shapes(0, o); i < n; i++) {   /* each struck voice is where its note's own line is by the clock, whenever it was struck */
+            const fd_clip *c = &P.t[0].clip[0];
+            double x;
+            for (j = 0; j < c->nn && !(c->n[j].step == o[i].step && c->n[j].pitch == o[i].pitch); j++)
+                ;
+            if (j == c->nn || o[i].come || pos() < 4)              /* (the very first one cannot begin early) */
+                continue;
+            x = (pos() - (double)c->n[j].micro / FD_SUB - o[i].step) / 4, x -= floor(x);
+            aline++;
+            if (fabs(remainder(x - o[i].x, 1)) > 0.004 || fabsf(o[i].bend - m_shape_bend(&c->n[j], o[i].x, o[i].to == 255 ? 0 : (float)(o[i].to - o[i].now), 0)) > 0.02f || fabsf(o[i].press - m_shape_press(&c->n[j], o[i].x)) > 0.01f)
+                aoff++;
+        }
+    }
+    rx_tap = 0;
+}
+/* what has to happen, worked out from the cells alone: which chord is struck, which is landed on, and which is struck again as a borrowed cell ends */
+static int air_want(int micro, hit *xs, hit *xl, int *nl)
+{
+    int s, i, ns = 0, voice = 0;
+    *nl = 0;
+    for (s = 0; s < AIRS; s++) {
+        const int own = !AIRC[s], before = s > 0 && AIRC[s - 1], at = s & 3;
+        const fd_clip *c = &P.t[0].clip[0];
+        int idx[FD_CHORD];
+        if (!own) {
+            voice = 0;
+            continue;
+        }
+        if (at == 0) {                                  /* a chord of the clip's own */
+            const int n = m_step_chord(c, s & 15, idx);
+            const int64_t on = (int64_t)s * FD_STEP + (s || micro > 0 ? micro * FD_MICRO : 0);
+            for (i = 0; i < n; i++)
+                if (voice)
+                    xl[(*nl)++] = (hit){ on, 0, c->n[idx[i]].pitch };
+                else
+                    xs[ns++] = (hit){ on, 0, c->n[idx[i]].pitch };
+            voice = 1;
+        } else if (before && (4 - at) * FD_STEP + micro * FD_MICRO >= FD_STEP) {      /* .. and the one it would be holding, if a sixteenth of it is left */
+            const int n = m_step_chord(c, (s & 15) - at, idx);
+            for (i = 0; i < n; i++)
+                xs[ns++] = (hit){ (int64_t)s * FD_STEP, 0, c->n[idx[i]].pitch };
+            voice = 1;
+        }
+    }
+    return ns;
+}
+static int air_same(const hit *want, int nw, const hit *got, int ng, int borrowed, char *say, const char *what)       /* how many differ. borrowed: those got in a borrowed cell are not looked at */
+{
+    static uint8_t used[NHIT];
+    int i, j, bad = 0;
+    memset(used, 0, sizeof used);
+    for (i = 0; i < nw; i++) {
+        for (j = 0; j < ng && (used[j] || got[j].t || got[j].pitch != want[i].pitch || llabs(got[j].tick - T0 - want[i].tick) > 12); j++)
+            ;
+        if (j < ng)
+            used[j] = 1;
+        else if (want[i].tick < (int64_t)(AIRS - 2) * FD_STEP && !bad++)
+            snprintf(say, 100, "%d not %s at %.3f. ", want[i].pitch, what, (double)want[i].tick / FD_STEP);
+    }
+    for (j = 0; j < ng; j++) {
+        const double p = (double)(got[j].tick - T0) / FD_STEP;
+        if (!used[j] && got[j].t == 0 && p < AIRS - 2 && !(borrowed && AIRC[(int)(p + 0.01)]) && !bad++)
+            snprintf(say, 100, "%d %s too much at %.3f. ", got[j].pitch, what, p);
+    }
+    return bad;
+}
+static int by_when(const void *a, const void *b) { const hit *p = a, *q = b; return p->tick != q->tick ? (p->tick > q->tick) - (p->tick < q->tick) : p->pitch - q->pitch; }
+static int air_dealt(hit *out)                          /* the notes that were struck in a borrowed cell */
+{
+    int i, n = 0;
+    for (i = 0; i < nst; i++)
+        if (ST[i].t == 0 && AIRC[(int)((double)(ST[i].tick - T0) / FD_STEP + 0.01)])
+            out[n++] = (hit){ ST[i].tick - T0, 0, ST[i].pitch };
+    qsort(out, (size_t)n, sizeof *out, by_when);
+    return n;
+}
+static void airs(void)
+{
+    static hit xs[NHIT], xl[NHIT], dl[2][NHIT];
+    static const int MICRO[6] = { 0, 0, -3, -6, 3, 6 };
+    char d[500] = "", e[300] = "", f[300] = "";
+    int r, i, j, bad = 0, badt = 0, hangs = 0, begun[4] = { 0 }, ended[4] = { 0 }, lost = 0, held = 0, dealt = 0, lands = 0, lines = 0, off = 0, hits[2] = { 0, 0 };
+    for (r = 0; r < 48; r++) {
+        const int micro = MICRO[r % 6];
+        const char *why;
+        char say[120] = "";
+        int nw, nl, np, n2;
+        air_song(r * 7, r % 4, micro, 1), air_run(), nw = air_want(micro, xs, xl, &nl);
+        lines += aline, off += aoff, lands += nl;
+        if (air_same(xs, nw, ST, nst, 1, say, "struck") + air_same(xl, nl, LA, nla, 0, say, "landed on"))
+            if (++bad < 4)
+                snprintf(d + strlen(d), 160, "universe %d, %d/24 off the step: %s", r * 7, micro, say);
+        for (i = 1; i < AIRS - 1; i++) {
+            begun[i & 3] += AIRC[i] && !AIRC[i - 1], ended[i & 3] += !AIRC[i] && AIRC[i - 1];
+            for (j = 0; j < ntr; j++) {                 /* no place is in use while its notes are dealt, nor once a note at the edge is withheld that a glide was to land on */
+                const double p = (double)TR[j].tick / FD_STEP;
+                const int in = AIRC[i] && p > i + 0.01 && p < i + 0.7, edge = AIRC[i] && !AIRC[i - 1] && (i & 3) == 0 && micro < 0 && p > i + (double)micro / FD_SUB + 0.01 && p < i;
+                held += (in || edge) && TR[j].on != 0, lost += edge;
+            }
+        }
+        for (i = 0; i < ntold; i++) {                   /* .. and a chord of its own that is withheld in the middle of a half bar, and would only have been glided to, is no hit of its */
+            const int at = (int)(AT[i].at + 0.26);
+            if (AT[i].k == 0 && at < AIRS && AIRC[at])
+                hits[at >> 2 & 1]++;
+        }
+        w_play(0), frames(FD_SR * 4, 128), why = all_off();
+        if ((why || d_voices()) && !hangs++)
+            snprintf(e, sizeof e, "universe %d: %s, %d voices. ", r * 7, why ? why : "", d_voices());
+        /* what is dealt: the same with TO NEXT as without */
+        np = air_dealt(dl[0]), dealt += np;
+        air_song(r * 7, r % 4, micro, 0), air_run(), n2 = air_dealt(dl[1]);
+        for (i = 0; i < np && i < n2 && dl[0][i].tick == dl[1][i].tick && dl[0][i].pitch == dl[1][i].pitch; i++)
+            ;
+        if ((i < np || i < n2) && !badt++)
+            snprintf(f, sizeof f, "universe %d: at %.3f %d is dealt, not %d. ", r * 7, (double)dl[0][i].tick / FD_STEP, dl[0][i].pitch, dl[1][i].pitch);
+    }
+    snprintf(d + strlen(d), 200, "%d cells begin in the middle of a glide, %d a sixteenth before it lands and %d as it does; %d end so, %d, %d; %d landed on", begun[1] + begun[2], begun[3], begun[0], ended[1] + ended[2], ended[3], ended[0], lands);
+    ok("a radio borrows the notes that glide: each is struck, landed on or struck again when it should be", !bad && begun[1] + begun[2] > 20 && begun[3] > 10 && begun[0] > 20 && ended[2] > 5 && lands > 500, d);
+    snprintf(d, sizeof d, "%d looks before an edge; %d places in use", lost, held);
+    ok("what is dealt is plain and takes no place, every glide has ended by then, and one to a note withheld at the edge ends there", !held && lost > 300, d);
+    snprintf(d, sizeof d, "%d looks, %d off it", lines, off);
+    ok("one struck again is on its line where it would be by then: its bend and its pressure", !off && lines > 100000, d);
+    ok("nothing hangs of it, and every place comes to rest", !hangs, e);
+    snprintf(d, sizeof d, "%d told at the beginning of a half bar, %d in it", hits[0], hits[1]);
+    ok("a chord that is withheld is no hit either where it would only have been glided to", hits[0] > 20 && !hits[1], d);
+    snprintf(d, sizeof d, "%s%d dealt", f, dealt);
+    ok("what is dealt is the tune, the same with TO NEXT as without", !badt && dealt > 1000, d);
+}
+/* what the radio is told of a track that glides: its strikes, and no landing */
+/* how many of its sixteenths are not: struck at 60 on every quarter, off by so many, and glided on to 64 an eighth later. first: the clip begins here, so its first note is struck whatever it is */
+static int bar_off(const float *v, const float *h, int off, int first)
+{
+    int i, bad = 0;
+    for (i = 0; i < 16; i++)
+        bad += i & 1 ? v[i] != 0 : ((i - off) & 3) ? !((i == 0 && first ? v[i] > 0 : v[i] < 0) && h[i] == 64) : !(v[i] > 0 && h[i] == 60);
+    return bad;
+}
+static void beats(void)
+{
+    char d[300] = "";
+    int i, k, q, s, bad = 0, n = 0, wrong = 0, seen[2] = { 0, 0 }, pic = 0, cells = 0, plan = 0;
+    float v[16], h[16], w6[RX_VIEW];
+    for (q = 0; q < 2; q++) {                           /* struck as each half bar begins, or, a hair early, glided to there */
+        const int off = 2 * q, micro = -3 * q;
+        fresh(EN_SUB);
+        for (s = 0; s < 16; s += 2) {
+            note(0, 0, s, ((s - off) & 3) ? 64 : 60, 2);
+            if (!((s - off) & 3))
+                next_on(0, 0, s);
+        }
+        for (i = 0; i < P.t[0].clip[0].nn; i++)
+            P.t[0].clip[0].n[i].micro = (int8_t)micro;
+        air_on(5, 1), CC(FC_CLIP_OP, 1, 0, 0, 0, 0, 0), CC(FC_CLIP_LEN, 1, 0, 16, 0, 0, 0);
+        for (s = 0; s < 16; s += 8)                     /* a tune of two notes in each half bar, the second of them glided to */
+            note(1, 0, s, 50, 1), note(1, 0, s + 2, 57, 1), next_on(1, 0, s);
+        K(FC_LAUNCH, 1, 0, -1, 1, 0, 0, 0);
+        val_to(RX_BORROW, 1), C(FC_TRACK_MUTE, 0, 0, 0, 0, 0), w_play(0), frames(256, 128);  /* (heard by itself, so its own notes are never dealt) */
+        memset(v, 0, sizeof v), rx_bar(RADIO_T, 0, v, h), pic += bar_off(v, h, off, 1);
+        ntold = 0, rx_tap = told, go();
+        for (s = 0; s < 128; s++) {
+            rx_now w;
+            upto(s + 0.5);
+            if (s == 28)
+                rx_bar(RADIO_T, 0, v, h), pic += bar_off(v, h, off, 0);
+            if (s % 16 == 12 && s > 16)                 /* the picture's cells: the tune's first note on a strike, its second on the next, and no hit between them */
+                for (rx_view(RADIO_T, w6), i = 0; i < 16; i++) {
+                    const float *c = &w6[RXV_PLAN + 6 * i];
+                    if (c[0] == 1 && c[1] == 0)
+                        cells++, plan += (i - off) & 3 ? c[4] != 0 : !(c[4] > 0 && c[5] == (float)(i >> 2 & 1));
+                }
+            if (!rx_now_of(RADIO_T, &w) || w.way != RXH_NOTES || w.m != 1 || w.r != 0 || (s - off) & 3 || s < 8)
+                continue;
+            for (i = nst - 1; i >= 0 && ST[i].t != 1; i--)      /* the tune's note on this strike: its first on the half bar's first, its second on the second */
+                ;
+            k = s >> 2 & 1, seen[k]++;
+            wrong += i < 0 || ST[i].tick < T0 + s * FD_STEP + micro * FD_MICRO - 12 || ST[i].pitch != (k ? 57 : 50);
+        }
+        rx_tap = 0;
+        for (i = 0; i < ntold; i++)
+            if (AT[i].k == 0 && AT[i].at >= 8)
+                n++, bad += fabs(remainder(AT[i].at - off - (double)micro / FD_SUB, 4)) > 0.02 || fabsf(AT[i].len - 2) > 0.02f || fabsf(AT[i].gap - 4) > 0.02f;
+    }
+    snprintf(d, sizeof d, "%d hits in 60 beats, %d of them not a strike, or as long as it is not or as far from the next", n, bad);
+    ok("a landing is no hit for a radio that hears it: a strike is, and the next one after it", n == 60 && !bad, d);
+    snprintf(d, sizeof d, "%d and %d strikes; %d another note", seen[0], seen[1], wrong);
+    ok("a tune of two notes, the second only glided to, dealt on a beat whose every other note is too: each once, on the strikes", !wrong && seen[0] > 7 && seen[1] > 7, d);
+    snprintf(d, sizeof d, "%d of 64 sixteenths of its bar otherwise, %d of %d cells", pic, plan, cells);
+    ok("the picture has what is struck as hits, and what is glided to as notes of the tune", !pic && !plan && cells > 40, d);
+}
+/* another instrument and the mapping of a first pressure, forth and back through the steps of undo in any order: each step is the song as it was then. A radio's and a WAVES' own sounds
+ * go and come with it (cmd.c, chain_keep) */
+static char *as_it_is(void)                             /* the song as text, but for what is no step of undo: the shape for new notes, and the number the next device gets */
+{
+    static const char *const NOT[2] = { "\"defshape\":", "\"nextid\":" };
+    size_t n;
+    char *s = st_to_text(&P, &n), *p, *q;
+    int i;
+    for (i = 0; s && i < 2; i++)
+        while ((p = strstr(s, NOT[i]))) {
+            for (q = p; *q && *q != '\n' && *q != ']' && !(i && *q == ','); q++)
+                ;
+            q += *q == ']', q += *q == ',';
+            memmove(p, q, strlen(q) + 1);
+        }
+    return s;
+}
+static void undos(void)
+{
+    static const int EN[6] = { EN_BADREC, EN_WAVES, EN_ZONES, EN_SUB, EN_FM, EN_MULTI };
+    char d[400] = "", *was[16];
+    int r, k, i, bad = 0, steps = 0, kept = 0, maps = 0, moves = 0;
+    g_seed = 135;
+    for (r = 0; r < 70; r++) {
+        int n = 1, at = 0, m = 0, sounds = 0;
+        fresh(r & 1 ? EN_BADREC : EN_WAVES);
+        for (i = 0; i < 3; i++)
+            C(FC_PAD_BUILTIN, 0, i, 1 + i, 0, 0);
+        note(0, 0, 0, 60, 4), note(0, 0, 4, 64, 4), one(FC_INSERT_ADD, 0, -1, 0, 0, 0);      /* (a step nothing joins) */
+        was[0] = as_it_is();
+        for (k = 0; k < 40; k++) {
+            const int what = pick(n < 11 ? 8 : 5);
+            const int own = P.t[0].engine == EN_BADREC || P.t[0].engine == EN_WAVES;
+            char *now;
+            if (what >= 5) {                            /* something new: the steps that were undone are gone */
+                if (what == 5) {
+                    const int e = EN[pick(6)];
+                    if (e == P.t[0].engine || (own && sounds >= 4))
+                        continue;                       /* (four such steps are kept) */
+                    one(FC_ENGINE, 0, e, 0, 0, 0), sounds += own, kept += own;
+                } else if (what == 6)
+                    m = P.t[0].nmap, one(FC_NOTE_SHAPE, 0, 4 * pick(2), -1, NB_PRESS1, (float)(1 + pick(99))), maps += P.t[0].nmap > m;
+                else {
+                    m = P.t[0].nmap, one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, (float)pick(2) * (1 + pick(99))), maps += P.t[0].nmap > m;
+                    if (P.t[0].nmap == m)               /* (no mapping, no step) */
+                        continue;
+                }
+                for (now = as_it_is(); n > at + 1; free(was[--n]))
+                    ;
+                was[n++] = now, at++, steps++;
+                continue;
+            }
+            i = what < 3 ? 0 : 1;                       /* back, or forth */
+            if (i ? at + 1 >= n : at == 0)
+                continue;
+            C(FC_UNDO, -1, i, 0, 0, 0), at += i ? 1 : -1, moves++, now = as_it_is(), frames(256, 128);
+            if (strcmp(now, was[at]) && !bad++) {
+                for (i = 0; now[i] == was[at][i]; i++)
+                    ;
+                snprintf(d, sizeof d, "song %d, move %d: %.60s, not %.60s. ", r, k, now + (i > 20 ? i - 20 : 0), was[at] + (i > 20 ? i - 20 : 0));
+            }
+            free(now);
+        }
+        while (n)
+            free(was[--n]);
+    }
+    snprintf(d + strlen(d), 160, "%d steps, %d of another instrument with sounds of its own, %d of a mapping made; %d times back or forth", steps, kept, maps, moves);
+    ok("another instrument and a pressure's mapping, undone and redone in any order: each time the song as it was", !bad && kept > 50 && maps > 30 && moves > 500, d);
+}
 int main(int argc, char **argv)
 {
-    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 },
+    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "airs", airs, 1 }, { "airchance", airchance, 1 }, { "beats", beats, 0 }, { "undos", undos, 0 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 },
         { "steady", steady, 0 }, { "played", played, 0 }, { "hits", hits, 0 }, { "instruments", instruments, 0 }, { "middle", middle, 0 }, { "tumbles", tumbles, 0 }, { "locks", locks, 0 }, { "file", file, 0 }, { "copies", copies, 0 }, { "presses", presses, 0 } };
     int i, k;
     DIR = argc > 1 ? argv[1] : ".";

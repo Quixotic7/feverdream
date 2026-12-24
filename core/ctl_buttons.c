@@ -759,6 +759,8 @@ static void on_note(int n, int vel)
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && c_arr() && (!C.ov || !vel))        /* the arranger's knobs: its cards (M0-AUDIT 620) */
             arr_knob_touch(n, vel);
+        else if (n < 8 && c_nb())                       /* BEND (809) */
+            nb_touch(n, vel > 0);
         else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP && C.ov != OV_LAYOUT) {
             if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */
                 if (n < 3 && n != C.strk) {

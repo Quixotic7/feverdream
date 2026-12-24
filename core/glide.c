@@ -167,14 +167,16 @@ static void now_is(place *g, const gl_note *n)          /* the note a place hold
     g->next = n->next, g->ts = n->ts, g->tw = n->tw, g->to = n->to;
     g->tick = n->tick, g->len = n->next ? (int32_t)(n->land - n->tick) : n->len;
 }
-int gl_begin(int t, const gl_note *n)
+int gl_begin(int t, const gl_note *n, int64_t now)
 {
+    float x;
     place *g = take(t);
     if (!g)
         return 0;
     now_is(g, n), g->key = n->pitch, g->vel = n->vel;
     g->s = shape_now(t, g), ready(g);
-    put(t, g, line_b(g, &g->s, 0), m_sh_press(&g->s, 0));
+    x = along(g, (double)now);
+    put(t, g, line_b(g, &g->s, x), m_sh_press(&g->s, x));
     return FD_SEQCH + (int)(g - G[t]);
 }
 void gl_begun(int t, int ch, const gl_note *n, int far)
@@ -211,6 +213,21 @@ void gl_lose(int t, const gl_note *n)
     int i;
     for (i = 0; i < FD_NSEQCH; i++)
         if (goes_to(&G[t][i], n))
+            lose(t, &G[t][i]);
+}
+int gl_comes(int t, const gl_note *n)
+{
+    int i;
+    for (i = 0; i < FD_NSEQCH; i++)
+        if (goes_to(&G[t][i], n) && G[t][i].air && llabs(G[t][i].tick + G[t][i].len - n->tick) < FD_STEP / 4)
+            return G[t][i].key;
+    return -1;
+}
+void gl_drop(int t, int (*stays)(int t, int pitch, int64_t end))
+{
+    int i;
+    for (i = 0; i < FD_NSEQCH; i++)
+        if (G[t][i].on == GO_SHAPE && G[t][i].next && !(stays && stays(t, G[t][i].pitch, G[t][i].tick + G[t][i].len)))
             lose(t, &G[t][i]);
 }
 int gl_land(int t, const gl_note *n, int own, unsigned fars, int out)
@@ -285,7 +302,7 @@ void gl_run(int64_t to, double now, int frames)
                     set(&u, g, i, at_b(g, x) + g->eb * rest_of(g), g->l.p0 + g->l.p1 * x + g->ep * rest_of(g));
                 else
                     set(&u, g, i, at_b(g, x), g->l.p0 + g->l.p1 * x);
-                if (g->next && g->tick + g->len < to && !q_waits(t, g->clip, g->ts, g->tw))
+                if (g->next && g->tick + g->len < to && !q_comes(t, g->clip, g->ts, g->tw))
                     lose(t, g);                         /* nobody came: it ends where it would have landed */
             } else if (g->on == GO_NOT) {
                 if (e0 > 0)

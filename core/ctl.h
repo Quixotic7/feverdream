@@ -82,7 +82,8 @@ typedef struct {
     int shift_latch, loop_latch, mixer;
     int stopm;                          /* Session Mode: Loop's stop mode is on (docs/mockups/move-screen 20) */
     uint32_t shift_up, plus_rep, minus_rep;
-    int trig_view, trig_ret_dev, trig_ret_in;
+    int trig_view, trig_ret_dev, trig_ret_in;           /* trig_view: 1 TRIG, 2 BEND after it (ctl_shape.c, 809) */
+    int nb_sel;                                         /* BEND, a step held: the note its pad chose, one more than its pitch; 0: all of them */
     int arp_began;                                      /* an ARP's held step: its undo step named, this hold */
     uint16_t arp_down;                                  /* the ARP's steps held on its front */
     uint8_t cr_down, cr_t, cr_sl;                                    /* CHORALROOT's chord keys held on its front's steps (LOCK off: down while held) */
@@ -276,6 +277,7 @@ typedef struct {
     uint32_t rx_t;
     /* a scene for the station (808): 1 its list shows the scenes, 2 one plays and is recorded; it has begun; how many had been kept as it was asked for; the radio, the scene and its bars; the list's scenes */
     uint8_t rx_sc, rx_play, rx_st, rx_scene, rx_bars, rx_row[FD_NC];
+    uint8_t rx_lt;                                     /* the track its list, STATIONS, was opened on */
     int rx_were;
 } fd_ctl;
 
@@ -286,6 +288,15 @@ typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } 
 int c_shift(void);
 int c_bend_col(int t);                                  /* the pads are played and their left column bends (793) */
 int c_bend_rgb(int pad, int rgb[3]);                    /* its lights: 0, not its pad */
+/* BEND, the page of a note's shape (ctl_shape.c, docs/M0-AUDIT.md 809) */
+int c_nb(void);                                         /* it is in front */
+int c_nb_has(int t);                                    /* track t has it: its notes bend, or are pressed at least */
+int c_tumble_dev(const fd_dev *d);                      /* TUMBLE's device, with that page or without (ctl_core.c) */
+int c_nb_page(const fd_dev *d, int pg);                 /* that page of SEQ's is it (ctl_core.c) */
+int c_nb_words(char *out, int cap);                     /* it in words; 0: another view's say it */
+int c_nb_pad(int pad, int rgb[3]);                      /* a pad's light; 0: as the layout has it, .. */
+int c_nb_dim(int v, int rgb[3]);                        /* .. at half its light while a step is held */
+void c_nb_knob(int i, int rgb[3]);
 int c_brackish(int t);                          /* track t's instrument is BRACKISH, and with its own pads; its numbers; something thrown by a step is heard; its name as it is said (ctl_brackish.c, 760) */
 const char *c_note_name(int t, int pitch, int said, char *out, int cap);      /* a note of that track by name: BRACKISH's lowest are what is done to a tank */
 int c_tanks(int t);
@@ -514,6 +525,8 @@ void c_fm1_ev(int on, int knob);                /* an FM-1 event begun (1, knob 
 int c_fm1_hush(void);                           /* 1: a REC_BUSY refusal said in this event, the rest of its words held back (477) */
 int c_fm1_param(int t, int dv, int id, float v);
 void c_fm1_macros(void);
+void c_nb_draw(gfx *s);                                 /* BEND, the page (ctl_shape.c, 809), .. */
+int c_nb_card(gfx *s);                                  /* .. and a knob of it touched: C.pop_enc's card. 0: no knob of its */
 int c_fm1_dev_pic(gfx *s, int t, int dv);
 int c_fm1_sx_pic(gfx *s, int st, int box);       /* a return's or the master's effect's whole picture, box its box (1..its effects), as the Move draws it on its page (EQ 8, SCOPE, SPECTRUM; ui.c; Y7); 0: none */
 int c_fm1_view_pic(uint8_t *bits, int n, int t, int dv);   /* SCOPE's, SPECTRUM's picture at the FM-1's size, n by n dots of 0 and 1 (the VIEW; ui.c); 0: none */       /* a device's whole picture as the Move draws it at rest (EQ 8, SCOPE, SPECTRUM; ui.c); 0: none */

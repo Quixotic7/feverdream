@@ -278,6 +278,21 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: %s %s %s is %d, expected %d\n", ln, cmd, a, b, got, want);
                 fails++;
             }
+        } else if (!strcmp(cmd, "shape")) {             /* shape S PITCH D V: value D (NB_*) of the shape of that note, on step S (from 1) of the chosen track's chosen clip, is V; S 0: of the track's notes to come (809) */
+            const fd_track *k = &P.t[P.trk & 7];
+            const fd_clip *cl = &k->clip[k->clip_sel];
+            float v[NB_N] = { 0 }, want = 0;
+            int i, got = !atoi(a);
+            sscanf(line, "%*s %*s %*s %*s %f", &want);
+            m_sh_read(&k->defshape, v);
+            for (i = 0; atoi(a) && i < cl->nn; i++)
+                if (cl->n[i].step == atoi(a) - 1 && cl->n[i].pitch == atoi(b))
+                    m_shape(&cl->n[i], v), got = 1;
+            if (!got || v[atoi(c) & 7] < want - 0.01f || v[atoi(c) & 7] > want + 0.01f) {
+                if (got) printf("FAIL line %d: shape %s %s %s is %g, expected %g\n", ln, a, b, c, (double)v[atoi(c) & 7], (double)want);
+                else printf("FAIL line %d: there is no note %s on step %s\n", ln, b, a);
+                fails++;
+            }
         } else if (!strcmp(cmd, "dot")) {               /* dot X Y 0|1: that dot of the screen now (671) */
             const int dx = atoi(a), dy = atoi(b);
             fd_frame(screen, now);
@@ -346,6 +361,13 @@ int main(int argc, char **argv)
                 for (si = 0; si < sb * 4; si++)
                     fd_test_cmd2(FC_NOTE_PUT, atoi(b) - 1, atoi(c) - 1, si * 4, 60, 100, 24, 0);
             }
+            else if (!strcmp(a, "nomem")) {              /* page nomem: the recording under way is waited for, and put away as where there is no memory for its copy (808) */
+                fd_cmd nk = { 0 };
+                int nw = 60000;
+                while (!fd_rec_waiting() && nw--)
+                    run(1);
+                nk.op = FC_AUDIO_REC, nk.flags = FD_CF_CONT, nk.c = nk.dv = nk.pad = -1, nk.a = 3, fd_cmd_apply2(&nk, 0, 0, 0, 0);
+            }
             else if (!strcmp(a, "audio")) {              /* page audio T C: T made an audio track, one of the engine's own sounds in its clip C, a bar long, and launched (808) */
                 fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, 3, 0), fd_test_cmd(FC_PAD_BUILTIN, atoi(b) - 1, -1, 0, 0);
                 fd_test_cmd(FC_AUDIO_CLIP, atoi(b) - 1, atoi(c) - 1, 0, 0), fd_test_cmd(FC_CLIP_LEN, atoi(b) - 1, atoi(c) - 1, 16, 0), fd_test_cmd(FC_LAUNCH, atoi(b) - 1, atoi(c) - 1, 1, 0);
@@ -363,6 +385,15 @@ int main(int argc, char **argv)
                 for (pi = pn - 1; pi >= 0; pi--)
                     fd_test_cmd2(FC_ARR_LANE, atoi(b) - 1, -1, 0, 0, atoi(c) + pi * ps, (float)(pi * 37 % 100) / 100.0f, 0), run(1);
             }
+            else if (!strcmp(a, "note") || !strcmp(a, "shape")) {      /* page note T S PITCH LEN: a note of the page's on step S (from 1) of T's chosen clip, LEN steps long; page shape T S PITCH D V: value D of its shape, as the page sends it (S 0: of T's notes to come) (809) */
+                float d4 = 0, e4 = 0;
+                const int tt = atoi(b) - 1, st = atoi(c) - 1;
+                int pitch = 60;
+                sscanf(line, "%*s %*s %*s %*s %d %f %f", &pitch, &d4, &e4);
+                if (a[0] == 'n') fd_test_cmd2(FC_NOTE_PUT, tt, P.t[tt & 7].clip_sel, st, pitch, 100, d4 * FD_SUB, 0);
+                else if (st < 0) fd_test_cmd2(FC_SHAPE_DEF, tt, -1, 0, 0, (int)d4, e4, 0);
+                else fd_test_cmd2(FC_NOTE_SHAPE, tt, P.t[tt & 7].clip_sel, st, pitch, (int)d4, e4, 0);
+            }
             else if (!strcmp(a, "seq")) fd_test_cmd(FC_SEQ_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page seq T A: track T's sequencer, 0 STEP, 1 LANES, 2 TUMBLE (654) */
             else if (!strcmp(a, "type")) fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page type T A: track T made a 0 synth, 1 sampler, 2 kit, 3 audio (620) */
             else if (!strcmp(a, "arr") || !strcmp(a, "own") || !strcmp(a, "link")) {      /* page arr T C BAR BARS NAME: clip C of T (9 to 11 the returns and the master) named and laid from that bar; page own T BAR: the item there made its own (620) */
@@ -378,6 +409,9 @@ int main(int argc, char **argv)
             }                     /* page back: BACK TO ARRANGEMENT (563) */
             else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
+            else if (!strcmp(a, "engine")) fd_test_cmd(FC_ENGINE, atoi(b) - 1, -1, atoi(c), 0);     /* page engine T E: track T, a synth, given instrument E (EN_*); page mfx T KIND: a MIDI effect more, of that kind (809) */
+            else if (!strcmp(a, "unmap")) { const int tt = (atoi(b) - 1) & 7; while (P.t[tt].nmap && fd_test_cmd2(FC_MAP, tt, -1, P.t[tt].map[0].param, P.t[tt].map[0].layer + 16 * P.t[tt].map[0].src + 4 * 1024, (int)P.t[tt].map[0].inst, 0, 0)) ; }      /* page unmap T: every mapping of track T taken out (809) */
+            else if (!strcmp(a, "mfx")) fd_test_cmd2(FC_MIDI_FX, atoi(b) - 1, -1, 1, -1, atoi(c), 0, 0);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */
             run(40);
         } else if (!strcmp(cmd, "soundfile")) {         /* soundfile FILE T RESULT: a page gives track T's place 1 a file of this machine, and lays it on the timeline at once: not read yet, 0; a moment later 1 (565) */

@@ -146,6 +146,7 @@ export default {
   "BAD RECEPTION/SET": "Which radio it comes out of.",
   "BAD RECEPTION/SLIP": "How long the reception a pad won lasts after you let go.",
   "BAD RECEPTION/STATION": "Right-click for a sound of its own: the last bars you heard, a sample or a scene.",
+  "BAD RECEPTION/STATION BY TOUCH": "Hold its number on the dial for a sound of its own: the last bars you heard, a sample or a scene.",
   "BAD RECEPTION/STATIC": "The hiss of a bad signal. Good reception is always silent behind the music.",
   "BAD RECEPTION/TUNE": "Where the needle stands. On a station you hear it. Between two, one plays its tune in the other's beat.",
   "BAD RECEPTION/TUNE IN": "Hold it, and slide up to press harder: the reception clears. Hold two: the first gives the tune, the second the beat.",

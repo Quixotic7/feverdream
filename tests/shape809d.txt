@@ -1,0 +1,199 @@
+# BEND under TUMBLE (docs/M0-AUDIT.md 809): the last of its pages, the shape of its strikes. They have no next chord: knob 5 is dark and does
+# nothing, END is a number. The picture is one line at rest, and with strikes each one's line with a dot where it is.
+# Track 2 a SUB in C minor, an octave lower than track 1: C2 is pad 8, D#2 pad 15, G1 pad 5.
+page type 2 0
+wait 1200
+tap 42
+page shape 2 0 0 4 1    # (its notes under STEP are to glide on: TUMBLE's strikes cannot, and that value is left as it is)
+page seq 2 2
+wait 200
+speech 1
+pad 5 100
+wait 20
+pad 5 0
+pad 8 100
+wait 20
+pad 8 0
+pad 15 100
+wait 20
+pad 15 0
+said D#3 dropped in, 3 of 12
+cc 14 126
+wait 1200
+tap 3
+said Tumble sequencer, SHAPE, page 1 of 2
+cc 71 8                 # its own page's knobs are its own
+said Sides: 7
+wait 1200
+cc 14 1
+said Tumble sequencer, BEND, page 2 of 2
+wait 1200
+drewbig BEND
+nodrewbig STEP
+expect page=1
+shot tumble-rest
+dot 4 40 1              # one line, in the middle, from side to side
+dot 60 40 1
+dot 115 40 1
+dot 60 30 0
+dot 60 50 0
+led note 82 118         # nothing sounds: the pads as the layout has them
+
+# ---- the knobs: the notes to come
+rgb cc 71 1A1100
+note 0 100
+said Start: on the note's pitch, for new notes
+cc 71 5
+said Start: 5 semitones above, for new notes
+shape 0 0 0 5
+note 0 0
+
+# ---- TO NEXT: dark, OFF and why; a turn and Delete change nothing
+rgb cc 75 000000
+note 4 100
+said To the next chord: off. Tumble has no next chord
+wait 50
+drew TO NEXT
+drew K5
+drew OFF
+drew NO NEXT CHORD
+shot tumble-next
+cc 75 1
+said To the next chord: off. Tumble has no next chord
+wait 50
+drew OFF
+nodrew ON
+shape 0 0 4 1
+cc 75 127
+shape 0 0 4 1
+note 4 0
+cc 119 127
+note 4 100
+note 4 0
+cc 119 0
+shape 0 0 4 1
+wait 1200
+
+# ---- END: a number, not the next chord
+rgb cc 74 1A1100
+note 3 100
+said End: on the note's pitch, for new notes
+wait 50
+drew END
+drew SEMITONES
+nodrew NEXT
+nodrew CHORD
+cc 74 126
+said End: 2 semitones below, for new notes
+shape 0 0 3 -2
+note 3 0
+
+# ---- pressure is mapped here too, by the name the value has on its page
+note 7 100
+cc 78 14
+said Pressure now moves Filter Frequency
+expect nmap=1
+note 7 0
+wait 1200
+
+# ---- it turns: the strikes' lines, a dot on each, their pads green
+cc 14 127
+said SHAPE, page 1 of 2
+cc 75 60                # GRID, 1 BAR: the strikes are held to the bar line, and sound together
+cc 75 40
+said Grid: 1 BAR
+cc 73 60                # GRAVITY: all of them fall soon
+wait 1200
+cc 14 1
+wait 1200
+dot 60 40 0             # (the line of five semitones down to the note, and two on)
+tap 85
+wait 1560
+shot tumble-strikes
+lit 1300                # three lines (one alone is 668), each with its dot: G1, C2, D#2
+dot 34 51 1
+dot 34 39 1
+dot 34 32 1
+dot 31 34 0
+drewbig BEND
+nodrewbig STEP
+rgb note 75 00E050
+rgb note 82 00E050
+rgb note 72 00E050
+led note 76 118         # (D2 is not in it)
+wait 400                # .. over: one line, and the pads as they were
+led note 82 118
+tap 85
+wait 1200
+
+# ---- back under STEP the page is still BEND, and TO NEXT there again; CLIP is TUMBLE's first page
+page shape 2 0 0 4 1
+page seq 2 0
+wait 100
+expect page=1
+note 4 100
+said To the next chord: on, for new notes
+note 4 0
+cc 14 1
+said Sequencer, CLIP, page 3 of 3
+page seq 2 2
+wait 100
+expect page=0
+cc 14 1                 # TO NEXT on over an END of -2: a strike's END is 0, in the line and on the card, and Delete leaves both values
+wait 1200
+shot tumble-end
+dot 115 49 1
+dot 115 55 0
+note 3 100
+said End: on the note's pitch, for new notes
+note 3 0
+shape 0 0 3 -2
+shape 0 0 4 1
+note 3 100
+cc 74 1                 # .. turned, it counts from there, and TO NEXT is off
+said End: 1 semitone above, for new notes
+note 3 0
+shape 0 0 3 1
+shape 0 0 4 0
+note 4 100
+cc 75 1                 # .. and off it stays, however knob 5 is turned
+shape 0 0 4 0
+note 4 0
+wait 1200
+
+# ---- BEND left on from a held step as the track's sequencer is made TUMBLE
+tap 43
+page type 1 0
+wait 1200
+page note 1 1 60 4
+hold 1 400
+tap 3
+tap 3
+said Bend page, C3
+note 16 0
+page seq 1 2
+wait 100
+expect trig=2
+drewbig BEND
+nodrewbig STEP
+note 9 127
+said bend page
+note 9 0
+note 4 100
+said To the next chord: off. Tumble has no next chord
+note 4 0
+wait 1200
+tap 51
+expect trig=0
+
+# ---- a kit under TUMBLE has no BEND
+tap 42
+page type 2 2
+page seq 2 2
+wait 100
+tap 3
+said Tumble sequencer, SHAPE, page 1 of 1
+cc 14 1
+expect page=0
+wait 1200
+nodrewbig BEND

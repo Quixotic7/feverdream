@@ -9,6 +9,7 @@
  * notes, their ends, and the rules no sequencer can break (q_emit, fire, q_hush). Then two sequencers of its own,
  * STEP and LANES, which play a clip's steps. A third, TUMBLE, is in tumble.c. */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core.h"
@@ -24,7 +25,8 @@ void (*q_tap)(int t, int pitch, int vel, int64_t tick);
 void (*q_tap_land)(int t, int pitch, int64_t tick);
 
 /* fl: 1 the note has a shape, 2 the first of a step's hits (one that can be landed on), 4 it goes to the next chord's note tw on step ts, which sounds at
- * `to`, and lands there at tick land; 8 the track's shape for new notes. wp: its pitch in the clip; grid: when its step began (docs/M0-AUDIT.md 809) */
+ * `to`, and lands there at tick land; 8 the track's shape for new notes. wp: its pitch in the clip; grid: when its step began, and of one struck again (q_again)
+ * when it did (docs/M0-AUDIT.md 809) */
 enum { EF_SHAPE = 1, EF_HEAD = 2, EF_NEXT = 4, EF_OWN = 8 };
 typedef struct { int64_t tick; int32_t len; int16_t step; int8_t type, track, clip; uint8_t pitch, vel, slide, fl, wp, tw, to; int16_t ts; int64_t land, grid; } ev_t;
 static ev_t E[NEV];
@@ -48,7 +50,7 @@ static int g_cyc = -1;                                  /* a lane set free: the 
 static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
 static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
 /* a bake in hand (q_bake): that track's notes are caught here instead of started, and nothing of its sound is touched */
-static struct { int on, t, n, cap; fd_bk *out; rx_note *far; } g_bake;      /* (far: a look ahead's, q_ahead) */
+static struct { int on, t, n, cap; fd_bk *out; ev_t *far; } g_bake;      /* (far: a look ahead's, q_ahead) */
 #define BAKING(t) (g_bake.on && g_bake.t == (t))
 #define FARING(t) (BAKING(t) && g_bake.far)
 static unsigned g_fires = ~0u;                          /* whose notes fire() starts, a bit a track: a radio's come before the others' (BAD RECEPTION, 808) */
@@ -478,7 +480,7 @@ static void emit(ev_t e)
     const int t = e.track;
     if (BAKING(t)) {
         if (g_bake.far && g_bake.n < g_bake.cap)
-            g_bake.far[g_bake.n++] = (rx_note){ e.tick, e.len, e.step, e.clip, e.pitch, (uint8_t)(e.vel ? e.vel : 1) };
+            g_bake.far[g_bake.n++] = e;
         else if (!g_bake.far && g_bake.n < g_bake.cap) {
             fd_bk *o = &g_bake.out[g_bake.n++];
             o->tick = e.tick, o->len = e.len, o->pitch = e.pitch, o->vel = e.vel;
@@ -515,7 +517,7 @@ void q_cut(int t, int pitch)
             ended(t, pitch, 0);
         }
 }
-int q_waits(int t, int clip, int step, int wp)
+int q_comes(int t, int clip, int step, int wp)
 {
     int i;
     for (i = 0; i < ne; i++)
@@ -1480,7 +1482,7 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
             if (m_shaped(n)) {
                 const fd_shape h = m_shape_of(n);
                 if (shapes < 0)
-                    shapes = !BAKING(t) && !g_fx.on && m_shape_has(&P.t[t]) != SHH_NONE, go.n = -1;
+                    shapes = (!BAKING(t) || FARING(t)) && !g_fx.on && m_shape_has(&P.t[t]) != SHH_NONE, go.n = -1;
                 if (shapes && m_sh_heard(&h))
                     e.fl |= EF_SHAPE;
                 if (shapes && h.n && r == ratch - 1) {  /* (its last hit's) */
@@ -1719,7 +1721,12 @@ const fd_seqops Q_LANES = { 0, lanes_advance, step_now };
 static struct { int64_t grid; int16_t step; int8_t clip; uint8_t n; } LD[FD_NT];
 static gl_note gl_of(const ev_t *e)
 {
-    return (gl_note){ e->tick, e->land, e->len, e->step, e->ts, e->clip, e->pitch, e->wp, e->tw, e->to, (uint8_t)((e->fl & EF_NEXT) && e->land >= e->tick + 12), (e->fl & EF_OWN) != 0, e->vel };
+    const int64_t at = e->type == 2 && e->fl ? e->grid : e->tick;       /* (one struck again is as far in its length as it was) */
+    return (gl_note){ at, e->land, (int32_t)(e->tick - at) + e->len, e->step, e->ts, e->clip, e->pitch, e->wp, e->tw, e->to, (uint8_t)((e->fl & EF_NEXT) && e->land >= e->tick + 12), (e->fl & EF_OWN) != 0, e->vel };
+}
+static rx_note rx_of(const ev_t *e, const gl_note *n)
+{
+    return (rx_note){ n->tick, n->next ? (int32_t)(n->land - n->tick) : n->len, e->step, e->clip, e->pitch, e->vel ? e->vel : 1, 0, e->fl, e->wp, e->tw, e->to, e->ts, e->land };
 }
 static int landed_on(const ev_t *e) { return LD[e->track].n && LD[e->track].grid == e->grid && LD[e->track].step == e->step && LD[e->track].clip == e->clip; }
 static void landed(const ev_t *e)
@@ -1750,12 +1757,15 @@ static void fire(int64_t until)
                 ended(e.track, e.pitch, 1);
                 continue;
             }
-            if (rx_all && !g_fx.on && rx_takes(e.type, e.track, e.tick, e.clip, e.step, e.pitch, e.vel, e.len, e.slide)) {
-                again = 1;                              /* a BAD RECEPTION deals this track's notes: its own do not start (808) */
-                continue;
-            }
             const int glides = gl_on[e.track] && !g_fx.on;      /* (809: some place of the track's holds a note) */
             const gl_note gn = gl_of(&e);
+            if (rx_all && !g_fx.on) {
+                const rx_note rn = rx_of(&e, &gn);
+                if (rx_takes(e.type, e.track, &rn, e.slide)) {
+                    again = 1;                          /* a BAD RECEPTION deals this track's notes: its own do not start (808), and what glides to one ends there, as nobody comes (809) */
+                    continue;
+                }
+            }
             if (glides) {
                 gl_again(e.track, &gn);
                 if (e.type == 1 && e.clip >= 0 && (landed_on(&e) || gl_due(e.track, e.clip, e.step)))
@@ -1797,6 +1807,8 @@ static void fire(int64_t until)
                 if (!own && !far && !out) {
                     if (came)
                         gl_lose(e.track, &gn);
+                    if (rx_all)
+                        rx_given(0);                    /* (it is not: what is played by hand next is a hit of its own, 808) */
                     continue;
                 }
                 if (came && gl_land(e.track, &gn, own, fars, out)) {     /* a note glided here and goes on as this one: it is not struck (809) */
@@ -1805,13 +1817,15 @@ static void fire(int64_t until)
                     if (own)
                         x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
                     landed(&e);
+                    if (rx_all)
+                        rx_given(1);
                     if (!gn.next)
                         push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
                     again = 1;
                     continue;
                 }
                 if ((e.fl & EF_SHAPE) && !g_fx.on)      /* its place first, so that it begins where its line does */
-                    ch = gl_begin(e.track, &gn);
+                    ch = gl_begin(e.track, &gn, e.tick);
                 if (q_tap)
                     q_tap(e.track, e.pitch, e.vel, e.tick);
                 if (own && e.clip >= 0)                 /* a trig: its locks on the track's effects hold from here */
@@ -1819,7 +1833,7 @@ static void fire(int64_t until)
                 /* through its MIDI effects (docs/DEVICES-PLAN.md 1.1), to its instrument, the other tracks and out */
                 z_on_at(e.track, e.pitch, e.vel ? e.vel : 1, e.clip, e.step, e.slide, own, fars, out, ch);
                 if (rx_all)
-                    rx_given();
+                    rx_given(0);
                 for (j = 0; j < nslid; j++)             /* the notes slid from end now, after the new one has the voice */
                     z_slid(e.track, slid[j], evs_of(e.track));
                 if (ch && gn.next) {                    /* (its place ends it, where it lands) */
@@ -1836,37 +1850,83 @@ static void fire(int64_t until)
 
 /* What BAD RECEPTION asks of the queue (badrec.h, 808). A look ahead is a bake (q_bake) from where the track is now, with
  * what waits in the queue before it */
+#define FD_NEAR 128
+static int glides_to(const rx_note *a, const rx_note *b) { return (a->fl & EF_NEXT) && (b->fl & EF_HEAD) && a->ts == b->step && a->tw == b->wp && llabs(a->land - b->tick) < FD_STEP / 4; }
+int q_glides(int t, const rx_note *a, const rx_note *b) { return glides_to(a, b) && !m_way_why(&P.t[t], a->pitch, b->pitch); }
+/* which of those notes a voice glides on to, one in the air now or of a note before it, so that they are not struck (809): as gl_land will have it, if nothing changes */
+static void came(int t, const ev_t *e, rx_note *out, int n)
+{
+    int i, j, k, key[FD_NEAR], at[FD_NEAR];
+    for (i = 0; i < n; i++) {                           /* by when: a voice may glide on over several */
+        for (j = i; j > 0 && out[at[j - 1]].tick > out[i].tick; j--)
+            at[j] = at[j - 1];
+        at[j] = i;
+    }
+    for (i = 0; i < n; i++) {
+        rx_note *q = &out[at[i]];
+        const gl_note gn = gl_of(&e[at[i]]);
+        k = gl_air[t] && (q->fl & EF_HEAD) ? gl_comes(t, &gn) : -1;
+        for (j = 0; j < i && k < 0; j++)
+            k = glides_to(&out[at[j]], q) ? key[at[j]] : -1;
+        q->came = k >= 0 && !m_way_why(&P.t[t], k, q->pitch);
+        key[at[i]] = q->came ? k : q->pitch;
+    }
+}
 int q_ahead(int t, int64_t until, rx_note *out, int cap)
 {
+    static ev_t far[FD_NEAR];
     const fd_play p0 = Q.tr[t];
     const uint32_t rng0 = Q.rng;
     const uint16_t emit0 = g_emit[t];
     const __typeof__(X[0]) x0 = X[t];
     __typeof__(LN[0][0]) ln0[FD_NLANE];
-    int i, n = 0;
+    int i, n = 0, nexts = gl_air[t];
+    cap = cap < FD_NEAR ? cap : FD_NEAR;
     for (i = 0; i < ne && n < cap; i++)
         if (E[i].type == 1 && E[i].track == t && E[i].tick < until)
-            out[n++] = (rx_note){ E[i].tick, E[i].len, E[i].step, E[i].clip, E[i].pitch, E[i].vel };
-    if (P.t[t].type == TY_AUDIO || P.t[t].seq == SQ_TUMBLE || p0.clip < 0 || (P.t[t].off & OFF_SEQ) || g_bake.on)
-        return n;
-    memcpy(ln0, LN[t], sizeof ln0);
-    g_bake.on = 1, g_bake.t = t, g_bake.n = 0, g_bake.cap = cap - n, g_bake.far = out + n;
-    seq_of(t)->advance(t, until, 0);
-    n += g_bake.n;
-    g_bake.on = 0, g_bake.far = 0;
-    Q.tr[t] = p0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
-    memcpy(LN[t], ln0, sizeof ln0);
+            far[n++] = E[i];
+    if (!(P.t[t].type == TY_AUDIO || P.t[t].seq == SQ_TUMBLE || p0.clip < 0 || (P.t[t].off & OFF_SEQ) || g_bake.on)) {
+        memcpy(ln0, LN[t], sizeof ln0);
+        g_bake.on = 1, g_bake.t = t, g_bake.n = 0, g_bake.cap = cap - n, g_bake.far = far + n;
+        seq_of(t)->advance(t, until, 0);
+        n += g_bake.n;
+        g_bake.on = 0, g_bake.far = 0;
+        Q.tr[t] = p0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
+        memcpy(LN[t], ln0, sizeof ln0);
+    }
+    for (i = 0; i < n; i++) {
+        const gl_note gn = gl_of(&far[i]);
+        out[i] = rx_of(&far[i], &gn), nexts += gn.next;
+    }
+    if (nexts)
+        came(t, far, out, n);
     return n;
 }
-void q_let_go(int t)
+int q_waits(int t, int pitch, int64_t until)
+{
+    int i, n = 0;
+    for (i = 0; i < ne; i++)
+        n += E[i].type == 1 && E[i].track == t && E[i].pitch == pitch && E[i].tick < until;
+    return n;
+}
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end))
 {
     int i;
     for (i = 0; i < ne; i++)
-        if (E[i].type == 0 && E[i].track == t) {
+        if (E[i].type == 0 && E[i].track == t && !(stays && stays(t, E[i].pitch, E[i].tick))) {
             const int pitch = E[i].pitch;
             E[i--] = E[--ne];
             ended(t, pitch, 0);
         }
+    if (gl_on[t])                                       /* (those with TO NEXT have no end in the queue: 809) */
+        gl_drop(t, stays);
+}
+void q_again(int t, int64_t tick, const rx_note *e, int len)
+{
+    const int n0 = ne;
+    push(2, tick, t, e->clip, e->step, e->pitch, e->vel, len, 0);
+    if (ne > n0)
+        E[n0].fl = e->fl & (EF_SHAPE | EF_NEXT), E[n0].wp = e->wp, E[n0].tw = e->tw, E[n0].to = e->to, E[n0].ts = e->ts, E[n0].land = e->land, E[n0].grid = e->tick;
 }
 void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len) { push(2, tick, t, clip, step, pitch, vel, len, 0); }
 

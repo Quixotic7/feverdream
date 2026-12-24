@@ -650,6 +650,7 @@ int m_bends(const fd_track *k);                         /* its sound bends: a sa
 int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
 int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
 int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */
+int m_layout(const fd_track *k);                        /* the layout its pads really have (LY_*): not a kit's */
 void m_engine_layout(fd_track *t, int was);            /* STRUM brings its own pad layout, and another instrument after it leaves it */
 void m_zone_default(float *z, int lo, int hi, int root);       /* ZONES: a new zone's numbers */
 void m_zones_clear(fd_track *t);                       /* .. and a track with none */
@@ -990,6 +991,7 @@ void u_pads_swap(int t, int a, int b);
  * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
 void u_track_devices_gone(int t);
 void u_push_type(const char *what, int t, int ts);      /* ts: which of the tracks kept aside it is */
+void u_chain_sounds(int ts);                            /* the newest step, a chain's, is undone and redone with the places kept aside as ts (cmd.c chain_keep, 808) */
 void u_type_swap(int ts);
 void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
@@ -1482,6 +1484,8 @@ void rc_scene_over(int kept);                           /* what played before is
 int rc_scene_on(void);                                  /* 1: it plays. No track follows its arrangement meanwhile */
 int rc_scene_out(int t);                                /* 1: it plays, and track t is the radio it is for: as if muted */
 int rc_scenes(int more);                                /* how many were kept; more: one more is */
+void rc_scene_lost(const char *brief, const char *why); /* the last one was whole and could not be kept: why, in eleven letters and in words */
+const char *rc_scene_why(const char **brief);           /* .. asked; "": it was kept, or called off */
 int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
 void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */

@@ -1,0 +1,257 @@
+# BEND (docs/M0-AUDIT.md 809) with no step held: SEQ's second page, the shape of the notes to come, and the chord that plays, live.
+# Where there is none: a kit, an audio track, a strip. And a note keeps its shape where the Move copies, cuts and puts it back.
+# Track 1 a SUB in C minor (its pads: tests/shape809.txt).
+page type 1 0
+wait 1200
+speech 1
+cc 14 126               # the wheel back to SEQ, and in
+wait 1200
+tap 3
+said Sequencer, TRIG, page 1 of 3
+wait 50
+drew TRIG
+cc 14 1
+said Sequencer, BEND, page 2 of 3
+wait 1200
+drewbig BEND
+expect in=1
+expect page=1
+shot shape-none
+rgb cc 71 1A0B02
+rgb cc 72 532407
+
+# ---- the knobs: the track's shape for new notes, and the words say so
+note 0 100
+said Start: on the note's pitch, for new notes
+wait 50
+drew START
+cc 71 3
+said Start: 3 semitones above, for new notes
+shape 0 0 0 3
+note 0 0
+note 4 100
+said To the next chord: off, for new notes
+cc 75 1
+said To the next chord: on, for new notes
+shape 0 0 4 1
+note 4 0
+note 3 100
+said End: the next chord, for new notes
+wait 50
+drew NEXT
+drew CHORD
+note 3 0
+cc 119 127              # Delete and a knob: that value plain again
+note 4 100
+note 4 0
+cc 119 0
+said To the next chord: off, for new notes
+shape 0 0 4 0
+shape 0 0 0 3
+wait 1200
+
+# ---- a note put in now takes it; one there already has its own
+pad 8 100
+wait 50
+pad 8 0
+step 1
+notes 1 0 1
+shape 1 60 0 3
+note 0 100
+cc 71 1
+note 0 0
+shape 1 60 0 3
+shape 0 0 0 4
+cc 119 127
+note 0 100
+note 0 0
+cc 119 0
+shape 0 0 0 0
+page note 1 1 63 4
+page note 1 5 60 4
+page note 1 5 65 4
+page note 1 9 58 4
+cc 14 1                 # on to CLIP, and back
+said Sequencer, CLIP, page 3 of 3
+cc 14 127
+said Sequencer, BEND, page 2 of 3
+wait 1200
+
+# ---- what plays, live: its step, a line down across it, its notes green on the pads
+drewbig STEP 1
+led note 82 118         # (stopped: as the layout has it)
+tap 85
+said Playing
+wait 40                 # (step 1 since a tenth of a second)
+drewbig STEP 1
+rgb note 82 00E050      # D#3, four steps long
+rgb note 87 00E050
+led note 83 118
+wait 200
+rgb note 82 00E050
+led note 75 3           # C3, one step long: over, and the root as it was
+wait 400
+drewbig STEP 5
+led note 82 118
+rgb note 75 00E050      # C3 and F3
+rgb note 83 00E050
+wait 500
+drewbig STEP 9
+shot shape-live
+rgb note 74 00E050      # A#2
+led note 83 118
+wait 1100               # nothing on 13: step 9 stays, once round it is step 1 again
+drewbig STEP 1
+hold 5 400              # a step held: that one, whatever plays
+said Step 5, all 2 notes
+wait 50
+drewbig ALL 2
+rgb note 75 FFFFFF
+rgb note 83 FFFFFF
+rgb note 74 2A2A2A
+note 20 0
+wait 50
+drewbig BEND
+tap 85
+said Stopped
+wait 50
+led note 82 118
+page shape 1 1 60 4 1   # C3 on step 1, one step long, made to glide on: it sounds until it lands
+wait 1200
+tap 85
+wait 240
+drewbig STEP 1
+rgb note 75 00E050
+tap 85
+page shape 1 1 60 4 0
+wait 1200
+
+# ---- a step held on this page: its notes' own shape, as with the wheel's two presses; and the wheel still is their length
+hold 5 400
+note 0 100
+said Start: on the note's pitch
+cc 71 2
+said Start: 2 semitones above
+shape 5 60 0 2
+shape 5 65 0 2
+shape 0 0 0 0
+note 0 0
+cc 14 1
+said Length: 4
+tap 56
+said UNDO LENGTH
+tap 56
+said UNDO BEND
+shape 5 60 0 0
+note 20 0
+tap 51
+expect in=0
+wait 1200
+
+# ---- copied, cut, put back: a note's shape with it, on another step and on another page
+page shape 1 5 60 0 -7
+page shape 1 5 60 5 40
+page shape 1 5 65 3 2.5
+page shape 1 5 65 4 1
+cc 60 127
+step 5
+step 7
+cc 60 0
+notes 1 0 7
+shape 7 60 0 -7
+shape 7 60 5 40
+shape 7 65 4 1
+shape 5 60 0 -7
+tap 56
+notes 1 0 5
+cc 119 127              # Delete and a step: cut
+step 5
+cc 119 0
+notes 1 0 3
+tap 56
+notes 1 0 5
+shape 5 60 0 -7
+shape 5 65 4 1
+tap 58                  # Loop Mode: page 1 copied to page 2
+cc 60 127
+step 1
+step 2
+cc 60 0
+tap 58
+wait 400
+notes 1 0 10
+tap 63                  # (page 2 shown)
+shape 21 60 0 -7
+shape 21 60 5 40
+shape 21 65 4 1
+shape 17 60 0 3
+tap 62
+
+# ---- where there is none the second press goes back, as it did: a kit, an audio track, a strip
+tap 42
+page type 2 2
+wait 100
+step 1
+hold 1 400
+tap 3
+said Trig page
+expect trig=1
+tap 3
+nosaid Bend
+expect trig=0
+note 16 0
+page type 2 3
+wait 100
+hold 1 400
+tap 3
+tap 3
+nosaid Bend
+note 16 0
+expect trig=0
+tap 41                  # BEND left on from a synth, then a track without it: TRIG
+page type 3 0
+wait 1200
+page note 3 1 60 4
+hold 1 400
+tap 3
+tap 3
+said Bend page, C3
+expect trig=2
+note 16 0
+page type 3 2
+wait 100
+hold 1 400
+nosaid Bend
+wait 50
+drewbig 100
+nodrewbig BEND
+note 16 0
+page type 3 0
+wait 1200
+tap 51
+expect trig=0
+cc 14 126               # .. and on SEQ's pages: BEND is TRIG there, CLIP stays CLIP
+wait 1200
+tap 3
+cc 14 1
+said Sequencer, BEND, page 2 of 3
+page type 3 2
+wait 100
+expect page=0
+cc 14 1
+said CLIP, page 2 of 3
+page type 3 0
+wait 100
+expect page=2
+tap 51
+wait 1200
+cc 49 127               # a strip: return A's step
+tap 50
+wait 320
+cc 49 0
+hold 1 400
+tap 3
+tap 3
+nosaid Bend
+expect trig=0
+note 16 0
