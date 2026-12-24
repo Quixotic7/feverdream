@@ -699,6 +699,9 @@ void chain_fix(void)
             C.dev[t] = DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD ? ch[n - 1] : ch[im > 0 ? im - 1 : 0];
             C.indev[t] = 0, C.page[t][C.dev[t]] = 0;
         }
+        if (C.dev[t] != DV_MACS && (n = c_dev_at(t, C.dev[t])->npage) > 0 && C.page[t][C.dev[t]] >= n)     /* another device in the box, put there by a page: the page shown is one it
+                                                           has, the last, where its knobs are already (c_page). MACROS sees to its own (c_mac_page) */
+            C.page[t][C.dev[t]] = n - 1;
         if (C.page[t][DV_SOUND] < 0 && !sound_dev(t)->front)    /* the pad chosen now holds a drum synth: it has no sample to stand on */
             C.page[t][DV_SOUND] = 0;
     }
