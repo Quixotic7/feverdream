@@ -262,6 +262,17 @@ static int own_press(const fd_track *k)
     default: return 0;
     }
 }
+static int is_on(const fd_track *k, uint32_t inst)     /* the track has that device still: a mapping of one that went stays in its list, for undo */
+{
+    int i, on = inst == k->id_src || inst == k->id_mix || inst == k->id_seq;
+    for (i = 0; i < FD_NINS; i++)
+        on |= k->ins[i] != IN_NONE && k->id_ins[i] == inst;
+    for (i = 0; i < FD_NMFX; i++)
+        on |= k->mfx[i] != MZ_NONE && k->id_mfx[i] == inst;
+    for (i = 0; i < FD_NMOD; i++)
+        on |= k->mod[i] != MO_NONE && k->id_mod[i] == inst;
+    return on;
+}
 int m_press_heard(const fd_track *k)
 {
     int i;
@@ -270,14 +281,22 @@ int m_press_heard(const fd_track *k)
     if (own_press(k))
         return PH_OWN;
     for (i = 0; i < k->nmap; i++)
-        if (k->map[i].layer == ML_EXP && k->map[i].src == XS_PRESS)
+        if (k->map[i].layer == ML_EXP && k->map[i].src == XS_PRESS && is_on(k, k->map[i].inst))
             return PH_MAPPED;
     return PH_NOT_MAPPED;
 }
 /* the value a first pressure moves: the first the instrument has of CUTOFF, BRIGHTNESS, TONE, the FM amount, LEVEL. Each is
  * looked for by its label and by the name it is spoken by, among the values that turn smoothly, and counts only where it has room for
- * a fifth more as it stands now: a filter that is open has none, so LEVEL is next. -1: it has none */
+ * a fifth more as it stands now: a filter that is open has none, so LEVEL is next. One that the wheel or the bend moves is passed over too: it has room for one of
+ * the hand's sources, and that would go. -1: it has none */
 #define ROOM 0.1999f            /* (a fifth, and a value at 0.8 has it) */
+static int by_hand(const fd_track *k, int id)
+{
+    int i, on = 0;
+    for (i = 0; i < k->nmap; i++)
+        on |= k->map[i].layer == ML_EXP && k->map[i].inst == k->id_src && k->map[i].param == id;
+    return on;
+}
 int m_press_param(const fd_track *k)
 {
     static const char *const WANT[5][4] = { { "CUTOFF", "Cutoff", "Filter Frequency", 0 }, { "BRIGHTNESS", "BRIGHT", "Brightness", 0 }, { "TONE", "Tone", 0, 0 }, { "INDEX", "Modulation Index", 0, 0 }, { "LEVEL", "Level", 0, 0 } };
@@ -290,7 +309,7 @@ int m_press_param(const fd_track *k)
         for (i = 0; i < ty->dev->npar; i++) {
             const fd_param *q = &ty->dev->par[i];
             for (j = 0; j < 4 && WANT[w][j]; j++)
-                if (q->kind == K_CONT && 1 - now[q->id] >= ROOM && (!strcmp(q->label, WANT[w][j]) || !strcmp(q->name, WANT[w][j])))
+                if (q->kind == K_CONT && 1 - now[q->id] >= ROOM && (!strcmp(q->label, WANT[w][j]) || !strcmp(q->name, WANT[w][j])) && !by_hand(k, q->id))
                     return q->id;
         }
     return -1;

@@ -649,6 +649,8 @@ static int clip_blank(const fd_clip *cl)
 }
 int fd_clip_blank(const fd_clip *cl) { return clip_blank(cl); }     /* (the Move sends REC_CLIP only where this would take it: beta 19's answer 10, 535) */
 void rows_forget(void);
+static uint32_t g_unpress[FD_NT];                       /* a track whose mapping of PRESSURE a hand took away, by its instrument's id: no pressure makes one there (press_map, 809). Not kept: another instrument
+                                                           is another id, and another project forgets them */
 static void halt(void)
 {
     int t;
@@ -662,6 +664,7 @@ static void halt(void)
     rc_drop();                                          /* a recording under way is not this project's any more */
     clip_held_forget(), g_ahold.n = g_ahold.nc = 0;                                 /* (a clip held is the other project's: forgotten, docs/M0-AUDIT.md 366) */
     rows_forget();                                      /* (and a copied scene: the owner's answer 8, 500) */
+    memset(g_unpress, 0, sizeof g_unpress);
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
@@ -3025,7 +3028,7 @@ static const char *shape_no(int t)
 {
     return SXT(t) ? "Its steps play no notes" : P.t[t].type == TY_KIT ? "A kit's notes do not bend" : P.t[t].type == TY_AUDIO ? "An audio track has no notes" : 0;
 }
-/* the first pressure on a track whose instrument hears none: a mapping of PRESSURE to its CUTOFF, or what it has in place of one, by 40 %.
+/* a pressure set on a track where nothing hears one: a mapping of PRESSURE to its instrument's CUTOFF, or what it has in place of one, by 40 %.
  * It goes with the clip's step of undo; the track's own shape (c -1) has none, so there the mapping is one by itself.
  * Result: one more than the value it moves; 0: none was made */
 static int press_map(int t, int c)
@@ -3033,7 +3036,7 @@ static int press_map(int t, int c)
     fd_track *const k = &P.t[t];
     const int id = m_press_param(k);
     int at;
-    if (id < 0 || m_map_why(&P, t, k->id_src, id, ML_EXP, XS_PRESS) || (at = m_map_put(&P, t, k->id_src, id, ML_EXP, XS_PRESS)) < 0)
+    if (id < 0 || g_unpress[t] == k->id_src || m_map_why(&P, t, k->id_src, id, ML_EXP, XS_PRESS) || (at = m_map_put(&P, t, k->id_src, id, ML_EXP, XS_PRESS)) < 0)
         return 0;
     k->map[at].a = 0.4f, k->map[at].flags &= (uint8_t)~MF_OFF;
     if (c >= 0)
@@ -3047,7 +3050,8 @@ static int shape_cmd(const fd_cmd *k, fd_reply *r)
 {
     const int t = k->t, def = k->op == FC_SHAPE_DEF, d = k->d, press = d == NB_PRESS0 || d == NB_PRESS1;
     fd_clip *const cl = def ? 0 : SXCL(t, k->c);
-    int i, n = 0, first;
+    float v[NB_N] = { 0 };
+    int i, n = 0;
     if (shape_no(t))
         return refuse(r, shape_no(t));
     for (i = 0; !def && i < cl->nn; i++)
@@ -3066,13 +3070,14 @@ static int shape_cmd(const fd_cmd *k, fd_reply *r)
         if ((k->flags & FD_CF_CONT) && u_newest_clip(t, k->c) && u_newest_is("EDIT", t))     /* (a gesture begun by a mark that named nothing) */
             u_rename(what, t, k->c);
     }
-    first = press && m_press_heard(&P.t[t]) == PH_NOT_MAPPED && !m_press_any(&P.t[t]);
     for (i = 0; !def && i < cl->nn; i++)
-        if (cl->n[i].step == k->a && (k->b == -1 || cl->n[i].pitch == k->b))
-            m_shape_set(&cl->n[i], d, k->v);
+        if (cl->n[i].step == k->a && (k->b == -1 || cl->n[i].pitch == k->b)) {
+            const fd_shape s = (m_shape_set(&cl->n[i], d, k->v), m_shape_of(&cl->n[i]));
+            m_sh_read(&s, v);
+        }
     if (def)
-        m_sh_set(&P.t[t].defshape, d, k->v), touch_track(t);
-    r->result = first && m_press_any(&P.t[t]) ? press_map(t, def ? -1 : k->c) : 0;
+        m_sh_set(&P.t[t].defshape, d, k->v), m_sh_read(&P.t[t].defshape, v), touch_track(t);
+    r->result = press && v[d] > 0 && m_press_heard(&P.t[t]) == PH_NOT_MAPPED ? press_map(t, def ? -1 : k->c) : 0;
     return 1;
 }
 /* Several notes of a clip at once (NOTE_GROUP, docs/M0-AUDIT.md 585) */
@@ -5098,11 +5103,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             t < FD_NT ? touch_track(t) : touch_project();
             break;
         }
+        const int unpress = t < FD_NT && layer == ML_EXP && at >= 0 && tr->map[at].src == XS_PRESS;     /* (809: taken away, or given to another of the hand's) */
         if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
             const char *why = m_map_why(&P, t, inst, k->a, layer, src);
             const float a = v < -1 ? -1 : v > 1 ? 1 : v;
             if (why)                                    /* (a macro's reach: code 6, as a macro's hold, so the Move shows it as it did: 496) */
                 return refuse_code(r, why == M_MAP_MAC_REACH ? FD_E_HELD_BY_MACRO : FD_E_REFUSED, why);
+            if (unpress && src != XS_PRESS)
+                g_unpress[t] = P.t[t].id_src;
             if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
                 m_mac_let(t, at);                      /* (it may be going to another macro: it starts again from its MIN) */
             if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)
@@ -5124,6 +5132,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (what == 0 || what == 4) {
                 if (layer == ML_MAC && !(tr->map[at].flags & MF_OFF))
                     m_mac_let(t, at);
+                if (unpress)
+                    g_unpress[t] = P.t[t].id_src;
                 mm_map_del(tr, at);
             } else if (what == 3) {
                 if (layer == ML_MAC && v <= 0.5f && !(tr->map[at].flags & MF_OFF))

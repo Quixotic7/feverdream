@@ -1476,6 +1476,12 @@ static int one(int op, int t, int a, int b, int d, float v)      /* a command th
     fd_cmd_apply(&k, 0, 0, &r);
     return r.err[0] ? -1 : r.result;
 }
+static void unmap(int t, int param, int src, float v) { C(FC_MAP, t, param, ML_EXP | src << 4, (int)P.t[t].id_src, v); }     /* a hand takes the value's mapping away (v 0), or gives it to src */
+static int turned(int t, float v)                        /* PRESS of the clip's first note turned: 1 it made a mapping, 0 none, -1 another number of them than one more */
+{
+    const int n = P.t[t].nmap, r = one(FC_NOTE_SHAPE, t, 0, 60, NB_PRESS1, v);
+    return P.t[t].nmap == n && !r ? 0 : P.t[t].nmap == n + 1 && r > 0 && m_press_heard(&P.t[t]) == PH_MAPPED ? 1 : -1;
+}
 static void presses(void)
 {
     static const struct { int e, id; const char *name; } W[] = { { EN_SUB, 8, "SUB" }, { EN_FM, 2, "FM" }, { EN_PLUCK, 1, "PLUCK" }, { EN_MULTI, 0, "MULTI" }, { EN_TONE, -2, "FM TONE" }, { EN_ELASTI, 71, "ELASTICAT" }, { EN_ZONES, 0, "ZONES" }, { EN_EVIL, 71, "EVIL GENIUS" },
@@ -1507,8 +1513,7 @@ static void presses(void)
         C(FC_UNDO, -1, 1, 0, 0, 0);
         if (P.t[0].nmap != n0 + 1 || !m_shaped(&P.t[0].clip[0].n[0]))
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: redone, it is not back. ", W[i].name);
-        P.t[0].nmap = (uint8_t)n0;                      /* taken away by hand */
-        one(FC_NOTE_SHAPE, 0, 4, 62, NB_PRESS0, 80);
+        unmap(0, W[i].id, XS_PRESS, 0), one(FC_NOTE_SHAPE, 0, 4, 62, NB_PRESS0, 80);
         if (P.t[0].nmap != n0)
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: taken away, it came again. ", W[i].name);
     }
@@ -1532,10 +1537,34 @@ static void presses(void)
     fresh(EN_SUB), CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), i = one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60);
     ok("the track's shape for new notes makes one too", i == 9 && P.t[0].nmap == 1, "");
     one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 70), C(FC_UNDO, -1, 0, 0, 0, 0), i = P.t[0].nmap == 0 && P.t[0].defshape.q == 70 && P.t[0].clip[0].nn == 1;
-    one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 80), i &= P.t[0].nmap == 0;
+    one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 80), i &= P.t[0].nmap == 1;
     fresh(EN_SUB), CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60), C(FC_UNDO, -1, 0, 0, 0, 0), C(FC_UNDO, -1, 1, 0, 0, 0), i &= P.t[0].nmap == 1 && P.t[0].map[0].src == XS_PRESS;
     C(FC_UNDO, -1, 0, 0, 0, 0), C(FC_UNDO, -1, 0, 0, 0, 0), i &= P.t[0].clip[0].nn == 0 && P.t[0].nmap == 0 && P.t[0].defshape.q == 60;
     ok(".. as a step of undo of its own: undone, redone, and the note before it is the next one back", i, "");
+    {   /* where the notes had one already, and nothing hears it now */
+        int a[12], n = 0;
+        char *text;
+        size_t nt;
+        fresh(EN_JUNE), engine(1, EN_SUB), note(0, 0, 0, 60, 4), a[n++] = turned(0, 80) == 0, CC(FC_CLIP_COPY, 0, 0, 1, 0, 0, 0), a[n++] = P.t[1].clip[0].nn == 1 && turned(1, 60) == 1;      /* a clip copied from JUNE to SUB */
+        fresh(EN_JUNE), note(0, 0, 0, 60, 4), turned(0, 80), w_engine(0, EN_SUB, 0), a[n++] = turned(0, 60) == 1;     /* JUNE changed for SUB */
+        a[n++] = turned(0, 70) == 0 && P.t[0].nmap == 1;                                                              /* (mapped, it is not mapped again) */
+        fresh(EN_SUB), note(0, 0, 0, 60, 4), a[n++] = turned(0, 0) == 0 && turned(0, 0.3f) == 0 && turned(0, 5) == 1;      /* nothing at 0 */
+        unmap(0, SY_CUT, XS_PRESS, 0), a[n++] = P.t[0].nmap == 0 && turned(0, 60) == 0;                               /* taken away by hand: no more .. */
+        w_engine(0, EN_FM, 0), a[n++] = turned(0, 61) == 1, w_engine(0, EN_SUB, 0), a[n++] = turned(0, 62) == 1;       /* .. until it has another instrument */
+        unmap(0, SY_CUT, XS_WHEEL, 0.4f), a[n++] = turned(0, 63) == 0 && m_press_heard(&P.t[0]) == PH_NOT_MAPPED;     /* given to the wheel: taken away as well */
+        text = st_to_text(&P, &nt);
+        {
+            const fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_reply r;
+            fd_cmd_apply(&k, text, (int)nt, &r), free(text);
+        }
+        a[n++] = P.t[0].clip[0].nn == 1 && P.t[0].nmap == 1 && turned(0, 64) == 1 && P.t[0].map[0].src == XS_WHEEL && P.t[0].map[0].param == SY_CUT && P.t[0].map[1].param == SY_LEVEL;      /* opened again it is
+                                                                                                                         not known any more; and the wheel keeps what it moves: LEVEL is next */
+        for (i = bad = 0, d[0] = 0; i < n; i++)
+            if (!a[i])
+                bad++, snprintf(d + strlen(d), 30, "the %dth of them. ", i + 1);
+        ok("a pressure turned where nothing hears it is mapped, whatever pressure the notes had: copied, or another instrument; not where a hand took the mapping away", !bad, d);
+    }
     fresh(EN_SUB), note(0, 0, 0, 60, 4), C(FC_TRACK_TYPE, 1, TY_KIT, 0, 0, 0), CC(FC_NOTE_PUT, 1, 0, 0, 36, 100, 24);
     ok("a kit's notes, a strip's steps and a note that is not there refuse", one(FC_NOTE_SHAPE, 1, 0, 36, NB_START, 2) == -1 && one(FC_SHAPE_DEF, 1, 0, 0, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, FD_NT, 0, 60, NB_START, 2) == -1
            && one(FC_NOTE_SHAPE, 0, 3, 60, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, 0, 0, 60, NB_N, 2) == -1, "");
