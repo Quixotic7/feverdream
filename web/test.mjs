@@ -2651,5 +2651,17 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a move, a copy and a paste onto the slot being recorded into are refused by the engine with code 2 and its words, nothing changed",
     [mv, cp, pt].every((r) => !r.ok && r.code === 2 && r.err.length > 0) && x.text() === d0, JSON.stringify([mv, cp, pt].map((r) => [r.ok, r.code, r.err])));
 }
+{ // a radio's needle moved by a hand in the middle of a kept sound's long hit, in a half bar that has no hit of its own: a division by zero, which stops WebAssembly for good (808)
+  const x = engine(), v = (id, q) => x.w_set(7, 2, id, q), L = new Float32Array(44100 * 3);
+  for (let i = 0; i < L.length; i++) L[i] = 0.5 * Math.sin(i * 0.06) * Math.min(1, i / 400);
+  x.w_new(); x.w_play(0); x.w_engine(7, 13, 0);         // BAD RECEPTION on the last track, one long sound on its station 2
+  for (let i = 0; i < 16; i++) x.w_toggle(0, 0, i, 50 + i);
+  x.w_mute(0, 1); x.w_sample(7, 1, L, "LONG");
+  for (const [id, q] of [[4, 0], [5, 0], [3, 0], [2, 1], [1, 0.35], [8, 1], [9, 2], [10, 1]]) v(id, q);     // no drift, fade or lock; all of it borrowed, NOTES, a cell an eighth
+  const sound = x.last.ok; let i = 0, stopped = "";
+  x.w_launch(0, 0); x.w_play(1);
+  try { for (; i < 300; i++) { v(0, ((i * 37) % 100) / 99); x.play(11 + (i % 7)); } } catch (e) { stopped = e.message; }
+  ok("a radio's needle moved in the middle of a kept sound's long hit never stops the engine", sound && !stopped, stopped ? stopped + " after " + i + " moves" : i + " moves");
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);
