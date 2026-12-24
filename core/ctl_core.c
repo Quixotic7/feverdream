@@ -239,16 +239,29 @@ static const fd_dev *shape_dev(void)
     }
     return &dev;
 }
-int c_nb_page(const fd_dev *d, int pg) { return d == shape_dev() && pg == 1; }
+static const fd_dev *fall_dev(void)                     /* .. and TUMBLE's: its own page, then BEND, for its strikes have the track's shape */
+{
+    static fd_page page[2];
+    static fd_dev dev;
+    if (!dev.name) {
+        page[0] = dev_tumble()->page[0], page[1] = (fd_page){ "BEND", 0, { 0 } };
+        dev = *dev_tumble(), dev.page = page, dev.npage = 2;
+    }
+    return &dev;
+}
+int c_tumble_dev(const fd_dev *d) { return d == dev_tumble() || d == fall_dev(); }
+int c_nb_page(const fd_dev *d, int pg) { return pg == 1 && (d == shape_dev() || d == fall_dev()); }
 static const fd_dev *seq_dev(int t)
 {
-    static uint8_t was[FD_NT];                          /* 1: SEQ without BEND, 2: with it */
-    const fd_dev *d = c_tumbling(t) ? dev_tumble() : laning(t) ? lanes_dev() : c_nb_has(t) ? shape_dev() : dev_of(t, DV_SEQ);
+    static const fd_dev *was[FD_NT];
+    const fd_dev *d = c_tumbling(t) ? c_nb_has(t) ? fall_dev() : dev_tumble() : laning(t) ? lanes_dev() : c_nb_has(t) ? shape_dev() : dev_of(t, DV_SEQ);
     int *const pg = &C.page[t][DV_SEQ];
-    const int now = d == shape_dev() ? 2 : 1;
-    if (was[t] && was[t] != now && *pg > 0)             /* the track is another kind now: CLIP stays CLIP, and BEND, which it has not, is TRIG */
-        *pg = now == 2 ? 2 : *pg == 2 && d->npage > 1 ? 1 : 0;
-    was[t] = (uint8_t)now;
+    if (was[t] && was[t] != d && *pg > 0 && (c_nb_page(was[t], 1) || c_nb_page(d, 1))) {     /* the track or its sequencer is another kind now: the page of that name, CLIP or BEND; one it has not is the first */
+        const char *nm = was[t]->page[*pg < was[t]->npage ? *pg : was[t]->npage - 1].name;
+        for (*pg = d->npage - 1; *pg > 0 && strcmp(d->page[*pg].name, nm); --*pg)
+            ;
+    }
+    was[t] = d;
     return d;
 }
 

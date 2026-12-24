@@ -309,6 +309,17 @@ int main(void)
             ok("SEQ where notes bend: TRIG's two pages, then CLIP, page 3 of 3: no BEND here", c_nb_has(t) && c_dev(t)->npage == 3 && C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 2 && said("Page 3 of 3, CLIP"));
             turn(FM1_E_SELECT, -1);
             ok("..and back over it", C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 0 && said("Page 2 of 3, TRIG"));
+            const int seq1 = P.t[t].seq;
+            P.t[t].seq = SQ_TUMBLE, step(40), turn(FM1_E_SELECT, -1), said("");
+            for (int i = 0; i < 3; i++)
+                turn(FM1_E_SELECT, 1);
+            ok("TUMBLE where notes bend: the Move has BEND after its page, the FM-1 stays on that page", c_dev(t)->npage == 2 && C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 0);
+            C.page[t][DV_SEQ] = 1, step(40), said("");
+            turn(FM1_E_SELECT, 1);
+            const int there = C.page[t][DV_SEQ];
+            turn(FM1_E_SELECT, -1);
+            ok("..and the Move on BEND: SELECT back is TUMBLE's page, its last four", there == 1 && C.page[t][DV_SEQ] == 0 && said("Page 2 of 2, SHAPE"));
+            P.t[t].seq = (uint8_t)seq1, step(40);
             C.dev[t] = d1, C.indev[t] = in1, C.page[t][DV_SEQ] = pg1, step(40);
         }
         for (int i = 0; i < 20; i++)

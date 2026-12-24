@@ -290,6 +290,7 @@ int c_bend_rgb(int pad, int rgb[3]);                    /* its lights: 0, not it
 /* BEND, the page of a note's shape (ctl_shape.c, docs/M0-AUDIT.md 809) */
 int c_nb(void);                                         /* it is in front */
 int c_nb_has(int t);                                    /* track t has it: its notes bend, or are pressed at least */
+int c_tumble_dev(const fd_dev *d);                      /* TUMBLE's device, with that page or without (ctl_core.c) */
 int c_nb_page(const fd_dev *d, int pg);                 /* that page of SEQ's is it (ctl_core.c) */
 int c_nb_words(char *out, int cap);                     /* it in words; 0: another view's say it */
 int c_nb_pad(int pad, int rgb[3]);                      /* a pad's light; 0: as the layout has it, .. */

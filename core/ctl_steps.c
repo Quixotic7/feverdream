@@ -243,7 +243,7 @@ static float target_get(const fd_target *g)
         if (l)
             return l->v;
     }
-    if (g->d == dev_tumble())                           /* TUMBLE's shape: the sequencer's own values */
+    if (c_tumble_dev(g->d))                           /* TUMBLE's shape: the sequencer's own values */
         return P.t[g->track].seqp[g->p->id % TB_NP];
     if (g->dv == DV_SEQ && g->p->id >= LN_LEN) {        /* the chosen pad's lane: 0 is "as the clip has it" */
         const fd_lane *l = &c_clip()->lane[P.t[g->track].pad_sel & (FD_NLANE - 1)];

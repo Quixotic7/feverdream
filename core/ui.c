@@ -4572,7 +4572,7 @@ static void draw_note(gfx *s)
         if (C.indev[t]) {
             draw_tumbler(s, 64, 26, 20);
             head_over(s, t);
-            page_name(s, d->page[0].name, IN_Y);
+            page_name(s, d->page[c_nb_page(d, C.page[t][DV_SEQ])].name, IN_Y);
         } else
             draw_tumbler(s, 64, 31, 29);
         corner(s);

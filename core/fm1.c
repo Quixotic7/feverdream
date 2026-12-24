@@ -545,6 +545,8 @@ static int fm1_pages(int *at)
     const int cur = C.page[t][dv] < 0 ? 0 : C.page[t][dv];
     int n = 0;
     *at = 0;
+    if (c_nb_page(dev, cur))                            /* (the Move went on to BEND, which has no second four) */
+        F.half = 0;
     for (int p = 0; p < dev->npage; p++) {
         if (p == cur)
             *at = n + F.half;

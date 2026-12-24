@@ -25,9 +25,10 @@ int c_nb(void)
         return 0;
     return C.trig_view == 2 || (!C.trig_view && C.indev[t] && C.dev[t] == DV_SEQ && c_nb_page(c_dev_at(t, DV_SEQ), C.page[t][DV_SEQ]));
 }
+static int held(int hs[16]) { return c_tumbling(C.trk) ? 0 : c_held_steps(hs); }     /* (under TUMBLE no step has a job: BEND there is the shape of its strikes) */
 static int held_now(int hs[16])                         /* the steps held, past the hold window: nothing is shown before it ends */
 {
-    int all[16], n = c_held_steps(all), i, k = 0;
+    int all[16], n = held(all), i, k = 0;
     for (i = 0; i < n; i++)
         if (C.step[all[i] % 16].held)
             hs[k++] = all[i];
@@ -48,6 +49,14 @@ static int chosen(const fd_clip *c, int st)
 void nb_all(void) { C.nb_sel = 0; }
 /* what the knobs are about: the chosen notes of the steps held, the first step's lowest first, each a step, a pitch and its
  * values; no step held: the track's shape for new notes, step -1. How many */
+/* the shape the notes to come have. TUMBLE's strikes have no next chord: with TO NEXT on for the notes under STEP, a strike's END is 0 (glide.c, shape_now) */
+static fd_shape to_come(void)
+{
+    fd_shape s = T()->defshape;
+    if (s.n && c_tumbling(C.trk))
+        s.n = 0, s.b = 0;
+    return s;
+}
 typedef struct { int step, pitch, at; float v[NB_N]; } nb_it;     /* at: its place in the clip's notes */
 static int items(nb_it o[16 * FD_CHORD])
 {
@@ -56,7 +65,8 @@ static int items(nb_it o[16 * FD_CHORD])
     const int nh = held_now(hs), sel = nh ? chosen(c, hs[0]) : -1;
     if (!nh) {
         o[0].step = -1, o[0].pitch = 60, o[0].at = -1;
-        m_sh_read(&T()->defshape, o[0].v);
+        const fd_shape d = to_come();
+        m_sh_read(&d, o[0].v);
         return 1;
     }
     for (i = 0; i < nh; i++)
@@ -87,6 +97,7 @@ static int strikes(const nb_it *l, int n)
     return w;
 }
 static int no_bend(int d) { return d <= NB_CURVE && m_shape_has(T()) == SHH_PRESS; }       /* BAD RECEPTION and what else takes pressure alone: the first six do nothing */
+static int no_next(int d) { return d == NB_NEXT && c_tumbling(C.trk); }
 static int unheard(int d, const nb_it *l, int n)        /* a pressure is set, and nothing hears it */
 {
     int i, any = 0;
@@ -165,7 +176,7 @@ int c_nb_words(char *out, int cap)                      /* the page in words; 0:
     char w[32];
     if (!c_nb())
         return 0;
-    if (c_held_steps(hs)) snprintf(out, (size_t)cap, "Step %d, %s", hs[0] % 16 + 1, who(hs[0], w, sizeof w));
+    if (held(hs)) snprintf(out, (size_t)cap, "Step %d, %s", hs[0] % 16 + 1, who(hs[0], w, sizeof w));
     else if (C.trig_view) snprintf(out, (size_t)cap, "Track %d, %s, bend page", C.trk + 1, T()->name);
     else return 0;
     return 1;
@@ -185,6 +196,10 @@ static void card_say(int d)
         say("No notes on this step");
         return;
     }
+    if (no_next(d)) {
+        say("%s: off. Tumble has no next chord", KN[d].said);
+        return;
+    }
     if (no_bend(d)) snprintf(more, sizeof more, ". This instrument does not bend");
     else if (w != NX_CARRY) snprintf(more, sizeof more, ". Strikes the next chord: %s", FD_NX_SAY[w]);
     else if (unheard(d, l, n)) snprintf(more, sizeof more, ". Nothing is mapped to pressure");
@@ -198,7 +213,7 @@ void nb_open(void)                                      /* the wheel's second pr
     int hs[16];
     char w[32];
     C.trig_view = 2, C.nb_sel = 0, C.pop = POP_NONE;
-    if (c_held_steps(hs))
+    if (held(hs))
         say("Bend page, %s", who(hs[0], w, sizeof w));
 }
 static void card_up(int d) { C.pop = POP_ENC, C.pop_enc = d, C.pop_until = C.now + 1000u; }
@@ -222,7 +237,7 @@ static void set_all(int d, int clicks, int plain)       /* each by as much, or e
     nb_it l[16 * FD_CHORD];
     const int n = items(l);
     int i, moved = 0;
-    for (i = 0; i < n && !no_bend(d); i++) {
+    for (i = 0; i < n && !no_bend(d) && !no_next(d); i++) {
         const float was = l[i].v[d];
         const int next = d == NB_END && l[i].v[NB_NEXT] > 0.5f;
         double v = next ? 0 : (double)was;
@@ -249,7 +264,7 @@ void nb_touch(int d, int on)
     C.edit_open = 0;
     if (!on)
         return;
-    if (c_held_steps(0))
+    if (held(0))
         use_held();                                     /* (another control joins in: the step counts as held at once) */
     if (!items(l)) {
         C.pop = POP_NONE;
@@ -265,7 +280,7 @@ void nb_touch(int d, int on)
 void nb_turn(int d, int clicks)
 {
     nb_it l[16 * FD_CHORD];
-    if (c_held_steps(0))
+    if (held(0))
         use_held();
     if (!items(l)) {
         no_notes();
@@ -372,18 +387,72 @@ static float end_of(const fd_clip *c, int st, fd_note *n)          /* the way to
     to = goes_to(c, st, n->pitch);
     return to < 0 ? 0 : (float)(to - n->pitch);
 }
+enum { X0 = 4, W0 = 112, Y0 = 19, H0 = 43 };           /* the picture's place */
+/* the pitches it shows, lo to hi, with a little room and an octave and more at the least. The same thing drawn again (what) goes over to a new scale */
+static nb_scale scale_to(const void *of, int what, double lo, double hi)
+{
+    static struct { const void *of; int what; uint32_t at; double lo, hi; } was;
+    lo -= 1.5, hi += 1.5;
+    if (hi - lo < 14) {
+        const double d = (14 - hi + lo) / 2;
+        lo -= d, hi += d;
+    }
+    if (was.of != of || was.what != what || C.now - was.at > 250u)
+        was.of = of, was.what = what, was.lo = lo, was.hi = hi;
+    else {
+        const double e = 1 - pow(0.8, (C.now - was.at) / 16.7);     /* a fifth of the way in each sixtieth of a second */
+        was.lo += (lo - was.lo) * e, was.hi += (hi - was.hi) * e;
+    }
+    was.at = C.now;
+    return (nb_scale){ was.lo, was.hi, Y0, H0 };
+}
+/* TUMBLE's strikes: each one's line at its pitch over the strike's length, a dot where it is (q_shapes); none sounding, one line, the track's own shape */
+static void strikes_draw(gfx *s)
+{
+    fd_shnow now[FD_NSEQCH];
+    const fd_clip *c = c_clip();
+    const fd_shape d = to_come();
+    fd_note m;
+    int n = q_shapes(C.trk, now), i, k = 0, q;
+    float end;
+    double lo = 1e9, hi = -1e9;
+    nb_scale y;
+    for (i = 0; i < n; i++)
+        if (now[i].clip < 0)                            /* (a clip's note may still sound as TUMBLE is put on) */
+            now[k++] = now[i];
+    n = k;
+    memset(&m, 0, sizeof m);
+    m_shape_give(&m, &d), end = end_of(c, -1, &m);
+    if (!n)
+        now[0].now = 60, k = 1;
+    for (i = 0; i < k; i++) {
+        const double p = now[i].now, a = p + (m.sa < 0 ? m.sa : 0) / 10.0, b = p + (m.sa > 0 ? m.sa : 0) / 10.0;
+        lo = a < lo ? a : lo, hi = b > hi ? b : hi;
+        lo = p + (double)end < lo ? p + (double)end : lo, hi = p + (double)end > hi ? p + (double)end : hi;
+    }
+    y = scale_to(c, n ? -2 : -3, lo, hi);
+    for (q = 0; q < 2; q++)
+        for (i = 0; i < k; i++) {
+            m.pitch = now[i].now;
+            if (!q)
+                g_dots(s, X0, rnd(at_y(&y, m.pitch)), W0, 4), line_of(s, &m, end, X0, W0, &y, 1, 0, 1);
+            else if (n) {
+                const int x = X0 + rnd((double)now[i].x * (W0 - 1)), v = rnd(at_y(&y, m.pitch + (double)now[i].bend));
+                g_fill(s, x - 3, v - 3, 7, 7, 0), g_fill(s, x - 2, v - 2, 5, 5, 1);
+            }
+        }
+}
 /* a step's notes over the time to the next chord, at their pitches; the next chord's stand at the right edge. sel: the pitch
  * chosen, -1 all of them */
 static void picture(gfx *s, const fd_clip *c, int st, int sel)
 {
-    static struct { const fd_clip *c; int s; uint32_t at; double lo, hi; } was;       /* (the scale goes over to a new one) */
-    enum { X0 = 4, W = 112, Y0 = 19, H = 43 };
+    enum { W = W0, H = H0 };
     int ia[FD_CHORD], ib[FD_CHORD], gap = 0, i, m, q, xe;
     const int n = m_step_chord(c, st, ia), s2 = m_next_chord(c, st, &gap), other = s2 >= 0 && s2 != st;
     fd_note nt[FD_CHORD];
     float end[FD_CHORD];
     double len[FD_CHORD], T0 = gap, lo = 1e9, hi = -1e9, ago;
-    nb_scale k = { 0, 1, Y0, H };
+    nb_scale k;
     if (!n)
         return;
     for (i = 0; i < n; i++) {
@@ -398,18 +467,7 @@ static void picture(gfx *s, const fd_clip *c, int st, int sel)
     }
     for (m = other ? m_step_chord(c, s2, ib) : 0, i = 0; i < m; i++)
         lo = c->n[ib[i]].pitch < lo ? c->n[ib[i]].pitch : lo, hi = c->n[ib[i]].pitch > hi ? c->n[ib[i]].pitch : hi;
-    lo -= 1.5, hi += 1.5;
-    if (hi - lo < 14) {
-        const double d = (14 - hi + lo) / 2;
-        lo -= d, hi += d;
-    }
-    if (was.c != c || was.s != st || C.now - was.at > 250u)
-        was.c = c, was.s = st, was.lo = lo, was.hi = hi;
-    else {
-        const double e = 1 - pow(0.8, (C.now - was.at) / 16.7);     /* a fifth of the way in each sixtieth of a second */
-        was.lo += (lo - was.lo) * e, was.hi += (hi - was.hi) * e;
-    }
-    was.at = C.now, k.lo = was.lo, k.hi = was.hi;
+    k = scale_to(c, st, lo, hi);
     xe = X0 + rnd(gap / T0 * W);
     if (other) {
         dots_v(s, xe, Y0, H, 3);
@@ -448,8 +506,12 @@ void c_nb_draw(gfx *s)
     if (!held_now(hs)) {                                /* no step held: what plays, live */
         int st;
         double ago;
-        c = live(&st, &ago);
         g_text(s, 2, 1, "BEND", 1, 2);
+        if (c_tumbling(C.trk)) {
+            strikes_draw(s);
+            return;
+        }
+        c = live(&st, &ago);
         snprintf(b, sizeof b, "STEP %d", st + 1);
         g_text(s, 126 - g_textw(b, 1), 5, b, 1, 1);
         picture(s, c, st, -1);
@@ -484,7 +546,7 @@ int c_nb_card(gfx *s)
         c_nb_draw(s);
         return 1;
     }
-    off = no_bend(d), toN = d == NB_END && l[0].v[NB_NEXT] > 0.5f && !off;
+    off = no_bend(d) && !no_next(d), toN = d == NB_END && l[0].v[NB_NEXT] > 0.5f && !off;
     for (one = same(d, l, n), i = 1; i < n; i++)
         one &= (l[i].v[NB_NEXT] > 0.5f) == (l[0].v[NB_NEXT] > 0.5f);
     g_fill(s, 0, 0, GW, 9, 1);
@@ -500,7 +562,7 @@ int c_nb_card(gfx *s)
             snprintf(b, sizeof b, "IS %s", c_note_name(C.trk, to, 0, nm, sizeof nm)), u = b;
     } else if (!one) v = "VARIES", u = w != NX_CARRY ? FD_NX_WORD[w] : unheard(d, l, n) ? "NOT MAPPED" : "";      /* (what is said of one of them is shown too) */
     else if (w != NX_CARRY) v = "STRIKES", u = FD_NX_WORD[w];
-    else v = vtxt(d, l[0].v[d], nm), u = unheard(d, l, n) ? "NOT MAPPED" : unit(d, l[0].v[d]);
+    else v = vtxt(d, l[0].v[d], nm), u = no_next(d) ? "NO NEXT CHORD" : unheard(d, l, n) ? "NOT MAPPED" : unit(d, l[0].v[d]);
     g_tiny(s, 70, 17, v, 1, 2);
     if (u[0])
         g_tiny(s, 70, 30, u, 1, 1);
@@ -583,6 +645,11 @@ int c_nb_pad(int pad, int rgb[3])
                 if (to >= 0)
                     what[to & 127] |= TO;
             }
+        } else if (c_tumbling(C.trk)) {
+            fd_shnow now[FD_NSEQCH];
+            for (n = q_shapes(C.trk, now), i = 0; i < n; i++)
+                if (now[i].clip < 0)
+                    what[now[i].now & 127] |= PLAYS;
         } else if ((c = live(&st, &ago)), ago >= 0) {
             int gap = 0;
             m_next_chord(c, st, &gap);
@@ -620,7 +687,7 @@ void c_nb_knob(int i, int rgb[3])                       /* a knob: the track's c
     int c;
     double f = 0;
     rgb[0] = rgb[1] = rgb[2] = 0;
-    if (i >= NB_N || !items(l))
+    if (i >= NB_N || no_next(i) || !items(l))
         return;
     if (!no_bend(i))
         f = i == NB_END && l[0].v[NB_NEXT] > 0.5f ? 1 : fabs((double)l[0].v[i]) / (KN[i].kind == NK_SEMI ? 24 : KN[i].kind == NK_BOOL ? 1 : 100);

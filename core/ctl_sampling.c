@@ -1117,7 +1117,7 @@ static void enc_turned(int i, int d)
             refused();
             return;
         }
-    } else if (g.d == dev_tumble()) {                   /* the sequencer's own: named by the device, as a page names it */
+    } else if (c_tumble_dev(g.d)) {                   /* the sequencer's own: named by the device, as a page names it */
         if (!cmdq(FC_PARAM_SET, g.track, -1, -1, g.p->id, -1, (int)P.t[g.track].id_seq, nv, 0, 0)) {
             refused();
             return;
