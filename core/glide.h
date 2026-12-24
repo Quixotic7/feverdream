@@ -17,12 +17,14 @@ typedef struct { int64_t tick, land; int32_t len; int16_t step, ts; int8_t clip;
 
 extern uint8_t gl_on[];                                 /* a track: how many of its places hold a note. 0: nothing here need be asked */
 extern uint8_t gl_air[];                                /* .. and how many of those are in the air */
-int gl_begin(int t, const gl_note *n);                  /* a shaped note is about to be struck: its place, at the start of its line; 0 none */
+int gl_begin(int t, const gl_note *n, int64_t now);     /* a shaped note is about to be struck: its place, where its line is then (at its start, but for one struck again: q_again); 0 none */
 void gl_begun(int t, int ch, const gl_note *n, int far);        /* .. and has been. Where nothing stands in the way (m_way_why; far: another track plays it too) it goes on into the next chord */
 void gl_again(int t, const gl_note *n);                 /* a clip's note is about to be struck: what still glides from the same one, or holds its pitch, ends */
 int gl_due(int t, int clip, int step);                  /* a note in the air is on its way to that step */
 int gl_land(int t, const gl_note *n, int own, unsigned fars, int out);        /* what glides to this note lands. 1: one goes on as it, so it is not struck */
 void gl_lose(int t, const gl_note *n);                  /* .. it is not to sound: they end */
+int gl_comes(int t, const gl_note *n);                  /* .. the key of one in the air that will; -1 none */
+void gl_drop(int t, int (*stays)(int t, int pitch, int64_t end));       /* every note that goes to the next ends now, where it is, but those that stay (q_let_go) */
 void gl_end(int t, int pitch, int whole);               /* the clip's note of that pitch ends (whole: after its length): its line stays where it ends */
 void gl_run(int64_t from, double now, int frames);      /* a stretch: every line to where it is at its end. from: the tick it ends at */
 void gl_cut(int t);                                     /* the track's notes are let go: what glides ends, and nothing here moves on */
