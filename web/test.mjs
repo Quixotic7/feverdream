@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, busyClip, command, gesture, opsFrom, pack, sender } from "./js/cmds.js";
-import { applyDelta, canon, fromSnapshot, noteWhy, shapeHere, TOO_FAR } from "./js/model.js";
+import { applyDelta, canon, fromSnapshot, noteWhy, SHAPE, SHAPE_PLAIN, shaped, shapeHere, shapeOf, TOO_FAR } from "./js/model.js";
+import { glideOf, heardShape, nextChord, pairsOf, shapeBend, shapePress } from "./js/shape.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
@@ -2650,6 +2651,39 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const d0 = x.text(), mv = (x.w_clipmove(T, 0, T, RC), x.last), cp = (x.w_clipcopy(T, 0, T, RC), x.last), pt = (x.w_clipput(T, RC), x.last);
   ok("a move, a copy and a paste onto the slot being recorded into are refused by the engine with code 2 and its words, nothing changed",
     [mv, cp, pt].every((r) => !r.ok && r.code === 2 && r.err.length > 0) && x.text() === d0, JSON.stringify([mv, cp, pt].map((r) => [r.ok, r.code, r.err])));
+}
+{ // note bends (docs/M0-AUDIT.md 809): what the page draws of a shape, against the approved mock-up's own sums, which tools/shapetest.c holds the engine to; and the steps' clipboard
+  const win = {}; new Function("window", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../docs/mockups/note-bends/model.js"), "utf8"))(win);
+  const M = win.Clip; let seed = 809; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let line = 0, way = 0, worst = 0, count = 0;
+  for (let k = 0; k < 600; k++) {
+    // a clip of a few chords of one to five notes, on sixteen steps, the same in both
+    const steps = [...new Set(Array.from({ length: 1 + rnd(5) }, () => rnd(16)))], list = steps.flatMap((s) => [...new Set(Array.from({ length: 1 + rnd(5) }, () => 40 + rnd(30)))].map((p) => ({ s, p, v: [rnd(481) / 10 - 24, 5 + rnd(96), 5 + rnd(96), rnd(481) / 10 - 24, rnd(2), rnd(201) - 100, rnd(101), rnd(101)] })));
+    M.S.notes = list.map((n, id) => ({ id, s: n.s, pitch: n.p, len: 4, a: n.v[0], i: n.v[1] / 100, o: n.v[2] / 100, b: n.v[3], next: !!n.v[4], c: n.v[5] / 100, p: n.v[6] / 100, q: n.v[7] / 100 }));
+    const q = { la: 0, lo: 0, len: 16, dir: 0, feel: 0, notes: list.map((n) => [n.s, 0, n.p, 100, 96, 100, 0, 1, ...n.v]) };
+    for (const n of M.S.notes) {
+      const go = glideOf(q, n.s), to = M.target(n), v = shapeOf(q.notes[n.id]), end = v[SHAPE.NEXT] ? go.map.get(n.pitch) - n.pitch : v[SHAPE.END]; count++;
+      if (!go || go.map.get(n.pitch) !== to.pitch || go.gap !== M.gap(n.s) || go.span !== go.gap) way++;
+      for (let x = 0; x <= 20; x++) for (const come of [false, true]) { const d = Math.max(Math.abs(shapeBend(v, x / 20, end, come) - M.bendAt(n, x / 20, come)), Math.abs(shapePress(v, x / 20) - M.pressAt(n, x / 20))); worst = Math.max(worst, d); if (!(d < 1e-9)) line++; }
+    }
+  }
+  ok("a shape's line, its pressure and the note of the next chord it goes to are the mock-up's: 600 clips of chance", count > 3000 && !line && !way, count + " notes; lines apart: " + line + " (by " + worst + "), ways apart: " + way);
+  const nt = (s, p = 60, m = 0) => [s, m, p, 100, 24], cl = (o, ...n) => ({ la: 0, lo: 0, len: 16, dir: 0, feel: 0, notes: n, ...o }), nx = (q, s) => { const r = nextChord(q, s); return r ? r.to + "/" + r.gap + "/" + r.span : "none"; };
+  const next = [nx(cl({}, nt(2), nt(6)), 2), nx(cl({}, nt(2), nt(6)), 6), nx(cl({}, nt(5)), 5), nx(cl({ dir: 1 }, nt(2), nt(6)), 2), nx(cl({ dir: 1 }, nt(2), nt(6)), 6), nx(cl({ feel: 1 }, nt(2), nt(4)), 2), nx(cl({ feel: 1 }, nt(2), nt(3), nt(5)), 2), nx(cl({ la: 1, lo: 4, len: 8 }, nt(20), nt(26), nt(28)), 26), nx(cl({ la: 1, lo: 4, len: 8 }, nt(20), nt(28)), 28)].join(" ");
+  ok("the next chord: along the clip, round the loop, the one chord to itself, backwards in REVERSE, over the steps a triplet has not, and inside a loop alone", next === "6/4/4 2/12/12 5/16/16 6/12/12 2/4/4 4/1/2 5/2/3 20/2/2 none", next);
+  const q3 = cl({}, nt(0, 60), nt(0, 64), nt(0, 67), nt(4, 62, -5), nt(4, 71, 7)), g3 = glideOf(q3, 0);
+  ok("three notes to a chord of two, none crossing, each with how far off its step the other starts", [...g3.map].join(" ") === "60,62 64,62 67,71" && [...g3.late].join(" ") === "60,-5 64,-5 67,7" && pairsOf([60], [55, 61, 70]).join() === "1" && pairsOf([], [60]).length === 0, [...g3.map].join(" ") + "; " + [...g3.late].join(" "));
+  ok("what a shape changes in what is heard: not IN, OUT or CURVE alone", !heardShape(SHAPE_PLAIN) && !heardShape([0, 50, 60, 0, 0, 30, 0, 0]) && [0, 3, 4, 6, 7].every((d) => heardShape(SHAPE_PLAIN.map((v, i) => (i === d ? 1 : v)))));
+  // the page's copy after a change: the way is worked out anew
+  const y = engine(); y.w_new(); y.byId = true; const Q = () => clipOf(y.model(), 1, 0), run = (l) => { for (const m of l) y[m[0]](...m.slice(1)); };
+  y.w_noteput(1, 0, 0, 60, 100, 24); y.w_noteput(1, 0, 4, 64, 100, 24); const w1 = glideOf(Q(), 0).map.get(60); y.w_notemove(1, 0, 4, 64, 4 * 24, 67); const w2 = glideOf(Q(), 0).map.get(60);
+  ok("the next chord changed: the way goes to where it is now", w1 === 64 && w2 === 67, w1 + ", then " + w2);
+  // a step copied and pasted keeps each note's own shape; a note without one stays plain, also where new notes of the track have a shape
+  y.w_noteput(1, 0, 0, 63, 90, 48); y.w_noteedit(1, 0, 0, 63, 3, 7); y.w_noteshape(1, 0, 0, 63, SHAPE.START, -2.5); y.w_noteshape(1, 0, 0, 63, SHAPE.PRESS1, 80); y.w_shapedef(1, SHAPE.END, 5);
+  const of = (s, p) => Q().notes.find((n) => n[0] === s && n[2] === p) || [], cb = stepsTake(Q(), [0]); run(stepsPut(cb, 1, 0, 8, 16, true));
+  ok("a step copied and pasted: each note with its own shape, its offset, its length and its velocity, a plain one plain", of(8, 63).slice(1).join() === of(0, 63).slice(1).join() && shapeOf(of(8, 63)).join() === "-2.5,25,40,0,0,0,0,80" && !shaped(of(8, 60)) && of(8, 60)[3] === 100, JSON.stringify(of(8, 63)) + " " + JSON.stringify(of(8, 60)));
+  const kit = stepsPut(cb, 0, 1, 8, 16, true); run(kit); const kn = clipOf(y.model(), 0, 1).notes.filter((n) => n[0] === 8);
+  ok("onto a kit's step they are plain", kn.length === 2 && kn.every((n) => !shaped(n)), JSON.stringify(kn));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

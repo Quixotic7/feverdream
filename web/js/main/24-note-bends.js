@@ -15,33 +15,22 @@ const NBTIP = ["Start: how far off its pitch a note begins, in semitones", "In: 
   "To next: the note glides on to a note of the next chord", "Curve: over 0 the bend is fast first, under 0 slow first", "Press start: how hard a note is pressed as it begins", "Press end: how hard a note is pressed as it ends"];
 const nbSemi = (d) => d === SHAPE.START || d === SHAPE.END, nbPress = (d) => d === SHAPE.PRESS0 || d === SHAPE.PRESS1;
 // key: the clip its steps' times are of; at: when each step last began; step: the one that plays; drawn: the frame the roll was last drawn in BEND;
-// told: words owed when the hand lets go; last: the note last clicked, for a double click
-const nbend = { key: "", at: new Map(), step: -1, drawn: -1, told: "", last: "" };
+// told: words owed when the hand lets go; last: the note last clicked, for a double click; old: the host is from before 809
+const nbend = { key: "", at: new Map(), step: -1, drawn: -1, told: "", last: "", old: false };
 
-// ---- what the track shown does with its notes' shapes: this one function answers it. The engine says it with what moves (S.sh, three bytes: core/shape.c, m_shape_has,
-// m_next_why, m_press_heard); from an engine that does not, it is worked out here by the same rules. bends: its notes bend; next: why TO NEXT strikes the next chord all
-// the same, a place in NBWHY, 0 where it carries on; heard: pressure 0 by nothing, 1 by the instrument itself, 2 by a mapping, 3 by a mapping still to be made
-let NBWHY = [["", ""], ["MIDI FX", "a MIDI effect needs the note"], ["OTHER TRACK", "another track plays it"], ["MIDI OUT", "it goes out as MIDI"], ["STRUCK SOUND", "this sound is struck"], ["ONE BEND", "this instrument has one bend"], ["TOO FAR", "it is more than 48 semitones away"]];
-const NBFAR = 6;                                       // (TOO FAR: of one note, not of the track)
-function nbWhyIs(line) { if (line) line.split("|").forEach((q, i) => { NBWHY[i] = [q.split(":")[0], q.split(":").slice(1).join(":")]; }); }      // (the engine's own, with its first message: w_trignames, the third line)
-const NBOWN = new Set(["june", "quartet", "strum", "waves", "brackish", "badrec"]), NBSTRUCK = new Set(["pluck", "strum", "brackish"]), MPEOUT = 17, SMMODE = 8, XPRESS = 3, NBSHOWS = new Set(["monitor", "harmonoscope"]);      // (core/core.h: FD_MPE, SM_MODE, XS_PRESS; and the MIDI effects that only show what passes)
-function nbDoes(t) {
-  if (S && S.sh && t === sel.t) return { bends: S.sh[0] === 2, next: S.sh[1], heard: S.sh[2] };
-  const T = (model && model.tracks[t]) || {}, y = srcType(t), p = (y && y.panel) || "", synth = T.type === 0, smp = T.type === 1, mpe = (T.mo | 0) === MPEOUT;
-  if (T.type === 2 || T.type === 3) return { bends: false, next: 0, heard: 0 };
-  const bends = smp || (synth && !!y && !y.uid && p !== "badrec"), src = find(T.devices, "src");
-  const next = (T.devices || []).some((d) => d.role === "midi" && d.on && !NBSHOWS.has((CAT.byType.get(d.type) || {}).panel)) ? 1 : evsOf(T) ? 2 : T.mo && !mpe ? 3 : smp ? (src && !(src.p[SMMODE] >= 0.5) ? 4 : 0) : !synth ? 0 : NBSTRUCK.has(p) ? 4 : p === "elasti" || !bends ? 5 : 0;
-  const heard = !(bends || mpe || synth) ? 0 : synth && NBOWN.has(p) ? 1 : (T.maps || []).some((m) => m[2] === ML_EXP && m[3] === XPRESS) ? 2 : 3;
-  return { bends: bends || mpe, next, heard };
-}
+// ---- what the track shown does with its notes' shapes, as the engine says it with what moves (js/model.js, shapeHere; core/shape.c). bends: its notes bend; next: why
+// TO NEXT strikes the next chord all the same, a place in NBWHY, 0 where it carries on; heard: pressure 0 by nothing, 1 by the instrument itself, 2 by a mapping, 3 by none yet
+let NBWHY = [];                                        // [as shown, as said], the engine's own with its first message (w_trignames, the third line)
+function nbWhyIs(line) { nbend.old = !line; NBWHY = (line || "").split("|").map((q) => [q.split(":")[0], q.split(":").slice(1).join(":")]); }      // (a host from before 809 has no such line and does not know the commands: it gets no BEND)
+const nbDoes = () => { const h = shapeHere(S); return { bends: h.has === 2, next: h.why, heard: h.press }; };
 const nbAnyPress = (t) => { const T = model.tracks[t], v = defShapeOf(T); return v[SHAPE.PRESS0] > 0 || v[SHAPE.PRESS1] > 0 || T.clips.some((q) => (q.notes || []).some((n) => shaped(n) && (n[14] > 0 || n[15] > 0))); };
 
 // ---- the two ways, and the notes chosen
-const nbCan = (t) => !(showMaster && strip >= 0) && t >= 0 && tr(t).type !== 2 && tr(t).type !== 3;      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps play none
+const nbCan = (t) => { const y = t >= 0 && !(showMaster && strip >= 0) && !nbend.old ? tr(t).type : 3; return y < 2 || (y === 4 && shapeHere(S).has > 0); };      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps play none; an empty track has them only where MIDI OUT as MPE plays them
 const nbOn = (t) => nbCan(t) && ui.rbend === 1;
 function nbMode(t, on) {
   ui.rbend = on ? 1 : 0; keep();
-  say(!on ? "NOTES: A DRAG MOVES A NOTE." : "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." + (nbDoes(t).bends ? "" : " THIS INSTRUMENT DOES NOT BEND."));
+  say(!on ? "NOTES: A DRAG MOVES A NOTE." : "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." + (nbDoes().bends ? "" : " THIS INSTRUMENT DOES NOT BEND."));
 }
 const nbNotes = (t, c) => clipOf(model, t, c).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
 function nbChosen(t, c) {                               // the chosen notes as the project has them: several, one, or none
@@ -127,7 +116,7 @@ function nbLives(k, s = -1, p = -1) {
   return true;
 }
 function nbSend(k, d, vals) {                           // vals: [[a note held, its new value]]. What it has already is not sent; a whole chord to one value is one command
-  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && !k.any && nbDoes(k.t).heard === 3 && vals.some(([, v]) => v > 0);
+  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && !k.any && nbDoes().heard === 3 && vals.some(([, v]) => v > 0);
   for (const [q, v] of vals) {
     const key = of + ":" + q.s + ":" + q.p, was = k.last.has(key) ? k.last.get(key) : of === "e" ? (q.v[SHAPE.NEXT] ? "N" : q.v[SHAPE.END]) : q.v[d], to = d !== SHAPE.NEXT ? v : v ? "N" : q.v[SHAPE.END];
     if (was === to) continue;
@@ -147,19 +136,19 @@ function nbSend(k, d, vals) {                           // vals: [[a note held, 
 }
 // The first pressure of a track whose sound hears none is given a value to move, by the engine, as an ordinary mapping: which one it is, is its answer
 function nbMapped(t, r) {
-  const y = srcType(t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : nbDoes(t).heard === 3 ? "NOTHING IS MAPPED TO PRESSURE." : "";
+  const y = srcType(t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : "NOTHING IS MAPPED TO PRESSURE.";
   if (drag && drag.v0 && drag.v0.nb) nbend.told = w; else if (w) say(w);      // (still in the hand: its own words go on, and these are said as it lets go)
 }
 const nbLetGo = () => { const w = nbend.told; nbend.told = ""; if (w) say(w); };
 function nbAfter(k, d, next) {                          // what else is said of a value set: that it is not heard here, and why
-  const w = nbDoes(k.t);
+  const w = nbDoes();
   if (nbPress(d)) return w.heard === 0 ? " THIS INSTRUMENT HEARS NO PRESSURE." : w.heard === 3 && k.any ? " NOTHING IS MAPPED TO PRESSURE." : "";
   if (!w.bends) return " THIS INSTRUMENT DOES NOT BEND.";
   const why = next ? nbStrikes(k.t, k.c, k.def ? [] : k.l) : ""; return why ? " STRIKES THE NEXT CHORD: " + why.toUpperCase() + "." : "";
 }
-function nbStrikes(t, c, l) {                           // why the notes l, which glide on, strike the next chord all the same; "": they carry on
-  const w = nbDoes(t), q = clipOf(model, t, c), far = !w.next && l.some((n) => { const g2 = glideOf(q, n.s); return g2 && Math.abs(g2.map.get(n.p) - n.p) > 48; });
-  return (NBWHY[w.next || (far ? NBFAR : 0)] || ["", ""])[1];
+function nbStrikes(t, c, l) {                           // why the notes l, which glide on, strike the next chord all the same: the first one's reason that does; "": they carry on
+  const h = shapeHere(S), q = clipOf(model, t, c), of = (n) => { const g2 = glideOf(q, n.s), to = g2 ? g2.map.get(n.p) : undefined; return to === undefined ? 0 : noteWhy(h, n.p, to); };
+  return (NBWHY[h.why || l.map(of).find((w) => w) || 0] || ["", ""])[1];
 }
 
 // ---- the roll in BEND
@@ -202,7 +191,7 @@ function nbClick(G, p, twice) {                         // a click chooses a not
   noteIs(h.n.p); nbSaid(t, c);
 }
 function nbRollHit(G) {                                 // the roll takes the pointer: a handle, a note, or a box over empty roll
-  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(t), no = w.bends ? "" : ". This instrument does not bend";
+  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(), no = w.bends ? "" : ". This instrument does not bend";
   const name = (n) => noteSaid(n.p, t) + ", step " + (n.s + 1), n = e ? e.n : h ? h.n : null, st = (v) => nbTxt(SHAPE.START, v) + (Math.abs(v) === 1 ? " semitone" : " semitones");
   const strikes = n && n.sh[SHAPE.NEXT] ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
   const tip = !G.inG ? "" : e ? (e.d === SHAPE.START ? "The start of " + name(n) + ": " + st(n.sh[SHAPE.START]) + " off its pitch. Drag it up or down, with Shift by tenths" : e.d === SHAPE.END ? "The end of " + name(n) + ": " + (glides || st(n.sh[SHAPE.END]) + " off its pitch") + ". Drag it up or down, with Shift by tenths; pull it onto the next chord to glide there"
@@ -243,7 +232,7 @@ function nbLane(G, ly, LH, left, right0) {
   }
   const of = (px) => at.filter((q) => px >= q.x && px < q.x + q.w).pop(), sides = (q, px) => (px < q.x + q.w / 2 ? SHAPE.PRESS0 : SHAPE.PRESS1), mine = (q) => { const on = q.l.filter(G.on); return on.length ? on : q.l; };
   const mx = mouse.x - G.ox, q = mouse.y >= ly && mouse.y < ly + LH && mx >= left && mx < right ? of(mx) : null, m = q && mine(q);
-  const says = (d) => { const v = m.map((n) => n.sh[d]); return v.every((a) => a === v[0]) ? v[0] + "%" : "the notes differ"; }, hd = nbDoes(t).heard;
+  const says = (d) => { const v = m.map((n) => n.sh[d]); return v.every((a) => a === v[0]) ? v[0] + "%" : "the notes differ"; }, hd = nbDoes().heard;
   hit(left, ly + 1, right - left, LH - 1, { nbLane: at, cursor: q ? "ns-resize" : "default",
     tip: !q ? "Pressure: how hard each note is pressed, from its start to its end" : "Pressure of " + (m.length === 1 ? noteSaid(m[0].p, t) : m.length + " notes") + ", step " + (q.s + 1) + ": " + says(SHAPE.PRESS0) + " to " + says(SHAPE.PRESS1) + ". Drag its left half for its start, its right half for its end"
       + (hd === 0 ? ". This instrument hears no pressure" : hd === 3 ? ". Nothing is mapped to pressure yet" : ""),
@@ -258,15 +247,16 @@ function nbLane(G, ly, LH, left, right0) {
   g.restore(); clipTo(null);
 }
 
-// ---- the eight numbers: the chosen notes', or the track's for new notes. cols: two a row at the left, four over a phone's roll; rh: a row's height
+// ---- the eight numbers: the chosen notes', or the track's for new notes. cols: two a row at the left, four over a phone's roll; rh: a row's height; rows: as many as there is room for
 const nbTall = (cols, rh) => 9 + NBN / cols * rh;
-function nbNumbers(t, c, col, x, y, w, cols, rh) {
-  const l = nbChosen(t, c), v = l.length ? l.map(shapeOf) : [defShapeOf(model.tracks[t])], w1 = Math.floor((w - (cols - 1) * 2) / cols), does = nbDoes(t), same = l.every((n) => n[0] === l[0][0]);
+function nbNumbers(t, c, col, x, y, w, cols, rh, rows = NBN) {
+  if (rows < 1) return;
+  const l = nbChosen(t, c), v = l.length ? l.map(shapeOf) : [defShapeOf(model.tracks[t])], w1 = Math.floor((w - (cols - 1) * 2) / cols), does = nbDoes(), same = l.every((n) => n[0] === l[0][0]);
   const long = !l.length ? "NEW NOTES" : (l.length === 1 ? noteOf(l[0][2], t) : l.length + " NOTES") + (same ? ", STEP " + (l[0][0] + 1) : "");
   text(x, y, tw(long) < w ? long : fitw(l.length === 1 ? long : l.length + " NOTES", w), l.length ? INK : DIM);
   const take = () => (l.length ? nbTake(t, c, nbChosen(t, c)) : nbTakeDef(t, c)), who = !l.length ? "new notes" : l.length === 1 ? noteSaid(l[0][2], t) + ", step " + (l[0][0] + 1) : l.length + " notes";
   const set = (k, d, vals) => { if (!nbLives(k) || !nbSend(k, d, vals)) return; const n = vals.map((q) => q[1]), one = n.every((a) => a === n[0]); say(NBNAME[d] + " " + (one ? nbTxt(d, n[0]) : "VARIES") + nbWho(k) + nbAfter(k, d, d === SHAPE.NEXT && n[0] > 0)); };
-  for (let d = 0; d < NBN; d++) {
+  for (let d = 0; d < Math.min(NBN, rows * cols); d++) {
     const cx = x + (d % cols) * (w1 + 2), cy = y + 9 + Math.floor(d / cols) * rh, ch = rh - 1, next = v.map((q) => q[SHAPE.NEXT]), at = d === SHAPE.END && next.every((q) => q) ? "NEXT" : v.every((q) => q[d] === v[0][d]) && !(d === SHAPE.END && next.some((q) => q)) ? nbTxt(d, v[0][d]) : "VARIES";
     const none = nbPress(d) ? does.heard === 0 : !does.bends, strikes = d === SHAPE.NEXT && next[0] ? nbStrikes(t, c, l.map((n) => ({ s: n[0], p: n[2] }))) : "";
     const step = (k, by) => { const f = nbSemi(d) && nbTenths() ? 0.1 : NBBY[d]; return k.l.map((q) => { const was = q.now !== undefined ? q.now : d === SHAPE.END && q.v[SHAPE.NEXT] ? 0 : q.v[d]; q.now = nbHold(was + by * f, d); return [q, q.now]; }); };

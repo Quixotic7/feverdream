@@ -5251,20 +5251,27 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         notesSet(T, C, [nKey(0, 67), nKey(4, 65), nKey(0, 60)]); frame1(); out.numDiffer = /^Start: .* Of 3 notes: VARIES/.test(num(D.START).tip); await drag1(D.START, 1); out.numEach = await till(() => is(0, 67, D.START, 1) && is(4, 65, D.START, -1) && is(0, 60, D.START, 1)) && heard() === "START VARIES, 3 NOTES.";
         notesSet(T, C, []); const w2 = text1(), def = () => defShapeOf(model.tracks[T]); out.numNew = / For new notes: 0/.test(num(D.START).tip); await drag1(D.START, -2); out.newStart = await till(() => def()[D.START] === -2) && heard() === "START -2, FOR NEW NOTES." && text1() === w2;
         send("w_toggle", T, C, 14, 72); out.newNote = await till(() => is(14, 72, D.START, -2)); send("w_toggle", T, C, 14, 72); apart(); click(mid(num(D.START))); click(mid(num(D.START))); out.newPlain = await till(() => def()[D.START] === 0); send("w_shapedef", T, -1); await wait(60);
+        out.lowSaw = []; for (const b of [400, 340, 300, 260, 220, 180, 140]) {      // a low lower half: what is over them gives way, then their own last rows; none lies on another thing
+          ui.botH = b; frame1(); const N = hits.filter((h) => h.nbNum !== undefined), under = lane() ? lane().y : H, on = hits.filter((h) => h.nbNum === undefined && h.w < 90 && N.some((q) => h.x < q.x + q.w && q.x < h.x + h.w && h.y < q.y + q.h && q.y < h.y + h.h));
+          out.lowSaw.push(b + ":" + N.length); if (on.length || N.length % 2 || N.some((q) => q.y + q.h > under)) out.low = false; }
+        out.low = out.low !== false && out.lowSaw[0] === "400:8"; ui.botH = 400; frame1();
       },
       lane: async () => {
         await scene("plain", []); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
         out.laneName = !!hitOf("The first lane is the notes' pressure"); const m0 = (model.tracks[T].maps || []).length, was = text1();
         await pull([X(4, 0.75), y(0)], [X(4, 0.75), y(1)], { hold: true }); out.right = await till(() => [56, 60, 65].every((p) => is(4, p, D.PRESS1, 100) && is(4, p, D.PRESS0, 0))) && /^PRESS END 100%, 3 NOTES\.$/.test(heard()); if (!out.right) out.rightSaw = [val(4, 60).join(), heard()]; ev("pointerup", X(4, 0.75), y(1)); frame1();
-        out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes(T).heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
+        out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes().heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
         out.laneUndo = await undo(was) && (model.tracks[T].maps || []).length === m0; notesSet(T, C, [nKey(8, 65)]); await pull([X(8, 0.2), y(0)], [X(8, 0.2), y(0.4)]); out.left = await till(() => is(8, 65, D.PRESS0, 40)) && is(8, 70, D.PRESS0, 0) && is(8, 65, D.PRESS1, 0); if (!out.left) out.leftSaw = [val(8, 65).join(), val(8, 70).join()];
         { const w2 = text1(); click([X(0, 0.2), y(1)]); await wait(60); out.laneClick = text1() === w2; } ui.rbend = 0; frame1(); out.laneBack = !lane() && !!hitOf("Lane "); ui.rbend = 1;
       },
       others: async () => {
-        await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 0, 67, D.NEXT, 1); await till(() => val(0, 67)[D.NEXT] === 1); out.carries = nbDoes(T).bends && nbDoes(T).next === 0 && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
-        for (const [nm, n, want] of [["PLUCK", 2, 4], ["ELASTICAT", 5, 5]]) { send("w_engine", T, n, 0); out[nm.toLowerCase()] = await till(() => tr(T).engine === n && nbDoes(T).next === want && nbDoes(T).bends) && /, but it strikes the next chord: /.test(num(D.NEXT).tip); if (!out[nm.toLowerCase()]) out[nm + "Saw"] = [tr(T).engine, JSON.stringify(nbDoes(T))]; }
-        send("w_engine", T, 13, 0); out.radio = await till(() => tr(T).engine === 13 && !nbDoes(T).bends && nbDoes(T).heard === 1); out.radioSays = / This instrument does not bend/.test(num(D.START).tip) && /# HERE\n- This instrument does not bend/.test(hitOf("BEND\n").tip); send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0 && nbDoes(T).next === 0);
-        const kind = (p) => mfxKinds().find((y) => y.panel === p).kind; send("w_mfx", T, 1, 0, kind("monitor")); await till(() => mfxOf(T).length === 1); await wait(100); out.monitor = nbDoes(T).next === 0; send("w_mfx", T, 0, 0, kind("transpose")); out.midifx = await till(() => nbDoes(T).next === 1) && nbStrikes(T, C, []) === "a MIDI effect needs the note"; send("w_mfx", T, 0, 0, 0); await till(() => nbDoes(T).next === 0);
+        await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 0, 67, D.NEXT, 1); await till(() => val(0, 67)[D.NEXT] === 1); out.carries = nbDoes().bends && nbDoes().next === 0 && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
+        for (const [nm, n, want] of [["PLUCK", 2, 4], ["ELASTICAT", 5, 5]]) { send("w_engine", T, n, 0); out[nm.toLowerCase()] = await till(() => tr(T).engine === n && nbDoes().next === want && nbDoes().bends) && /, but it strikes the next chord: /.test(num(D.NEXT).tip); if (!out[nm.toLowerCase()]) out[nm + "Saw"] = [tr(T).engine, JSON.stringify(nbDoes())]; }
+        send("w_engine", T, 13, 0); out.radio = await till(() => tr(T).engine === 13 && !nbDoes().bends && nbDoes().heard === 1); out.radioSays = / This instrument does not bend/.test(num(D.START).tip) && /# HERE\n- This instrument does not bend/.test(hitOf("BEND\n").tip); send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0 && nbDoes().next === 0);
+        const kind = (p) => mfxKinds().find((y) => y.panel === p).kind; send("w_mfx", T, 1, 0, kind("monitor")); await till(() => mfxOf(T).length === 1); await wait(100); out.monitor = nbDoes().next === 0; send("w_mfx", T, 0, 0, kind("transpose")); out.midifx = await till(() => nbDoes().next === 1) && nbStrikes(T, C, []) === "a MIDI effect needs the note"; send("w_mfx", T, 0, 0, 0); await till(() => nbDoes().next === 0);
+        put("w_notegroup", T, C, 4, 0, [[14, 0, 20, 100, 24, 0, 0, 0, 0, 25, 40, 0, 1, 0, 0, 0]]); await till(() => nbIn(notes(), 14, 20)); out.near = nbStrikes(T, C, [{ s: 14, p: 20 }]) === ""; put("w_noteput", T, C, 13, 20, 100, 24); put("w_noteput", T, C, 14, 126, 100, 24); put("w_notedel", T, C, 14, 20); await till(() => nbIn(notes(), 14, 126) && !nbIn(notes(), 14, 20));
+        out.far = nbStrikes(T, C, [{ s: 13, p: 20 }]) === "it is more than 48 semitones away" && nbStrikes(T, C, [{ s: 0, p: 67 }, { s: 13, p: 20 }]) === "it is more than 48 semitones away" && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
+        { const w = NBWHY.map((q) => q.join(":")).join("|"); nbWhyIs(undefined); out.oldHost = !hitOf("BEND\n") && !roll() && !lane() && !!hitOf("All: every semitone"); nbWhyIs(w); out.oldBack = !!roll(); }
       },
       broken: async () => {
         const start = async (o = {}) => { await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 12, 62, D.CURVE, 50); await till(() => is(12, 62, D.CURVE, 50)); const a = end(0, 67, D.START); return pull(a, [a[0], a[1] - 2 * RH()], { hold: true, ...o }); };
@@ -5309,16 +5316,17 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     return out;
   },
   // For looking at the roll's BEND beside its mock-up (docs/mockups/note-bends/): the mock-up's four chords with the shapes of its examples, "glide", "one",
-  // "swell" or "plain", on clip 5 of track 1, at half the tempo's rate; notes chosen by [step, pitch]; then a frame drawn, and what stands where
+  // "swell" or "plain", on clip 5 of track 1 ("kit": the first clip of track 0); notes chosen by [step, pitch]; then a frame drawn, and what stands where
   shape809look: async (what = "one", chosen = [], bend = true, t = 1) => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), c = 5, CH = [[0, [60, 63, 67]], [4, [56, 60, 65]], [8, [58, 65, 70]], [12, [62, 67, 70]]], pl = [0, 25, 40, 0, 0, 0, 50, 50], sh = (o) => pl.map((v, d) => (o && o[d] !== undefined ? o[d] : v));
     const G4 = { 4: 1, 2: 45, 5: -15 }, UP = { 6: 5, 7: 100 }, FADE = { 6: 70, 7: 10 }, SET = { plain: {}, glide: [G4, G4, G4, G4].map((q) => [q, q, q]), one: [[0, 0, { 3: 2, 2: 35 }], [0, 0, { 0: -2, 1: 30 }], [0, 0, { 3: -5, 2: 50, 5: -50 }], [0, { 0: 1, 1: 25 }, 0]], swell: [[FADE, FADE, UP], [UP, FADE, FADE], [FADE, UP, FADE], [{ 6: 20, 7: 80 }, { 6: 20, 7: 80 }, UP]] }[what];
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(200); }
     setArrange(false); bigKey = ""; menu = null; ui.tab = 1; ui.ptab = 3; ui.ctab = 0; ui.keys = false; ui.rbend = bend ? 1 : 0;
+    if (what === "kit") { select(0, 0); mouse = { x: 2, y: H - 2 }; await wait(400); draw(performance.now()); return { W, H, FW, faults: drawFaults, kit: tr(0).type === 2 }; }
     if (tr(t).type !== 0) { send("w_tracktype", t, 0, 1); await wait(200); }
-    if (tr(t).type === 0 && tr(t).engine) { send("w_engine", t, 0, 0); await wait(200); }
-    if (tr(t).type === 0) { for (const s of new Set([...clipOf(model, t, c).notes.map((n) => n[0]), ...CH.map((q) => q[0])])) send("w_stepclear", t, c, s); send("w_notegroup", t, c, 4, 0, CH.flatMap(([s, ps], i) => ps.map((p, k) => [s, 0, p, 100, 96, 0, 0, 0, ...sh((SET[i] || [])[k])]))); }
+    if (tr(t).engine) { send("w_engine", t, 0, 0); await wait(200); }
+    { for (const s of new Set([...clipOf(model, t, c).notes.map((n) => n[0]), ...CH.map((q) => q[0])])) send("w_stepclear", t, c, s); send("w_notegroup", t, c, 4, 0, CH.flatMap(([s, ps], i) => ps.map((p, k) => [s, 0, p, 100, 96, 0, 0, 0, ...sh((SET[i] || [])[k])]))); }
     await wait(300); select(t, c); notesSet(t, c, chosen.map(([s, p]) => nKey(s, p))); mouse = { x: 2, y: H - 2 }; await wait(400); draw(performance.now());
     return { W, H, FW, faults: drawFaults, notes: (clipOf(model, t, c).notes || []).length, chosen: nbChosen(t, c).length };
   },

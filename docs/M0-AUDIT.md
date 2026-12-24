@@ -20392,3 +20392,13 @@ FM TONE's LEVEL goes in steps, and only a value that turns smoothly can be mappe
 - 20,000 things done by chance.
 
 46 breakages of the code, each caught. `web-test` and `host-test` hold what the page is told, from its own engine and over the socket. `extmidi-test`, `cmd-test` and the page's `web-test` know the new commands and the longer row. `fd-bench --shapes` measures the cost.
+
+**In the page** (`web/js/main/24-note-bends.js`, `web/js/shape.js`)
+- **NOTES and BEND** are one bar of two parts over the clip editor's roll, before ROWS. A kit, an audio track, a return and the master have none, nor has a host from before this entry, which the page knows by the missing third line of `w_trignames`. Which notes are chosen is the roll's own, the same in both.
+- **BEND:** the notes stay as dim bars, each with its line, two dots thick to six by its pressure. Its ends are dragged by semitones, with Shift by tenths. The green dots of a chosen note are IN and OUT. The right end pulled on to the next chord sets TO NEXT and turns blue; pulled back it lets go. In NOTES a shaped note has its line in its bar.
+- **The eight numbers** stand at the left where FUNCTIONS is, on a phone over the roll, four a row. None chosen: NEW NOTES, the track's own. In a low lower half LENGTH and TOOLS give way first, then DIRECTION, then PLAY and the rate, then the numbers' own last rows.
+- **PRESSURE** is the first lane in BEND: a ramp a note, its two halves dragged. The first pressure's mapping is said in the status line.
+- `js/shape.js` has the sums of the line, the pairs and the next chord, for drawing only. Why a glide strikes comes from the engine alone (`shapeHere`, `noteWhy`).
+- **A drag** is measured from where the handle stands, not from the finger, which may have caught it 22 points away. It is over as soon as its clip, project, view or note is not the one shown; then it sends nothing more. All it sent is one step of undo. A chord whose notes all get one value is one command.
+- **Notes made from others** keep their shapes: the roll's paste, the steps' clipboard and its paste on another clip go through `w_notegroup` 4. So a copied step now keeps each note's own chance, condition and ratchet as well.
+- **Tests:** `shape809` in the page, in 14 parts, `shape809("ends")` for one alone; `shape809look` sets up a picture. `web-test` holds `js/shape.js` to the mock-up's `model.js` over 600 clips of chance.

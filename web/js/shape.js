@@ -3,7 +3,7 @@
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // A note's shape, drawn (docs/M0-AUDIT.md 809): the line of its bend, how hard it is pressed, and which note of the next chord each note
 // glides to. The same sums as the engine's (core/shape.c), which play it, and as the approved mock-up's (docs/mockups/note-bends/model.js):
-// web/test.mjs holds the three to each other. v is a note's eight values as shapeOf gives them (js/model.js): START and END in semitones,
+// web/test.mjs holds these to the mock-up's, tools/shapetest.c the engine's. v is a note's eight values as shapeOf gives them (js/model.js): START and END in semitones,
 // IN, OUT and both pressures in per cent, TO NEXT 0 or 1, CURVE -100 to 100. Nothing here changes a note.
 import { SHAPE as D } from "./model.js";
 
