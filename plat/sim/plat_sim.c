@@ -409,6 +409,7 @@ int main(int argc, char **argv)
             }                     /* page back: BACK TO ARRANGEMENT (563) */
             else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
+            else if (!strcmp(a, "undo")) fd_test_cmd(FC_UNDO, -1, -1, atoi(b), 0);      /* page undo R: an undo of the page's, 1 a redo (809) */
             else if (!strcmp(a, "engine")) fd_test_cmd(FC_ENGINE, atoi(b) - 1, -1, atoi(c), 0);     /* page engine T E: track T, a synth, given instrument E (EN_*); page mfx T KIND: a MIDI effect more, of that kind (809) */
             else if (!strcmp(a, "unmap")) { const int tt = (atoi(b) - 1) & 7; while (P.t[tt].nmap && fd_test_cmd2(FC_MAP, tt, -1, P.t[tt].map[0].param, P.t[tt].map[0].layer + 16 * P.t[tt].map[0].src + 4 * 1024, (int)P.t[tt].map[0].inst, 0, 0)) ; }      /* page unmap T: every mapping of track T taken out (809) */
             else if (!strcmp(a, "mfx")) fd_test_cmd2(FC_MIDI_FX, atoi(b) - 1, -1, 1, -1, atoi(c), 0, 0);

@@ -2591,6 +2591,7 @@ static void u_gone(int i)
 static int u_n, u_r;
 static fd_clip u_tmp;
 int u_was_chain, u_was_track;
+unsigned u_turns;                                       /* how many undos and redos there were, whoever asked for them */
 const char *u_was_what = "";                           /* what the last undo or redo was of, by the name it was kept under */
 /* .. and of a change to the timeline, what the arranger's strip says of it and shows (802): the clip or the clips it was of, or where, and what it moved out of the way or
  * back: from sixteenth u_was_at on, the rows of u_was_rows by u_was_by (as this undo or redo moved them) */
@@ -3495,6 +3496,7 @@ const char *u_undo(void)
     src_end();
     u_items_kept(u_n);
     memcpy(U[u_n].asel, now, sizeof now);               /* (the chosen clips as the undo found them: what its redo is to compare with, 501) */
+    u_turns++;
     return w;
 }
 /* the chosen clip of track t before the group the last undo took (redo 0), or as the undo of the group the last redo took found it (redo 1) (H2, 501) */
@@ -3525,6 +3527,7 @@ const char *u_redo(void)
     while (u_r && U[u_n].j);
     src_end();
     u_items_kept(first);
+    u_turns++;
     return w;
 }
 

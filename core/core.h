@@ -1001,6 +1001,7 @@ void u_push_map(const char *what, int t, const fd_map *m);      /* a mapping jus
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
+extern unsigned u_turns;                                /* how many undos and redos there were, whoever asked for them: the Move, a page, the FM-1 (809) */
 extern const char *u_was_what;                          /* the name the last undone or redone step was kept under */
 extern char u_was_on[24];                               /* .. and, of a change to the timeline, the clip or clips it was of ("SUB 1", "3 CLIPS"); where it was, -1 where that says nothing; */
 extern int u_was_at, u_was_by, u_was_rows;              /* how far this undo or redo moved the rows of u_was_rows from there on (802) */

@@ -873,6 +873,7 @@ static void c_midi_in(const uint8_t p[4])
     const int st = p[1] & 0xF0;
     g_keep = 0;                                         /* a step for undo that was to begin and did not is not owed by the next thing pressed */
     chain_fix();
+    nb_look();
     if (p[0] >> 4 == 2) {                               /* cable 2 is the USB port: a keyboard plugged into the Move plays the tracks that listen (docs/M0-AUDIT.md 31) */
         cmd(FC_MIDI_IN, C.trk, -1, p[1], p[2], p[3], 0);
         return;
@@ -987,6 +988,7 @@ void c_tick(uint32_t now)
     if (C.mode != MODE_SESSION)
         C.stopm = 0;
     chain_fix();
+    nb_look();
     sel_sync();
     fad_tick();
     bc_tick();

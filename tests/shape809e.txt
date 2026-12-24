@@ -1,4 +1,5 @@
-# BEND's hands, after a second reader's look (docs/M0-AUDIT.md 809): the choice of one note, and what is said where the notes differ in TO NEXT.
+# BEND's hands, after a second reader's look (docs/M0-AUDIT.md 809): the choice of one note, also over an undo, and what the cards and the words are
+# where the notes differ in TO NEXT.
 # Track 1 a SUB in C minor, its pads as in tests/shape809.txt: C3 (60) is 8, D#3 (63) 15, G3 (67) 22, F3 (65) 16.
 page type 1 0
 wait 1200
@@ -161,3 +162,98 @@ wait 50
 drew NEXT
 note 3 0
 note 16 0
+
+# ---- the other knobs count their own value alone: START, OUT and the pressure are one value here, though TO NEXT differs
+hold 1 400
+page shape 1 1 60 4 0
+page shape 1 1 63 4 1
+note 0 100
+said Start: on the note's pitch
+wait 50
+drew START
+nodrew VARIES
+note 0 0
+note 2 100
+said Out: 40% of the note
+wait 50
+drew 40%
+nodrew VARIES
+note 2 0
+note 6 100
+said Pressure at the start:
+nosaid differ
+wait 50
+nodrew VARIES
+note 6 0
+note 3 100              # .. END's card, whose value may be the next chord, counts it
+wait 50
+drew VARIES
+note 3 0
+note 16 0
+wait 1200
+
+# ---- an undo or a redo that changes the step's pitches chooses all of its notes again: the one chosen may be another note's
+page note 1 13 62 4
+page note 1 13 63 4
+hold 13 400
+pad 14 100
+wait 20
+pad 14 0
+said Only D3
+note 0 100
+cc 71 2
+note 0 0
+shape 13 62 0 2
+shape 13 63 0 0
+tap 56                  # .. of a value: the choice stays
+said UNDO BEND
+shape 13 62 0 0
+note 0 100
+cc 71 2
+note 0 0
+shape 13 62 0 2
+shape 13 63 0 0
+wait 1200
+tap 55                  # D3 to D#3, D#3 to E3; back. D#3 is not what was chosen
+said Note: D#3
+tap 56
+said All 2 notes
+wait 1300
+drewbig ALL 2
+note 0 100
+said Start: the notes differ
+cc 71 1
+note 0 0
+shape 13 62 0 3
+shape 13 63 0 1
+tap 56
+pad 15 100              # a redo too
+wait 20
+pad 15 0
+said Only D#3
+tap 55
+tap 56
+said All 2 notes
+pad 15 100
+wait 20
+pad 15 0
+said Only D#3
+cc 49 127
+tap 56
+cc 49 0
+said All 2 notes
+wait 1300
+drewbig ALL 2
+pad 15 100              # and one of a page's. D#3 is the lower of the two now
+wait 20
+pad 15 0
+said Only D#3
+page undo 0
+wait 50
+said All 2 notes
+wait 1300
+drewbig ALL 2
+note 0 100
+said Start: the notes differ
+note 0 0
+note 28 0
