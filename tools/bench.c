@@ -561,10 +561,10 @@ static int shapes(double seconds)
                 }
                 for (k = 0; k < 16; k += 8) {
                     if (w == 2)
-                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_START, -7), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_END, 5),
-                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_CURVE, 40);
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_START, -7), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_END, 5),
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_CURVE, 40);
                     if (w == 3)
-                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_NEXT, 1), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_OUT, 100), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, SH_CURVE, 40);
+                        K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_NEXT, 1), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_OUT, 100), K(FC_NOTE_SHAPE, t, 0, -1, k, -1, NB_CURVE, 40);
                 }
                 K(FC_LAUNCH, t, 0, -1, 1, 0, 0, 0);
             }

@@ -180,7 +180,7 @@ static void fresh(int e)
 }
 static void note(int t, int c, int step, int pitch, int len) { CC(FC_NOTE_PUT, t, c, step, pitch, 100, (float)(len * FD_SUB)); }     /* (len: in steps) */
 static int shape(int t, int c, int step, int pitch, int d, float v) { return CC(FC_NOTE_SHAPE, t, c, step, pitch, d, v); }
-static void next_on(int t, int c, int step) { shape(t, c, step, -1, SH_NEXT, 1); }
+static void next_on(int t, int c, int step) { shape(t, c, step, -1, NB_NEXT, 1); }
 static void go(void) { C(FC_LAUNCH, 0, 1, 0, 0, 0), K(FC_LAUNCH, 0, 0, -1, 1, 0, 0, 0), w_play(1), T0 = q_grid0(), watch_reset(); }
 /* a step's chord. p: its pitches, 0 ends it */
 static void chord(int step, int a, int b, int c, int len) { note(0, 0, step, a, len); if (b) note(0, 0, step, b, len); if (c) note(0, 0, step, c, len); }
@@ -233,8 +233,8 @@ static void model(void)
         for (i = 0; i < 8; i++)
             if (scanf("%d", &v[i]) != 1)
                 return ok("the mock-up's numbers are read", 0, "");
-        m_sh_set(&s, SH_START, (float)v[0] / 10), m_sh_set(&s, SH_IN, (float)v[1]), m_sh_set(&s, SH_OUT, (float)v[2]), m_sh_set(&s, SH_END, (float)v[3] / 10);
-        m_sh_set(&s, SH_NEXT, (float)v[4]), m_sh_set(&s, SH_CURVE, (float)v[5]), m_sh_set(&s, SH_PRESS0, (float)v[6]), m_sh_set(&s, SH_PRESS1, (float)v[7]);
+        m_sh_set(&s, NB_START, (float)v[0] / 10), m_sh_set(&s, NB_IN, (float)v[1]), m_sh_set(&s, NB_OUT, (float)v[2]), m_sh_set(&s, NB_END, (float)v[3] / 10);
+        m_sh_set(&s, NB_NEXT, (float)v[4]), m_sh_set(&s, NB_CURVE, (float)v[5]), m_sh_set(&s, NB_PRESS0, (float)v[6]), m_sh_set(&s, NB_PRESS1, (float)v[7]);
         if (scanf("%lf %d", &end, &na) != 2)
             return;
         for (i = 0; i < na; i++)
@@ -384,8 +384,8 @@ static int against(void (*set)(void), double steps, int seed, int some, int *str
         set();
         for (i = 0; run && i < CL()->nn; i++)
             if (!some || pick(3)) {
-                m_shape_set(&CL()->n[i], SH_NEXT, 1);
-                if (pick(2)) m_shape_set(&CL()->n[i], SH_START, (float)(pick(25) - 12)), m_shape_set(&CL()->n[i], SH_OUT, (float)(25 + pick(76)));
+                m_shape_set(&CL()->n[i], NB_NEXT, 1);
+                if (pick(2)) m_shape_set(&CL()->n[i], NB_START, (float)(pick(25) - 12)), m_shape_set(&CL()->n[i], NB_OUT, (float)(25 + pick(76)));
             }
         go();
         while (pos() < steps)
@@ -498,7 +498,7 @@ static void mpe(void)
     int64_t t2;
     fresh(EN_SUB), route(1, 35, 1, FD_MPE);
     chord(0, 60, 63, 67, 4), chord(8, 56, 62, 72, 4), next_on(0, 0, 0);
-    shape(0, 0, 0, -1, SH_START, -2), shape(0, 0, 0, -1, SH_PRESS1, 100), shape(0, 0, 8, -1, SH_PRESS0, 100);
+    shape(0, 0, 0, -1, NB_START, -2), shape(0, 0, 0, -1, NB_PRESS1, 100), shape(0, 0, 8, -1, NB_PRESS0, 100);
     go(), upto(15.9), t2 = nmsg;
     for (i = 0; i < 16; i++)
         last[i] = 8192;
@@ -592,8 +592,8 @@ static void played(void)
         static const float BPM[3] = { 60, 120, 233 };
         const int next = run & 1;
         fresh(EN_SUB), w_bpm(BPM[run % 3]), note(0, 0, 2, 60, 6), note(0, 0, 11, 55, 1);
-        shape(0, 0, 2, 60, SH_START, -7), shape(0, 0, 2, 60, SH_IN, 45), shape(0, 0, 2, 60, SH_OUT, 65), shape(0, 0, 2, 60, SH_CURVE, (float)(run * 15 - 80)), shape(0, 0, 2, 60, SH_PRESS0, 80), shape(0, 0, 2, 60, SH_PRESS1, 10);
-        shape(0, 0, 2, 60, next ? SH_NEXT : SH_END, next ? 1 : 9), go(), upto(2.1);
+        shape(0, 0, 2, 60, NB_START, -7), shape(0, 0, 2, 60, NB_IN, 45), shape(0, 0, 2, 60, NB_OUT, 65), shape(0, 0, 2, 60, NB_CURVE, (float)(run * 15 - 80)), shape(0, 0, 2, 60, NB_PRESS0, 80), shape(0, 0, 2, 60, NB_PRESS1, 10);
+        shape(0, 0, 2, 60, next ? NB_NEXT : NB_END, next ? 1 : 9), go(), upto(2.1);
         for (; pos() < (next ? 10.95 : 7.95); n++) {
             const double x = ((double)(Q.tick - T0) + Q.frac - 2 * FD_STEP) / ((next ? 9 : 6) * FD_STEP);
             fd_shnow o[16];
@@ -617,7 +617,7 @@ static void hits(void)
     char d[200];
     int early = 0, last = 0, bad = 0, i, n;
     fd_shnow o[16];
-    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 4, 67, 4), shape(0, 0, 0, 60, SH_START, -3), next_on(0, 0, 0), CL()->t[0].ratch = 4, go();
+    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 4, 67, 4), shape(0, 0, 0, 60, NB_START, -3), next_on(0, 0, 0), CL()->t[0].ratch = 4, go();
     while (pos() < 3.95) {
         const double was = pos();
         frames(32, 32), n = q_shapes(0, o);
@@ -633,11 +633,11 @@ static void hits(void)
         bad += o[i].to - o[i].now != 1;
     ok("transposed, a chord goes where the page draws it", n == 2 && !bad && o[0].now >= 84, "");
     /* a chord that is landed on ends nothing by its SLIDE */
-    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 0, 80, 8), note(0, 0, 4, 67, 2), shape(0, 0, 0, 60, SH_NEXT, 1), CL()->t[4].flags |= TF_SLIDE, go(), upto(4.6);
+    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 0, 80, 8), note(0, 0, 4, 67, 2), shape(0, 0, 0, 60, NB_NEXT, 1), CL()->t[4].flags |= TF_SLIDE, go(), upto(4.6);
     bad = !(nla == 1 && nst == 2 && z_key(0, 80) == 80 && d_held(0, 80) && z_key(0, 67) == 60), upto(8.5);
     ok("SLIDE on a step that is landed on does nothing more", !bad && z_key(0, 80) < 0, "");
     /* a bent note that has ended in a clip that plays on goes to rest by itself, once nothing of it rings */
-    fresh(EN_SUB), CC(FC_CLIP_LEN, 0, 0, 256, 0, 0, 0), note(0, 0, 0, 60, 2), shape(0, 0, 0, 60, SH_END, 5), go(), upto(3);
+    fresh(EN_SUB), CC(FC_CLIP_LEN, 0, 0, 256, 0, 0, 0), note(0, 0, 0, 60, 2), shape(0, 0, 0, 60, NB_END, 5), go(), upto(3);
     {
         const int then = left_on(0) != 0;
         upto(130);
@@ -652,15 +652,15 @@ static void steady(void)
     fresh(EN_SUB), four(), go(), m = heard_step(33, &at);
     snprintf(d, sizeof d, "at most %.4f semitones in a stretch, at %.2f steps; the line's own steepest is %.4f", m, at, 7.0 / (0.4 * 4) * st);
     ok("a glide over four chords moves no faster than its line, over every landing", m < 7.0 / (0.4 * 4) * st * 1.02, d);
-    fresh(EN_SUB), note(0, 0, 0, 60, 8), shape(0, 0, 0, 60, SH_END, 0), shape(0, 0, 0, 60, SH_START, 1), go(), upto(7.5);
-    shape(0, 0, 0, 60, SH_END, 12), m = heard_step(8, &at);
+    fresh(EN_SUB), note(0, 0, 0, 60, 8), shape(0, 0, 0, 60, NB_END, 0), shape(0, 0, 0, 60, NB_START, 1), go(), upto(7.5);
+    shape(0, 0, 0, 60, NB_END, 12), m = heard_step(8, &at);
     snprintf(d, sizeof d, "at most %.3f semitones in a stretch", m);
     ok("END turned while it sounds: the line goes over in 11 ms, not at once", m > 0.1 && m < 11.0 / 14, d);
-    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 4, 72, 4), next_on(0, 0, 0), shape(0, 0, 0, 60, SH_OUT, 100), go(), upto(2);
+    fresh(EN_SUB), note(0, 0, 0, 60, 4), note(0, 0, 4, 72, 4), next_on(0, 0, 0), shape(0, 0, 0, 60, NB_OUT, 100), go(), upto(2);
     CC(FC_NOTE_EDIT, 0, 0, 4, 72, 3, -23), m = heard_step(4.5, &at);
     snprintf(d, sizeof d, "at most %.3f semitones in a stretch, %d landed", m, nla);
     ok("the next chord nudged forward while it is on its way: it lands early, eased", nla == 1 && m < 1, d);
-    fresh(EN_SUB), note(0, 0, 0, 60, 4), shape(0, 0, 0, 60, SH_START, -7), go(), frames(32, 32);
+    fresh(EN_SUB), note(0, 0, 0, 60, 4), shape(0, 0, 0, 60, NB_START, -7), go(), frames(32, 32);
     {
         float nb[FD_NEACH], np[FD_NEACH];
         md_each_row(0, nb, np);
@@ -692,7 +692,7 @@ static void instruments(void)
             note(0, 0, 1, 60, 8);
             const float from = E[i] == EN_QUARTET ? 0 : range < 7 ? -range : -7;      /* (QUARTET's oscillators run on in silence, bent by the wheel and not by a note to come) */
             if (!run)
-                shape(0, 0, 1, 60, SH_START, from), shape(0, 0, 1, 60, SH_IN, 50), shape(0, 0, 1, 60, SH_END, (float)(range < 9 ? range : 9)), shape(0, 0, 1, 60, SH_OUT, 40);
+                shape(0, 0, 1, 60, NB_START, from), shape(0, 0, 1, 60, NB_IN, 50), shape(0, 0, 1, 60, NB_END, (float)(range < 9 ? range : 9)), shape(0, 0, 1, 60, NB_OUT, 40);
             C(FC_LAUNCH, 0, 1, 0, 0, 0), K(FC_LAUNCH, 0, 0, -1, 1, 0, 0, 0), w_play(1);
             for (k = 0; k < NF / 32; k++) {
                 const float *o;
@@ -735,7 +735,7 @@ static void a_moved(void) { CC(FC_NOTE_MOVE, 0, 0, 0, 63, 24 * 2, 70); }
 static void a_all(void) { CC(FC_NOTE_DEL, 0, 0, -1, -1, 0, 0); }
 static void a_goal(void) { CC(FC_NOTE_DEL, 0, 0, 4, -1, 0, 0); }
 static void a_goalmoved(void) { CC(FC_NOTE_MOVE, 0, 0, 4, 60, 24 * 6, 60); }
-static void a_off(void) { shape(0, 0, 0, -1, SH_NEXT, 0); }
+static void a_off(void) { shape(0, 0, 0, -1, NB_NEXT, 0); }
 static void a_plain(void) { shape(0, 0, 0, -1, -1, 0); }
 static void a_tempo(void) { w_bpm(233); }
 static void a_len(void) { K(FC_CLIP_LEN, 0, 0, -1, 3, 0, 0, 0); }
@@ -786,7 +786,7 @@ static void middle(void)
             if (m)
                 route(1, 35, 1, FD_MPE);
             four();
-            note(0, 1, 0, 50, 4), note(0, 1, 2, 53, 3), shape(0, 1, 0, 50, SH_NEXT, 1);
+            note(0, 1, 0, 50, 4), note(0, 1, 2, 53, 3), shape(0, 1, 0, 50, NB_NEXT, 1);
             go(), upto(2.5);
             if (gl_air[0] != 3)
                 bad++, strcpy(d, "nothing was gliding");
@@ -856,7 +856,7 @@ static void tumbles(void)
     char d[200];
     int i, n, k, seen = 0, bad = 0;
     float lo = 0;
-    fresh(EN_SUB), C(FC_SHAPE_DEF, 0, 0, 0, SH_START, -5), C(FC_SHAPE_DEF, 0, 0, 0, SH_NEXT, 1);
+    fresh(EN_SUB), C(FC_SHAPE_DEF, 0, 0, 0, NB_START, -5), C(FC_SHAPE_DEF, 0, 0, 0, NB_NEXT, 1);
     C(FC_SEQ_TYPE, 0, SQ_TUMBLE, 0, 0, 0);
     for (i = 0; i < 3; i++)
         CC(FC_TUMBLE, 0, 0, 0, 60 + 5 * i, 0, 0);
@@ -881,7 +881,7 @@ static void afresh(int seed, const int *EN)             /* eight tracks, each wi
     for (t = 0; t < FD_NT; t++)
         for (c = 0; c < 3; c++)
             for (s = 0; s < 16; s += 4)
-                note(t, c, s, 40 + pick(40), 4), note(t, c, s, 40 + pick(40), 2), CC(FC_NOTE_SHAPE, t, c, s, -1, SH_NEXT, 1);
+                note(t, c, s, 40 + pick(40), 4), note(t, c, s, 40 + pick(40), 2), CC(FC_NOTE_SHAPE, t, c, s, -1, NB_NEXT, 1);
     w_play(1);
 }
 static void chance(void)
@@ -897,7 +897,7 @@ static void chance(void)
         t = pick(FD_NT);
         switch (pick(46)) {
         case 0: case 1: case 2: case 3: case 4: case 5: note(t, c, s, p, 1 + pick(8)); break;
-        case 6: case 7: case 8: case 9: case 10: CC(FC_NOTE_SHAPE, t, c, P.t[t].clip[c].nn ? P.t[t].clip[c].n[pick(P.t[t].clip[c].nn)].step : 0, -1, SH_NEXT, (float)(pick(4) > 0)); break;
+        case 6: case 7: case 8: case 9: case 10: CC(FC_NOTE_SHAPE, t, c, P.t[t].clip[c].nn ? P.t[t].clip[c].n[pick(P.t[t].clip[c].nn)].step : 0, -1, NB_NEXT, (float)(pick(4) > 0)); break;
         case 11: case 12: CC(FC_NOTE_SHAPE, t, c, P.t[t].clip[c].nn ? P.t[t].clip[c].n[pick(P.t[t].clip[c].nn)].step : 0, -1, pick(8), (float)(pick(200) - 100)); break;
         case 13: C(FC_SHAPE_DEF, t, 0, 0, pick(9) - 1, (float)(pick(48) - 24)); break;
         case 14: CC(FC_NOTE_DEL, t, c, s, -1, 0, 0); break;
@@ -1004,7 +1004,7 @@ static void file(void)
         for (k = pick(5); k > 0; k--)
             shape(0, 0, s, p, pick(8), (float)(pick(4800) - 2400) / 100);
     }
-    C(FC_SHAPE_DEF, 3, 0, 0, SH_START, -2.5f), C(FC_SHAPE_DEF, 3, 0, 0, SH_NEXT, 1);
+    C(FC_SHAPE_DEF, 3, 0, 0, NB_START, -2.5f), C(FC_SHAPE_DEF, 3, 0, 0, NB_NEXT, 1);
     a = st_to_text(&P, &na), k = st_from_text(&Q1, a, na), b = st_to_text(&Q1, &nb);
     for (i = 0; i < P.t[0].clip[0].nn; i++)
         shaped += m_shaped(&P.t[0].clip[0].n[i]), bad += !same_shape(&P.t[0].clip[0].n[i], &Q1.t[0].clip[0].n[i]);
@@ -1051,7 +1051,7 @@ static void file(void)
             char *u = malloc(n + 200);
             const char *e = strchr(p, ']');
             const int m = (int)(p - t) + 9;
-            float v[SH_N];
+            float v[NB_N];
             const int z = sprintf(u, "%.*s%s%s", m, t, BAD[i], e + 1);
             k = st_from_text(&Q1, u, (size_t)z), free(u);
             if (!k || Q1.t[0].clip[0].nn != 1) {
@@ -1059,11 +1059,11 @@ static void file(void)
                 continue;
             }
             m_shape(&Q1.t[0].clip[0].n[0], v);
-            for (k = 0; k < SH_N; k++)
+            for (k = 0; k < NB_N; k++)
                 bad += !(v[k] >= M_SHAPE_LO[k] && v[k] <= M_SHAPE_HI[k]);
-            if (i == 0) bad += v[SH_START] != 24 || v[SH_IN] != 5 || v[SH_OUT] != 100 || v[SH_NEXT] != 1 || v[SH_CURVE] != -100 || v[SH_PRESS0] != 0 || v[SH_PRESS1] != 100;
-            if (i == 1) bad += v[SH_START] != 0 || v[SH_IN] != 25 || v[SH_OUT] != 40 || v[SH_END] != 0 || v[SH_NEXT] != 0;
-            if (i == 2) bad += fabsf(v[SH_START] + 3.3f) > 0.051f || v[SH_IN] != 40 || v[SH_OUT] != 40;
+            if (i == 0) bad += v[NB_START] != 24 || v[NB_IN] != 5 || v[NB_OUT] != 100 || v[NB_NEXT] != 1 || v[NB_CURVE] != -100 || v[NB_PRESS0] != 0 || v[NB_PRESS1] != 100;
+            if (i == 1) bad += v[NB_START] != 0 || v[NB_IN] != 25 || v[NB_OUT] != 40 || v[NB_END] != 0 || v[NB_NEXT] != 0;
+            if (i == 2) bad += fabsf(v[NB_START] + 3.3f) > 0.051f || v[NB_IN] != 40 || v[NB_OUT] != 40;
             if (i == 3) bad += m_shaped(&Q1.t[0].clip[0].n[0]);
         }
         free(t);
@@ -1144,7 +1144,7 @@ static void copies(void)
         const fd_clip *c;
         int at, times;
         fresh(EN_SUB), engine(1, EN_SUB), chord(0, 60, 0, 0, 2), chord(4, 64, 0, 0, 2), chord(8, 67, 0, 0, 2);
-        shape(0, 0, 0, 60, SH_START, -3.5f), shape(0, 0, 0, 60, SH_IN, 70), shape(0, 0, 4, 64, SH_NEXT, 1), shape(0, 0, 4, 64, SH_CURVE, -40), shape(0, 0, 8, 67, SH_END, 7), shape(0, 0, 8, 67, SH_PRESS1, 50), shape(0, 0, 8, 67, SH_OUT, 15);
+        shape(0, 0, 0, 60, NB_START, -3.5f), shape(0, 0, 0, 60, NB_IN, 70), shape(0, 0, 4, 64, NB_NEXT, 1), shape(0, 0, 4, 64, NB_CURVE, -40), shape(0, 0, 8, 67, NB_END, 7), shape(0, 0, 8, 67, NB_PRESS1, 50), shape(0, 0, 8, 67, NB_OUT, 15);
         memcpy(was, P.t[0].clip[0].n, sizeof was);
         at = W[i].act(), times = at >= 1000 ? 2 : 1, at %= 1000;
         c = at >= 0 && at / 100 < FD_NT && at % 100 < FD_NCA ? &P.t[at / 100].clip[at % 100] : &P.t[7].clip[15];
@@ -1161,7 +1161,7 @@ static void copies(void)
 
     /* which new notes take the track's shape: those a hand puts in, not those that are played */
     d[0] = 0;
-    fresh(EN_SUB), C(FC_SHAPE_DEF, 0, 0, 0, SH_START, -5);
+    fresh(EN_SUB), C(FC_SHAPE_DEF, 0, 0, 0, NB_START, -5);
     CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), CC(FC_NOTE_TOGGLE, 0, 0, 1, 62, 0, 0);
     k = P.t[0].clip[0].nn == 2 && P.t[0].clip[0].n[0].sa == -50 && P.t[0].clip[0].n[1].sa == -50;
     ok("a note put in takes the track's shape for new notes", k, "");
@@ -1170,7 +1170,7 @@ static void copies(void)
         if (P.t[0].clip[0].n[j].pitch == 72)
             k += m_shaped(&P.t[0].clip[0].n[j]) ? 100 : 1;
     ok("one that is recorded is plain", k == 1, "");
-    fresh(EN_SUB), CC(FC_CAPTURE, 0, 0, 1, 0, 0, 0), C(FC_SHAPE_DEF, 0, 0, 0, SH_START, -5), go(), upto(2.2), C(FC_PAD, 0, 72, 100, 0, 0), frames(6000, 32), C(FC_PAD, 0, 72, 0, 0, 0), frames(3000, 32), k = CC(FC_CAPTURE, 0, 0, 0, 0, 0, 0);
+    fresh(EN_SUB), CC(FC_CAPTURE, 0, 0, 1, 0, 0, 0), C(FC_SHAPE_DEF, 0, 0, 0, NB_START, -5), go(), upto(2.2), C(FC_PAD, 0, 72, 100, 0, 0), frames(6000, 32), C(FC_PAD, 0, 72, 0, 0, 0), frames(3000, 32), k = CC(FC_CAPTURE, 0, 0, 0, 0, 0, 0);
     ok("and one that is captured afterwards", k == 1 && P.t[0].clip[0].nn == 1 && !m_shaped(&P.t[0].clip[0].n[0]), "");
 }
 
@@ -1191,7 +1191,7 @@ static void presses(void)
     for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
         int r, n0;
         fresh(W[i].e), note(0, 0, 0, 60, 4), note(0, 0, 4, 62, 4), n0 = P.t[0].nmap;
-        r = one(FC_NOTE_SHAPE, 0, 0, 60, SH_PRESS1, 60);
+        r = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
         if (r != W[i].id + 1 || P.t[0].nmap != n0 + (W[i].id >= 0))
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: %d, %d mappings. ", W[i].name, r - 1, P.t[0].nmap - n0);
         if (W[i].id < 0)
@@ -1201,7 +1201,7 @@ static void presses(void)
             if (m->layer != ML_EXP || m->src != XS_PRESS || m->param != W[i].id || m->inst != P.t[0].id_src || fabsf(m->a - 0.4f) > 1e-6f || (m->flags & MF_OFF))
                 bad++, snprintf(d + strlen(d) % 300, 90, "%s: the mapping is wrong. ", W[i].name);
         }
-        one(FC_NOTE_SHAPE, 0, 4, 62, SH_PRESS0, 30);
+        one(FC_NOTE_SHAPE, 0, 4, 62, NB_PRESS0, 30);
         if (P.t[0].nmap != n0 + 1)
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: a second one was made. ", W[i].name);
         C(FC_UNDO, -1, 0, 0, 0, 0);
@@ -1214,20 +1214,20 @@ static void presses(void)
         if (P.t[0].nmap != n0 + 1 || !m_shaped(&P.t[0].clip[0].n[0]))
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: redone, it is not back. ", W[i].name);
         P.t[0].nmap = (uint8_t)n0;                      /* taken away by hand */
-        one(FC_NOTE_SHAPE, 0, 4, 62, SH_PRESS0, 80);
+        one(FC_NOTE_SHAPE, 0, 4, 62, NB_PRESS0, 80);
         if (P.t[0].nmap != n0)
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: taken away, it came again. ", W[i].name);
     }
     snprintf(d + strlen(d), 40, "%d instruments", i);
     ok("the first pressure is mapped once, undone with its value, and not made again once taken away", !bad, d);
-    fresh(SAMPLER), w_set(0, DV_SOUND, SM_FILT, 1), note(0, 0, 0, 60, 4), i = one(FC_NOTE_SHAPE, 0, 0, 60, SH_PRESS1, 60);
+    fresh(SAMPLER), w_set(0, DV_SOUND, SM_FILT, 1), note(0, 0, 0, 60, 4), i = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
     snprintf(d, sizeof d, "value %d", i - 1);
     ok("a sampler with its filter on: its CUTOFF", i - 1 == SM_CUT, d);
-    fresh(EN_SUB), i = one(FC_SHAPE_DEF, 0, 0, 0, SH_PRESS1, 60);
+    fresh(EN_SUB), i = one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60);
     ok("the track's shape for new notes makes one too", i == 9 && P.t[0].nmap == 1, "");
     fresh(EN_SUB), note(0, 0, 0, 60, 4), C(FC_TRACK_TYPE, 1, TY_KIT, 0, 0, 0), CC(FC_NOTE_PUT, 1, 0, 0, 36, 100, 24);
-    ok("a kit's notes, a strip's steps and a note that is not there refuse", one(FC_NOTE_SHAPE, 1, 0, 36, SH_START, 2) == -1 && one(FC_SHAPE_DEF, 1, 0, 0, SH_START, 2) == -1 && one(FC_NOTE_SHAPE, FD_NT, 0, 60, SH_START, 2) == -1
-           && one(FC_NOTE_SHAPE, 0, 3, 60, SH_START, 2) == -1 && one(FC_NOTE_SHAPE, 0, 0, 60, SH_N, 2) == -1, "");
+    ok("a kit's notes, a strip's steps and a note that is not there refuse", one(FC_NOTE_SHAPE, 1, 0, 36, NB_START, 2) == -1 && one(FC_SHAPE_DEF, 1, 0, 0, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, FD_NT, 0, 60, NB_START, 2) == -1
+           && one(FC_NOTE_SHAPE, 0, 3, 60, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, 0, 0, 60, NB_N, 2) == -1, "");
 }
 
 int main(int argc, char **argv)

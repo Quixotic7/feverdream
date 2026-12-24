@@ -246,14 +246,14 @@ static void write_attic(FILE *f, const fd_project *p, int t)
 
 /* the project's own values: everything before its tracks, without the braces */
 static void write_clip(FILE *f, const fd_clip *q, int c);
-/* a shape's eight values in their order (core.h, SH_*): START and END in semitones, a decimal where they have one */
+/* a shape's eight values in their order (core.h, NB_*): START and END in semitones, a decimal where they have one */
 static void write_shape(FILE *f, const fd_shape *s)
 {
-    float v[SH_N];
+    float v[NB_N];
     int i;
     m_sh_read(s, v);
-    for (i = 0; i < SH_N; i++)
-        fprintf(f, (i == SH_START || i == SH_END) && (i == SH_START ? s->a : s->b) % 10 ? "%s%.1f" : "%s%.0f", i ? "," : "", (double)v[i]);
+    for (i = 0; i < NB_N; i++)
+        fprintf(f, (i == NB_START || i == NB_END) && (i == NB_START ? s->a : s->b) % 10 ? "%s%.1f" : "%s%.0f", i ? "," : "", (double)v[i]);
 }
 static void write_maps(FILE *f, const fd_project *p, int t, int kit);
 /* a timeline's items, its lanes and whether they are folded, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's,
@@ -1044,7 +1044,7 @@ static void read_shape(const jn *c, fd_shape *s)
 {
     int i;
     memset(s, 0, sizeof *s);
-    for (i = 0; i < SH_N && c; i++, c = c->next)
+    for (i = 0; i < NB_N && c; i++, c = c->next)
         m_sh_set(s, i, c->type == 'n' && __builtin_isfinite(c->num) ? (float)(c->num < -1e6 ? -1e6 : c->num > 1e6 ? 1e6 : c->num) : M_SHAPE_PLAIN[i]);
 }
 

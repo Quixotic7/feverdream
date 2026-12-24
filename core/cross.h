@@ -25,7 +25,7 @@
 #include "core.h"
 
 #define XB_CMDS 16
-#define XB_BYTES (64u * 1024u)
+#define XB_BYTES (92u * 1024u)  /* (64 until notes had shapes, 809: a whole project is over in as many blocks as it was, 200) */
 #define XB_TELE 4
 #define FD_NRNG 256             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips; the strips' own clips and timelines (515) */
 

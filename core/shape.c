@@ -10,17 +10,17 @@
 
 #include "core.h"
 
-const float M_SHAPE_LO[SH_N] = { -24, 5, 5, -24, 0, -100, 0, 0 };
-const float M_SHAPE_HI[SH_N] = { 24, 100, 100, 24, 1, 100, 100, 100 };
-const float M_SHAPE_PLAIN[SH_N] = { 0, 25, 40, 0, 0, 0, 0, 0 };
+const float M_SHAPE_LO[NB_N] = { -24, 5, 5, -24, 0, -100, 0, 0 };
+const float M_SHAPE_HI[NB_N] = { 24, 100, 100, 24, 1, 100, 100, 100 };
+const float M_SHAPE_PLAIN[NB_N] = { 0, 25, 40, 0, 0, 0, 0, 0 };
 
 /* ------------------------------------------------------------------ the eight values */
 int m_sh_any(const fd_shape *s) { return s->a || s->b || s->i || s->o || s->c || s->p || s->q || s->n; }
 int m_sh_heard(const fd_shape *s) { return s->a || s->n || s->b || s->p || s->q; }
-void m_sh_read(const fd_shape *s, float v[SH_N])
+void m_sh_read(const fd_shape *s, float v[NB_N])
 {
-    v[SH_START] = (float)s->a / 10.0f, v[SH_IN] = s->i ? s->i : M_SHAPE_PLAIN[SH_IN], v[SH_OUT] = s->o ? s->o : M_SHAPE_PLAIN[SH_OUT];
-    v[SH_END] = (float)s->b / 10.0f, v[SH_NEXT] = s->n != 0, v[SH_CURVE] = s->c, v[SH_PRESS0] = s->p, v[SH_PRESS1] = s->q;
+    v[NB_START] = (float)s->a / 10.0f, v[NB_IN] = s->i ? s->i : M_SHAPE_PLAIN[NB_IN], v[NB_OUT] = s->o ? s->o : M_SHAPE_PLAIN[NB_OUT];
+    v[NB_END] = (float)s->b / 10.0f, v[NB_NEXT] = s->n != 0, v[NB_CURVE] = s->c, v[NB_PRESS0] = s->p, v[NB_PRESS1] = s->q;
 }
 void m_sh_set(fd_shape *s, int d, float v)
 {
@@ -29,23 +29,24 @@ void m_sh_set(fd_shape *s, int d, float v)
         memset(s, 0, sizeof *s);
         return;
     }
-    if (d >= SH_N)
+    if (d >= NB_N)
         return;
     if (!(v == v))                                      /* (no number: as a plain note has it) */
         v = M_SHAPE_PLAIN[d];
     v = v < M_SHAPE_LO[d] ? M_SHAPE_LO[d] : v > M_SHAPE_HI[d] ? M_SHAPE_HI[d] : v;
-    w = (int)lroundf(d == SH_START || d == SH_END ? v * 10 : v);
+    w = (int)lroundf(d == NB_START || d == NB_END ? v * 10 : v);
     switch (d) {
-    case SH_START: s->a = (int16_t)w; break;
-    case SH_IN: s->i = (uint8_t)(w == (int)M_SHAPE_PLAIN[SH_IN] ? 0 : w); break;       /* (kept as 0 where it is the plain one: all zeros is a plain note) */
-    case SH_OUT: s->o = (uint8_t)(w == (int)M_SHAPE_PLAIN[SH_OUT] ? 0 : w); break;
-    case SH_END: s->b = (int16_t)w, s->n = 0; break;    /* (an END set by hand: it goes there, and to no note) */
-    case SH_NEXT: s->n = v > 0.5f; break;
-    case SH_CURVE: s->c = (int8_t)w; break;
-    case SH_PRESS0: s->p = (uint8_t)w; break;
+    case NB_START: s->a = (int16_t)w; break;
+    case NB_IN: s->i = (uint8_t)(w == (int)M_SHAPE_PLAIN[NB_IN] ? 0 : w); break;       /* (kept as 0 where it is the plain one: all zeros is a plain note) */
+    case NB_OUT: s->o = (uint8_t)(w == (int)M_SHAPE_PLAIN[NB_OUT] ? 0 : w); break;
+    case NB_END: s->b = (int16_t)w, s->n = 0; break;    /* (an END set by hand: it goes there, and to no note) */
+    case NB_NEXT: s->n = v > 0.5f; break;
+    case NB_CURVE: s->c = (int8_t)w; break;
+    case NB_PRESS0: s->p = (uint8_t)w; break;
     default: s->q = (uint8_t)w; break;
     }
 }
+_Static_assert(sizeof(fd_note) == 18, "a note is eighteen bytes");       /* (two more are 1.35 MB of every project) */
 fd_shape m_shape_of(const fd_note *n)
 {
     const fd_shape s = { n->sa, n->sb, n->si, n->so, n->sc, n->sp, n->sq, n->sn };
@@ -53,14 +54,14 @@ fd_shape m_shape_of(const fd_note *n)
 }
 void m_shape_give(fd_note *n, const fd_shape *s)
 {
-    n->sa = s->a, n->sb = s->b, n->si = s->i, n->so = s->o, n->sc = s->c, n->sp = s->p, n->sq = s->q, n->sn = s->n;
+    n->sa = s->a, n->sb = s->b, n->si = s->i & 127, n->so = s->o, n->sc = s->c, n->sp = s->p, n->sq = s->q, n->sn = s->n != 0;
 }
 int m_shaped(const fd_note *n)
 {
     const fd_shape s = m_shape_of(n);
     return m_sh_any(&s);
 }
-void m_shape(const fd_note *n, float v[SH_N])
+void m_shape(const fd_note *n, float v[NB_N])
 {
     const fd_shape s = m_shape_of(n);
     m_sh_read(&s, v);
@@ -72,17 +73,17 @@ void m_shape_set(fd_note *n, int d, float v)
 }
 void m_sh_bytes(const fd_shape *s, uint8_t b[FD_SHBYTES])
 {
-    float v[SH_N];
+    float v[NB_N];
     m_sh_read(s, v);
-    b[0] = (uint8_t)(s->a & 255), b[1] = (uint8_t)(s->a >> 8 & 255), b[2] = (uint8_t)((int)v[SH_IN] | (s->n ? 128 : 0)), b[3] = (uint8_t)v[SH_OUT];
+    b[0] = (uint8_t)(s->a & 255), b[1] = (uint8_t)(s->a >> 8 & 255), b[2] = (uint8_t)((int)v[NB_IN] | (s->n ? 128 : 0)), b[3] = (uint8_t)v[NB_OUT];
     b[4] = (uint8_t)(s->b & 255), b[5] = (uint8_t)(s->b >> 8 & 255), b[6] = (uint8_t)s->c, b[7] = s->p, b[8] = s->q;
 }
 void m_sh_from(fd_shape *s, const uint8_t b[FD_SHBYTES])
 {
     memset(s, 0, sizeof *s);
-    m_sh_set(s, SH_START, (float)(int16_t)(b[0] | b[1] << 8) / 10.0f), m_sh_set(s, SH_IN, b[2] & 127), m_sh_set(s, SH_OUT, b[3]);
-    m_sh_set(s, SH_END, (float)(int16_t)(b[4] | b[5] << 8) / 10.0f), m_sh_set(s, SH_NEXT, b[2] >> 7), m_sh_set(s, SH_CURVE, (int8_t)b[6]);
-    m_sh_set(s, SH_PRESS0, b[7]), m_sh_set(s, SH_PRESS1, b[8]);
+    m_sh_set(s, NB_START, (float)(int16_t)(b[0] | b[1] << 8) / 10.0f), m_sh_set(s, NB_IN, b[2] & 127), m_sh_set(s, NB_OUT, b[3]);
+    m_sh_set(s, NB_END, (float)(int16_t)(b[4] | b[5] << 8) / 10.0f), m_sh_set(s, NB_NEXT, b[2] >> 7), m_sh_set(s, NB_CURVE, (int8_t)b[6]);
+    m_sh_set(s, NB_PRESS0, b[7]), m_sh_set(s, NB_PRESS1, b[8]);
 }
 
 /* ------------------------------------------------------------------ the line */
@@ -93,7 +94,7 @@ float m_sh_curve(float u, float c)                      /* c -1 to 1 */
 }
 float m_sh_bend(const fd_shape *s, float x, float end, int come)
 {
-    const float i = (s->i ? s->i : M_SHAPE_PLAIN[SH_IN]) / 100.0f, o = (s->o ? s->o : M_SHAPE_PLAIN[SH_OUT]) / 100.0f, c = (float)s->c / 100.0f;
+    const float i = (s->i ? s->i : M_SHAPE_PLAIN[NB_IN]) / 100.0f, o = (s->o ? s->o : M_SHAPE_PLAIN[NB_OUT]) / 100.0f, c = (float)s->c / 100.0f;
     float v = 0;
     x = x < 0 ? 0 : x > 1 ? 1 : x;
     if (!come && s->a && x < i)

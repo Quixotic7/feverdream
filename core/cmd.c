@@ -2979,7 +2979,7 @@ static int press_map(int t, int c)
 }
 static int shape_cmd(const fd_cmd *k, fd_reply *r)
 {
-    const int t = k->t, def = k->op == FC_SHAPE_DEF, d = k->d, press = d == SH_PRESS0 || d == SH_PRESS1;
+    const int t = k->t, def = k->op == FC_SHAPE_DEF, d = k->d, press = d == NB_PRESS0 || d == NB_PRESS1;
     fd_clip *const cl = def ? 0 : SXCL(t, k->c);
     int i, n = 0, first;
     if (shape_no(t))
@@ -2988,7 +2988,7 @@ static int shape_cmd(const fd_cmd *k, fd_reply *r)
         n += cl->n[i].step == k->a && (k->b == -1 || cl->n[i].pitch == k->b);
     if (!def && !n)
         return refuse(r, "No such note");
-    if (d < -1 || d >= SH_N)
+    if (d < -1 || d >= NB_N)
         return refuse(r, "No such value of a note's shape");
     if (d >= 0 && !(k->v == k->v))
         return refuse(r, "That is not a number");

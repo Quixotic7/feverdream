@@ -5,7 +5,6 @@
  * commands that let a track's notes go, which hold the lock. Nothing here allocates, and all of it is bounded: sixteen
  * places a track, and one look through a clip's notes for a place whose note is no longer where it was. */
 #include <math.h>
-#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -77,18 +76,17 @@ static fd_shape shape_now(int t, place *g)
         s.n = 0, s.b = 0;
     return s;
 }
-/* it is there still, and as it was: asked of every place at the end of every stretch, so a look at the clip's own bytes (a note's shape lies in it as an
- * fd_shape does) */
-_Static_assert(offsetof(fd_note, sn) - offsetof(fd_note, sa) == offsetof(fd_shape, n) && offsetof(fd_note, si) - offsetof(fd_note, sa) == offsetof(fd_shape, i) && sizeof(fd_shape) == 10, "a note's shape lies as an fd_shape");
+/* it is there still, and as it was: asked of every place at the end of every stretch, so a look at the clip's own numbers and no more */
 static int as_it_was(int t, const place *g)
 {
-    const fd_clip *c;
+    const fd_shape *k = &g->kept;
+    const fd_note *n;
     if (g->def)
-        return !memcmp(&P.t[t].defshape, &g->kept, sizeof g->kept);
+        return !memcmp(&P.t[t].defshape, k, sizeof *k);
     if (g->lost)
         return 1;
-    c = &P.t[t].clip[g->clip];
-    return g->at < c->nn && c->n[g->at].step == g->step && c->n[g->at].pitch == g->wp && !memcmp(&c->n[g->at].sa, &g->kept, sizeof g->kept);
+    n = &P.t[t].clip[g->clip].n[g->at];
+    return g->at < P.t[t].clip[g->clip].nn && n->step == g->step && n->pitch == g->wp && n->sa == k->a && n->sb == k->b && n->si == k->i && n->sn == k->n && n->so == k->o && n->sc == k->c && n->sp == k->p && n->sq == k->q;
 }
 static float along(const place *g, double now) { return g->len > 0 ? (float)((now - (double)g->tick) / (double)g->len) : 1; }
 static float line_b(const place *g, const fd_shape *s, float x)
@@ -97,11 +95,11 @@ static float line_b(const place *g, const fd_shape *s, float x)
 }
 static void ready(place *g)                             /* .. of the note it holds and its shape as it is now */
 {
-    float v[SH_N];
+    float v[NB_N];
     m_sh_read(&g->s, v);
-    g->l.a = g->come ? 0 : v[SH_START], g->l.i = v[SH_IN] / 100, g->l.per_i = 1 / g->l.i;
-    g->l.b = g->s.n ? (float)(g->to - g->pitch) : v[SH_END], g->l.o = 1 - v[SH_OUT] / 100, g->l.per_o = 100 / v[SH_OUT];
-    g->l.up = v[SH_CURVE] / 100, g->l.p0 = v[SH_PRESS0] / 100, g->l.p1 = v[SH_PRESS1] / 100 - g->l.p0;
+    g->l.a = g->come ? 0 : v[NB_START], g->l.i = v[NB_IN] / 100, g->l.per_i = 1 / g->l.i;
+    g->l.b = g->s.n ? (float)(g->to - g->pitch) : v[NB_END], g->l.o = 1 - v[NB_OUT] / 100, g->l.per_o = 100 / v[NB_OUT];
+    g->l.up = v[NB_CURVE] / 100, g->l.p0 = v[NB_PRESS0] / 100, g->l.p1 = v[NB_PRESS1] / 100 - g->l.p0;
     g->l.per = g->len > 0 ? 1 / (double)g->len : 0;
 }
 static float at_b(const place *g, float x)              /* line_b, by what ready made */

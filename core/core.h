@@ -297,12 +297,13 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
  * under LANES plays by (docs/mockups/lanes/NOTES.md); all 0 is a plain step. A note takes its step's when put */
 /* sa to sn: the note's shape, a bend and a pressure of its own over the time it sounds (docs/M0-AUDIT.md 809): START and END in
  * tenths of a semitone, IN and OUT in per cent of the note, CURVE -100 to 100, PRESS START and PRESS END in per cent, TO NEXT.
+ * (Eighteen bytes with nothing between them, IN and TO NEXT in one: a project has room for 675,840 notes.)
  * All zeros is a plain note; IN and OUT kept as 0 are 25 and 40. In the note, so whatever copies a note carries it. Read and
  * set only by m_shape and m_shape_set (core/shape.c), which know what the zeros mean */
-typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; int16_t sa, sb; uint8_t si, so; int8_t sc; uint8_t sp, sq, sn; } fd_note;
+typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt, si : 7, sn : 1; int16_t sa, sb; uint8_t so; int8_t sc; uint8_t sp, sq; } fd_note;
 typedef struct { int16_t a, b; uint8_t i, o; int8_t c; uint8_t p, q, n; } fd_shape;    /* a shape by itself, kept the same way: a track's for new notes */
 /* a shape's eight values in their one order: NOTE_SHAPE's and SHAPE_DEF's d, the file's, the knobs' */
-enum { SH_START, SH_IN, SH_OUT, SH_END, SH_NEXT, SH_CURVE, SH_PRESS0, SH_PRESS1, SH_N };
+enum { NB_START, NB_IN, NB_OUT, NB_END, NB_NEXT, NB_CURVE, NB_PRESS0, NB_PRESS1, NB_N };
 #define NOTE_CHANCE(n) (100 - (n)->nch)
 #define NOTE_RATCH(n) (1 + (n)->nrt)
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
@@ -779,22 +780,22 @@ void m_notes_to_trig(fd_clip *c);                       /* LANES to STEP: each s
 void m_note_del(fd_clip *c, int idx);
 
 /* ---- a note's shape (core/shape.c, docs/M0-AUDIT.md 809) ----
- * v: the eight values as they are read, by SH_*: START and END in semitones, IN, OUT and both pressures in per cent, CURVE
+ * v: the eight values as they are read, by NB_*: START and END in semitones, IN, OUT and both pressures in per cent, CURVE
  * -100 (slow first) to 100 (fast first), TO NEXT 0 or 1. The same units as the commands' v */
-extern const float M_SHAPE_LO[SH_N], M_SHAPE_HI[SH_N], M_SHAPE_PLAIN[SH_N];       /* what each can be, and a plain note's */
+extern const float M_SHAPE_LO[NB_N], M_SHAPE_HI[NB_N], M_SHAPE_PLAIN[NB_N];       /* what each can be, and a plain note's */
 int m_shaped(const fd_note *n);                         /* 0: a plain note */
-void m_shape(const fd_note *n, float v[SH_N]);
-void m_shape_set(fd_note *n, int d, float v);           /* value d (SH_*) brought in and set; -1 all back to plain. SH_END switches TO NEXT off */
+void m_shape(const fd_note *n, float v[NB_N]);
+void m_shape_set(fd_note *n, int d, float v);           /* value d (NB_*) brought in and set; -1 all back to plain. NB_END switches TO NEXT off */
 fd_shape m_shape_of(const fd_note *n);                  /* the note's shape by itself .. */
 void m_shape_give(fd_note *n, const fd_shape *s);       /* .. and given to a note */
 int m_sh_any(const fd_shape *s);                        /* the same three of a shape by itself: a track's defshape */
-void m_sh_read(const fd_shape *s, float v[SH_N]);
+void m_sh_read(const fd_shape *s, float v[NB_N]);
 void m_sh_set(fd_shape *s, int d, float v);
 #define FD_SHBYTES 9            /* a shape in NOTE_GROUP a 4, after the note's nine bytes: START low byte first, IN (128 more: TO NEXT), OUT, END low byte first, CURVE, both pressures */
 void m_sh_bytes(const fd_shape *s, uint8_t b[FD_SHBYTES]);
 void m_sh_from(fd_shape *s, const uint8_t b[FD_SHBYTES]);           /* .. each value brought in */
 int m_sh_heard(const fd_shape *s);                      /* 0: it draws no line and presses nothing (plain, or only its IN, OUT or CURVE set) */
-/* the line, x the place in the note, 0 to 1. end: the way to its end in semitones: its END (v[SH_END]), or with TO NEXT the
+/* the line, x the place in the note, 0 to 1. end: the way to its end in semitones: its END (v[NB_END]), or with TO NEXT the
  * pitch it goes to less its own (m_pairs). come: another note glided here, so START and IN are not used */
 float m_shape_bend(const fd_note *n, float x, float end, int come);
 float m_shape_press(const fd_note *n, float x);         /* 0 to 1 */
