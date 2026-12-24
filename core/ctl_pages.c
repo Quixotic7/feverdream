@@ -1463,10 +1463,7 @@ void note_step_up(int i)
             say("Step %d on", i + 1);
         }
     }
-    if (b->down) {                                      /* BEND: its card goes with the step it was about, and the next one's notes are all chosen (809) */
-        if (b->held && C.pop == POP_ENC && c_nb())
-            C.pop = POP_NONE;
-        nb_all();
-    }
+    if (b->down && b->held && C.pop == POP_ENC && c_nb())      /* BEND: its card goes with the step it was about (809) */
+        C.pop = POP_NONE;
     b->down = b->held = b->used = 0;
 }

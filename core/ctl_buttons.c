@@ -1060,6 +1060,8 @@ void c_tick(uint32_t now)
                 say_view();
         }
     }
+    if (!any)                                           /* no step down, however it was let go (a list or Loop Mode may be there by then): BEND's notes are all chosen again (809) */
+        nb_all();
     for (i = 0; i < 4; i++) {
         btn *b = &C.trkb[i];
         if (b->down && !b->held && now - b->t >= FD_HOLD_MS) {

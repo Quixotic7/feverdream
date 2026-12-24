@@ -160,6 +160,13 @@ static int same(int d, const nb_it *l, int n)           /* one value for all of 
             return 0;
     return 1;
 }
+static int alike(int d, const nb_it *l, int n)          /* .. and as many of them going on to the next chord: what the card goes by */
+{
+    int i, one = same(d, l, n);
+    for (i = 1; i < n; i++)
+        one &= (l[i].v[NB_NEXT] > 0.5f) == (l[0].v[NB_NEXT] > 0.5f);
+    return one;
+}
 static const char *who(int st, char *o, int cap)        /* "all 3 notes", "G4", "no notes" */
 {
     const fd_clip *c = c_clip();
@@ -203,7 +210,7 @@ static void card_say(int d)
     if (no_bend(d)) snprintf(more, sizeof more, ". This instrument does not bend");
     else if (w != NX_CARRY) snprintf(more, sizeof more, ". Strikes the next chord: %s", FD_NX_SAY[w]);
     else if (unheard(d, l, n)) snprintf(more, sizeof more, ". Nothing is mapped to pressure");
-    say("%s: %s%s%s", KN[d].said, d == NB_END && l[0].v[NB_NEXT] > 0.5f ? "the next chord" : same(d, l, n) ? words(d, l[0].v[d], v, sizeof v) : "the notes differ",
+    say("%s: %s%s%s", KN[d].said, d == NB_END && l[0].v[NB_NEXT] > 0.5f ? "the next chord" : (d == NB_END ? alike(d, l, n) : same(d, l, n)) ? words(d, l[0].v[d], v, sizeof v) : "the notes differ",
         l[0].step < 0 ? ", for new notes" : "", more);
 }
 
@@ -287,6 +294,8 @@ void nb_turn(int d, int clicks)
         return;
     }
     card_up(d), C.pop_turn_until = C.now + 900u;
+    if (KN[d].kind == NK_BOOL && !C.del.down)           /* a switch: six clicks, as every other on the Move */
+        C.acc[d] += clicks, clicks = C.acc[d] / 6, C.acc[d] -= clicks * 6;
     if (C.del.down)                                     /* (the hand that touched it with Delete held turns it a little too) */
         C.del.used = 1, set_all(d, 0, 1);
     else if (clicks)
@@ -547,8 +556,7 @@ int c_nb_card(gfx *s)
         return 1;
     }
     off = no_bend(d) && !no_next(d), toN = d == NB_END && l[0].v[NB_NEXT] > 0.5f && !off;
-    for (one = same(d, l, n), i = 1; i < n; i++)
-        one &= (l[i].v[NB_NEXT] > 0.5f) == (l[0].v[NB_NEXT] > 0.5f);
+    one = alike(d, l, n);
     g_fill(s, 0, 0, GW, 9, 1);
     g_tiny(s, 3, 2, KN[d].name, 0, 1);
     snprintf(b, sizeof b, "K%d", d + 1);
