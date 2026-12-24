@@ -1013,7 +1013,7 @@ of the track's, at the same width, and the line names the step's notes, or the v
 | Left / Right | nudge by 1/384 of a whole note, the TRIG page's MICRO, from -23/384 to +23/384; Shift: six at a time, a quarter of a 16th; held: a whole step | [M+] |
 | A pad | add or remove that note, up to eight on a step | [M] |
 | An encoder | lock what that encoder shows on this step: a macro at home, a parameter of the device under the wheel or inside it | [M, 14.2.4] |
-| **Wheel press** | the encoders go to the TRIG page, and stay there when the step is let go. A step held and the wheel pressed again: back to the page it came from | [New] |
+| **Wheel press** | the encoders go to the TRIG page, and stay there when the step is let go. A step held and the wheel pressed again: the BEND page, where the track's notes can have a shape (7.3); again, and at the second press where they cannot: back to the page it came from | [New] |
 | **Mute** | mute the step, keeping what is on it | [New] |
 | Delete + an encoder | remove that lock from the step | [M+] |
 | Several steps held | all of the above on all of them; ranges shown where values differ | [M] |
@@ -1022,11 +1022,12 @@ of the track's, at the same width, and the line names the step's notes, or the v
 the page the player is on, and turning one locks that parameter on the step. It does not take the encoders by
 itself.
 
-**Step + wheel press goes to TRIG and back.** With a step held, a press of the wheel puts the TRIG page on the
-encoders, from any device and any page. It stays when the step is let go, so one step after another can be
-given its chance, condition or ratchet. A step held and the wheel pressed again goes back to the page it came
-from. While TRIG is shown this way the screen's corner carries the TRIG symbol (rule 5), and Back also goes
-back.
+**Step + wheel press goes to TRIG, to BEND, and back.** With a step held, a press of the wheel puts the TRIG page
+on the encoders, from any device and any page. It stays when the step is let go, so one step after another can be
+given its chance, condition or ratchet. A step held and the wheel pressed again goes to the BEND page, which stays
+in the same way, and the next press goes back to the page it came from. On a kit, an audio track and a strip there is
+no BEND, and the second press goes back. While TRIG is shown this way the screen's corner carries the TRIG symbol
+(rule 5); BEND says its name itself and has none. Back also goes back from both.
 
 **Parameter locks are Move's per-step automation**, with two additions. A lock can be placed on a step with no note:
 the step lights in bright track colour. And any device in the row can be locked, including MIX, MIDI FX and the
@@ -1061,6 +1062,9 @@ track put it out of step with the others on purpose: that is what they are for.
 screen's corner shows the Fill symbol, and a diagonal in the track colour runs across the pads, which still play.
 
 COND and FUNC are lists: the encoder moves one item for every few clicks, so an item is not passed by accident.
+
+**BEND, the page after TRIG**, is the shape of a note: how its pitch comes in and leaves, on to the next chord if
+wanted, and how hard it is pressed, from start to end. Its design is `docs/mockups/note-bends/NOTES.md`.
 
 **Velocity and track level are on the Volume knob, not on the TRIG page.** A step held and Volume turned is that
 step's velocity, on any page. A track button held and Volume turned is that track's level (section 4); in Session
