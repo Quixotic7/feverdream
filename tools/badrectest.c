@@ -70,7 +70,7 @@ static int stations_in(void)
     return g_nhit;
 }
 typedef struct { long at; int w, a, s; float b; } ev;
-typedef struct { void *z; float v[FD_NINSTV]; int uni, block; ev e[64]; int ne; long n; } rig;
+typedef struct { void *z; float v[FD_NINSTV]; int uni, block, twice; ev e[64]; int ne; long n; } rig;
 static void rig_read(rig *g, const char *name)
 {
     char p[100], line[600], *s;
@@ -88,19 +88,16 @@ static void rig_read(rig *g, const char *name)
     }
     fclose(f);
 }
-static void rig_run(rig *g, float *o)                   /* from Play, in blocks of g->block, cut where something is played */
+static void rig_play(rig *g, float *o)                  /* from Play, in blocks of g->block, cut where something is played */
 {
     static const float none[FD_NINSTV];
-    const int loops = 100;
     long at = 0, told = -1;
     int i = 0, k, j;
     float l[512], r[512];
-    P.t[0].sblob[RXB_UNI] = (int16_t)g->uni, P.bpm = 117.6f, P.root = 7, P.scale = 1;
-    g->z = calloc(1, E_BADREC.state_size), rx_bind(g->z, 0), rx_epoch();
+    rx_epoch();
     while (at < g->n) {
         long stop = at + g->block < g->n ? at + g->block : g->n;
         fd_inctx x = { FD_SR, 117.6f, (double)at / STEP117 / 4, g->v, { 0, 0 }, 1, 0 };
-        (void)loops;
         for (; i < g->ne && g->e[i].at <= at; i++) {
             const ev *e = &g->e[i];
             if (e->w == 2) {
@@ -130,6 +127,20 @@ static void rig_run(rig *g, float *o)                   /* from Play, in blocks 
             o[2 * (at + k)] = l[k], o[2 * (at + k) + 1] = r[k];
         at = stop;
     }
+}
+static void rig_run(rig *g, float *o)
+{
+    P.t[0].sblob[RXB_UNI] = (int16_t)g->uni, P.bpm = 117.6f, P.root = 7, P.scale = 1;
+    g->z = calloc(1, E_BADREC.state_size), rx_bind(g->z, 0);
+    if (g->twice) {                                     /* once, and stopped for a second and a half; what is given back is the second time */
+        fd_inctx x = { FD_SR, 117.6f, 0, g->v, { 0, 0 }, 0, 0 };
+        float l[128], r[128];
+        int i;
+        rig_play(g, o), rx_epoch(), E_BADREC.all_off(g->z);
+        for (i = 0; i < 517; i++)
+            memset(l, 0, sizeof l), memset(r, 0, sizeof r), g_at = i * 128, E_BADREC.render(g->z, &x, l, r, 128);
+    }
+    rig_play(g, o);
     rx_unbind(g->z), free(g->z), g->z = 0;
 }
 static int each_case(int (*f)(rig *g, const char *name))
@@ -366,6 +377,211 @@ static void t_deal(void)
     ok("NOTES deals the approved mockup's notes, and every other one is its own track's", dealt > 1000 && !bad, line);
 }
 
+/* ------------------------------------------------------------------ the device */
+static fd_track *k(void) { return &P.t[T]; }
+static const fd_dev *dev(void) { return r_type(DT_BADREC)->dev; }
+static const char *title(void) { static char s[32]; rx_title(T, 0, s, sizeof s); return s; }
+static void t_device(void)
+{
+    const fd_devtype *ty = r_type(DT_BADREC);
+    int seen[RX_NP] = { 0 }, once = 1, lab = 1, lock = 1, in = 1, i, j, n = 0;
+    float v[RX_NP];
+    for (i = 0; i < ty->dev->npage; i++)
+        for (j = 0; j < ty->dev->page[i].n; j++)
+            seen[ty->dev->page[i].ids[j]]++, n++;
+    for (i = 0; i < RX_NP; i++) {
+        const fd_param *p = &ty->dev->par[i];
+        once &= seen[i] == 1, lab &= strlen(p->label) <= 10 && p->id == i, lock &= !!(p->flags & PF_LOCK);
+    }
+    for (j = 0; j < m_preset_n(EN_BADREC); j++)
+        for (rx_preset(j, v, 0), i = 0; i < RX_NP; i++)
+            in &= v[i] >= ty->dev->par[i].min && v[i] <= (ty->dev->par[i].kind == K_CONT ? 1 : ty->dev->par[i].max);
+    snprintf(d, sizeof d, "%d values, %d on %d pages, %d presets from %s to %s, %d numbers kept beside; in a kit %s", ty->dev->npar, n, ty->dev->npage, m_preset_n(EN_BADREC), m_preset_name(EN_BADREC, 0), m_preset_name(EN_BADREC, 7), ty->blob,
+             r_padable(EN_BADREC) ? "YES" : "no");
+    ok("its 24 values each on a page once, every one a step can lock, 8 presets", ty->dev->npar == RX_NP && n == RX_NP && ty->dev->npage == 3 && once && lab && lock && in && m_preset_n(EN_BADREC) == 8 && ty->blob == RX_BLOB && ty->category == CAT_INSTRUMENT && !r_padable(EN_BADREC), d);
+}
+static void t_words(void)
+{
+    FILE *f = from("words.txt");
+    char line[120], num[24], unit[12], say[64], got[40], bad[200] = "", low[64];
+    int n = 0, wrong = 0, spoken = 0, i, j;
+    while (f && fgets(line, sizeof line, f)) {
+        char *bar = strchr(line, '|');
+        const fd_param *p = &dev()->par[atoi(line)];
+        const float v = (float)atof(strchr(line, ' ') + 1);
+        bar[strcspn(bar, "\r\n")] = 0, par_text(p, v, num, unit, say), snprintf(got, sizeof got, "%s%s", num, unit);
+        if (strcmp(got, bar + 1) && !wrong++)
+            snprintf(bad, sizeof bad, "; %s at %g says %s, not %s", p->label, (double)v, got, bar + 1);
+        n++;
+        snprintf(low, sizeof low, "%s", say);           /* said: the name, a colon, and words, never letters in a row */
+        j = strncmp(low, p->name, strlen(p->name)) || low[strlen(p->name)] != ':';
+        for (i = (int)strlen(p->name) + 1; !j && low[i]; i++)
+            j = low[i] >= 'A' && low[i] <= 'Z';
+        if (j && !spoken++)
+            snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s at %g is said as %s", p->label, (double)v, say);
+    }
+    if (f)
+        fclose(f);
+    snprintf(d, sizeof d, "%d places tried, %d wrong, %d said badly%s", n, wrong, spoken, bad);
+    ok("every value says what the approved mockup says", n > 18000 && !wrong && !spoken, d);
+}
+static void t_idle(void)                                /* what is grey, and in which words */
+{
+    static const struct { int id, a, b; float va, vb; const char *why; } ROW[] = {
+        { RX_PACE, RX_DRIFT, RX_FADE, 0, 0, "Drift and Fade are off" }, { RX_PACE, RX_DRIFT, RX_FADE, 0.02f, 0, 0 }, { RX_FAR, RX_BLEED, RX_BLEED, 0, 0, "Bleed is off" }, { RX_FAR, RX_BLEED, RX_BLEED, 0.2f, 0.2f, 0 },
+        { RX_PULSE, RX_STATIC, RX_STATIC, 0, 0, "Static is off" }, { RX_RANGE, RX_WHISTLE, RX_WHISTLE, 0, 0, "Whistle is off" }, { RX_GLIDE, RX_WHISTLE, RX_WHISTLE, 0, 0, "Whistle is off" }, { RX_BORROW, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" },
+        { RX_STATIC, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_PULSE, RX_RECEP, RX_STATIC, 1, 0, "Reception is full" }, { RX_WHISTLE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_RANGE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" },
+        { RX_GLIDE, RX_RECEP, RX_RECEP, 1, 1, "Reception is full" }, { RX_HOW, RX_BORROW, RX_BORROW, 0, 0, 0 }, { RX_LENGTH, RX_BORROW, RX_BORROW, 0, 0, 0 }, { RX_LOCK, RX_RECEP, RX_RECEP, 1, 1, 0 }, { RX_PULSE, RX_STATIC, RX_STATIC, 0.3f, 0.3f, 0 } };
+    int i, bad = 0;
+    char line[300] = "";
+    for (i = 0; i < (int)(sizeof ROW / sizeof ROW[0]); i++) {
+        float v[RX_NP];
+        const char *w = 0, *l;
+        rx_preset(0, v, 0), v[ROW[i].a] = ROW[i].va, v[ROW[i].b] = ROW[i].vb;
+        l = rx_idle(v, ROW[i].id, &w);
+        if (!l != !ROW[i].why || (w && strcmp(w, ROW[i].why)))
+            if (!bad++)
+                snprintf(line, sizeof line, "; %s: %s", dev()->par[ROW[i].id].label, w ? w : "lit");
+    }
+    snprintf(d, sizeof d, "%d cases, %d wrong%s", i, bad, line);
+    ok("what does nothing is grey, and says why", !bad, d);
+}
+static void t_file(void)                                /* kept by the project, copied, its text short enough for a version that does not know it */
+{
+    float v[RX_NP], got[RX_NP];
+    char *a, *b, *dv;
+    size_t na, nb, text = 0;
+    int16_t was[RX_BLOB];
+    int i, same = 1, copied, twice, blob;
+    w_new(), w_engine(T, EN_BADREC, 3), w_play(0);
+    for (i = 0; i < RX_NKEPT; i++)                      /* all eight kept, each as a throw */
+        C(FC_INST_ACT, T, -1, RXA_DICE, 1023 - i * 77, 0, 0), C(FC_INST_ACT, T, -1, RXA_NUDGE, i, 0, 0), C(FC_INST_ACT, T, -1, RXA_KEEP, i, 0, 0);
+    for (i = 0; i < RX_NP; i++) {
+        const fd_param *p = &dev()->par[i];
+        v[i] = p->kind == K_CONT ? 0.03f + 0.039f * (float)i : p->min + (float)((i * 3 + 1) % (int)(p->max - p->min + 1)), w_set(T, DV_SOUND, i, v[i]);
+    }
+    k()->sblob[RXB_KEPT + 2] = 64;
+    w_lock(T, 0, 4, RX_ONHIT, 2), w_lock(T, 0, 4, RX_TUNE, 0.9f), memcpy(was, k()->sblob, sizeof was);
+    a = st_to_text(&P, &na);
+    if ((dv = strstr(a, "\"type\":46"))) {              /* (the whole of the device: from its bracket to the one that closes it) */
+        int depth = 0;
+        for (; *dv != '{'; dv--)
+            ;
+        for (text = 0; dv[text] && (depth += dv[text] == '{', depth -= dv[text] == '}', text++, depth > 0);)
+            ;
+    }
+    C(FC_TRACK_COPY, 3, -1, T, 0, 0, 0);
+    copied = P.t[3].engine == EN_BADREC && !memcmp(P.t[3].synth, k()->synth, sizeof(float) * RX_NP) && !memcmp(P.t[3].sblob, was, sizeof was) && P.t[3].layout == LY_RADIO && P.t[3].clip[0].nl == 2;
+    w_new(), full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, a, (int)na), memcpy(got, k()->synth, sizeof got);
+    for (i = 0; i < RX_NP; i++)
+        same &= fabsf(got[i] - v[i]) < 1e-5f;
+    blob = !memcmp(k()->sblob, was, sizeof was);
+    b = st_to_text(&P, &nb), twice = na == nb && !memcmp(a, b, na);
+    snprintf(d, sizeof d, "24 values %s, its universe %d and eight kept moments %s, layout %s, %d locks; written again %s; a copy of the track %s; its text %d characters", same ? "the same" : "CHANGED", was[0], blob ? "the same" : "CHANGED", FD_LAYOUT_NAME[k()->layout],
+             k()->clip[0].nl, twice ? "the same file" : "ANOTHER FILE", copied ? "has it all" : "DIFFERS", (int)text);
+    ok("a project keeps it, and a track copied has all of it", same && blob && k()->engine == EN_BADREC && k()->layout == LY_RADIO && k()->clip[0].nl == 2 && twice && copied, d);
+    ok("a version that does not know it can keep it", text > 100 && text <= 2000, "its text is under the 2,000 characters the attic holds");
+    free(a), free(b);
+}
+static void t_name(void)
+{
+    char a[7][32];
+    int un[2];
+    w_new(), w_engine(T, EN_BADREC, 2);
+    snprintf(a[0], 32, "%s", title());
+    C(FC_INST_ACT, T, -1, RXA_NUDGE, 5, 0, 0), snprintf(a[1], 32, "%s", title());
+    C(FC_INST_ACT, T, -1, RXA_DICE, 417, 0, 0), snprintf(a[2], 32, "%s", title());
+    C(FC_INST_ACT, T, -1, RXA_NUDGE, 6, 0, 0), C(FC_INST_ACT, T, -1, RXA_NUDGE, 7, 0, 0), snprintf(a[3], 32, "%s", title());
+    full(FC_DEVICE_NAME, 0, T, -1, -1, 0, 0, 0, 0, "MURKY", 5), snprintf(a[4], 32, "%s", title());
+    un[0] = k()->sblob[0], un[1] = k()->sblob[1];
+    C(FC_INST_ACT, T, -1, RXA_NUDGE, 8, 0, 0), snprintf(a[5], 32, "%s", title());
+    w_engine(T, EN_BADREC, 5), snprintf(a[6], 32, "%s", title());
+    snprintf(d, sizeof d, "%s; %s; %s; %s; named %s (universe %d, nudges %d); nudged %s; another preset %s", a[0], a[1], a[2], a[3], a[4], un[0], un[1], a[5], a[6]);
+    ok("its name: the preset's, the dice's universe, the nudges, or the player's own", !strcmp(a[0], rx_preset_name(2)) && !strncmp(a[1], a[0], strlen(a[0])) && !strcmp(a[1] + strlen(a[0]), " +1") && !strcmp(a[2], "DICE 417") && !strcmp(a[3], "DICE 417 +2") && !strcmp(a[4], "MURKY")
+           && un[0] == 417 && !un[1] && !strcmp(a[5], "MURKY +1") && !strcmp(a[6], rx_preset_name(5)), d);
+}
+static void t_layout(void)
+{
+    int a, b, c, e, tanks, back;
+    w_new(), a = k()->layout;
+    w_engine(T, EN_BADREC, 0), b = k()->layout;
+    w_engine(T, EN_BRACKISH, 0), tanks = k()->layout;
+    w_engine(T, EN_BADREC, 0), back = k()->layout;
+    w_engine(T, EN_FM, 0), c = k()->layout;
+    w_engine(T, EN_BADREC, 0), k()->layout = LY_KEYS, w_engine(T, EN_BADREC, 4), e = k()->layout;
+    snprintf(d, sizeof d, "%s, with BAD RECEPTION %s, with BRACKISH %s, back %s, FM %s; 2 OCTAVES chosen on it, through another preset: %s", FD_LAYOUT_NAME[a], FD_LAYOUT_NAME[b], FD_LAYOUT_NAME[tanks], FD_LAYOUT_NAME[back], FD_LAYOUT_NAME[c], FD_LAYOUT_NAME[e]);
+    ok("its pads come with it and go with it", b == LY_RADIO && tanks == LY_TANKS && back == LY_RADIO && c == LY_INKEY && e == LY_KEYS, d);
+}
+static void t_views(void)
+{
+    const float *v;
+    int n, none, i, bad = 0;
+    song(), blocks(4), w_play(1), roll(STEPS(5));
+    v = x_fx_view(T, RX_SLOT, 0), n = v ? (int)v[0] : -1;
+    for (i = 0; v && i < n; i++)
+        bad += !isfinite(v[1 + i]);
+    for (i = 0; v && i < RX_NP; i++)
+        bad += v[1 + RXV_VAL + i] != k()->synth[i];
+    for (i = 0; v && i < RX_NS; i++)
+        bad += v[1 + RXV_ST + i] != (i == T ? RXS_SELF : RXS_LIVE);
+    w_play(0), w_engine(T, EN_FM, 0), roll(0.1);
+    none = !x_fx_view(T, RX_SLOT, 0) && !x_fx_view(-1, RX_SLOT, 0) && !x_fx_view(FD_NT, RX_SLOT, 0);
+    snprintf(d, sizeof d, "%d numbers, %d not as they should be; another instrument %s", n, bad, none ? "has none" : "ANSWERS");
+    ok("its picture, for a BAD RECEPTION alone", n == RX_VIEW && !bad && none, d);
+}
+static int undos(void) { const float *v = x_fx_view(T, RX_SLOT, 0); return v ? (int)v[1 + RXV_UNDO] : -1; }
+static void t_hand(void)                                /* NUDGE, DICE, UNDO, KEEP and back, by hand */
+{
+    float v0[RX_NP], v1[RX_NP], v2[RX_NP], v3[RX_NP];
+    char w[5][80];
+    int r, u[4], steps, i, back, hit;
+    w_new(), w_engine(T, EN_BADREC, 0), blocks(4), val_to(RX_ONHIT, 2), val_to(RX_LEVEL, 0.6f);
+    memcpy(v0, k()->synth, sizeof v0), u[0] = undos();
+    r = C(FC_INST_ACT, T, -1, RXA_DICE, 300, 0, 0), memcpy(v1, k()->synth, sizeof v1), u[1] = undos();
+    steps = r == 300 && k()->sblob[0] == 300 && v1[RX_ONHIT] == 2 && v1[RX_LEVEL] == v0[RX_LEVEL] && v1[RX_TUNE] == v0[RX_TUNE] && memcmp(v0, v1, sizeof v0);
+    r = C(FC_INST_ACT, T, -1, RXA_NUDGE, 9, 0, 0), memcpy(v2, k()->synth, sizeof v2), u[2] = undos(), steps &= r > 0 && r <= 4 && k()->sblob[1] == 1;
+    r = C(FC_INST_ACT, T, -1, RXA_KEEP, 3, 0, 0), steps &= r == 4 && k()->sblob[RXB_MOM + 3 * RX_VMOM] == 301 && undos() == u[2];
+    r = C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), steps &= r > 0 && !memcmp(k()->synth, v1, sizeof v1) && k()->sblob[1] == 0;
+    C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), steps &= !memcmp(k()->synth, v0, sizeof v0) && k()->sblob[0] == 0, u[3] = undos();
+    r = C(FC_INST_ACT, T, -1, RXA_RECALL, 3, 0, 0), memcpy(v3, k()->synth, sizeof v3), back = r == 4 && k()->sblob[0] == 300 && k()->sblob[1] == 1;
+    for (i = 0; i < RX_NP; i++)
+        back &= fabsf(v3[i] - v2[i]) < 1.1e-4f;
+    C(FC_INST_ACT, T, -1, RXA_UNDO, 0, 0, 0), back &= !memcmp(k()->synth, v0, sizeof v0);
+    back &= C(FC_INST_ACT, T, -1, RXA_RECALL, 6, 0, 0) == 0;       /* (an empty one) */
+    snprintf(d, sizeof d, "steps to go back: %d, %d, %d, then %d; what was kept %s", u[0], u[1], u[2], u[3], back ? "came back, and went again" : "DID NOT COME BACK");
+    ok("NUDGE, DICE, UNDO, KEEP and back, by hand", steps && back && u[1] == u[0] + 1 && u[2] == u[1] + 1, d);
+    hit = C(FC_INST_ACT, T, -1, 9, 0, 0, 0) == -1000, snprintf(w[0], 80, "%s", why);
+    hit &= C(FC_INST_ACT, T, -1, RXA_DICE, 1024, 0, 0) == -1000, snprintf(w[1], 80, "%s", why);
+    hit &= C(FC_INST_ACT, T, -1, RXA_NUDGE, 1000000, 0, 0) == -1000, snprintf(w[2], 80, "%s", why);
+    hit &= C(FC_INST_ACT, T, -1, RXA_KEEP, 8, 0, 0) == -1000, snprintf(w[3], 80, "%s", why);
+    w_engine(T, EN_FM, 0), hit &= C(FC_INST_ACT, T, -1, RXA_DICE, 1, 0, 0) == -1000, snprintf(w[4], 80, "%s", why);
+    snprintf(d, sizeof d, "%s. %s. %s. %s. On FM: %s", w[0], w[1], w[2], w[3], w[4]);
+    ok("what cannot be done is refused in words", hit && w[0][0] && w[1][0] && w[2][0] && w[3][0] && w[4][0], d);
+}
+static void t_onhit(void)                               /* on a step: it lies over the player's values, is the same in the same bar, and is gone at STOP */
+{
+    int i, n[2], bars[2][4], own = 1, gone, alone;
+    float v0[RX_NP];
+    char a[80];
+    song(), blocks(4);
+    C(FC_CLIP_LEN, T, 0, 16, 0, 0, 0), put(T, 0, 0, 62, 100, 1), w_lock(T, 0, 0, RX_ONHIT, 2), w_lock(T, 0, 8, RX_ONHIT, 1);        /* DICE on its first step, with a note; NUDGE on its ninth, with none */
+    memcpy(v0, k()->synth, sizeof v0);
+    for (i = 0; i < 2; i++) {
+        int b;
+        w_play(1);
+        for (b = 0; b < 4; b++) {
+            const float *v;
+            roll(STEPS(b ? 16 : 12)), v = x_fx_view(T, RX_SLOT, 0), bars[i][b] = (int)v[1 + RXV_UNI], n[i] = (int)v[1 + RXV_NUDGES];
+            own &= !memcmp(v0, k()->synth, sizeof v0) && v[1 + RXV_THROWN] == 2;
+        }
+        w_play(0), roll(0.05), gone = x_fx_view(T, RX_SLOT, 0)[1 + RXV_THROWN] == 0;
+        own &= gone;
+    }
+    alone = C(FC_LANE_MODE, T, 0, RX_ONHIT, LANE_HOLD, (int)k()->id_src, 0) == -1000, snprintf(a, sizeof a, "%s", why);
+    snprintf(d, sizeof d, "universes %d, %d, %d, %d, then %d, %d, %d, %d; %d nudge on top; its own values %s. A lane of it: %s", bars[0][0], bars[0][1], bars[0][2], bars[0][3], bars[1][0], bars[1][1], bars[1][2], bars[1][3], n[1], own ? "untouched, and heard again after STOP" : "CHANGED", a);
+    ok("ON HIT on a step throws the same in the same bar, and is gone at STOP", !memcmp(bars[0], bars[1], sizeof bars[0]) && bars[0][0] != bars[0][1] && bars[0][1] != bars[0][2] && n[0] == 1 && n[1] == 1 && own && alone && a[0], d);
+}
+
 /* ---- a station's hits: each once, at its own time, as hard and as long as it was played, with the gap to the next */
 static int told_is(int i, int k, double at, float v, float len, float gap, int pitch)
 {
@@ -469,6 +685,19 @@ static void held(void)
 }
 static int way(void) { rx_now w; rx_now_of(T, &w); return w.way; }
 static int since(int t, int from) { int i, n = 0; for (i = from; i < g_ntap; i++) n += TAP[i].t == t; return n; }
+/* ---- played, stopped and played again: the same bits, in the class by itself */
+static int one_again(rig *g, const char *name)
+{
+    float *a = malloc(sizeof *a * 2 * (size_t)g->n), *b = malloc(sizeof *b * 2 * (size_t)g->n);
+    long i;
+    g->twice = 1, rig_run(g, a), g->twice = 0, rig_run(g, b);   /* (a: what is heard the second time) */
+    for (i = 0; i < 2 * g->n && a[i] == b[i]; i++)
+        ;
+    if (i < 2 * g->n && !g_bad[0])
+        snprintf(g_bad, sizeof g_bad, "; %s is another from %.3f s on", name, (double)(i / 2) / FD_SR);
+    free(a), free(b);
+    return i == 2 * g->n;
+}
 static void t_change(void)
 {
     static const struct { const char *what; int sounds, way; } ROW[] = {        /* sounds: a while after, its own long note is heard again (1), nothing of it is (0), the dealt go on (2) */
@@ -609,6 +838,28 @@ static void t_round(void)
     ok("a radio never hears itself, and hears its stations in time", !closed && !g_late && live > 1000 && g_air > 1000, line);
 }
 
+/* ---- a song with it as a file: the eight stations, the needle wandering, NOTES at work, two notes that throw; twenty seconds */
+static int export(const char *path)
+{
+    const long all = 20 * FD_SR / 128;
+    const uint32_t bytes = (uint32_t)(all * 128 * 4), h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, FD_SR, FD_SR * 4, 0x00100004, 0x61746164, bytes };
+    FILE *f = fopen(path, "wb");
+    long i;
+    int j;
+    if (!f)
+        return perror(path), 1;
+    song(), universe_to(417), val_to(RX_RECEP, 0.35f), val_to(RX_BLEED, 0.6f), val_to(RX_DRIFT, 0.4f), put(T, 0, 8, 62, 90, 6), put(T, 0, 24, 65, 120, 4), w_lock(T, 0, 8, RX_ONHIT, 2), w_lock(T, 0, 24, RX_ONHIT, 1);
+    for (w_play(1), fwrite(h, 4, 11, f), i = 0; i < all; i++) {
+        const float *o = w_render(128);
+        int16_t w[256];
+        for (j = 0; j < 256; j++)
+            w[j] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[j])) * 32767);
+        fwrite(w, 2, 256, f);
+    }
+    fclose(f);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     w_init();
@@ -628,10 +879,14 @@ int main(int argc, char **argv)
         printf("a block of 128: %.2f us as it comes, %.2f at its worst\n", g_us[0], g_us[1]);
         return 0;
     }
+    if (argc > 2 && !strcmp(argv[1], "--export"))
+        return real(), export(argv[2]);
     t_choices();
     snprintf(d, sizeof d, "%d of 24 cases the same bits in blocks of 32, 37, 128 and 512%s", each_case(one_blocks), g_bad);
     ok("its sound does not hang on the block's size", !g_bad[0], d);
-    real(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
+    g_bad[0] = 0, snprintf(d, sizeof d, "%d of 24 cases the same bits the second time%s", each_case(one_again), g_bad);
+    ok("played, stopped and played again, it is the same", !g_bad[0], d);
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_hand(), t_onhit(), t_deal(), t_hits(), t_rises(), t_change(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

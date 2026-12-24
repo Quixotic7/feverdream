@@ -227,8 +227,9 @@ build/tools/fd-badrectest: tools/badrectest.c tools/scenes.h $(ENGINE_SRC) $(wil
 # BAD RECEPTION (docs/M0-AUDIT.md 808): the approved mockup's choices one for one, its sound at most a hundredth off, any block size; its stations, their hits, NOTES and the project's file
 badrec-test: build/tools/fd-badrectest
 	@node tests/badrec-tables.mjs --check
-	@mkdir -p build/badrec && node tests/badrec/ref.mjs choices build/badrec && node tests/badrec/ref.mjs cases build/badrec
+	@mkdir -p build/badrec && node tests/badrec-words.mjs > build/badrec/words.txt && node tests/badrec/ref.mjs choices build/badrec && node tests/badrec/ref.mjs cases build/badrec
 	@build/tools/fd-badrectest --cases build/badrec && node tests/badrec/ref.mjs compare build/badrec
+	@build/tools/fd-badrectest --export build/badrec/one.wav & build/tools/fd-badrectest --export build/badrec/two.wav; wait; cmp build/badrec/one.wav build/badrec/two.wav && echo "ok   an export made twice is the same file"
 	@build/tools/fd-badrectest build/badrec
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools
