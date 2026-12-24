@@ -1,0 +1,43 @@
+# Each note's own bend and pressure, on the Move (docs/M0-AUDIT.md 807): a track's notes out as MPE is one more choice after
+# the sixteen channels, and with a MIDI effect that takes each note by itself a pad's pressure is its note's.
+# (build/devices/test/each.so in the data folder's devices: Makefile, test)
+speech 1
+tap 42                  # track 2, a synth
+cc 14 2
+expect dev=3
+tap 3
+cc 14 1
+said Mix, ROUTES, page 2 of 2
+cc 73 63                # MIDI OUT, up to the last channel
+cc 73 33
+said Notes Out As MIDI: CH 16
+cc 73 6                 # .. and one more
+said Notes Out As MIDI: MPE
+expect rt=0/0/17/0/0
+wait 1300
+shot e0-mpe
+cc 73 6                 # there is no more
+expect rt=0/0/17/0/0
+cc 73 122
+said Notes Out As MIDI: CH 16
+cc 51 127               # Back: out of it
+cc 51 0
+pad 5 100               # a pad pressed hard is the track's pressure ..
+press 5 90
+expect xp=90
+press 5 0
+pad 5 0
+cc 14 125               # .. until a MIDI effect takes each note by itself: then it is that note's alone
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 40
+said EACH NOTE
+tap 3
+said EACH NOTE ADDED
+pad 5 100
+press 5 90
+expect xp=0
+press 5 0
+pad 5 0
+state end

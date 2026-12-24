@@ -41,12 +41,13 @@ griii-maps-test:
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
-test: sim build/devices/ping.so build/devices/notedelay.so
+test: sim build/devices/ping.so build/devices/notedelay.so build/devices/test/each.so
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
 	    case $$t in *tone102*) mkdir -p build/data/presets/FM_TONE && cp tests/fixtures/fizz/*.fizzsnd build/data/presets/FM_TONE/;; esac; \
 	    case $$t in *bend793c*) mkdir -p build/data/devices && cp build/devices/ping.so build/data/devices/;; esac; \
 	    case $$t in *extmidi806*) mkdir -p build/data/devices && cp build/devices/notedelay.so build/data/devices/;; esac; \
+	    case $$t in *each807*) mkdir -p build/data/devices && cp build/devices/test/each.so build/data/devices/;; esac; \
 	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
@@ -95,8 +96,15 @@ sel-test:
 	node web/selcheck.mjs
 
 # the engine the page runs, tested through the calls the page makes: no browser, no sound
-web-test: web
+web-test: web build/devices/test/each.wasm
 	node web/test.mjs
+# two devices for the checks alone (tests/fixtures/each.c, docs/M0-AUDIT.md 807), as devices/build.sh builds one: for the page's engine, and for this machine
+build/devices/test/each.wasm: tests/fixtures/each.c core/device.h
+	@mkdir -p $(dir $@)
+	emcc -O2 -std=gnu11 -Wall -Wextra --no-entry -sSTANDALONE_WASM=1 -sEXPORTED_FUNCTIONS=_fd_device,_malloc,_free -Wl,--export-table -Icore -o $@ $<
+build/devices/test/each.so: tests/fixtures/each.c core/device.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ $< -lm
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
@@ -490,7 +498,7 @@ check-test: build/tools/fd-check build/devices/all sim
 dev-test: build/tools/fd-devtest
 	@build/tools/fd-devtest
 # MIDI effects made outside the engine (docs/M0-AUDIT.md 806)
-build/tools/fd-miditest: tools/miditest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
+build/tools/fd-miditest: tools/miditest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all build/devices/test/each.so
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/miditest.c $(ENGINE_SRC) core/load.c -lm
 extmidi-test: build/tools/fd-miditest

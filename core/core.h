@@ -1019,9 +1019,12 @@ struct fd_miclass;
 int z_plan(void);
 int z_waiting(void);
 int z_states(void);
+int z_ctl_sent(int t);                                  /* its own bend or pressure is out there, not at rest */
 int z_cc(int t, int num, int val);
 void z_bake(int t, int on);
 extern void (*z_drop_hook)(const struct fd_miclass *c, void *state);
+#define FD_MPE 17                                       /* fd_track.mo: out as MPE, each note on a channel of its own (docs/M0-AUDIT.md 807) */
+void q_mpe_new(int t);                                  /* what it goes to is told so again before its next note */
 int q_ctl_out(int t, int st, int d1, int d2, int must); /* a bend, a pressure or a controller out as MIDI on the track's channel (seq.c). 0: no room for it now */
 int q_ctl_at(int t, int ch, int st, int d1, int d2, int must);  /* .. on channel ch, 1 to 16; any other is none */
 double q_beats(void);                                   /* the clock in quarter notes, as x_clock is told it */
@@ -1102,6 +1105,7 @@ int r_register(const struct fd_devdesc *d, char *why, int cap);
 const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is loaded */
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
 uint32_t r_ver(const fd_devtype *y);                    /* the version a project keeps beside it: one from outside says its own (device.h), else its type's */
+int r_eachin(int engine);                               /* 1: that instrument from outside bends, and reads each note's own bend and pressure (FD_DEV_EACH: 807) */
 int r_padable(int engine);                              /* 1: that instrument from outside may be a kit pad's sound (device.h, FD_DEV_PAD) */
 const struct fd_fxclass *fx_class(int kind);            /* the engine's own kind of effect (core/fx.c), for the checks */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
@@ -1444,9 +1448,9 @@ void md_init(void);
 void md_note(int t, int slot, uint32_t inst, int *vel);
 uint32_t md_offs(float *add, int np);
 void md_offs_wide(float *add, int np);         /* the same, for a device with more values than 32 */
-uint32_t md_live(int t, uint32_t inst, float *add, int np);
+uint32_t md_live(int t, uint32_t inst, float *add, int np, int ch);     /* ch: the place of the note asked for, its own pressure in it (md_each; 0 none) */
 /* both at once, for an instrument with more than 32 values: w is given a bit for each value moved, FD_NINSTV bits */
-void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w);
+void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w, int ch);
 int md_late(int t, int pitch);
 float md_cc11(int t);                                   /* MIDI expression (controller 11) as it last arrived on track t, 0..1; 0 none (9.17 #14) */
 void md_cc11_set(int t, float v);
@@ -1463,8 +1467,27 @@ void md_bend_out(void);                                 /* .. and what its instr
 void md_out(int t, int on, float bend, float wheel, float press, float cc11);
 float md_hand(int t, int src);
 float md_hand11(int t);
-void md_bend_for(int t);                                /* md_st is track t's from now; -1: no track's */
+void md_bend_for(int t);                                /* md_st and md_ch are track t's from now; -1: no track's */
 extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */
+/* Each note's own bend and pressure (docs/M0-AUDIT.md 807), put out by a MIDI effect from outside. A note sounds at a place of the track's row (0: it has none of
+ * its own); a voice keeps its note's place, reads the row as long as it sounds, and adds what is there to md_st. The row of the track being rendered: */
+typedef struct { float st[2], press; } fd_each;         /* st: in semitones, as md_st; press 0..1 */
+extern const fd_each *md_ch;
+static inline float md_b0(int ch) { return md_st[0] + md_ch[ch].st[0]; }        /* a voice's bend at this stretch's first frame .. */
+static inline float md_b1(int ch) { return md_st[1] + md_ch[ch].st[1]; }        /* .. and at the next one's */
+static inline float md_bat(int ch, int at, int n) { return md_b0(ch) + (md_b1(ch) - md_b0(ch)) * (float)at / (float)n; }       /* .. and between, at frame `at` of n */
+static inline float md_hard(float press, int ch) { return md_ch[ch].press > press ? md_ch[ch].press : press; }  /* the harder of the track's pressure and the note's */
+void md_each(int t, int ch, float semis, float press);  /* a place's bend and pressure from now */
+void md_each_on(int t, int pitch, int ch);              /* a note of that pitch is about to begin at that place */
+int pad_ch(int t, int slot);                            /* .. and the one of the pad a kit's slot belongs to (dsp.c) */
+int md_each_of(int t, int pitch);                       /* the place the track's newest note of that pitch began at; 0 none */
+float md_each_press(int t, int ch);
+float md_each_row(int t, float *nb, float *np);         /* the whole row as an instrument from outside is given it (FD_NEACH each), and the track's own bend */
+void md_each_rest(int t);                               /* every place at rest */
+int z_each(int t);                                      /* track t has a MIDI effect that takes each note by itself (midifx.c) */
+void z_key_press(int t, int pitch, int v);              /* how hard the key of a hand's note is pressed, 0..127: for such a track, whose pads' pressure is not the track's */
+int z_each_at(int t, int ch, int *bend, int *press);    /* what place ch was last told, as MIDI has it (8192 and 0 at rest); 0: no such place */
+float z_each_top(int t);                                /* the hardest of the notes sounding, 0..1 */
 int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */
 void x_bend_lane(int t, int held, float v);             /* what the lane BEND holds it at instead, said each stretch by the one who records it: 1 at v, 0 nowhere, -1 as the lane has it (796) */
 float md_expr(int t, int src);

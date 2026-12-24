@@ -1090,15 +1090,18 @@ function fm1HereItem() {
       else if (await fm1Start(true)) say("FM-1 ON THIS COMPUTER: ON. LOOKING FOR ONE ON USB OR BLUETOOTH MIDI.");
     } };
 }
+// a track's notes out as MPE (core/core.h, FD_MPE): each on a channel of its own, 2 to 16, with its own bend and pressure
+const MPE = 17, moSay = (n) => n === MPE ? "as MPE, each on a channel of its own" : "on channel " + n;
 function midiChMenu(t, which, x, y) {
   const name = trackName(t), k = model.tracks[t], cur = which ? k.mo | 0 : k.mi | 0;
   const set = (n) => () => {
-    if (which) { send("w_route", t * 4 + 1, 35, n ? 1 : 0, n); say(n ? name + "'S NOTES GO OUT ON CHANNEL " + n + "." : name + "'S NOTES NO LONGER GO OUT AS MIDI."); }
+    if (which) { send("w_route", t * 4 + 1, 35, n ? 1 : 0, n); say(n ? name + "'S NOTES GO OUT " + moSay(n).toUpperCase() + "." : name + "'S NOTES NO LONGER GO OUT AS MIDI."); }
     else { send("w_route", 36, t * 4, n ? 1 : 0, n); say(name + " HEARS " + (n ? "CHANNEL " + n : "EVERY CHANNEL") + "."); }
   };
   openMenu(x, y, name + (which ? "'S CHANNEL OUT" : "'S CHANNEL IN"), [
     which ? { label: "NONE", on: !cur, tip: "Its notes stay inside Feverdream", pick: set(0) } : { label: "ALL CHANNELS", on: !cur, tip: "Every channel the source sends", pick: set(0) }, { sep: true },
-    ...Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, pick: set(i + 1) }))]);
+    ...Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, pick: set(i + 1) })),
+    ...(which ? [{ sep: true }, { label: "MPE", on: cur === MPE, tip: "Each note on a channel of its own, 2 to 16, with its own bend and pressure. For a synth that takes MPE", pick: set(MPE) }] : [])]);
 }
 // MIDI from outside, for the whole project: this computer's devices let in, and the control channel
 function midiMenu(x, y) {

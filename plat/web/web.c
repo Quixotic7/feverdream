@@ -133,7 +133,7 @@ IMPORT(fd_ext_fx) void fd_ext_fx(int dev, int handle, const float *v, const fd_f
 IMPORT(fd_ext_meter) float fd_ext_meter(int dev, int handle);
 /* an instrument's: a note (op 1 begins, 0 ends, 2 all end, 3 a step's locks with no note), and n frames of its sound added to l and r.
  * lockw: FD_NINSTV bits, a value each, and lockv what each is locked at (device.h, fd_noteon); x: its context, x->v its values */
-IMPORT(fd_ext_note) void fd_ext_note(int dev, int handle, int op, int pitch, int vel, int slide, const uint32_t *lockw, const float *lockv, const fd_inctx *x);
+IMPORT(fd_ext_note) void fd_ext_note(int dev, int handle, int op, int pitch, int vel, int slide, const uint32_t *lockw, const float *lockv, const fd_inctx *x, int chan);
 IMPORT(fd_ext_render) int fd_ext_render(int dev, int handle, const fd_inctx *x, float *l, float *r, int n);
 /* a MIDI effect's (docs/M0-AUDIT.md 806): a stretch of time, as device.h's run; nin -1: its reset, and the rest is nothing */
 IMPORT(fd_ext_midi) int fd_ext_midi(int dev, int handle, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap);
@@ -153,15 +153,15 @@ static void ext_on(int dev, void *state, const fd_inctx *x, const fd_noteon *q)
     if (!z->handle && !(z->handle = fd_ext_new(dev)))
         return;
     if (q->lockw)
-        fd_ext_note(dev, z->handle, 1, q->pitch, q->vel, q->slide, q->lockw, q->lockv, x);
+        fd_ext_note(dev, z->handle, 1, q->pitch, q->vel, q->slide, q->lockw, q->lockv, x, q->chan);
     else {                                              /* (the engine gives lockw always; the first word alone, should it not) */
         const uint32_t w[FD_NINSTV / 32] = { q->lockmask };
-        fd_ext_note(dev, z->handle, 1, q->pitch, q->vel, q->slide, w, q->lockv, x);
+        fd_ext_note(dev, z->handle, 1, q->pitch, q->vel, q->slide, w, q->lockv, x, q->chan);
     }
 }
-static void ext_off(int dev, void *state, const fd_inctx *x, int pitch) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 0, pitch, 0, 0, 0, 0, x); }
-static void ext_alloff(int dev, void *state) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 2, 0, 0, 0, 0, 0, 0); }
-static void ext_lockw(int dev, void *state, const uint32_t *bits, const float *lockv) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 3, 0, 0, 0, bits, lockv, 0); }
+static void ext_off(int dev, void *state, const fd_inctx *x, int pitch) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 0, pitch, 0, 0, 0, 0, x, 0); }
+static void ext_alloff(int dev, void *state) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 2, 0, 0, 0, 0, 0, 0, 0); }
+static void ext_lockw(int dev, void *state, const uint32_t *bits, const float *lockv) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 3, 0, 0, 0, bits, lockv, 0, 0); }
 static int ext_render(int dev, void *state, const fd_inctx *x, float *l, float *r, int n) { const ext_t *z = state; return z->handle ? fd_ext_render(dev, z->handle, x, l, r, n) : 0; }
 static int ext_midi(int dev, void *state, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
 {

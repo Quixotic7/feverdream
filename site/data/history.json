@@ -2,6 +2,37 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 29,
+   "tag": "beta-29",
+   "day": "2026-12-23",
+   "title": "MIDI effects you can make yourself, new tools in the Move's arranger, and a battery that says when it is charging.",
+   "summary": [
+    "MIDI effects you can make yourself",
+    "new tools in the Move's arranger",
+    "and a battery that says when it is charging."
+   ],
+   "points": [
+    "A device you make can now be a MIDI effect. Put it in the devices folder, or load it in the browser, and it is in the MIDI effects list, before the instrument.",
+    "It is given notes with velocity, pitch bend, pressure, controllers, the clock, start and stop. It can send notes, bend, pressure and controllers, to the instrument and out as MIDI.",
+    "Up to 16 knobs, saved with the project and shown on the page, with locks, macros and presets like any other device.",
+    "NOTE DELAY is a small example with its source, in devices/notedelay. The guide is devices/README.md.",
+    "Hold a clip and turn the wheel: the song stays in view, and you see where the clip will land.",
+    "Copy, cut, paste and undo say so in one line at the top. What changed blinks in the song, and what is gone stays in dots for a moment.",
+    "Hold a step and turn the wheel to put empty bars in there, or to cut bars out.",
+    "Hold Copy and click a step: what you copied goes in, and everything after it moves later.",
+    "RENDER, in the song's list, records the loop as sound onto an audio track.",
+    "BATTERY shows a bolt while the Move charges, and a plug when it is full with the cable in.",
+    "In the browser, pressure now reaches a MIDI port. It was refused before.",
+    "The new MIDI effects have been tested on computers and built for the Move, but not yet played on one. Tell us how yours does.",
+    "Bend and pressure are one value for a track, not one for each note, so there is no MPE.",
+    "A MIDI effect made for this beta does not load in beta 28 or earlier. Devices made before still load here as they are.",
+    "The charging sign has not been watched while a cable goes in and out.",
+    "Two tracks that play each other's notes can, rarely, leave a note on. This is older than this beta.",
+    "Projects stay in format 6, as in beta 28."
+   ],
+   "download": true
+  },
+  {
    "n": 28,
    "tag": "beta-28",
    "day": "2026-12-22",
