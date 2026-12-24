@@ -318,6 +318,7 @@ static void deal(int k, int i, int nb, int64_t at, float v, float l)    /* .. on
     int a0, na, j, n;
     if ((D[k].last && at - D[k].last < QUARTER) || stood(k, at))       /* (a chord of the beat's deals once) */
         return;
+    nb = nb < 1 ? 1 : nb;                               /* (a kept hit held since before this half bar, which has none of its own) */
     plan(k), na = in_half(k, &a0);
     if (na)
         g = &PLAN[k].g[a0 + (na <= nb ? i % na : i * na / nb)], q = &PLAN[k].q[g->first], n = g->n;
