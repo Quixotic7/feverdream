@@ -9,7 +9,7 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, opsFrom } from "./js/cmds.js";
-import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { applyDelta, canon, fromSnapshot, shapeHere } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
 import { catalogFrom, find, params } from "./js/devices.js";
 import { BK_SLOT, BK_SLOT_ALL, bkRead, bkReadAll } from "./js/brackish.js";
@@ -101,6 +101,15 @@ try {
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
 
+  { // what a note's shape does on the track each page has in view, over the socket as from a page's own engine (docs/M0-AUDIT.md 809)
+    const t = 2, was = { ...A.port.focus }, bwas = { ...B.port.focus }, say = (c) => { const h = shapeHere(c.tele); return [h.has, h.why, h.press].join(); }, seen = [];
+    const step = async (want, f, ...a) => { A.send(f, ...a); await until(() => say(A) === want); seen.push(say(A)); };
+    A.port.postMessage({ sel: { t, c: 0 } }); B.port.postMessage({ sel: { t: 5, c: 0 } });
+    await step("2,0,3", "w_engine", t, 0, 0); await step("2,1,3", "w_mfx", t, 1, -1, 2); await step("2,0,3", "w_mfx", t, 0, 0); await step("2,0,2", "w_shapedef", t, 7, 50); const b0 = say(B); await step("1,5,1", "w_engine", t, 13, 0);
+    ok("each page is told what a note's shape does on the track it has in view", seen.join(" ") === "2,0,3 2,1,3 2,0,3 2,0,2 1,5,1" && say(B) === b0, seen.join(" ") + "; the other page's track: " + say(B));
+    for (let i = 0; i < 5; i++) A.send("w_undo"); A.send("w_shapedef", t, -1);
+    A.port.postMessage({ sel: was }); B.port.postMessage({ sel: bwas }); await sleep(100);
+  }
   { // the effects' pictures reach a page linked to the host: WIDTH and SCOPE stood still on the Move's page (the owner, 7 December 2026)
     A.send("w_insadd", 5, -1, 30); A.send("w_insadd", 5, -1, 31);      // WIDTH, then SCOPE (core.h IN_WIDTH, IN_SCOPE), on a track with room
     const at = (ty) => A.model.tracks[5].devices.filter((d) => d.role === "ins").findIndex((d) => d.type === ty);

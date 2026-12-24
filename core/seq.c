@@ -1719,7 +1719,7 @@ const fd_seqops Q_LANES = { 0, lanes_advance, step_now };
 static struct { int64_t grid; int16_t step; int8_t clip; uint8_t n; } LD[FD_NT];
 static gl_note gl_of(const ev_t *e)
 {
-    return (gl_note){ e->tick, e->land, e->len, e->step, e->ts, e->clip, e->pitch, e->wp, e->tw, e->to, (uint8_t)((e->fl & EF_NEXT) && e->land >= e->tick + 12), (e->fl & EF_OWN) != 0 };
+    return (gl_note){ e->tick, e->land, e->len, e->step, e->ts, e->clip, e->pitch, e->wp, e->tw, e->to, (uint8_t)((e->fl & EF_NEXT) && e->land >= e->tick + 12), (e->fl & EF_OWN) != 0, e->vel };
 }
 static int landed_on(const ev_t *e) { return LD[e->track].n && LD[e->track].grid == e->grid && LD[e->track].step == e->step && LD[e->track].clip == e->clip; }
 static void landed(const ev_t *e)
@@ -1823,7 +1823,7 @@ static void fire(int64_t until)
                 for (j = 0; j < nslid; j++)             /* the notes slid from end now, after the new one has the voice */
                     z_slid(e.track, slid[j], evs_of(e.track));
                 if (ch && gn.next) {                    /* (its place ends it, where it lands) */
-                    gl_begun(e.track, ch, &gn, fars ? NX_OTHER_TRACK : m_next_why(&P.t[e.track]));
+                    gl_begun(e.track, ch, &gn, fars != 0);
                     again = 1;
                     continue;
                 }
@@ -2280,6 +2280,7 @@ int q_capture_write(int t, int ci, const uint8_t *in, int n)
         }
         if ((at = m_note_add(c, s, pitch, vel, FD_SUB, micro)) >= 0) {
             int j;
+            m_shape_set(&c->n[at], -1, 0);
             for (j = 0; j < c->nn; j++)
                 if (c->n[j].step == s && c->n[j].pitch == pitch)
                     c->n[j].len = (uint16_t)len;
@@ -2799,12 +2800,14 @@ static void rec_take(int t, int pitch, int vel)
                 if (g_semis) m_lock_set(c, s, sid, PS_PITCH, (float)g_semis);
                 else m_lock_del(c, s, sid, PS_PITCH);
             }
-            if (m_note_add(c, s, pitch, vel, FD_SUB, micro) >= 0)
+            if ((k = m_note_add(c, s, pitch, vel, FD_SUB, micro)) >= 0) {
+                m_shape_set(&c->n[k], -1, 0);           /* (one that is played is plain, where a shaped one was too: 809) */
                 for (k = 0; k < 8; k++)
                     if (!R[k].on) {
                         R[k].on = 1, R[k].t = t, R[k].c = p->clip, R[k].step = s, R[k].pitch = (uint8_t)pitch, R[k].tick = Q.tick;
                         break;
                     }
+            }
             st_mark();
     }
 }

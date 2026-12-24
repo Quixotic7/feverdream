@@ -2963,6 +2963,7 @@ static const char *shape_no(int t)
     return SXT(t) ? "Its steps play no notes" : P.t[t].type == TY_KIT ? "A kit's notes do not bend" : P.t[t].type == TY_AUDIO ? "An audio track has no notes" : 0;
 }
 /* the first pressure on a track whose instrument hears none: a mapping of PRESSURE to its CUTOFF, or what it has in place of one, by 40 %.
+ * It goes with the clip's step of undo; the track's own shape (c -1) has none, so there the mapping is one by itself.
  * Result: one more than the value it moves; 0: none was made */
 static int press_map(int t, int c)
 {
@@ -2974,6 +2975,8 @@ static int press_map(int t, int c)
     k->map[at].a = 0.4f, k->map[at].flags &= (uint8_t)~MF_OFF;
     if (c >= 0)
         u_join_map(t, c, &k->map[at]);
+    else
+        u_push_map("PRESSURE", t, &k->map[at]);
     touch_track(t);
     return id + 1;
 }
