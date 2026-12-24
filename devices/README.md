@@ -70,7 +70,8 @@ What it is given, and what it may give back:
 | Message | Given | It gives it back |
 |---|---|---|
 | `90` a note, `80` its end | Always | To the instrument and out. The end of every note it began is its own to give, once for each time it began it |
-| `E0` the pitch bend, `D0` pressure | If `takes` has `FD_TAKE_BEND`, `FD_TAKE_PRESS`. One value a track, not one a note; the pressure is the hardest pad's | The same |
+| `E0` the pitch bend, `D0` pressure | If `takes` has `FD_TAKE_BEND`, `FD_TAKE_PRESS`. The track's, one value for all its notes; the pressure is the hardest pad's | The same |
+| `E0` and `D0` on channel 1 to 15: one note's own | If `takes` has `FD_TAKE_EACH` (below) | To that note alone, and out |
 | `B0` a controller, 0 to 119 | If `takes` has `FD_TAKE_CC`: those that come in by MIDI, the mod wheel (1) and expression (11) too | 1 and 11 to the instrument, every one out |
 | `FA` play, `F8` a clock pulse, 24 a quarter note while it plays, `FC` stop | If `takes` has `FD_TAKE_CLOCK` | Never |
 
@@ -78,14 +79,62 @@ What it did not ask for goes past it unchanged; what it asked for goes on only i
 writes is dropped. `tag` says where a note came from: a step, a hand, another track. A note made from another is given that
 one's `tag`: what the step locks on the instrument then comes with it, and a note another track sent here is played here
 and goes no further, as without the device. 0 is for a note the device made up itself. (Notes with 0 do not go to a track
-that would send them round to this one again.) A kit's sounds and an instrument from outside do not bend
-today, so a bend from a MIDI effect moves only the engine's own instruments, and what is behind the MIDI out.
+that would send them round to this one again.) A kit's sounds do not bend, and an instrument from outside only where it says
+it does (`FD_DEV_EACH`, below).
 
 It is never told of a pitch twice without its end between. A value may be turned, or locked on a step, while a note is held:
 an end has to follow its own beginning, so keep with each note what was done to it (`notedelay.c` keeps how long it waits),
 and keep room for its end before its beginning is taken on. On a track it is one state, kept when the device is moved.
 Until its memory has come notes pass it: a few milliseconds, or some more where a song opens with many of them. It is counted as its author's `cost` says, a
 class less than an effect of the same word: a light one costs the track nothing.
+
+**Each note's own bend and pressure**, as MPE has them, from the beta after 29 on. A MIDI effect puts `FD_TAKE_EACH` in its
+`takes` and `FD_DEV_EACH` in its `flags`. The low four bits of `st` are then a channel, both ways: 1 to 15 is a note's own, 0
+the track's.
+
+- **Given:** every note comes on a channel of its own (with more than fifteen at once, the one longest unused is shared).
+  `D0` on that channel is how hard that note's own pad or key is pressed; `E0` on it is its bend, where a device before
+  this one bent it. The track's own pressure is then that of the controllers alone: a pad presses its note, not the track.
+- **Put out:** a note put out on channel 1 to 15 follows the bend and the pressure put out on that channel, for as long as
+  it sounds. They stay as they are until changed, so put them out before the note, or it begins with the last one's.
+- **The range** of a note's bend is 48 semitones either way: `8192 + semitones / 48 * 8191`. It is added to the track's.
+- An end ends its pitch, whatever its channel. A pitch sounds once a track: the same key twice is one note after the other.
+
+```c
+/* a note comes to its pitch from an octave below */
+static void put(fd_midiev *e, int st, int d1, int d2) { memset(e, 0, sizeof *e), e->st = (uint8_t)st, e->d1 = (uint8_t)d1, e->d2 = (uint8_t)d2; }
+static int run(void *state, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
+{
+    float *bend = state;                                /* sixteen of them, one a channel, in semitones */
+    int i, c, o = 0;
+    for (i = 0; i < nin; i++)
+        if ((in[i].st & 0xF0) == 0x90)
+            bend[in[i].st & 15] = -12;
+    for (c = 1; c < 16 && o < cap; c++)
+        if (bend[c] < 0) {
+            const int b = 8192 + (int)(bend[c] / 48 * 8191);
+            put(&out[o++], 0xE0 | c, b & 127, b >> 7);  /* before the note, below */
+            bend[c] += 24 * (float)x->n / x->rate;      /* there in half a second */
+            if (bend[c] >= 0)
+                bend[c] = 0;
+        }
+    for (i = 0; i < nin && o < cap; i++)
+        out[o++] = in[i];                               /* on the channel it came on */
+    return o;
+}
+static const fd_miclass CLASS = { 16 * sizeof(float), FD_TAKE_EACH, run, 0 };
+```
+
+(It stops a hair short of rest: a real one puts out 8192 once at the end.) The engine's instruments all bend a note by
+itself, a string, a tank or an oscillator each; ELASTICAT, one loop at one pitch, follows its newest. The engine's own MIDI
+effects keep a note's bend with what they make of it: a chord, an echo, an arpeggio's octaves. **Out as MIDI,** a track's
+MIDI OUT has MPE after its sixteen channels: notes go out on channels 2 to 16, the track's own bend on 1, over its BEND RANGE. On one ordinary
+channel a note's pressure goes out as its key's (`A0`), and its bend stays in.
+
+An **instrument** from outside that reads them puts `FD_DEV_EACH` in its `flags`. `fd_noteon` then has `chan`, the note's
+place, and `fd_inctx` has `bend`, the track's in semitones, and two rows, `nbend` and `npress`, to be read at that place each
+time it renders: a voice sounds at `pitch + bend + nbend[chan]`, pressed as hard as the harder of `press` and `npress[chan]`.
+One without the flag is told the hardest of them in `press`, and does not bend.
 
 **On a kit's pad.** An instrument whose `flags` hold `FD_DEV_PAD` is offered for a pad as well as for a synth track:
 in the page, the pad's swap button lists it beside DRUM SAMPLER and DRUM SYNTH. On a pad it is a state of its own a
@@ -149,6 +198,8 @@ libraries first, as the Move does. `fd-check --empty` writes the empty project a
 - MIDI effects (`FD_DEV_MIDI`, `fd_miclass`), from beta 29 on. What was built before loads as it did, with no
   new build. An earlier Feverdream does not load a MIDI effect, and its log says so. Built again against this header, a
   device whose description names every field may be told by the compiler that `mi` is missing at the end: a 0 there.
+- Each note's own bend and pressure (`FD_TAKE_EACH`, `FD_DEV_EACH`), from the beta after 29 on. A device that does not ask
+  is given what it was. Beta 29 does not load one that does, and its log says so.
 
 ## What changed from draft 0
 

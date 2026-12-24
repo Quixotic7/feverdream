@@ -2083,7 +2083,7 @@ static int parse(fd_project *p, char *text, long sz)
             i = (int)jnum(tk, "evto", 0), k->evs = (uint8_t)(i > 0 && i <= FD_NT ? 1u << (i - 1) : 0);
         }
         m_route_fix(k, t);
-        i = (int)jnum(tk, "mo", 0), k->mo = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
+        i = (int)jnum(tk, "mo", 0), k->mo = (uint8_t)(i >= 1 && i <= FD_MPE && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
         jstr(tk, "mfrom", k->mfrom, sizeof k->mfrom), jstr(tk, "mto", k->mto, sizeof k->mto);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);

@@ -63,6 +63,7 @@ typedef struct fd_fxclass {
  * and makes sound. The same rules hold: all zeros is a fresh one; the calls are made by the thread that makes the
  * sound and take no lock, no memory and no file. */
 #define FD_NINSTV 128           /* the most values an instrument has (the first 32 can be told by a bit of lockmask; all of them by lockw) */
+#define FD_NEACH 64             /* the places of nbend and npress */
 
 typedef struct {
     float rate;                 /* frames a second: the engine's own rate, the same on the Move, the desk host and in a page */
@@ -73,6 +74,11 @@ typedef struct {
     int playing;                /* the song runs: beats is its clock (QUARTET's ARP / SEQ locks to it, 9.17 #13); 0: stopped, beats 0 */
     float press;                /* how hard the track's pads are pressed now, 0..1, the hardest of them; pressure that comes in by MIDI too (docs/M0-AUDIT.md 594). Put at
                                    the end, so a device built before it loads as it did; beta 22 and before do not give it (FD_DEV_PRESS) */
+    /* The bend, and each note's own bend and pressure (docs/M0-AUDIT.md 807): only for an instrument that says FD_DEV_EACH; without it nothing here is to be read.
+     * bend: the track's, in semitones, 0 at rest. nbend, npress: a row a channel, FD_NEACH of them; a voice reads the place its note came on (fd_noteon.chan), again
+     * each call: it sounds at its pitch + bend + nbend[chan], and is pressed as hard as the harder of press and npress[chan]. Place 0 is always 0 */
+    float bend;
+    const float *nbend, *npress;
 } fd_inctx;
 
 /* A note beginning. A step's locks on this instrument come with it: a bit a value in lockmask, and what each is locked
@@ -86,6 +92,7 @@ typedef struct {
     uint32_t lockmask;
     const float *lockv;         /* FD_NINSTV of them, by id; only those with their bit set mean anything */
     const uint32_t *lockw;      /* the same told for every value: bit i of lockw[i / 32], FD_NINSTV bits. lockmask is its first word. (The engine's own instruments may be handed 0) */
+    int chan;                   /* its place in fd_inctx's nbend and npress, 0..FD_NEACH - 1; 0: it has no bend or pressure of its own. Only for an instrument that says FD_DEV_EACH */
 } fd_noteon;
 
 typedef struct fd_inclass {
@@ -114,7 +121,7 @@ typedef struct fd_inclass {
  * on, to the next MIDI effect, the instrument and out as MIDI. It makes no sound. The same rules hold: all zeros is a
  * fresh one; the calls are made by the thread that makes the sound and take no lock, no memory and no file. */
 typedef struct {
-    uint8_t st, d1, d2;         /* a MIDI message as MIDI writes it, its channel always 0: 0x90 a note begins (d2 1..127), 0x80 it ends, 0xE0 the bend (d1 the
+    uint8_t st, d1, d2;         /* a MIDI message as MIDI writes it, its channel always 0 (but with FD_TAKE_EACH, below): 0x90 a note begins (d2 1..127), 0x80 it ends, 0xE0 the bend (d1 the
                                    low seven bits, d2 the high: 8192 at rest), 0xD0 pressure (d1), 0xB0 a controller (d1 its number, 0..119, d2 its value);
                                    0xFA play, 0xF8 a clock pulse, 24 a quarter note while it plays, 0xFC stop */
     uint8_t slide;              /* a note: it slides from the one sounding, with no new attack, where the instrument can */
@@ -135,7 +142,12 @@ typedef struct {
 enum {                          /* fd_miclass.takes: what it is given besides notes */
     FD_TAKE_BEND = 1, FD_TAKE_PRESS = 2,        /* the track's pitch bend; how hard its pads are pressed, the hardest of them */
     FD_TAKE_CC = 4,             /* controllers that come in by MIDI, the mod wheel (1) and expression (11) among them */
-    FD_TAKE_CLOCK = 8           /* 0xF8, 0xFA, 0xFC. Only told: they never go on */
+    FD_TAKE_CLOCK = 8,          /* 0xF8, 0xFA, 0xFC. Only told: they never go on */
+    FD_TAKE_EACH = 16           /* each note's own bend and pressure, as MPE has them (docs/M0-AUDIT.md 807): the low four bits of st are a channel, both ways. 1 to 15 is a
+                                   note's own, 0 the track's. Every note is given on a channel of its own (with more than 15 at once, the one longest unused is shared), and
+                                   0xD0 on it is how hard that note's pad or key is pressed, 0xE0 its bend, where a device before this one bent it. A note put out on
+                                   channel 1 to 15 follows the bend and the pressure put out on that channel; they stay as they are until changed, so they are put out before
+                                   the note. A note's bend is 48 semitones either way, 8192 at rest, on top of the track's. An end ends its pitch, whatever its channel */
 };
 
 typedef struct fd_miclass {
@@ -173,7 +185,9 @@ enum {                          /* fd_devdesc.flags */
     FD_DEV_PAD = 1,             /* an instrument that may also be a kit pad's sound, one of it a pad */
     FD_DEV_PRESS = 2,           /* an instrument that reads fd_inctx's press: a Feverdream too old to give it does not load the device, where without this flag it would
                                    load it and hand it a number that means nothing. Not needed to be given it */
-    FD_DEV_MIDI = 4             /* a MIDI effect: `mi`, at the end of its description, is there; fx and in are 0. A Feverdream before these does not load it */
+    FD_DEV_MIDI = 4,            /* a MIDI effect: `mi`, at the end of its description, is there; fx and in are 0. A Feverdream before these does not load it */
+    FD_DEV_EACH = 8             /* it has to do with each note's own bend and pressure: a MIDI effect that takes FD_TAKE_EACH, or an instrument that reads fd_noteon's chan and
+                                   fd_inctx's bend, nbend and npress (which it must say to be given them; it then bends as the engine's own do). Beta 29 and before do not load it */
 };
 
 typedef struct fd_devdesc {

@@ -27,6 +27,7 @@ typedef struct {
     float t, ph, mph[6], nlp, dp[DR_NP], gl, gr;        /* the drum: its clock, phases, noise filter, values, pan */
     float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
     float dl[2], dlc[2], dlf[2];                        /* the string: each line's length, and the damping and pitch it was worked out for */
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
 } e_voice;
 
 typedef struct { e_voice v[NEV]; float lfo, lfo_ph; e_voice gh; int ghn; } ev_t;     /* (gh: an FM voice taken for a new note, fading out over ghn frames more: DEVICES-PLAN 7.5) */
@@ -79,7 +80,7 @@ static e_voice *voice_on(ev_t *z, int kind, const fd_noteon *q)
 {
     e_voice *v = take(z, kind, 0);
     int i;
-    v->pitch = q->pitch, v->vel = (float)q->vel / 127.0f;
+    v->pitch = q->pitch, v->vel = (float)q->vel / 127.0f, v->ch = q->chan;
     v->freq = 440.0f * powf(2.0f, (float)(q->pitch - 69) / 12.0f);
     v->ienv = 1;
     v->mask = q->lockmask;
@@ -101,7 +102,7 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
         const float tone = 0.04f + 0.96f * tb * tb, amp = 0.25f + 0.75f * v->vel * SP(PL_VEL) + 0.75f * (1 - SP(PL_VEL));
         int s;
         for (s = 0; s < 2; s++) {
-            const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f) * exp2f(md_st[1] / 12);     /* (struck while bent: a burst as long as the line is) */
+            const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f) * exp2f(md_b1(v->ch) / 12);     /* (struck while bent: a burst as long as the line is) */
             const int n = (int)(FD_SR / f) < PLN - 4 ? (int)(FD_SR / f) : PLN - 4;
             const int pos = (int)((0.04f + 0.46f * SP(PL_POS)) * (float)n);
             float *b = z->line[k][s] + PLN - n, lp = 0;     /* just behind where the string starts writing */
@@ -145,7 +146,7 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
     }
     {                                                   /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80) */
         float add[DR_NP];
-        const uint32_t mm = (md_offs(add, DR_NP), d_now_note(t, P.t[t].slot[slot].id, c, step, add, DR_NP, 0), md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP)) & ~v->mask;
+        const uint32_t mm = (md_offs(add, DR_NP), d_now_note(t, P.t[t].slot[slot].id, c, step, add, DR_NP, 0), md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP, pad_ch(t, slot))) & ~v->mask;
         for (i = 0; i < DR_NP && mm; i++)
             if ((mm >> i) & 1u) {
                 const float x = v->dp[i] + add[i];
@@ -212,7 +213,7 @@ static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, fl
     const int r1 = (int)SP(FM_RATIO), r2 = (int)SP(FM_RATIO2);
     const float fine = powf(2.0f, (SP(FM_FINE) * 2 - 1) * 50.0f / 1200.0f);
     const float vib = powf(2.0f, z->lfo * SP(FM_LPITCH) * SP(FM_LPITCH) * 0.5f);
-    const float bend = exp2f(md_st[1] / 12), b0 = exp2f((md_st[0] - md_st[1]) / 12), bd = (1 - b0) / (float)n;      /* the bend: as the stretch ends, and where it began, as a part of that (1, 1 and 0 with none: 794) */
+    const float bend = exp2f(md_b1(v->ch) / 12), b0 = exp2f((md_b0(v->ch) - md_b1(v->ch)) / 12), bd = (1 - b0) / (float)n;      /* the bend: as the stretch ends, and where it began, as a part of that (1, 1 and 0 with none: 794) */
     const float dc = v->freq * vib / FD_SR * bend, dm = dc * RATIO[r1 < 0 ? 0 : r1 > 12 ? 12 : r1] * fine, dm2 = dc * RATIO[r2 < 0 ? 0 : r2 > 12 ? 12 : r2];
     /* Up high a deep index reaches past half the rate, and what is past it comes back as tones of no key (docs/M0-AUDIT.md
      * 173). A modulator's index is held to the deepest whose side tones still fit under it (fm_fit). Low down nothing is
@@ -254,7 +255,7 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
     const float c = 0.3f + 0.7f * SP(PL_DAMP), uni = SP(PL_UNISON), drive = 1.0f + SP(PL_DRIVE) * SP(PL_DRIVE) * 12.0f;
     const float t60 = v->gate ? expmap(0.15f, 14.0f, SP(PL_DECAY)) : expmap(0.03f, 3.0f, SP(PL_RELEASE));
     const float amp = SP(PL_LEVEL) * SP(PL_LEVEL) * 0.85f / (drive > 2 ? sqrtf(drive * 0.5f) : 1.0f);
-    const float inv = 1.0f / (float)(n > 0 ? n : 1), bend = exp2f(md_st[1] / 12);     /* (the bend as the stretch ends: each line comes to its length there across it, 794) */
+    const float inv = 1.0f / (float)(n > 0 ? n : 1), bend = exp2f(md_b1(v->ch) / 12);     /* (the bend as the stretch ends: each line comes to its length there across it, 794) */
     float pk = 0;
     int s, i;
     if (!v->len)                                        /* the first stretch: the level as it is; after, a turn is come to across a stretch, not stepped */
@@ -268,7 +269,7 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
          * pitch, not at the lowest (they part up high, and the top octave was sharp or flat by it: docs/M0-AUDIT.md 173).
          * And the reading between two places of the line holds a high note back by less than the place says: the place is
          * moved to where the note is held back by just what is wanted */
-        const float dwas = v->dlf[s] > 0 && md_st[0] != md_st[1] ? v->dl[s] : 0;
+        const float dwas = v->dlf[s] > 0 && md_b0(v->ch) != md_b1(v->ch) ? v->dl[s] : 0;
         float d, d0, dd, *b = z->line[k][s], gl, gr;
         if (v->dlc[s] != c || v->dlf[s] != f) {             /* (worked out when the damping or the pitch moves, not every stretch) */
             const float om = 2 * PI * f / FD_SR, held = atan2f((1 - c) * sinf(om), 1 - (1 - c) * cosf(om)) / om, want = FD_SR / f - held;

@@ -286,6 +286,7 @@ typedef struct {
     int key;                            /* TRIG: how far the note sounding is from middle C */
     int in;                             /* how much of that is in the pitch the engine has now: a chord note's is counted from it */
     struct { int16_t pitch; uint8_t on, kind; int16_t n; } held[NHELD];        /* kind: 0 the main note, 1 a chord note (n its slot), 2 a slice (n), 3 a loop key (n), 4 the loop played stopped */
+    int npitch, nch;                    /* the newest note held, and the place its own bend is at (core.h, md_ch: 807): the engine has one bend for all it plays */
     uint32_t lk[4];                     /* the newest note's locks */
     float lv[EL_NP];
     ec_track_params_t cur;
@@ -625,6 +626,7 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
     for (i = 0; i < NHELD; i++)                         /* the same key again: the one before is let go first */
         if (s->held[i].on && s->held[i].pitch == n->pitch)
             let_go(s, i);
+    s->npitch = n->pitch, s->nch = n->chan;
     s->want = (int8_t)want_of(s, x);     /* the step's sound, where it locks one: before the note */
     sound1(s, s->want);                                 /* (a copy of it made and not yet taken is taken now) */
     if (s->want + 1 != s->use && s->want >= 0 && s->want < EL_POOL && s->snd[s->want])
@@ -696,6 +698,11 @@ static void el_off(void *state, const fd_inctx *x, int pitch)
     for (i = 0; i < NHELD; i++)
         if (s->held[i].on && s->held[i].pitch == pitch)
             let_go(s, i);
+    for (i = 0; i < NHELD && pitch == s->npitch; i++)   /* let go with others held: one of them has it (else it stays as it is, for what still sounds) */
+        if (s->held[i].on) {
+            s->npitch = s->held[i].pitch, s->nch = md_each_of(s->t, s->npitch);
+            break;
+        }
 }
 static void el_all_off(void *state)
 {
@@ -735,7 +742,7 @@ static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         ec_dsp_set_tempo(s->d, x->bpm), s->bpm = x->bpm;
     params(s, x);
     transport(s);
-    ec_dsp_bend(s->d, 0, md_st[1]);                     /* (794) */
+    ec_dsp_bend(s->d, 0, md_b1(s->nch));                /* (794) */
     while (i < n) {
         const int m = n - i < EL_CHUNK ? n - i : EL_CHUNK;
         ec_dsp_process(s->d, s->buf, m);

@@ -40,6 +40,7 @@ typedef struct {
     float ic3, ic4, lph, lsh;                           /* SPREAD's right side through a filter of its own; EACH KEY's LFO, from the key going down */
     float lv[SY_NP];
     int fade;                                           /* a voice taken for a new note: the frames left of its fade, 0 none (DEVICES-PLAN 7.5) */
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
 } syn_voice;
 #define TAKE_FADE 132                   /* 3 ms: a voice taken for a new note fades out over this beside it, so its end is no click */
 
@@ -82,6 +83,7 @@ typedef struct {
     float fol, nlp, nlc;                                /* SUB OSC, NOISE: how loud the sound is now; the noise's filter and how far it lets through */
     float lph, lrnd;                                    /* the LFO: its place in its turn, and the level RANDOM holds */
     float lfv;                                          /* where it stood over the last stretch, -1..1 (d_now_view shows what it moves) */
+    int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -161,9 +163,10 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     lfo = lwave == 0 ? sinf(2 * PI * s->lfo_ph) : lwave == 1 ? 4 * fabsf(s->lfo_ph - 0.5f) - 1
           : lwave == 2 ? (s->lfo_ph < 0.5f ? 1.0f : -1.0f) : s->sh;
     s->lfo = lfo;
-    const float bm0 = exp2f(md_st[0] / 12), bmd = (exp2f(md_st[1] / 12) - bm0) / (float)n;     /* the bend, from this stretch's first frame to its last (1 and 0 with none: 794) */
+    const float tm0 = exp2f(md_st[0] / 12), tmd = (exp2f(md_st[1] / 12) - tm0) / (float)n;     /* the bend, from this stretch's first frame to its last (1 and 0 with none: 794) */
     for (k = 0; k <= NSV; k++) {                        /* (and the one fading out) */
         syn_voice *v = &s->v[k];
+        const float bm0 = v->ch ? exp2f(md_b0(v->ch) / 12) : tm0, bmd = v->ch ? (exp2f(md_b1(v->ch) / 12) - bm0) / (float)n : tmd;     /* (and its note's own: 807) */
         float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod, spread, gl1 = 1, gr1 = 1, gl2 = 1, gr2 = 1;
         int w1, w2, oct2;
         if (!v->on)
@@ -287,7 +290,7 @@ static void syn_on(void *state, const fd_inctx *x, const fd_noteon *q)
             if (s->v[k].on && s->v[k].astage < 2 && (!v || s->v[k].age > v->age))
                 v = &s->v[k];
         if (v) {
-            v->target = f, v->pitch = pitch, v->gate = 1;
+            v->target = f, v->pitch = pitch, v->gate = 1, v->ch = (uint8_t)q->chan;
             if (x->v[SY_GLIDE] < 0.3f && !((v->mask >> SY_GLIDE) & 1u))
                 v->mask |= 1u << SY_GLIDE, v->lv[SY_GLIDE] = 0.6f;
             s->last_freq = f;
@@ -309,7 +312,7 @@ static void syn_on(void *state, const fd_inctx *x, const fd_noteon *q)
     if (v->on && v->aenv > 0.0005f)                     /* still sounding: it fades out beside the new note, not cut */
         s->v[NSV] = *v, s->v[NSV].fade = TAKE_FADE;
     memset(v, 0, sizeof *v);
-    v->on = 1, v->gate = 1, v->pitch = pitch, v->vel = (float)vel / 127.0f, v->age = ++s->age;
+    v->on = 1, v->gate = 1, v->pitch = pitch, v->vel = (float)vel / 127.0f, v->age = ++s->age, v->ch = (uint8_t)q->chan;
     v->target = f;
     v->freq = x->v[SY_GLIDE] > 0.001f && s->last_freq > 0 ? s->last_freq : f;
     v->ph2 = 0.37f;
@@ -542,11 +545,17 @@ int d_waiting(void)                                     /* 1: an instrument's me
     }
     return w;
 }
+static const float REST[FD_NEACH];                      /* (each note's own bend and pressure, of an instrument that is not given them) */
 static fd_inctx ctx_of(int t)
 {
+    static float NB[FD_NT][FD_NEACH], NP[FD_NT][FD_NEACH];
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
+    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS), 0, REST, REST };
     x.beats = x.playing ? x_beats() : 0;
+    if (r_eachin(P.t[t].engine))                        /* (807) */
+        x.bend = md_each_row(t, NB[t], NP[t]), x.nbend = NB[t], x.npress = NP[t];
+    else if (P.t[t].engine >= EN_N)                     /* one that knows only the track's: pressed as hard as the hardest of its notes */
+        x.press = fmaxf(x.press, z_each_top(t));
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
         x.v = G[t];
@@ -781,10 +790,11 @@ static void smp_render(int t, float *l, float *r, int n)
 {
     smp_t *s = &SMP[t];
     const int kit = P.t[t].type == TY_KIT;
-    const double bm0 = kit ? 1 : pow(2.0, (double)md_st[0] / 12.0), bmd = kit ? 0 : (pow(2.0, (double)md_st[1] / 12.0) - bm0) / (double)n;      /* the bend, a sampler's (794): 1 and 0 with none */
+    const double tm0 = kit ? 1 : pow(2.0, (double)md_st[0] / 12.0), tmd = kit ? 0 : (pow(2.0, (double)md_st[1] / 12.0) - tm0) / (double)n;      /* the bend, a sampler's (794): 1 and 0 with none */
     int k, i;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
+        const double bm0 = kit || !v->ch ? tm0 : pow(2.0, (double)md_b0(v->ch) / 12.0), bmd = kit || !v->ch ? tmd : (pow(2.0, (double)md_b1(v->ch) / 12.0) - bm0) / (double)n;     /* (and its note's own: 807) */
         double bm = bm0;
         const sample_t *sm;
         const float *sr;
@@ -811,7 +821,7 @@ static void smp_render(int t, float *l, float *r, int n)
             if (md_mod(t, m_src_inst(&P.t[t], v->slot), bm, SM_NP))
                 base = bm;
             memcpy(lv, v->mo, sizeof lv);               /* .. and what follows a source: the note's own part, and where the hand has the wheels now */
-            lm = (P.t[t].nmap ? md_live(t, m_src_inst(&P.t[t], v->slot), lv, SM_NP) : 0) | v->mm;
+            lm = (P.t[t].nmap ? md_live(t, m_src_inst(&P.t[t], v->slot), lv, SM_NP, v->ch) : 0) | v->mm;
             for (j = 0; j < SM_NP; j++) {
                 const float b = (lm >> j) & 1u ? (base[j] + lv[j] < 0 ? 0 : base[j] + lv[j] > 1 ? 1 : base[j] + lv[j]) : base[j];
                 if ((p[j] = (v->mask >> j) & 1u ? v->p[j] : b) != v->p[j] && j != SM_MODE && j != SM_REV)
@@ -1152,7 +1162,7 @@ static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_cl
     mm = md_offs(mo, SM_NP);                            /* what follows a source (docs/M0-AUDIT.md 80): the note's own part is kept with the voice, the hand's is asked again each stretch */
     d_now_note(t, m_src_inst(tr, slot), c, step, mo, SM_NP, 0);
     memcpy(lv, mo, sizeof lv);
-    lm = mm | md_live(t, m_src_inst(tr, slot), lv, SM_NP);
+    lm = mm | md_live(t, m_src_inst(tr, slot), lv, SM_NP, md_each_of(t, pitch));
     for (i = 0; i < SM_NP && lm; i++)
         if (((lm & ~mask) >> i) & 1u)
             p[i] = p[i] + lv[i] < 0 ? 0 : p[i] + lv[i] > 1 ? 1 : p[i] + lv[i];
@@ -1167,7 +1177,7 @@ static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_cl
             if (s->v[k].age < v->age)
                 v = &s->v[k];
     memset(v, 0, sizeof *v);
-    v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age, v->mask = mask;
+    v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age, v->mask = mask, v->ch = md_each_of(t, pitch);
     v->mm = mm, memcpy(v->mo, mo, sizeof v->mo);
     v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
     v->key = tr->type == TY_KIT ? (fd_kit_semis != 0 ? pow(2.0, (double)fd_kit_semis / 12.0) : 1.0) : pow(2.0, (double)(pitch - 60) / 12.0);
@@ -1586,6 +1596,11 @@ int d_lay_next(int t, int pad)
 }
 /* one of the pad's routing's values as this hit finds it: what its step locked, else where it stands with what the
  * hand is doing added (a macro that holds it has already put it where it stands) */
+int pad_ch(int t, int slot)                             /* the place of the note of the pad a kit's slot belongs to (md_each: 807) */
+{
+    const int pad = m_slot_pad(&P.t[t], slot);
+    return pad >= 0 ? md_each_of(t, 36 + pad) : 0;
+}
 static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int step)
 {
     float v = ps->strip[id], add[PS_NP] = { 0 }, sv[PS_NP];
@@ -1600,7 +1615,7 @@ static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int s
             if (ek[i].inst == ps->sid && ek[i].param == id)
                 return ek[i].v < 0 ? 0 : ek[i].v > 1 ? 1 : ek[i].v;
     }
-    if (P.t[t].nmap && (md_live(t, ps->sid, add, PS_NP) >> id & 1u))
+    if (P.t[t].nmap && (md_live(t, ps->sid, add, PS_NP, pad_ch(t, (int)(ps - P.t[t].slot))) >> id & 1u))
         v += add[id];
     return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -1655,7 +1670,7 @@ static fd_inctx xp_ctx(int t, int s)
 {
     static float G[FD_NSYNV];                           /* (its values where the track's modulators have them now: good for the one call) */
     const fd_slot *sl = &P.t[t].slot[s];
-    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
+    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0, fmaxf(md_expr(t, XS_PRESS), md_each_press(t, pad_ch(t, s))), 0, REST, REST };        /* (a pad's: its own note's pressure too, 807) */
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G, sl->x, sizeof G);
     if (md_mod(t, sl->id, G, FD_NSYNV))
@@ -1674,14 +1689,14 @@ static void xp_on(int t, int s, int vel, float share, const fd_clip *c, int step
         return;
     locks_of(c, step, sl->id, lv, lw);
     md_offs_wide(add, FD_NINSTV), d_now_note(t, sl->id, c, step, add, FD_NINSTV, 0);
-    md_wide(t, sl->id, add, FD_NINSTV, mw);
+    md_wide(t, sl->id, add, FD_NINSTV, mw, pad_ch(t, s));
     for (i = 0; i < FD_NINSTV; i++)                     /* what follows a source lands where the source puts it, for this note; a step's own lock comes first */
         if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
             const float v = sl->x[i] + add[i];
             lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
         }
     {
-        const fd_noteon on = { pitch, vel < 1 ? 1 : vel > 127 ? 127 : vel, 0, lw[0], lv, lw };
+        const fd_noteon on = { pitch, vel < 1 ? 1 : vel > 127 ? 127 : vel, 0, lw[0], lv, lw, 0 };
         const fd_inctx x = xp_ctx(t, s);
         if (XPN[t][s] && XPN[t][s] - 1 != pitch)        /* (struck again at another pitch: the note before is let go, or nothing would end it) */
             q->cls->note_off(q->st, &x, XPN[t][s] - 1);
@@ -1996,7 +2011,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             if (tr->engine == EN_TONE || tr->engine == EN_ELASTI || tr->engine >= EN_JUNE) {     /* more values than SUB's (JUNE has 30, the rest more than 32, one from outside up to 128): a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
                 uint32_t mw[FD_NINSTV / 32];
                 md_offs_wide(add, FD_NINSTV), d_now_note(t, tr->id_src, c, step, add, FD_NINSTV, 0);
-                md_wide(t, tr->id_src, add, FD_NINSTV, mw);
+                md_wide(t, tr->id_src, add, FD_NINSTV, mw, md_each_of(t, pitch));
                 for (i = 0; i < FD_NINSTV; i++)
                     if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
                         const float v = tr->synth[i] + add[i];
@@ -2004,7 +2019,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                     }
                 lm = lw[0];
             } else {
-                mm = md_offs(add, SY_NP), d_now_note(t, tr->id_src, c, step, add, SY_NP, 0), mm |= md_live(t, tr->id_src, add, SY_NP);
+                mm = md_offs(add, SY_NP), d_now_note(t, tr->id_src, c, step, add, SY_NP, 0), mm |= md_live(t, tr->id_src, add, SY_NP, md_each_of(t, pitch));
                 for (i = 0; i < SY_NP && mm; i++)
                     if (((mm & ~lm) >> i) & 1u) {
                         const float v = tr->synth[i] + add[i];
@@ -2013,9 +2028,10 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                 lw[0] = lm;
             }
             {
-                const fd_noteon on = { pitch, vel, slide, lm, lv, lw };
-                const fd_inctx x = ctx_of(t);
+                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, md_each_of(t, pitch) };
+                fd_inctx x;
                 md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
+                x = ctx_of(t);
                 q->cls->note_on(q->st, &x, &on);
                 md_bend_for(-1);
             }
@@ -2040,8 +2056,10 @@ void d_note_off(int t, int pitch)
     if (P.t[t].type == TY_SYNTH) {
         const in_at *q = inst(t);
         const fd_inctx x = ctx_of(t);
+        md_bend_for(t);                                 /* (a voice may go back to a key still down, at its bend) */
         if (q->st)
             q->cls->note_off(q->st, &x, pitch);
+        md_bend_for(-1);
     } else {
         smp_off(t, pitch);
         if (P.t[t].type == TY_KIT)

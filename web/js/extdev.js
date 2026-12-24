@@ -30,9 +30,11 @@
 const NEEDS = ["memory", "fd_device", "malloc", "free", "__indirect_function_table"];
 const API = 1;                                          // core/device.h, FD_DEVICE_API
 const NINSTV = 128;                                     // core/device.h, FD_NINSTV: the most values an instrument has
+const NEACH = 64;                                       // core/device.h, FD_NEACH: the places of its notes' own bends and pressures
 const PAD = 1;                                          // core/device.h, FD_DEV_PAD: an instrument that may be a kit pad's sound
+const EACH = 8;                                         // core/device.h, FD_DEV_EACH: it has to do with each note's own bend and pressure
 const MIDI = 4;                                         // core/device.h, FD_DEV_MIDI: a MIDI effect, its calls at the description's end
-const MIN = 1024, MOUT = 256;                           // the most messages a MIDI effect is given, and may give, in a stretch (core/midifx.c: 776 and 256)
+const MIN = 1024, MOUT = 256;                           // the most messages a MIDI effect is given, and may give, in a stretch (core/midifx.c: 806 and 256)
 
 // SHA-256 of bytes, as 64 hex digits (FIPS 180-4). Here, not crypto.subtle: that is only in a secure page, and the
 // page is also served over plain http (from the Move, from a desk host on the network).
@@ -121,11 +123,14 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
   const ev = () => { if (!EF || EF.buffer !== x.memory.buffer) { EF = new Float32Array(x.memory.buffer); ED = new Float64Array(x.memory.buffer); EI = new Int32Array(x.memory.buffer); } };
   // .. and a device's
   const dv = (d) => { const buf = d.ex.memory.buffer; if (!d.F || d.F.buffer !== buf) { d.F = new Float32Array(buf); d.D = new Float64Array(buf); d.I = new Int32Array(buf); } };
-  // an instrument's context (core/device.h, fd_inctx: rate, bpm, beats, v, ain[2], playing) from the engine's into the device's
-  // memory: the rate the engine runs at, the tempo, the clock and whether the song runs, and its values, all FD_NINSTV of them
+  // an instrument's context (core/device.h, fd_inctx: rate, bpm, beats, v, ain[2], playing, press, bend, nbend, npress) from the engine's
+  // into the device's memory: the rate the engine runs at, the tempo, the clock and whether the song runs, the pressure, the bend, each
+  // note's own (only for one that says it reads them), and its values, all FD_NINSTV of them
   const inctx = (d, xP) => {
     const F = d.F, I = d.I, c = d.ctx >> 2, e = xP >> 2, vP = EI[e + 4] >> 2, dvv = d.v >> 2;
     F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; I[c + 4] = d.v; I[c + 5] = 0; I[c + 6] = 0; I[c + 7] = EI[e + 7];
+    F[c + 8] = EF[e + 8]; F[c + 9] = EF[e + 9]; I[c + 10] = d.nb; I[c + 11] = d.np;
+    if (d.each) { const b = EI[e + 10] >> 2, p = EI[e + 11] >> 2, db = d.nb >> 2, dp = d.np >> 2; for (let i = 0; i < NEACH; i++) { F[db + i] = EF[b + i]; F[dp + i] = EF[p + i]; } }
     for (let i = 0; i < NINSTV; i++) F[dvv + i] = EF[vP + i];
   };
   const env = {
@@ -154,7 +159,7 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
     fd_ext_meter: (dev, h) => { const d = devs[dev]; return d && d.meter ? d.meter(h) : 1; },
     // an instrument's note (op 1 begins, 0 ends, 2 all end, 3 a step's locks with no note): its values, its context, and
     // the step's locks on it (a bit a value in lockw, FD_NINSTV of them, and what each is locked at) copied into the device's memory
-    fd_ext_note: (dev, h, op, pitch, vel, slide, lockwP, lockP, xP) => {
+    fd_ext_note: (dev, h, op, pitch, vel, slide, lockwP, lockP, xP, chan) => {
       const d = devs[dev];
       if (!d || !d.on) return;
       if (op === 2) { d.allOff(h); return; }
@@ -175,7 +180,7 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
       inctx(d, xP);
       if (op === 0) { d.off(h, d.ctx, pitch); return; }
       const nt = d.note >> 2;
-      I[nt] = pitch; I[nt + 1] = vel; I[nt + 2] = slide; I[nt + 3] = I[dw]; I[nt + 4] = d.lock; I[nt + 5] = d.lockw_;      // fd_noteon
+      I[nt] = pitch; I[nt + 1] = vel; I[nt + 2] = slide; I[nt + 3] = I[dw]; I[nt + 4] = d.lock; I[nt + 5] = d.lockw_; I[nt + 6] = chan;      // fd_noteon
       d.on(h, d.ctx, d.note);
     },
     fd_ext_render: (dev, h, xP, lP, rP, n) => {
@@ -237,11 +242,11 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
         const k = x.w_ext_add(p);
         if (k < 0) why = cstr(x.w_ext_why());
         else {
-          // where a stretch of sound (64 frames a side), the values (FD_NINSTV), a note's locks and their bits, the context and a note lie in the device's memory
-          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(2048), fn = (i) => (i ? table.get(i) : null);
-          new Uint8Array(dev.ex.memory.buffer, mem, 2048).fill(0);
+          // where a stretch of sound (64 frames a side), the values (FD_NINSTV), a note's locks and their bits, the context, a note, and the notes' own bends and pressures lie in the device's memory
+          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(2176), fn = (i) => (i ? table.get(i) : null);
+          new Uint8Array(dev.ex.memory.buffer, mem, 2176).fill(0);
           devs[k] = { ex: dev.ex, size: d.size, process: fn(d.process), meter: fn(d.meter), on: fn(d.on), off: fn(d.off), allOff: fn(d.allOff), render: fn(d.render), lock1: fn(d.lock), lockw: fn(d.lockw),
-            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1584, run: fn(d.run), reset: fn(d.reset), ev: d.isMidi ? dev.ex.malloc((MIN + MOUT) * 8) : 0, F: null, D: null, I: null };
+            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1600, nb: mem + 1664, np: mem + 1920, each: !!(d.flags & EACH), run: fn(d.run), reset: fn(d.reset), ev: d.isMidi ? dev.ex.malloc((MIN + MOUT) * 8) : 0, F: null, D: null, I: null };
           out.loaded.push({ uid: d.uid, name: d.name }); made++;
           log(from + ": " + d.name + " (" + d.uid + ") is loaded");
         }

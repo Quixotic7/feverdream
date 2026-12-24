@@ -1724,7 +1724,7 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         return refuse(why, cap, "a MIDI effect needs a run call and a state of 1 byte to 32 megabytes");
     if (mi && !mi->reset && mi->state_size > 65536)
         return refuse(why, cap, "a MIDI effect with a state of more than 64 kilobytes needs a reset call");
-    if (mi && (mi->takes & ~(uint32_t)(FD_TAKE_BEND | FD_TAKE_PRESS | FD_TAKE_CC | FD_TAKE_CLOCK)))
+    if (mi && (mi->takes & ~(uint32_t)(FD_TAKE_BEND | FD_TAKE_PRESS | FD_TAKE_CC | FD_TAKE_CLOCK | FD_TAKE_EACH)))
         return refuse(why, cap, "it asks to be given something this draft does not know");
     if (d->fx && (!d->fx->process || d->fx->state_size < 1 || d->fx->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
@@ -1732,7 +1732,9 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
     if (d->nval > (d->in ? FD_NINSTV : FD_NVAL) || (d->nval && !d->val))
         return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
-    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS | FD_DEV_MIDI)) || ((d->flags & (FD_DEV_PAD | FD_DEV_PRESS)) && !d->in))
+    if (d->fx && (d->flags & FD_DEV_EACH))
+        return refuse(why, cap, "an effect hears no notes, so it has no use for each note's bend and pressure");
+    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS | FD_DEV_MIDI | FD_DEV_EACH)) || ((d->flags & (FD_DEV_PAD | FD_DEV_PRESS)) && !d->in))
         return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
@@ -1790,6 +1792,7 @@ const fd_devtype *r_type_uid(const char *uid)
 }
 const char *r_uid(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTUID[y - EXT] : 0; }
 uint32_t r_ver(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTVER[y - EXT] : y ? y->version : 0; }
+int r_eachin(int engine) { return engine >= EN_N && engine < EN_N + g_next && EXTIN[engine - EN_N] && (EXTFLAGS[engine - EN_N] & FD_DEV_EACH); }
 int r_padable(int engine) { return engine >= EN_N && engine < EN_N + g_next && EXTIN[engine - EN_N] && (EXTFLAGS[engine - EN_N] & FD_DEV_PAD); }
 const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_N + g_next ? EXTFX[kind - IN_N] : 0; }
 const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }

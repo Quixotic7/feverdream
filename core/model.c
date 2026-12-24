@@ -231,7 +231,7 @@ void m_engine_layout(fd_track *t, int was)
             t->layout = OWN[i].layout;
 }
 /* The bend (docs/M0-AUDIT.md 793): what bends, whether the pads' left column does it, and how far */
-int m_bends(const fd_track *k) { return k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine < EN_N); }
+int m_bends(const fd_track *k) { return k->type == TY_SAMPLER || (k->type == TY_SYNTH && (k->engine < EN_N || r_eachin(k->engine))); }
 int m_own_layout(const fd_track *k)
 {
     return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS));

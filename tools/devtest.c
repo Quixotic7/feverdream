@@ -610,7 +610,7 @@ int main(void)
             fd_devdesc bad = wd;
             const fd_devtype *w;
             bad.uid = "test.wider", bad.nval = 129, r[0] = r_register(&bad, why[0], 160);        /* (nval is a byte: 129 is a real count) */
-            bad = wd, bad.uid = "test.flagged", bad.flags = 8, r[1] = r_register(&bad, why[1], 160);
+            bad = wd, bad.uid = "test.flagged", bad.flags = 1u << 31, r[1] = r_register(&bad, why[1], 160);
             bad = wd, bad.uid = "test.padfx", bad.in = 0, bad.fx = &BIG, bad.nval = 1, bad.val = BIGV, r[2] = r_register(&bad, why[2], 160);
             r[3] = r_register(&wd, why[3], 160);
             w = r_type_uid("test.wide");
@@ -922,7 +922,7 @@ int main(void)
     }
     {   /* ---- the pads' pressure, to an instrument from outside (594) */
         static const fd_inclass IN = { 0, sizeof(int), pr_on, pr_off, pr_all, pr_render, 0, 0, 0 };
-        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS, 0 }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 8, 0 };
+        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS, 0 }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 1u << 31, 0 };
         char why[160] = "";
         const int a = r_register(&D1, why, sizeof why), b = r_register(&D2, why, sizeof why);
         const fd_devtype *y = r_type_uid("test.press");

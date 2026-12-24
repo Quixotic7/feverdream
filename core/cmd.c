@@ -4470,6 +4470,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a == 1)
             q_hush(t);                                  /* (what sounds on the device it played ends there) */
         name_from(k->a == 1 ? P.t[t].mto : P.t[t].mfrom, FD_MIDI_DEV, blob, nblob);
+        if (k->a == 1)
+            q_mpe_new(t);
         touch_track(t);
         break;
     case FC_MIDI_CTL:
@@ -4867,6 +4869,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "That is not a number");
         if (k->a == XS_BEND && k->b)                    /* the pads' left column (794) */
             md_bend_go(t, k->v, k->b < 0 ? (k->b < -1 ? (float)-k->b : 0) : (float)k->b, k->b < 0 ? BEND_FREE : BEND_PAD);
+        else if (k->a == XS_PRESS && k->b > 0)          /* one key's, b its note plus one (807) */
+            z_key_press(t, k->b - 1, (int)(k->v * 127.0f + 0.5f));
         else
             md_expr_set(t, k->a, k->v);
         break;
@@ -6451,7 +6455,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         if (k->b == PT_MIDI_OUT) {                      /* a track's notes out as MIDI, on a channel */
             q_hush(src);                                /* what sounds out there ends on the channel it began on */
-            P.t[src].mo = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 1);
+            P.t[src].mo = (uint8_t)(!k->d ? 0 : n >= 1 && n <= FD_MPE ? n : 1), q_mpe_new(src);
             touch_track(src);
             break;
         }

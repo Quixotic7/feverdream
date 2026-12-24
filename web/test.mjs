@@ -934,6 +934,33 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_mfx(1, 0, 0, 0); x.rec(1);
   ok("three hundred of it put in and taken out leave no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
+// ---------------------------------------------------------------- each note's own bend and pressure (docs/M0-AUDIT.md 807), through two devices made for the checks (tests/fixtures/each.c)
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "../build/devices/test/each.wasm")), want = readFileSync(join(here, "../tests/fixtures/each.txt"), "utf8");
+  const ds = openDevice(bytes).descs, e = startEngine(wasm, [{ name: "EACH", bytes }]), x = { ...e.x }, tx = sender(x), old = startEngine(wasm, []);
+  for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return x.last.result; };
+  const str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+  let at = 0, ev = [], snd = [];
+  const rec = (blocks) => { for (let b = 0; b < blocks; b++) { const p = x.w_render(128) >> 2, n = x.w_midioutn(), q = n ? new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5) : [];
+    snd.push(...new Float32Array(x.memory.buffer).subarray(p, p + 128)); for (let i = 0; i < n; i++) ev.push([at + q[i * 5], q[i * 5 + 1], q[i * 5 + 2], q[i * 5 + 3]]); at += 128; } };
+  const cat = catalogFrom(str(x.w_catalog())), fx = cat.types.find((q) => q.uid === "test.eachnote"), ins = cat.types.find((q) => q.uid === "test.eachsine");
+  ok("devices that take each note's own bend and pressure are loaded", ds.length === 2 && ds[0].isMidi && ds[0].takes === 16 && ds[0].flags === 12 && ds[1].isInstrument && ds[1].flags === 8 && e.loaded.length === 2 && !e.refused.length && !!fx && !!ins && old.loaded.length === 0, e.refused.join("; "));
+  x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_route(5, 35, 1, 17);     // the second track's notes out as MPE (core.h, FD_MPE)
+  [[0, 1], [3, 2], [6, 3], [10, 1], [14, 4]].forEach(([s, len], i) => { x.w_toggle(1, 0, s, 48 + 3 * i); x.w_note(1, 0, s, 48 + 3 * i, 60 + 10 * i, len); });
+  x.w_mfx(1, 1, -1, fx.kind);
+  rec(344 * 2); ev = []; at = 0; x.w_launch(1, 0); rec(700);
+  const got = ev.map((q) => q[0] + " " + q[1].toString(16) + " " + q[2] + " " + q[3] + "\n").join("");
+  ok("a bar out as MPE puts out the same messages at the same frames as the native engine does (tests/fixtures/each.txt)", got === want && got.length > 1000, ev.length + " messages; the first that differs: " + (got.split("\n").find((l, i) => l !== want.split("\n")[i]) || "none"));
+  x.w_play(0); x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_engine(1, ins.kind, 0); x.w_mfx(1, 1, -1, fx.kind);
+  rec(40); snd = []; x.w_pad(1, 57, 100); rec(500);
+  // how often it crosses nothing upwards in a stretch of it: its pitch; the note begins an octave above and is at its pitch half a second on
+  const hz = (a, n) => { let first = -1, last = 0, c = 0; for (let i = a + 1; i < a + n; i++) if (snd[i - 1] < 0 && snd[i] >= 0) { const w = i - snd[i] / (snd[i] - snd[i - 1]); if (first < 0) first = w; else c++; last = w; } return c / (last - first) * 44100; };
+  const pk = (a, n) => { let m = 0; for (let i = a; i < a + n; i++) m = Math.max(m, Math.abs(snd[i])); return m; };
+  const low = hz(200, 1500), mid = hz(11025 - 700, 1400), end = hz(40000, 8000), quiet = pk(200, 1500), loud = pk(40000, 8000);
+  ok("an instrument from outside bends each note by its own bend and plays it as hard as its own pressure", Math.abs(end - 220) < 0.5 && Math.abs(low / 440 - 1) < 0.06 && Math.abs(mid / 311.1 - 1) < 0.03 && loud > 5 * quiet, "begins at " + low.toFixed(1) + " Hz, halfway " + mid.toFixed(1) + ", ends at " + end.toFixed(1) + "; its peak " + quiet.toFixed(4) + ", then " + loud.toFixed(4));
+  x.w_pad(1, 57, 0); rec(20); x.w_mfx(1, 0, 0, 0); x.w_engine(1, 0, 0); rec(4);
+  ok("taken out they leave no state behind", e.live() === 0, e.live() + " states exist");
+}
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
   const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "FM TONE"), kind = cat.engines.findIndex((q) => q.name === "FM TONE");

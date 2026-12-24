@@ -318,6 +318,8 @@ int qd_quad_voice_render(qd_quad_voice_t *v, int32_t *out)
     m.inc = pitch_inc((uint32_t)v->pitch_cur);
     if (v->udet)                                        /* (a unison voice: its detune, a block at a time) */
         m.inc = (uint32_t)(((uint64_t)m.inc * v->udet) >> 16);
+    if (v->bendn)                                       /* (Feverdream: its note's own bend) */
+        m.inc = ((uint64_t)m.inc * v->bendn) >> 16 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)(((uint64_t)m.inc * v->bendn) >> 16);
     if (t->bendm)                                       /* (Feverdream: the bend) */
         m.inc = ((uint64_t)m.inc * t->bendm) >> 16 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)(((uint64_t)m.inc * t->bendm) >> 16);
     m.shape = 64 << 8;                                  /* (the engine's middle: FM TONE does not read it) */

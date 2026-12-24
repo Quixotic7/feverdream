@@ -4,8 +4,11 @@
 /* Checks of the pitch bend (docs/M0-AUDIT.md 793 on): every instrument and the sampler, played through the engine's
  * own calls, bent by the hand and measured: in tune at two down, two up and an octave up; smooth over the fastest
  * sweep there is; back where it was when let go; and the bend kept in a clip, played from it. No sound card.
+ * And each note's own bend and pressure (807), put out by a MIDI effect described here: what the track's does to a lone
+ * note, to the bit, and nothing to the note beside it.
  *
- *   fd-bendtest DIR           DIR: an empty folder, to write MULTI's and ZONES' sound into */
+ *   fd-bendtest DIR           DIR: an empty folder, to write MULTI's and ZONES' sound into
+ *   fd-bendtest DIR lane      the lane alone; each: the notes' own alone */
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -13,9 +16,13 @@
 #include <string.h>
 
 #include "device.h"
+#include "evil.h"
 #include "june.h"
 #include "multi.h"
+#include "quartet.h"
 #include "scenes.h"
+#include "strum.h"
+#include "waves.h"
 
 static int failed;
 static void ok(const char *name, int pass, const char *detail)
@@ -376,6 +383,195 @@ static void saved(void)
     ok("a project from before them opens with PAD BEND off and a range of 2 on every track", m && same, "");
 }
 
+/* ------------------------------------------------ each note's own (807)
+ * A MIDI effect that gives notes a bend and a pressure: of its own channel, or of another nobody plays on */
+static struct { int own, bend, press, pitch, other, now; } E;  /* own: the note goes out on its own channel; pitch: whose (0 all); other: a channel no note is on has them; now: they are put out at the next run */
+typedef struct { uint8_t ch[128]; } each_t;
+static int each_run(void *st, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
+{
+    each_t *z = st;
+    int i, o = 0, p;
+    (void)x;
+#define SAY(c) do { const int b_ = E.bend + 8192; \
+        out[o++] = (fd_midiev){ (uint8_t)(0xE0 | (c)), (uint8_t)(b_ & 127), (uint8_t)(b_ >> 7), 0, 0 }, out[o++] = (fd_midiev){ (uint8_t)(0xD0 | (c)), (uint8_t)E.press, 0, 0, 0 }; } while (0)
+    for (i = 0; i < nin && o + 4 < cap; i++) {
+        const int c = in[i].st & 15, mine = !E.pitch || in[i].d1 == E.pitch;
+        fd_midiev e = in[i];
+        if ((e.st & 0xF0) == 0x90) {
+            z->ch[e.d1] = (uint8_t)c;
+            if (E.other)
+                SAY(c == 15 ? 1 : c + 1);
+            else if (E.own && mine && !E.now)
+                SAY(c);
+        }
+        if (!E.own)
+            e.st &= 0xF0;
+        out[o++] = e;
+    }
+    for (p = 0; p < 128 && E.now == 2; p++)
+        if (z->ch[p] && (!E.pitch || p == E.pitch))
+            SAY(z->ch[p]);
+    E.now = E.now == 2 ? 1 : E.now;
+#undef SAY
+    return o;
+}
+static const fd_miclass EACHC = { sizeof(each_t), FD_TAKE_EACH, each_run, 0 };
+static const fd_devdesc EACHD = { FD_DEVICE_API, "test.each", "EACH", "Each", 1, 0, 0, 0, 0, 1, FD_DEV_MIDI | FD_DEV_EACH, &EACHC };
+static float A1[NOUT], A2[NOUT];
+static int each_kind(void)
+{
+    const fd_devtype *y = r_type_uid("test.each");
+    char why[160];
+    if (!y && r_register(&EACHD, why, sizeof why))
+        y = r_type_uid("test.each");
+    return y ? y->kind : -1;
+}
+static void with(int e)                                 /* the instrument, and the MIDI effect before it */
+{
+    int k;
+    memset(&E, 0, sizeof E);
+    setup(e), range(12), C(FC_MIDI_FX, 0, 1, -1, each_kind(), 0), rec(0.05);
+    if (e == EN_STRUM)
+        src(ST_SYMP, 0);                                /* (the track's bend moves the strings that ring along too, a note's own does not) */
+    for (k = 0; k < QT_NCABLE && e == EN_QUARTET; k++)
+        src(QT_C0 + 3 * k, QO_NONE);                    /* (with a cable it never rests) */
+    if (e == EN_QUARTET)
+        src(QT_AR, 0), src(QT_FR, 0), C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.05), C(FC_PAD, 0, KEY, 0, 0, 0), rec(4);        /* (its oscillators run free until half a second after a key: from here they stand still until the next) */
+}
+/* a lone key for most of a second: how: 0 at rest, 1 the track's bend (down 12) and pressure (all the way), 2 the note's own, 3 another note's */
+static void lone(int e, int how, int param, int bent, int hard)
+{
+    with(e);
+    if (param >= 0)
+        C(FC_MAP, 0, param, ML_EXP | XS_PRESS << 4, (int)P.t[0].id_src, 0.5f);
+    E.own = 1;
+    if (how == 1 && bent) bend(0, 0);
+    if (how == 1 && hard) C(FC_EXPR, 0, XS_PRESS, 0, 0, 1);
+    if (how > 1) E.bend = bent ? -2048 : 0, E.press = hard ? 127 : 0, E.other = how == 3;
+    rec(0.3), nout = 0;
+    C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.6), C(FC_PAD, 0, KEY, 0, 0, 0), rec(0.2);
+}
+/* one key, and a second pressed and let go over it, held for a while and let go: how as in lone, both keys' own */
+static void over(int e, int id, float v, int how)
+{
+    with(e);
+    if (id >= 0)
+        src(id, v), rec(0.05);
+    if (e == EN_QUARTET && id == QT_AMODE)
+        P.t[0].qlen[0] = 3, P.t[0].qs[0][0] = (fd_qstep){ .n = { 60 }, .vel = 100 }, P.t[0].qs[0][1] = (fd_qstep){ .n = { 67 }, .vel = 100 }, P.t[0].qs[0][2] = (fd_qstep){ .n = { 63 }, .vel = 100 },
+        src(QT_PLAY, 1), src(QT_AR, 0.5f), rec(0.05);
+    E.own = 1;
+    if (how == 1) bend(0, 0);
+    if (how == 2) E.bend = -2048;
+    rec(0.3), nout = 0;
+    C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.4), C(FC_PAD, 0, KEY + 4, 100, 0, 0), rec(0.3), C(FC_PAD, 0, KEY + 4, 0, 0, 0), rec(0.4), C(FC_PAD, 0, KEY, 0, 0, 0), rec(0.4);
+}
+static double apart(const float *a, const float *b)     /* the most two recordings differ by */
+{
+    double m = 0;
+    long i;
+    for (i = 0; i < nout; i++)
+        m = fabs((double)a[i] - b[i]) > m ? fabs((double)a[i] - b[i]) : m;
+    return m;
+}
+static double loud(double hz, double from, double secs) /* how much of one frequency is there */
+{
+    const long a = (long)(from * FD_SR), n = (long)(secs * FD_SR);
+    double re = 0, im = 0;
+    long i;
+    for (i = 0; i < n && a + i < nout; i++) {
+        const double w = (0.5 - 0.5 * cos(2 * M_PI * (double)i / (double)n)) * OUT[a + i];
+        re += w * cos(2 * M_PI * hz * (double)i / FD_SR), im += w * sin(2 * M_PI * hz * (double)i / FD_SR);
+    }
+    return 4 * sqrt(re * re + im * im) / (double)n;
+}
+static double hz(double pitch) { return 440 * pow(2, (pitch - 69) / 12); }
+static void each(void)
+{
+    char d[600], n[200];
+    int e, k;
+    ok("the MIDI effect is there", each_kind() >= 0, "");
+    for (e = SAMPLER; e < EN_N; e++) {
+        const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
+        double own, beside, moved;
+        int npar, hit = 0, off = 0, near = 0, first = -1, chance = 0;
+        lone(e, 1, -1, 1, 0), memcpy(A1, OUT, sizeof A1);
+        lone(e, 0, -1, 0, 0), memcpy(A2, OUT, sizeof A2), moved = apart(A1, A2);
+        lone(e, 2, -1, 1, 0), own = apart(A1, OUT);
+        lone(e, 3, -1, 1, 0), beside = apart(A2, OUT);
+        snprintf(n, sizeof n, "%s: a note bent by itself is the note bent by the track, to the bit; with another bent it is the note at rest", name);
+        snprintf(d, sizeof d, "apart by %g; %g from the note at rest, whose own is apart by %g", own, moved, beside);
+        ok(n, moved > 0.01 && own == 0 && beside == 0, d);
+        /* the same for pressure: what the instrument itself makes of it, and through a macro on each value it has */
+        with(e), npar = dev_of(0, DV_SOUND)->npar;
+        for (k = -1; k < npar; k++) {
+            const int id = k < 0 ? -1 : dev_of(0, DV_SOUND)->par[k].id;
+            if (k >= 0 && m_map_why(&P, 0, P.t[0].id_src, id, ML_EXP, XS_PRESS))
+                continue;                               /* (nothing may be mapped to it) */
+            lone(e, 1, id, 0, 1), memcpy(A1, OUT, sizeof A1);
+            lone(e, 0, id, 0, 0), memcpy(A2, OUT, sizeof A2), moved = apart(A1, A2);
+            if (moved < 1e-4)
+                continue;
+            lone(e, 1, id, 0, 1);
+            if (apart(A1, OUT) != 0) {                  /* (its noise goes on from where the last one left it: no two are the same) */
+                chance++;
+                continue;
+            }
+            hit++;
+            lone(e, 2, id, 0, 1), own = apart(A1, OUT), off += own != 0;
+            if (own != 0 && first < 0) first = id;
+            lone(e, 3, id, 0, 1), near += apart(A2, OUT) != 0;
+        }
+        snprintf(n, sizeof n, "%s: so is its pressure, by itself and on each value it is mapped to", name);
+        snprintf(d, sizeof d, "%d of %d are heard; %d not the same (the first %d), %d heard on another note; %d are noise", hit, npar + 1, off, first, near, chance);
+        ok(n, hit && !off && !near && chance < 3, d);
+    }
+    {   /* a key over a held one, and back: in every way of playing one note at a time, and with QUARTET's ARP and SEQ, whose steps are of the keys held and ring on past them */
+        static const struct { int e, id; float v; const char *say; } WAY[] = { { EN_SUB, -1, 0, "SUB" }, { EN_EVIL, EV_VMODE, 1, "EVIL GENIUS in MONO" }, { EN_WAVES, WV_MODE, 1, "WAVES in MONO" }, { EN_WAVES, WV_MODE, 2, "WAVES in LEGATO" },
+            { EN_QUARTET, -1, 0, "QUARTET" }, { EN_QUARTET, QT_AMODE, QA_ARP, "QUARTET's ARP" }, { EN_QUARTET, QT_AMODE, QA_SEQ, "QUARTET's SEQ" } };
+        for (k = 0; k < (int)(sizeof WAY / sizeof WAY[0]); k++) {
+            double moved, own;
+            over(WAY[k].e, WAY[k].id, WAY[k].v, 1), memcpy(A1, OUT, sizeof A1);
+            over(WAY[k].e, WAY[k].id, WAY[k].v, 0), moved = apart(A1, OUT);
+            over(WAY[k].e, WAY[k].id, WAY[k].v, 2), own = apart(A1, OUT);
+            snprintf(n, sizeof n, "%s: a key pressed over another and let go, both bent by themselves, is the two bent by the track, to the bit and to the end", WAY[k].say);
+            snprintf(d, sizeof d, "apart by %g; from the two at rest by %g", own, moved), ok(n, moved > 0.01 && own == 0, d);
+        }
+        /* ARP with a key and its octave, the lower bent two semitones: the upper stays, though it is some octaves over a key too */
+        with(EN_QUARTET), src(QT_AMODE, QA_ARP), src(QT_ARATE, 5), src(QT_PLAY, 1), E.own = 1, E.pitch = KEY, E.bend = 341, rec(0.1), nout = 0;
+        C(FC_PAD, 0, KEY + 12, 100, 0, 0), C(FC_PAD, 0, KEY, 100, 0, 0), rec(4);
+        {
+            int at, up = 0, up_bent = 0, low = 0, low_bent = 0;         /* stretches in which one is there and the other is not (74 is 62's second harmonic too) */
+            for (at = 0; at < 74; at++) {
+                const double a = loud(hz(KEY), at * 0.05, 0.2), b = loud(hz(KEY + 2), at * 0.05, 0.2), c = loud(hz(KEY + 12), at * 0.05, 0.2), e2 = loud(hz(KEY + 14), at * 0.05, 0.2);
+                low += a > 1e-3 && a > 5 * b, low_bent += b > 1e-3 && b > 5 * a, up += c > 1e-3 && c > 5 * e2, up_bent += e2 > 1e-3 && e2 > 5 * c && b < 1e-3;
+            }
+            snprintf(d, sizeof d, "of 74 stretches 60 is heard in %d, bent in %d; 72 in %d, bent in %d", low, low_bent, up, up_bent);
+            ok("QUARTET's ARP: of a key and its octave one is bent, and only that one", !low && low_bent > 5 && up > 5 && !up_bent, d);
+        }
+    }
+    for (e = SAMPLER; e < EN_N; e++) {                  /* two keys, the lower bent two semitones up a while after it began: it is up there and no more where it was, and the other has not moved */
+        const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
+        double was[4], is[4];
+        if (e == EN_ELASTI)
+            continue;
+        with(e), E.own = E.now = 1, E.pitch = KEY, E.bend = 341;       /* 341 / 8191 of 48: 2.00 semitones */
+        if (e == EN_QUARTET)
+            src(QT_MODE, QT_PARA);                      /* (an oscillator a key) */
+        rec(0.05), nout = 0;
+        C(FC_PAD, 0, KEY, 100, 0, 0), C(FC_PAD, 0, KEY + 7, 100, 0, 0), rec(0.4);
+        E.now = 2, rec(0.5);
+        for (k = 0; k < 4; k++) {
+            static const int AT[4] = { 0, 2, 7, 6 };
+            const double f = hz(KEY + AT[k]);
+            was[k] = loud(f, 0.08, 0.3), is[k] = loud(f, 0.46, 0.3);
+        }
+        snprintf(n, sizeof n, "%s: of two keys held, one bends and the other stays", name);
+        snprintf(d, sizeof d, "at 60, 62, 67 and 66: %.5f %.5f %.5f %.5f, then %.5f %.5f %.5f %.5f", was[0], was[1], was[2], was[3], is[0], is[1], is[2], is[3]);
+        ok(n, was[0] > 1e-3 && was[0] > 5 * was[1] && was[2] > 5 * was[3] && is[1] > 2e-5 && is[1] > 5 * is[0] && is[2] > 5 * is[3] && is[1] > 0.3 * is[2] && is[2] > 0.3 * is[1], d);
+    }
+}
+
 int main(int argc, char **argv)
 {
     char d[400], n[200], p[700];
@@ -386,6 +582,8 @@ int main(int argc, char **argv)
     }
     DIR = argv[1];
     snprintf(p, sizeof p, "%s/sine.wav", DIR), wav(p);
+    if (argc > 2 && !strcmp(argv[2], "each"))
+        return each(), failed != 0;
     if (argc > 2)                                       /* the lane alone */
         return saved(), joined(), lanes(), failed != 0;
     for (e = SAMPLER; e < EN_N; e++) {
@@ -426,7 +624,7 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "the sharpest corner %.6f moving, %.6f standing", move, still);
         ok(n, still > 0 && move < 1.3 * still, d);
     }
-    saved(), joined(), lanes();
+    each(), saved(), joined(), lanes();
     printf("%s\n", failed ? "bend: something is wrong" : "bend: all as it should be");
     return failed != 0;
 }
