@@ -64,6 +64,7 @@ static void watch_reset(void)
     memset(OUTN, 0, sizeof OUTN);
 }
 static float LOUD;                                      /* the loudest sample since it was put to nothing */
+static uint32_t HEARD;                                  /* .. and a sum of all of them, to the last bit */
 static void watch(void)
 {
     fd_mev m[256];
@@ -99,8 +100,11 @@ static void frames(int n, int bs)
         const float *o;
         int i;
         mu_service(), o = w_render(bs);
-        for (i = 0; i < bs * 2; i++)
+        for (i = 0; i < bs * 2; i++) {
+            uint32_t w;
+            memcpy(&w, &o[i], 4), HEARD = (HEARD ^ w) * 16777619u;
             LOUD = fabsf(o[i]) > LOUD ? fabsf(o[i]) : LOUD;
+        }
         watch();
     }
 }
@@ -203,6 +207,13 @@ static const char *left_on(int t)
         z_each_at(t, c, &b, &q);
         if (b != 8192 || q)
             snprintf(why, sizeof why, "track %d: place %d is told of a bend of %d, a pressure of %d", t + 1, c, b - 8192, q);
+    }
+    for (p = 0; p < FD_NMFX && !why[0]; p++) {
+        uint8_t o[FD_ZMON];
+        for (c = n = 0; c < 16 && z_monitor(t, p, o); c++)
+            n += o[16 + c] != 0;
+        if (n || (P.t[t].mfx[p] == MZ_HSCOPE && z_view(t, p, o) && (o[1] & 2)))
+            snprintf(why, sizeof why, "track %d: its MIDI effect %d still shows a note", t + 1, p + 1);
     }
     return why[0] ? why : 0;
 }
@@ -454,6 +465,7 @@ static void four(void)
 static void route(int from, int to, int how, float v) { K(FC_ROUTE, -1, -1, -1, from, to, how, v); }
 static void m_none(void) { }
 static void c_mfx(void) { C(FC_MIDI_FX, 0, 1, -1, 2, 0); }
+static void m_shows(void) { C(FC_MIDI_FX, 0, 1, -1, MZ_MONITOR, 0), C(FC_MIDI_FX, 0, 1, -1, MZ_HSCOPE, 0); }
 static void m_mfxoff(void) { C(FC_MIDI_FX, 0, 1, -1, 2, 0), C(FC_MIDI_FX, 0, 3, 0, 0, 0); }
 static void m_other(void) { engine(1, EN_SUB), route(1, 4, 2, 0); }
 static void m_midi(void) { route(1, 35, 1, 3); }
@@ -469,6 +481,7 @@ static void strikes(void)
 {
     static const struct { const char *name; int e; void (*set)(void); int why, n; } W[] = {
         { "SUB, nothing in the way", EN_SUB, m_none, NX_CARRY, 3 }, { "a MIDI effect that is switched off", EN_SUB, m_mfxoff, NX_CARRY, 3 }, { "MIDI OUT as MPE", EN_SUB, m_mpe, NX_CARRY, 3 },
+        { "a MONITOR and a HARMONOSCOPE, which only show", EN_SUB, m_shows, NX_CARRY, 3 },
         { "a MIDI effect is on", EN_SUB, c_mfx, NX_MIDI_FX, 24 }, { "the notes play another track", EN_SUB, m_other, NX_OTHER_TRACK, 24 }, { "MIDI OUT on a channel", EN_SUB, m_midi, NX_MIDI_OUT, 24 },
         { "PLUCK", EN_PLUCK, m_none, NX_STRUCK, 24 }, { "STRUM", EN_STRUM, m_none, NX_STRUCK, 24 }, { "BRACKISH", EN_BRACKISH, m_none, NX_STRUCK, 24 },
         { "a sampler in 1-SHOT", SAMPLER, m_shot, NX_STRUCK, 24 }, { "a sampler that holds", SAMPLER, m_none, NX_CARRY, 3 }, { "ELASTICAT", EN_ELASTI, m_none, NX_ONE_BEND, 24 },
@@ -487,6 +500,94 @@ static void strikes(void)
             ok(W[i].name, w == W[i].why && nst == W[i].n && all == (W[i].set == m_far ? 8 : 24) && !why, why ? why : d);
         }
     }
+}
+
+static void fars(void)                                  /* .. and why for one note: the track's reason, or that the way is too long */
+{
+    char d[300] = "";
+    int i, w[4], n;
+    fresh(EN_SUB), four(), m_far();
+    for (i = 0; i < 4; i++)
+        w[i] = m_note_why(&P.t[0], &P.t[0].clip[0], i);
+    n = w[0] == NX_CARRY && w[1] == NX_CARRY && w[2] == NX_CARRY && w[3] == NX_TOO_FAR && !strcmp(FD_NX_WORD[NX_TOO_FAR], "TOO FAR") && !strcmp(FD_NX_SAY[NX_TOO_FAR], "it is more than 48 semitones away");
+    c_mfx(), i = m_note_why(&P.t[0], &P.t[0].clip[0], 0);
+    snprintf(d, sizeof d, "%d %d %d %d; with a MIDI effect %d", w[0], w[1], w[2], w[3], i);
+    ok("one note's reason: TOO FAR where its way is, the track's first", n && i == NX_MIDI_FX && m_note_why(&P.t[0], &P.t[0].clip[0], 3) == NX_MIDI_FX, d);
+    d[0] = 0;
+    for (i = n = 0; i < 4; i++) {                       /* 48 up and down, 49 up and down: the player does what the function says */
+        const int way = (i & 1 ? -1 : 1) * (48 + i / 2), a = i & 1 ? 100 : 40;
+        int why;
+        fresh(EN_SUB), note(0, 0, 0, a, 4), note(0, 0, 8, a + way, 4), shape(0, 0, 0, a, NB_NEXT, 1), why = m_note_why(&P.t[0], &P.t[0].clip[0], 0);
+        go(), upto(15);
+        n += (why == NX_CARRY) == (nla == 1) && why == (i / 2 ? NX_TOO_FAR : NX_CARRY);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "%d semitones: %d, %d landed on. ", way, why, nla);
+    }
+    ok("the player goes by the same: 48 semitones land, 49 strike", n == 4, d);
+}
+/* a pitch the MONITOR in track 0's first place shows, that no note is at: neither one that sounds nor one on its way; -1 none */
+static int shows_more(void)
+{
+    uint8_t o[FD_ZMON];
+    fd_shnow q[16];
+    int p, i, n = q_shapes(0, q);
+    for (p = 0; P.t[0].mfx[0] == MZ_MONITOR && z_monitor(0, 0, o) && p < 128; p++)
+        if (o[16 + p / 8] >> (p % 8) & 1 && z_key(0, p) < 0) {
+            for (i = 0; i < n && q[i].pitch != p; i++)
+                ;
+            if (i == n)
+                return p;
+        }
+    return -1;
+}
+/* a MONITOR and a HARMONOSCOPE show the pitch a note is at, and change no sound */
+static void shown(void)
+{
+    char d[400] = "";
+    uint32_t h[2] = { 0, 0 };
+    int k, i, j, bad = 0, looks = 0;
+    for (k = 0; k < 2; k++) {
+        fresh(EN_SUB), four();
+        if (k)
+            m_shows();
+        go(), HEARD = 2166136261u;
+        for (i = 0; i < 12; i++) {                      /* in the middle of each chord: it is on its way to the next one, and is itself still */
+            uint8_t want[16] = { 0 }, at[8], o[FD_ZMON];
+            fd_shnow q[16];
+            const int s = 4 * (i % 4), n = 3;
+            int m;
+            upto(4 * i + 2);
+            for (j = m = 0; j < P.t[0].clip[0].nn; j++)
+                if (P.t[0].clip[0].n[j].step == s)
+                    want[P.t[0].clip[0].n[j].pitch >> 3] |= (uint8_t)(1u << (P.t[0].clip[0].n[j].pitch & 7)), at[m++] = P.t[0].clip[0].n[j].pitch;
+            if (!k)
+                continue;
+            looks++;
+            if (q_shapes(0, q) != n || !z_monitor(0, 0, o) || memcmp(o + 16, want, 16))
+                bad++, snprintf(d + strlen(d) % 300, 90, "chord %d: the MONITOR shows others. ", i + 1);
+            for (j = 0; j < 64 && j < o[4]; j++)        /* (its list: what sounds has no length yet, and what does not has one) */
+                if ((*(int32_t *)(void *)(o + 32 + 12 * j + 4) < 0) != (j < n) || (j < n && o[32 + 12 * j + 9] != 100))
+                    bad++, snprintf(d + strlen(d) % 300, 90, "chord %d: row %d of its list. ", i + 1, j);
+            for (j = 0; j < 2 * m; j++)                 /* (lowest first) */
+                if (at[j % m] > at[j % m + 1] && j % m < m - 1) {
+                    const uint8_t x = at[j % m];
+                    at[j % m] = at[j % m + 1], at[j % m + 1] = x;
+                }
+            if (!z_view(0, 1, o) || o[2] != n || memcmp(o + 3, at, (size_t)n))
+                bad++, snprintf(d + strlen(d) % 300, 90, "chord %d: the HARMONOSCOPE holds %d notes, %d %d %d. ", i + 1, o[2], o[3], o[4], o[5]);
+        }
+        h[k] = HEARD;
+        w_play(0), frames(FD_SR * 14, 512);
+        if (all_off())
+            bad++, snprintf(d + strlen(d) % 300, 90, "%.80s. ", all_off());
+    }
+    snprintf(d + strlen(d), 90, "%d looks; %s", looks, h[0] == h[1] ? "the same sound to the bit" : "another sound");
+    ok("a MONITOR and a HARMONOSCOPE show the chord landed on, and nothing is heard of them", !bad && looks == 12 && h[0] == h[1], d);
+    fresh(EN_SUB), m_shows(), CC(FC_CLIP_LEN, 0, 0, 73, 0, 0, 0);       /* one voice over 73 pitches: they keep 64 notes at once, and it is only ever one */
+    for (i = 0; i < 73; i++)
+        note(0, 0, i, 28 + (36 + i * 7) % 73, 1), i < 72 ? shape(0, 0, i, 28 + (36 + i * 7) % 73, NB_NEXT, 1) : 0;
+    go(), upto(72.5);
+    snprintf(d, sizeof d, "%d struck, %d landed on", nst, nla);
+    ok("a voice that goes over more pitches than they keep notes is one voice to the end", nst == 1 && nla == 72 && shows_more() < 0, d);
 }
 
 /* ------------------------------------------------------------------ 5: what goes out as MPE, message for message: two chords, the first gliding to the second */
@@ -778,13 +879,15 @@ static void middle(void)
     for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
         char d[300] = "";
         int bad = 0;
-        for (m = 0; m < 2; m++) {                       /* by itself, and going out as MPE */
+        for (m = 0; m < 3; m++) {                       /* by itself, going out as MPE, and with a MONITOR and a HARMONOSCOPE in its way */
             const char *why;
             int land = 0, j;
             int64_t at;
             fresh(EN_SUB), engine(1, EN_SUB);
-            if (m)
+            if (m == 1)
                 route(1, 35, 1, FD_MPE);
+            else if (m)
+                m_shows();
             four();
             note(0, 1, 0, 50, 4), note(0, 1, 2, 53, 3), shape(0, 1, 0, 50, NB_NEXT, 1);
             go(), upto(2.5);
@@ -813,8 +916,10 @@ static void middle(void)
             frames(FD_SR * 3 / 2, 32);
             for (j = 0; j < nla; j++)
                 land += LA[j].tick < at && LA[j].t == 0 && LA[j].tick >= T0 + 3 * FD_STEP && (LA[j].pitch == 56 || LA[j].pitch == 60 || LA[j].pitch == 65);
-            if (W[i].land >= 0 && land != (m && (W[i].act == a_mute || W[i].act == a_solo) ? 0 : W[i].land))       /* (a track not heard plays on at its fader, 135, and not out there: so its notes end there, and are struck once in here) */
+            if (W[i].land >= 0 && land != (m == 1 && (W[i].act == a_mute || W[i].act == a_solo) ? 0 : W[i].land))       /* (a track not heard plays on at its fader, 135, and not out there: so its notes end there, and are struck once in here) */
                 bad++, snprintf(d, sizeof d, "%d landed on the second chord, not %d", land, W[i].land);
+            if (shows_more() >= 0)
+                bad++, snprintf(d, sizeof d, "the MONITOR still shows the note %d", shows_more());
             w_play(0), frames(FD_SR * 14, 512), why = all_off();
             if (why || d_voices())
                 bad++, snprintf(d, sizeof d, "%s, %d voices", why ? why : "", d_voices());
@@ -915,7 +1020,7 @@ static void chance(void)
         case 30: C(FC_TRACK_SOLO, t, pick(4) == 0, 0, 0, 0); break;
         case 31: C(FC_DEVICE_POWER, t, pick(2), pick(4) > 0, 0, 0); break;
         case 32: if (!pick(6)) C(FC_ENGINE, t, EN[pick(12)], 0, 0, 0); break;
-        case 33: if (!pick(8)) C(FC_MIDI_FX, t, 1, -1, 1 + pick(14), 0); break;
+        case 33: if (!pick(8)) C(FC_MIDI_FX, t, 1, -1, pick(2) ? 1 + pick(14) : pick(2) ? MZ_MONITOR : MZ_HSCOPE, 0); break;
         case 34: C(FC_MIDI_FX, t, 0, 0, 0, 0); break;
         case 35: route(4 * t + 1, 4 * to, pick(8) ? 0 : 2, 0); break;
         case 36: route(4 * t + 1, 35, pick(2), pick(6) ? FD_MPE : (float)(1 + t)); break;
@@ -1170,6 +1275,13 @@ static void copies(void)
         if (P.t[0].clip[0].n[j].pitch == 72)
             k += m_shaped(&P.t[0].clip[0].n[j]) ? 100 : 1;
     ok("one that is recorded is plain", k == 1, "");
+    for (j = 0; j < 2; j++) {                           /* on the step and the pitch of a shaped one */
+        fresh(EN_SUB), CC(FC_CAPTURE, 0, 0, 1, 0, 0, 0), note(0, 0, 2, 72, 1), shape(0, 0, 2, 72, NB_START, -5), shape(0, 0, 2, 72, NB_PRESS1, 40), go(), j ? 0 : C(FC_RECORD, -1, 1, 0, 0, 0);
+        upto(j ? 2.2 : 18.2), C(FC_PAD, 0, 72, 77, 0, 0), frames(6000, 32), C(FC_PAD, 0, 72, 0, 0, 0), frames(3000, 32), j ? CC(FC_CAPTURE, 0, 0, 0, 0, 0, 0) : C(FC_RECORD, -1, 0, 0, 0, 0);
+        k = P.t[0].clip[0].nn == 1 && P.t[0].clip[0].n[0].vel == 77 && !m_shaped(&P.t[0].clip[0].n[0]);
+        C(FC_UNDO, -1, 0, 0, 0, 0);
+        ok(j ? "one captured onto a shaped note makes it plain, and undo gives the shape back" : "one recorded onto a shaped note makes it plain, and undo gives the shape back", k && P.t[0].clip[0].nn == 1 && P.t[0].clip[0].n[0].sa == -50 && P.t[0].clip[0].n[0].sq == 40, "");
+    }
     fresh(EN_SUB), CC(FC_CAPTURE, 0, 0, 1, 0, 0, 0), C(FC_SHAPE_DEF, 0, 0, 0, NB_START, -5), go(), upto(2.2), C(FC_PAD, 0, 72, 100, 0, 0), frames(6000, 32), C(FC_PAD, 0, 72, 0, 0, 0), frames(3000, 32), k = CC(FC_CAPTURE, 0, 0, 0, 0, 0, 0);
     ok("and one that is captured afterwards", k == 1 && P.t[0].clip[0].nn == 1 && !m_shaped(&P.t[0].clip[0].n[0]), "");
 }
@@ -1184,7 +1296,7 @@ static int one(int op, int t, int a, int b, int d, float v)      /* a command th
 }
 static void presses(void)
 {
-    static const struct { int e, id; const char *name; } W[] = { { EN_SUB, 8, "SUB" }, { EN_FM, 2, "FM" }, { EN_PLUCK, 1, "PLUCK" }, { EN_MULTI, 4, "MULTI" }, { EN_TONE, 34, "FM TONE" }, { EN_ELASTI, 51, "ELASTICAT" }, { EN_ZONES, 4, "ZONES" }, { EN_EVIL, 71, "EVIL GENIUS" },
+    static const struct { int e, id; const char *name; } W[] = { { EN_SUB, 8, "SUB" }, { EN_FM, 2, "FM" }, { EN_PLUCK, 1, "PLUCK" }, { EN_MULTI, 0, "MULTI" }, { EN_TONE, -2, "FM TONE" }, { EN_ELASTI, 71, "ELASTICAT" }, { EN_ZONES, 0, "ZONES" }, { EN_EVIL, 71, "EVIL GENIUS" },
         { SAMPLER, 7, "SAMPLER" }, { EN_JUNE, -1, "JUNE" }, { EN_QUARTET, -1, "QUARTET" }, { EN_WAVES, -1, "WAVES" }, { EN_STRUM, -1, "STRUM" }, { EN_BRACKISH, -1, "BRACKISH" }, { EN_BADREC, -1, "BAD RECEPTION" } };
     char d[500] = "";
     int i, bad = 0;
@@ -1192,7 +1304,7 @@ static void presses(void)
         int r, n0;
         fresh(W[i].e), note(0, 0, 0, 60, 4), note(0, 0, 4, 62, 4), n0 = P.t[0].nmap;
         r = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
-        if (r != W[i].id + 1 || P.t[0].nmap != n0 + (W[i].id >= 0))
+        if (r != (W[i].id < 0 ? 0 : W[i].id + 1) || P.t[0].nmap != n0 + (W[i].id >= 0) || m_press_heard(&P.t[0]) != (W[i].id == -2 ? PH_NOT_MAPPED : W[i].id < 0 ? PH_OWN : PH_MAPPED))
             bad++, snprintf(d + strlen(d) % 300, 90, "%s: %d, %d mappings. ", W[i].name, r - 1, P.t[0].nmap - n0);
         if (W[i].id < 0)
             continue;
@@ -1220,11 +1332,28 @@ static void presses(void)
     }
     snprintf(d + strlen(d), 40, "%d instruments", i);
     ok("the first pressure is mapped once, undone with its value, and not made again once taken away", !bad, d);
-    fresh(SAMPLER), w_set(0, DV_SOUND, SM_FILT, 1), note(0, 0, 0, 60, 4), i = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
-    snprintf(d, sizeof d, "value %d", i - 1);
-    ok("a sampler with its filter on: its CUTOFF", i - 1 == SM_CUT, d);
-    fresh(EN_SUB), i = one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60);
+    {   /* the first of them that has room for a fifth more, as it stands: a value set, then the value it goes to */
+        static const struct { int e, a; float va; int b; float vb; int id; const char *name; } R[] = {
+            { EN_SUB, SY_CUT, 0.8f, SY_LEVEL, 0.5f, SY_CUT, "SUB at 80 %" }, { EN_SUB, SY_CUT, 0.81f, SY_LEVEL, 0.5f, SY_LEVEL, "SUB at 81 %" }, { EN_SUB, SY_CUT, 1, SY_LEVEL, 0.9f, -1, "SUB, all of it open" },
+            { EN_MULTI, 4, 0.5f, 0, 0.8f, 4, "MULTI at a half" }, { EN_TONE, 34, 0.5f, 34, 0.5f, 34, "FM TONE at a half" }, { EN_FM, 2, 0.95f, 15, 0.7f, 15, "FM with its INDEX up" }, { EN_ELASTI, 51, 0.3f, 51, 0.3f, 51, "ELASTICAT at 30 %" },
+            { SAMPLER, SM_FILT, 1, SM_CUT, 0.5f, SM_CUT, "a sampler's filter on, at a half" }, { SAMPLER, SM_FILT, 1, SM_CUT, 1, SM_LEVEL, "a sampler's filter on, open" }, { SAMPLER, SM_CUT, 0.2f, SM_FILT, 0, SM_LEVEL, "a sampler's filter off" } };
+        for (i = bad = 0, d[0] = 0; i < (int)(sizeof R / sizeof R[0]); i++) {
+            int q, h;
+            fresh(R[i].e), w_set(0, DV_SOUND, R[i].a, R[i].va), w_set(0, DV_SOUND, R[i].b, R[i].vb), note(0, 0, 0, 60, 4), q = m_press_param(&P.t[0]);
+            h = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
+            if (q != R[i].id || h != R[i].id + 1 || m_press_heard(&P.t[0]) != (R[i].id < 0 ? PH_NOT_MAPPED : PH_MAPPED))
+                bad++, snprintf(d + strlen(d) % 300, 90, "%s: value %d, mapped to %d. ", R[i].name, q, h - 1);
+        }
+        snprintf(d + strlen(d), 40, "%d settings", i);
+        ok("pressure is mapped to the first value with room for a fifth more, or to none", !bad, d);
+    }
+    fresh(EN_SUB), CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), i = one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60);
     ok("the track's shape for new notes makes one too", i == 9 && P.t[0].nmap == 1, "");
+    one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 70), C(FC_UNDO, -1, 0, 0, 0, 0), i = P.t[0].nmap == 0 && P.t[0].defshape.q == 70 && P.t[0].clip[0].nn == 1;
+    one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 80), i &= P.t[0].nmap == 0;
+    fresh(EN_SUB), CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60), C(FC_UNDO, -1, 0, 0, 0, 0), C(FC_UNDO, -1, 1, 0, 0, 0), i &= P.t[0].nmap == 1 && P.t[0].map[0].src == XS_PRESS;
+    C(FC_UNDO, -1, 0, 0, 0, 0), C(FC_UNDO, -1, 0, 0, 0, 0), i &= P.t[0].clip[0].nn == 0 && P.t[0].nmap == 0 && P.t[0].defshape.q == 60;
+    ok(".. as a step of undo of its own: undone, redone, and the note before it is the next one back", i, "");
     fresh(EN_SUB), note(0, 0, 0, 60, 4), C(FC_TRACK_TYPE, 1, TY_KIT, 0, 0, 0), CC(FC_NOTE_PUT, 1, 0, 0, 36, 100, 24);
     ok("a kit's notes, a strip's steps and a note that is not there refuse", one(FC_NOTE_SHAPE, 1, 0, 36, NB_START, 2) == -1 && one(FC_SHAPE_DEF, 1, 0, 0, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, FD_NT, 0, 60, NB_START, 2) == -1
            && one(FC_NOTE_SHAPE, 0, 3, 60, NB_START, 2) == -1 && one(FC_NOTE_SHAPE, 0, 0, 60, NB_N, 2) == -1, "");
@@ -1232,7 +1361,7 @@ static void presses(void)
 
 int main(int argc, char **argv)
 {
-    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "strikes", strikes, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 },
+    static const struct { const char *name; void (*run)(void); int slow; } PARTS[] = { { "model", model, 1 }, { "loop", loop, 1 }, { "lands", lands, 1 }, { "chance", chance, 1 }, { "strikes", strikes, 0 }, { "fars", fars, 0 }, { "shown", shown, 0 }, { "mpe", mpe, 0 }, { "keys", keys, 0 },
         { "steady", steady, 0 }, { "played", played, 0 }, { "hits", hits, 0 }, { "instruments", instruments, 0 }, { "middle", middle, 0 }, { "tumbles", tumbles, 0 }, { "locks", locks, 0 }, { "file", file, 0 }, { "copies", copies, 0 }, { "presses", presses, 0 } };
     int i, k;
     DIR = argc > 1 ? argv[1] : ".";

@@ -301,6 +301,14 @@ EXPORT const float *w_stshapes(int t);
 EXPORT const float *w_evil(int t);
 /* the most the instrument's own picture at the end of w_tele can take, in numbers */
 #define TELE_DEV_MAX (EV_VIEW > ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD ? (EV_VIEW > 1 + 2 * WVP_OSC ? EV_VIEW : 1 + 2 * WVP_OSC) : (ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD > 1 + 2 * WVP_OSC ? ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD : 1 + 2 * WVP_OSC))
+/* what the shape of a note does on a track, for a page (core.h; docs/M0-AUDIT.md 809), a byte each: m_shape_has, m_next_why, m_press_heard. js/model.js reads it, shapeHere */
+EXPORT const uint8_t *w_shapehere(int t)
+{
+    static uint8_t m[3];
+    const fd_track *k = &P.t[t & (FD_NT - 1)];
+    m[0] = (uint8_t)m_shape_has(k), m[1] = (uint8_t)m_next_why(k), m[2] = (uint8_t)m_press_heard(k);
+    return m;
+}
 /* What moves, for one chosen track and clip, as the block of bytes a host sends a client (plat/net/serve.c). After a
  * type byte (132) and three of padding, all little-endian: 176 numbers of state, 4 of the compressors' grip, the
  * load, 36 of the newest voice (the filters' cutoffs last), the recorder, what moves a note's values and a pad's layers, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
@@ -343,10 +351,11 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     memcpy(out + at, w_modview(t), FD_NMOD * FD_MOVIEW), at += FD_NMOD * FD_MOVIEW;  /* and each modulator (docs/DEVICES-PLAN.md 1.2) */
     {   /* last, the track's instrument's own picture, for the ones whose picture is the engine's (docs/DEVICES-PLAN.md 9.4:
          * without it a page linked to a host drew EVIL GENIUS, STRUM and WAVES still): a byte saying whose (0 none,
-         * 1 EVIL GENIUS, 2 STRUM, 3 WAVES), three of padding, then its numbers as the page's own engine gives them */
+         * 1 EVIL GENIUS, 2 STRUM, 3 WAVES), three that say what a note's shape does on the track (w_shapehere; padding, all 0, until 809), then its
+         * numbers as the page's own engine gives them */
         const fd_track *k = &P.t[t];
         const int kind = k->type != TY_SYNTH ? 0 : k->engine == EN_EVIL ? 1 : k->engine == EN_STRUM ? 2 : k->engine == EN_WAVES ? 3 : 0;
-        out[at] = (uint8_t)kind, out[at + 1] = out[at + 2] = out[at + 3] = 0, at += 4;
+        out[at] = (uint8_t)kind, memcpy(out + at + 1, w_shapehere(t), 3), at += 4;
         if (kind == 1)
             memcpy(out + at, w_evil(t), sizeof(float) * EV_VIEW), at += (int)sizeof(float) * EV_VIEW;
         else if (kind == 2) {

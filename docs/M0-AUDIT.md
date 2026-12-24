@@ -20319,11 +20319,11 @@ A clip's note can now start off its pitch and come to it, leave it before it end
 
 **Commands**
 - `NOTE_SHAPE` 144: one value of a step's note, or of all its notes; d -1 all back to plain. Undo's words are BEND and PRESSURE.
-- `SHAPE_DEF` 145: the track's shape for new notes, `defshape`. No step of undo, as a track's own step values have none.
+- `SHAPE_DEF` 145: the track's shape for new notes, `defshape`. No step of undo, as a track's own step values have none. A mapping it makes (below) is a step of its own.
 - `NOTE_GROUP` a 4: notes put in with their shapes, eighteen bytes each. TO NEXT is the top bit of IN's byte.
 - A kit, an audio track and a strip refuse, in words.
 
-**New notes.** One put in by hand takes the track's shape (`m_note_new`): a pad, a step, the roll, EUCLID, INVERT and DENSITY. One recorded or captured from playing is plain. One moved, copied, doubled or turned round keeps its own.
+**New notes.** One put in by hand takes the track's shape (`m_note_new`): a pad, a step, the roll, EUCLID, INVERT and DENSITY. One recorded or captured from playing is plain, also where it comes onto the step and pitch of a shaped one. One moved, copied, doubled or turned round keeps its own.
 
 **In the file.** A shaped note has sixteen numbers in place of up to eight; a plain one is written as before. A track's own: `"defshape":[...]`. **For the release notes: an older beta plays shaped notes plain, and if it saves the project the shapes are gone.** Tried: a project with 59 notes, saved by this version and opened by the one before it, came out as the same notes.
 
@@ -20335,35 +20335,38 @@ A clip's note can now start off its pitch and come to it, leave it before it end
 **TO NEXT**
 - The chord glides to the next step with notes, in the way the clip runs. `m_pairs` says which note goes to which pitch: no two cross, and all the ways together are the shortest.
 - **It carries on.** The voice keeps the pitch it was struck at and its place; the next note is not struck, and the place's bend goes on from there. The keys, the pads and the page's roll show the pitch it landed on.
-- **It strikes all the same** where the next note itself is needed. `m_next_why` is the one place that says so, for the player and for the words: a MIDI effect is on; another track plays the notes; MIDI OUT that is not MPE; PLUCK, STRUM, BRACKISH and a sampler in 1-SHOT; ELASTICAT. Also a way of more than 48 semitones from where the voice was struck, for that note alone.
+- **It strikes all the same** where the next note itself is needed. `m_next_why` is the one place that says so, for the player and for the words: a MIDI effect is on (a MONITOR and a HARMONOSCOPE only show, so they do not count); another track plays the notes; MIDI OUT that is not MPE; PLUCK, STRUM, BRACKISH and a sampler in 1-SHOT; ELASTICAT. Also a way of more than 48 semitones from where the voice was struck, for that note alone: TOO FAR. `m_note_why` gives one note's reason, the track's first; `m_way_why` that of a way between two pitches, which the player asks too.
+- **MONITOR and HARMONOSCOPE** show the pitch landed on. As the landing's step begins they are told that every note of the chord left its pitch; then each landing goes through them as a note does, up to the far end, where the voice that glides takes it over. The sound is the same with them as without, to the last bit.
 - **The next chord does not come** (its chance, its condition, taken away meanwhile): the voice ends at the landing.
 - A new note that wants the key of a voice which has glided elsewhere is struck on the nearest free key and bent back to its pitch. An instrument knows a voice by its key, so one of the two would have been lost.
 - A voice that was given up or has died away is struck anew at the landing, so a long glide never goes silent.
 
 **When things change.** Stop, another clip, the clip's end, a note taken away or moved, another instrument, another project: the voice ends, the place goes to rest, nothing hangs. Muting is as it was (135): the notes play on under a closed fader. With MPE out a glide ends out there at the mute.
 
-**Pressure does something on every instrument.** JUNE, QUARTET, STRUM, WAVES, BRACKISH and BAD RECEPTION hear it by themselves. On another, the first pressure set also makes a mapping, PRESSURE to one value by 40 %, in the same step of undo. Taken away by hand it is not made again while a note of the track has a pressure.
+**Pressure does something on every instrument but FM TONE as it comes.** JUNE, QUARTET, STRUM, WAVES, BRACKISH and BAD RECEPTION hear it by themselves. On another, the first pressure set also makes a mapping, PRESSURE to one value by 40 %, in the same step of undo. The value is the first of CUTOFF, BRIGHTNESS, TONE, the FM amount and LEVEL that has room for 20 % more as it stands at that moment (`m_press_param`): a filter that stands open has none. Where none has room, nothing is mapped, and the track says NOT MAPPED. Taken away by hand it is not made again while a note of the track has a pressure.
 
-| Instrument | What pressure moves |
-|---|---|
-| SUB, MULTI, ZONES, ELASTICAT | CUTOFF |
-| FM TONE | FILTER FREQUENCY |
-| FM | INDEX |
-| PLUCK | BRIGHT |
-| EVIL GENIUS | LEVEL |
-| SAMPLER | LEVEL, or CUTOFF where its filter is on |
+| Instrument | What pressure moves, as it comes | With its filter turned down to 80 % or less |
+|---|---|---|
+| SUB | CUTOFF | CUTOFF |
+| FM | INDEX | |
+| PLUCK | BRIGHT | |
+| MULTI, ZONES, ELASTICAT | LEVEL | CUTOFF |
+| FM TONE | nothing: NOT MAPPED | FILTER FREQUENCY |
+| EVIL GENIUS | LEVEL | |
+| SAMPLER | LEVEL | CUTOFF, where its filter is on |
 
-On MULTI, ZONES, FM TONE and ELASTICAT the filter stands open as they come, so 40 % more of it is not heard until it is turned down.
+FM TONE's LEVEL goes in steps, and only a value that turns smoothly can be mapped. So as it comes nothing on it hears pressure.
 
 **For the Move and the page** (`core/core.h`, each with its comment)
 - `m_shape_has`, `m_shape_why`: whether a track's notes bend, are only pressed, or neither, and why.
-- `m_next_why`, `FD_NX_WORD`, `FD_NX_SAY`: why it strikes, shown and spoken. A page gets the words as the third line of `w_trignames`.
+- `m_next_why`, `m_note_why`, `FD_NX_WORD`, `FD_NX_SAY`: why it strikes, on the track and for one note, shown and spoken. A page gets the words as the third line of `w_trignames`.
 - `m_pairs`, `m_next_chord`; `m_press_heard`, `m_press_param`; `m_shape_bend`, `m_shape_press`.
 - `q_shapes`: the shaped notes that sound now, each with how far along it is, its bend and where it goes.
+- A page works out no reasons by itself. With what moves on the track it shows it is sent `m_shape_has`, `m_next_why` and `m_press_heard` (`w_shapehere`, `core/view.c`): from its own engine as `sh`, from a host in three bytes that were padding, so the message is as long as before. `shapeHere` in `js/model.js` reads them as `{ has, why, press }`, and `noteWhy` gives one note's reason.
 - In the page `js/model.js`: `shaped`, `shapeOf`, `defShapeOf`; `js/cmds.js`: `w_noteshape`, `w_shapedef`, `w_notegroup` 4.
 
 **What it costs**
-- **Time**, on the development machine, eight tracks with eight shaped notes each that glide all the time: the places' own sums and their rows 1.9 us a block, under the 2 us that were allowed. With what the instruments themselves do to follow a bend it is 2 to 4 us, and 22 for JUNE, whose voices are then held on in place of dying away. A song with no shapes: no difference that can be measured. **On the Move not yet measured.**
+- **Time**, on the development machine, eight tracks with eight shaped notes each that glide all the time: the places' own sums and their rows about 2.0 us a block (1.9 to 2.1 from run to run), just what was allowed. With what the instruments themselves do to follow a bend it is 2 to 4 us, and 22 for JUNE, whose voices are then held on in place of dying away. A song with no shapes: no difference that can be measured. **On the Move not yet measured.**
 - **Memory:** a note is 18 bytes, before 10. A project is 18.4 MB, before 13.0. The page's fixed memory still has about 99 MB free.
 - **The copy of a project** that goes to the pages is as much larger. A block now copies 92 KB of it in place of 64 (`XB_BYTES`), so it is over as soon as before. That is found in `host-test`: with 64 KB an undo reached the other page 1.5 times as late.
 
@@ -20373,6 +20376,7 @@ On MULTI, ZONES, FM TONE and ELASTICAT the filter stands open as they come, so 4
 - TUMBLE's strikes have the track's shape for new notes, without TO NEXT.
 - A ratchet's hits each have the whole shape. TO NEXT is the last one's, and only the first can be landed on.
 - A filter follows a gliding note by the key it was struck at.
+- `m_note_why` measures from a note's written pitch, the player from the pitch the voice was struck at. After several glides the same way a note can be struck though it reads as carried on.
 - Not in this version: recording bends from the pads, MPE coming in, bends for a kit's pads.
 
 **Tests.** `make shape-test` (in `check`, about 10 seconds):
@@ -20380,10 +20384,11 @@ On MULTI, ZONES, FM TONE and ELASTICAT the filter stands open as they come, so 4
 - The line as the sequencer plays it, at 3 tempos and two block sizes.
 - A loop of four chords, all TO NEXT, 200 rounds, 3 tempos, blocks of 32, 37, 128 and 512: no voice struck again, none that hangs, no drift.
 - Landings with nudge, swing, strum, triplets, reverse, there and back, a dead step, a ratchet.
-- Each reason it strikes, and each row of "when things change" in the middle of a glide.
+- Each reason it strikes, 48 and 49 semitones up and down, and each row of "when things change" in the middle of a glide.
 - MPE out, message for message: a glide over two chords is one note.
+- What a MONITOR and a HARMONOSCOPE show in the middle of each chord, after every cut, and over 73 pitches.
 - Each instrument against the same bend by the track.
-- The file, numbers out of range, each way to copy a note, the mapping of pressure.
+- The file, numbers out of range, each way to copy a note, the mapping of pressure and which value it takes.
 - 20,000 things done by chance.
 
-33 breakages of the code, each caught. `extmidi-test`, `cmd-test` and the page's `web-test` know the new commands and the longer row. `fd-bench --shapes` measures the cost.
+46 breakages of the code, each caught. `web-test` and `host-test` hold what the page is told, from its own engine and over the socket. `extmidi-test`, `cmd-test` and the page's `web-test` know the new commands and the longer row. `fd-bench --shapes` measures the cost.

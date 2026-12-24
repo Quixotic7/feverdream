@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, busyClip, command, gesture, opsFrom, pack, sender } from "./js/cmds.js";
-import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { applyDelta, canon, fromSnapshot, noteWhy, shapeHere, TOO_FAR } from "./js/model.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
@@ -2540,6 +2540,16 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("the audio thread answers every command once, by its id (the record's seq, given back by the engine)", one && put.ok && put.code === 0 && rc.ok && top.ok && !bad.ok && bad.code === 1 && bad.words.length > 0,
     seen.map((q) => q.what + ": " + q.answers.length + " answer(s), id " + (q.answers[0] || {}).id + " of " + q.id + ", seq " + q.seq + (q.answers[0] && !q.answers[0].ok ? ", refused " + q.answers[0].code + " \"" + q.answers[0].words + "\"" : "")).join("; "));
   ok("REC_BUSY's answer has code 2, with its words", !busy.ok && busy.code === 2 && /being recorded/.test(busy.words), "code " + busy.code + ", \"" + busy.words + "\"");
+  { // what a note's shape does on the track in view, told by the engine with what moves (809)
+    const at = (t) => { got.length = 0; w.port.onmessage({ data: { sel: { t, c: 0 } } }); for (let i = 0; i < 60; i++) w.process([], [[new Float32Array(128), new Float32Array(128)]], {}); return shapeHere(got.filter((q) => q.state).pop()); };
+    const why = w.str(w.x.w_trignames()).split("\n")[2].split("|").map((q) => q.split(":")), say = (h) => [h.has, why[h.why][0], h.press].join();
+    const seenAs = [];
+    for (const [, f, ...a] of [["SUB", "w_tracktype", 3, 0, 1], ["a MIDI effect", "w_mfx", 3, 1, -1, 2], ["none", "w_mfx", 3, 0, 0], ["PLUCK", "w_engine", 3, 2, 0], ["BAD RECEPTION", "w_engine", 3, 13, 0], ["a kit", "w_tracktype", 3, 2]]) { post(1, f, ...a); seenAs.push(say(at(3))); }
+    post(1, "w_tracktype", 4, 0, 1); post(1, "w_toggle", 4, 0, 0, 60); const before = say(at(4)); post(1, "w_noteshape", 4, 0, 0, 60, 7, 50); seenAs.push(before + ">" + say(at(4)));
+    const want = "2,,3 2,MIDI FX,3 2,,3 2,STRUCK SOUND,3 1,ONE BEND,1 0,,0 2,,3>2,,2";
+    ok("a page's own engine says what a note's shape does on the track in view: bend and pressure, why TO NEXT strikes, what hears pressure", seenAs.join(" ") === want, seenAs.join(" "));
+    ok("one note's reason: the track's, or TOO FAR past 48 semitones, in the engine's words", noteWhy({ why: 1 }, 0, 100) === 1 && noteWhy({ why: 0 }, 20, 68) === 0 && noteWhy({ why: 0 }, 69, 20) === TOO_FAR && why[TOO_FAR].join() === "TOO FAR,it is more than 48 semitones away" && why.length === TOO_FAR + 1, why.map((q) => q[0]).join());
+  }
   got.length = 0; w.port.onmessage({ data: { want: "snapshot" } });
   const snap = got.find((q) => q.snapshot);
   ok("a snapshot from the audio thread carries the project's epoch and its revision", !!snap && snap.epoch >= 1 && snap.rev === w.x.w_rev() >>> 0, snap ? "epoch " + snap.epoch + ", rev " + snap.rev : "none");

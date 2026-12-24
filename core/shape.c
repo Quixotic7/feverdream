@@ -6,6 +6,7 @@
  * in the way, in words. Nothing here plays: core/seq.c does, by these. The numbers are the mock-up's
  * (docs/mockups/note-bends/model.js), and tools/shapetest.c holds the two side by side. */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core.h"
@@ -214,13 +215,13 @@ const char *m_shape_why(const fd_track *k)
     return k->type == TY_KIT ? "A kit's notes do not bend" : k->type == TY_AUDIO ? "An audio track has no notes" : m_shape_has(k) == SHH_BOTH ? 0 : "This instrument does not bend";
 }
 
-const char *const FD_NX_WORD[NX_N] = { "", "MIDI FX", "OTHER TRACK", "MIDI OUT", "STRUCK SOUND", "ONE BEND" };
-const char *const FD_NX_SAY[NX_N] = { "", "a MIDI effect needs the note", "another track plays it", "it goes out as MIDI", "this sound is struck", "this instrument has one bend" };
+const char *const FD_NX_WORD[NX_N] = { "", "MIDI FX", "OTHER TRACK", "MIDI OUT", "STRUCK SOUND", "ONE BEND", "TOO FAR" };
+const char *const FD_NX_SAY[NX_N] = { "", "a MIDI effect needs the note", "another track plays it", "it goes out as MIDI", "this sound is struck", "this instrument has one bend", "it is more than 48 semitones away" };
 int m_next_why(const fd_track *k)
 {
     int i;
     for (i = 0; i < FD_NMFX; i++)
-        if (k->mfx[i] != MZ_NONE && !(k->moff >> i & 1) && r_type_mfx(k->mfx[i]))
+        if (k->mfx[i] != MZ_NONE && !(k->moff >> i & 1) && !m_mfx_shows(k->mfx[i]) && r_type_mfx(k->mfx[i]))
             return NX_MIDI_FX;
     if (k->evs)
         return NX_OTHER_TRACK;
@@ -233,6 +234,21 @@ int m_next_why(const fd_track *k)
     if (k->engine == EN_PLUCK || k->engine == EN_STRUM || k->engine == EN_BRACKISH)
         return NX_STRUCK;
     return k->engine == EN_ELASTI || !m_bends(k) ? NX_ONE_BEND : NX_CARRY;
+}
+int m_way_why(const fd_track *k, int from, int to)
+{
+    const int w = m_next_why(k);
+    return w ? w : abs(to - from) > FD_NX_FAR ? NX_TOO_FAR : NX_CARRY;
+}
+int m_note_why(const fd_track *k, const fd_clip *c, int i)
+{
+    fd_pair p[FD_CHORD];
+    int to, gap, j;
+    const int n = i >= 0 && i < c->nn ? m_pairs(c, c->n[i].step, p, &to, &gap) : 0;
+    for (j = 0; j < n; j++)
+        if (p[j].from == c->n[i].pitch)
+            return m_way_why(k, p[j].from, p[j].to);
+    return m_next_why(k);
 }
 
 /* Pressure has to do something (NOTE-BENDS 3.4). These hear it by themselves; any other plays it by a mapping */
@@ -258,11 +274,14 @@ int m_press_heard(const fd_track *k)
     return PH_NOT_MAPPED;
 }
 /* the value a first pressure moves: the first the instrument has of CUTOFF, BRIGHTNESS, TONE, the FM amount, LEVEL. Each is
- * looked for by its label and by the name it is spoken by, among the values that turn smoothly. -1: it has none */
+ * looked for by its label and by the name it is spoken by, among the values that turn smoothly, and counts only where it has room for
+ * a fifth more as it stands now: a filter that is open has none, so LEVEL is next. -1: it has none */
+#define ROOM 0.1999f            /* (a fifth, and a value at 0.8 has it) */
 int m_press_param(const fd_track *k)
 {
     static const char *const WANT[5][4] = { { "CUTOFF", "Cutoff", "Filter Frequency", 0 }, { "BRIGHTNESS", "BRIGHT", "Brightness", 0 }, { "TONE", "Tone", 0, 0 }, { "INDEX", "Modulation Index", 0, 0 }, { "LEVEL", "Level", 0, 0 } };
     const fd_devtype *ty = k->type == TY_SAMPLER ? r_type(DT_SAMPLER) : k->type == TY_SYNTH ? r_type_engine(k->engine) : 0;
+    const float *const now = k->type == TY_SAMPLER ? k->slot[0].p : k->synth;
     int w, i, j;
     if (!ty || !ty->dev)
         return -1;
@@ -270,7 +289,7 @@ int m_press_param(const fd_track *k)
         for (i = 0; i < ty->dev->npar; i++) {
             const fd_param *q = &ty->dev->par[i];
             for (j = 0; j < 4 && WANT[w][j]; j++)
-                if (q->kind == K_CONT && (!strcmp(q->label, WANT[w][j]) || !strcmp(q->name, WANT[w][j])))
+                if (q->kind == K_CONT && 1 - now[q->id] >= ROOM && (!strcmp(q->label, WANT[w][j]) || !strcmp(q->name, WANT[w][j])))
                     return q->id;
         }
     return -1;

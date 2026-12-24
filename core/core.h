@@ -816,13 +816,19 @@ int m_shape_has(const fd_track *k);
 const char *m_shape_why(const fd_track *k);
 /* why TO NEXT strikes the next chord on that track in place of carrying on, or NX_CARRY. The player asks the same function. Shown
  * under STRIKES: FD_NX_WORD; said after "Strikes the next chord: ": FD_NX_SAY */
-enum { NX_CARRY, NX_MIDI_FX, NX_OTHER_TRACK, NX_MIDI_OUT, NX_STRUCK, NX_ONE_BEND, NX_N };
+enum { NX_CARRY, NX_MIDI_FX, NX_OTHER_TRACK, NX_MIDI_OUT, NX_STRUCK, NX_ONE_BEND, NX_TOO_FAR, NX_N };
 extern const char *const FD_NX_WORD[NX_N], *const FD_NX_SAY[NX_N];
 int m_next_why(const fd_track *k);
+static inline int m_mfx_shows(int kind) { return kind == MZ_MONITOR || kind == MZ_HSCOPE; }      /* a MIDI effect that only shows what passes: no reason to strike */
+#define FD_NX_FAR 48            /* the semitones a voice can be bent from the pitch it was struck at */
+int m_way_why(const fd_track *k, int from, int to);     /* the same for a way between two pitches: the track's reason first, else NX_TOO_FAR where it is longer than that, or NX_CARRY. The player asks this one too, from
+                                                         * where the voice was struck: one that has glided on for several chords may be too far although its written way is not */
+int m_note_why(const fd_track *k, const fd_clip *c, int i);         /* .. for note i of a clip (its place in c->n), from its written pitch to the one m_pairs gives it. Whether its TO NEXT is on is not asked */
 /* what hears a note's pressure on that track: nothing can (PH_NONE), the instrument by itself, a mapping, or nothing yet */
 enum { PH_NONE, PH_OWN, PH_MAPPED, PH_NOT_MAPPED };
 int m_press_heard(const fd_track *k);
-int m_press_param(const fd_track *k);                   /* the value of its instrument the first pressure is mapped to, by its id; -1: it has none that will do */
+int m_press_param(const fd_track *k);                   /* the value of its instrument a first pressure would be mapped to as it stands now, by its id: the first of CUTOFF, BRIGHTNESS,
+                                                         * TONE, the FM amount, LEVEL with room for a fifth more; -1: none has. (What it was mapped to: NOTE_SHAPE's result, or the mapping) */
 #define FD_SEQCH 64             /* the sequencer's places in the notes' row (device.h, FD_NEACH), after the MIDI effects' sixteen each: a shaped note sounds on one of these .. */
 #define FD_NSEQCH 16            /* .. sixteen a track */
 int m_press_any(const fd_track *k);                     /* a note of it, or its shape for new notes, has a pressure */
@@ -989,6 +995,7 @@ void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_join_map(int t, int c, const fd_map *m);         /* .. and a mapping just made goes and comes back with it (809) */
+void u_push_map(const char *what, int t, const fd_map *m);      /* a mapping just made on track t is a step of its own */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */

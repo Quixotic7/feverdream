@@ -19,6 +19,7 @@ enum { GO_NOT, GO_SHAPE, GO_KEY };      /* let go; a shaped note; a plain one st
 typedef struct {
     uint8_t on, air, key, pitch, own, out;              /* own, out: where a note in the air goes (on the ground the far end knows) */
     uint8_t wp, def, come, lost;                        /* come: it glided here, so no START; lost: its note is not in the clip any more */
+    uint8_t vel, left_told;                             /* how hard it was struck; in the air: z_left has been told */
     int8_t clip;
     int16_t step, ts, at;                               /* at: where its note was in the clip's list */
     uint8_t next, tw, to;
@@ -128,11 +129,13 @@ static void let(int t, place *g)                        /* it holds no note any 
 }
 static void lose(int t, place *g)                       /* its note ends now */
 {
-    const int air = g->air, pitch = g->pitch, key = g->key, own = g->own, out = g->out, next = g->next;
+    const int air = g->air, pitch = g->pitch, key = g->key, own = g->own, out = g->out, next = g->next, told = g->left_told;
     if (!g->on)
         return;
     g->air = 0, gl_air[t] -= air != 0;
     let(t, g);
+    if (air && !told)
+        z_left(t, pitch);
     if (air)
         z_away(t, pitch, key, own, out);
     else if (next)
@@ -169,16 +172,16 @@ int gl_begin(int t, const gl_note *n)
     place *g = take(t);
     if (!g)
         return 0;
-    now_is(g, n), g->key = n->pitch;
+    now_is(g, n), g->key = n->pitch, g->vel = n->vel;
     g->s = shape_now(t, g), ready(g);
     put(t, g, line_b(g, &g->s, 0), m_sh_press(&g->s, 0));
     return FD_SEQCH + (int)(g - G[t]);
 }
-void gl_begun(int t, int ch, const gl_note *n, int why)
+void gl_begun(int t, int ch, const gl_note *n, int far)
 {
     place *g = &G[t][(ch - FD_SEQCH) & (FD_NSEQCH - 1)];
     int own, out, key;
-    if (ch < FD_SEQCH || !g->on || !n->next || why || abs(n->to - g->key) > 48)
+    if (ch < FD_SEQCH || !g->on || !n->next || far || m_way_why(&P.t[t], g->key, n->to))
         return;
     if ((key = z_up(t, n->pitch, &own, &out)) >= 0)
         g->air = 1, gl_air[t]++, g->key = (uint8_t)key, g->own = (uint8_t)own, g->out = (uint8_t)out;
@@ -189,6 +192,8 @@ void gl_again(int t, const gl_note *n)
     int i;
     for (i = 0; i < FD_NSEQCH; i++) {
         place *g = &G[t][i];
+        if (g->on == GO_SHAPE && g->air && !g->left_told && g->clip == n->clip && g->ts == n->step)
+            z_left(t, g->pitch), g->left_told = 1;      /* (its landing's step has begun: every one of the chord leaves before the first lands, or one that comes to where another was would end with it) */
         if (g->on == GO_SHAPE && g->next && !goes_to(g, n) && ((g->clip == n->clip && g->step == n->step && g->wp == n->wp) || (!g->air && g->pitch == n->pitch)))
             lose(t, g);
     }
@@ -211,14 +216,13 @@ void gl_lose(int t, const gl_note *n)
 int gl_land(int t, const gl_note *n, int own, unsigned fars, int out)
 {
     place *g = 0;
-    const int why = m_next_why(&P.t[t]);
     int i;
     for (i = 0; i < FD_NSEQCH; i++) {                   /* of two that come to one note, the one with the shorter way goes on */
         place *q = &G[t][i];
         if (!goes_to(q, n) || !q->air)
             continue;
         q->s = shape_now(t, q);
-        if (why == NX_CARRY && !fars && !q->lost && q->s.n && q->own == (own != 0) && q->out == (out != 0) && abs(n->pitch - q->key) <= 48 && (!own || d_held(t, q->key))
+        if (!fars && !q->lost && q->s.n && q->own == (own != 0) && q->out == (out != 0) && !m_way_why(&P.t[t], q->key, n->pitch) && (!own || d_held(t, q->key))
             && (!g || abs(q->to - q->pitch) < abs(g->to - g->pitch)))
             g = q;
     }
@@ -233,8 +237,8 @@ int gl_land(int t, const gl_note *n, int own, unsigned fars, int out)
         g->s = shape_now(t, g), ready(g);
         ease(g, b - line_b(g, &g->s, 0), p - m_sh_press(&g->s, 0));
     }
-    z_down(t, n->pitch, g->key, g->own, g->out);
-    if (n->next && abs(n->to - g->key) <= 48) {         /* .. and on, at once */
+    z_down(t, n, g->key, g->own, g->out, g->vel), g->left_told = 0;
+    if (n->next && !m_way_why(&P.t[t], g->key, n->to)) {         /* .. and on, at once */
         int o, u;
         if (z_up(t, n->pitch, &o, &u) >= 0)
             return 1;
