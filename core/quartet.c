@@ -457,6 +457,15 @@ static void qt_off(void *state, const fd_inctx *x, int pitch)
     if (!z->aon || (int)V(QT_AMODE) == QA_REC)
         vo_off(z, b, pitch);
 }
+/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+int qt_held(const void *state, int key)
+{
+    const quartet_t *z = state;
+    int k, in = 0;
+    for (k = 0; k < z->nhk; k++)
+        in |= z->hk[k] == key;
+    return in;
+}
 static void qt_all_off(void *state)
 {
     quartet_t *z = state;

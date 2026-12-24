@@ -29,6 +29,7 @@
 #include <strings.h>
 
 #include "core.h"
+#include "glide.h"
 #include "device.h"
 #include "multi.h"
 
@@ -979,6 +980,16 @@ static void mu_off(void *state, const fd_inctx *x, int pitch)
                 voice_start(s, in, x, 0, k, r, key, s->vel[key], 1);
         }
 }
+/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+int mu_held(const void *state, int key)
+{
+    const mu_state *s = state;
+    int k;
+    for (k = 0; k < MU_NV; k++)
+        if (s->v[k].on && s->v[k].held && !s->v[k].dying && s->v[k].key == key && (s->v[k].stage == 0 || s->v[k].env > 0.001f))
+            return 1;
+    return 0;
+}
 static void mu_all_off(void *state)
 {
     mu_state *s = state;
@@ -1158,6 +1169,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
             zm |= (uint64_t)1 << (rg->zone & 63);
         live++;
     }
+    gl_said(t, keys);                                   /* (a note that glided is lit where it is: 809) */
     memcpy(g_keys[t], keys, 16), g_nvoice[t] = live, g_zmask[t] = zm;
     return live;
 }

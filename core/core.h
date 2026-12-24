@@ -825,6 +825,12 @@ int m_press_param(const fd_track *k);                   /* the value of its inst
 #define FD_SEQCH 64             /* the sequencer's places in the notes' row (device.h, FD_NEACH), after the MIDI effects' sixteen each: a shaped note sounds on one of these .. */
 #define FD_NSEQCH 16            /* .. sixteen a track */
 int m_press_any(const fd_track *k);                     /* a note of it, or its shape for new notes, has a pressure */
+/* What sounds now, for a picture (core/glide.c): the shaped notes of track t, up to sixteen, how many. clip, step, pitch: the note as it is
+ * written (clip -1: a TUMBLE's strike). now: the pitch the track says it plays; to: the pitch it glides to, 255 none, and tstep, the step
+ * that is on (-1). x: how far along, 0 to 1, over its length, or up to its landing. bend: semitones from `now`; press: 0 to 1. come: it glided here.
+ * place: 0 to 15, the same for as long as the voice sounds */
+typedef struct { int8_t clip; int16_t step, tstep; uint8_t pitch, now, to, come, place; float x, bend, press; } fd_shnow;
+int q_shapes(int t, fd_shnow out[FD_NSEQCH]);
 
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
 int m_lmode_get(const fd_clip *c, uint32_t inst, int param);          /* LANE_* */
@@ -1762,6 +1768,7 @@ void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
 extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the checks: called as each sequenced note starts */
+extern void (*q_tap_land)(int t, int pitch, int64_t tick);       /* .. and one that a gliding note goes on as, which is not struck (809) */
 void q_stop_now(int h);                                 /* a track's play head, or a strip's at FD_NT + s, stopped now with nothing waiting (307) */
 void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
 void q_restart(int t);                                  /* its sequencer begins its clip again from now */

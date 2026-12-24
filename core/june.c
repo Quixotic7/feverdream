@@ -306,6 +306,19 @@ static void ju_off(void *state, const fd_inctx *x, int pitch)
         if (z->v[k].on && z->v[k].gate && z->v[k].pitch == pitch)
             let_go(z, &z->v[k]);
 }
+/* the note struck at that key still sounds, its key held (dsp.c d_held: 809) */
+int ju_held(const void *state, int key)
+{
+    const june_t *z = state;
+    int k;
+    for (k = 0; k < z->nstack && z->track; k++)
+        if (z->stack[k] == key && (int)P.t[z->track - 1].synth[JU_ASSIGN] == JU_UNISON)
+            return 1;
+    for (k = 0; k < NJV; k++)
+        if (z->v[k].on && z->v[k].gate && z->v[k].pitch == key && (z->v[k].stage == 0 || z->v[k].env > 0.001f || z->v[k].vca > 0.001f))
+            return 1;
+    return 0;
+}
 static void ju_all_off(void *state)
 {
     june_t *z = state;

@@ -21,10 +21,10 @@
 #include <string.h>
 
 #include "core.h"
+#include "glide.h"
 #include "device.h"
 #include "griii_maps.h"
 
-void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out);     /* seq.c */
 
 #define NPAIR 64
 #define ZIN_SELF 200                                    /* a note a device played by itself (z_tick): no note that came in ends it */
@@ -45,6 +45,16 @@ static zslot Z[FD_NT][FD_NMFX];
 /* the far end: how many times each pitch sounds out of it, and everywhere it was sent (its end goes to all of them) */
 static uint8_t ZC[FD_NT][128], ZOWN[FD_NT][128], ZOUT[FD_NT][128];
 static uint8_t ZFAR[FD_NT][128];
+/* what the instrument, and the synth out there, were struck at for a pitch, where that is another key, plus one: a note that glided here, or one struck
+ * beside its key (core/glide.c). g_off: how many of a track's pitches are so */
+static uint8_t ZK[FD_NT][128], g_off[FD_NT];
+static int key_of(int t, int p) { return ZK[t][p] ? ZK[t][p] - 1 : p; }
+static void set_key(int t, int p, int key)
+{
+    const int was = ZK[t][p] != 0;
+    ZK[t][p] = (uint8_t)(key == p ? 0 : key + 1);
+    g_off[t] = (uint8_t)(g_off[t] + (key != p) - was);
+}
 static uint32_t g_rng = 0x2545f491u, g_ev;
 /* Each note's own bend and pressure (docs/M0-AUDIT.md 807). A MIDI effect from outside that takes them (FD_TAKE_EACH) has fifteen channels for the notes it
  * puts out; each is a place in its track's row, 16 a MIDI effect's place, and a note carries its place's number (ch; 0 none) from there to the instrument.
@@ -152,10 +162,11 @@ static void fin(fd_zout *ctx, const fd_znote *n)
 {
     const int t = ctx->t, p = n->pitch & 127;
     uint8_t *c = &ZC[t][p];
+    int key = p, ch = ctx->who.ch;
     if (n->vel) {
         const int was = *c;
         if (*c && !n->slide)                            /* the same pitch again: what sounds ends first, one key one note */
-            q_deliver(t, p, 0, -1, 0, 0, ZOWN[t][p], ZFAR[t][p], ZOUT[t][p]);
+            q_deliver(t, p, key_of(t, p), 0, -1, 0, 0, ZOWN[t][p], ZFAR[t][p], ZOUT[t][p]);
         if (*c < 255)                                   /* (a slide onto the pitch sounding is one more maker of it: the note slid from ends after, seq.c) */
             ++*c;
         if (*c > 1 && n->slide)
@@ -164,8 +175,13 @@ static void fin(fd_zout *ctx, const fd_znote *n)
             g_held[t]++;
         mods_key(t, n->vel, g_held[t]);                   /* the track's modulators hear it (an envelope, a note's new value) */
         ZOWN[t][p] |= (uint8_t)(ctx->own != 0), ZOUT[t][p] |= (uint8_t)(ctx->out != 0), ZFAR[t][p] |= (uint8_t)ctx->fars;
-        md_each_on(t, p, ctx->who.ch);                  /* (its bend is there before it: 807) */
-        q_deliver(t, p, n->vel, n->clip, n->step, n->slide, ctx->own, ctx->fars, ctx->out);
+        if (gl_air[t] || g_off[t]) {                    /* (a note that glided from here may still hold the key) */
+            if (was)
+                gl_unkey(t, md_each_of(t, key_of(t, p)));
+            key = gl_key(t, p, &ch), set_key(t, p, key);
+        }
+        md_each_on(t, key, ch);                         /* (its bend is there before it: 807) */
+        q_deliver(t, p, key, n->vel, n->clip, n->step, n->slide, ctx->own, ctx->fars, ctx->out);
         return;
     }
     if (*c > 1) {                                       /* another note that came to this pitch still sounds */
@@ -179,8 +195,49 @@ static void fin(fd_zout *ctx, const fd_znote *n)
         g_held[t] -= g_held[t] > 0;
         mods_key(t, 0, g_held[t]);
         if (!ctx->quiet)
-            q_deliver(t, p, 0, -1, 0, 0, own, fars, out);
+            q_deliver(t, p, key_of(t, p), 0, -1, 0, 0, own, fars, out);
+        if (g_off[t])
+            gl_unkey(t, md_each_of(t, key_of(t, p))), set_key(t, p, p);
     }                                                   /* (an end of a note this end never sounded, or ended already, goes nowhere: every note a track begins comes through here) */
+}
+/* the notes that glide (core/glide.h): one leaves its pitch, and comes to another, with its key and where it goes. An end that comes for a pitch it left goes nowhere */
+int z_key(int t, int pitch) { return ZC[t][pitch & 127] ? key_of(t, pitch & 127) : -1; }
+int z_taken(int t, int key, int but)
+{
+    int p;
+    if (ZC[t][key] && key != but && !ZK[t][key])
+        return 1;
+    for (p = 0; p < 128 && g_off[t]; p++)
+        if (p != but && ZC[t][p] && ZK[t][p] == key + 1)
+            return 1;
+    return 0;
+}
+int z_up(int t, int p, int *own, int *out)
+{
+    const int key = key_of(t, p &= 127);
+    if (!ZC[t][p] || ZFAR[t][p])
+        return -1;
+    *own = ZOWN[t][p], *out = ZOUT[t][p];
+    ZC[t][p] = ZOWN[t][p] = ZOUT[t][p] = 0, set_key(t, p, p);
+    return key;
+}
+void z_down(int t, int p, int key, int own, int out)
+{
+    p &= 127;
+    if (ZC[t][p]) {
+        q_deliver(t, p, key_of(t, p), 0, -1, 0, 0, ZOWN[t][p], ZFAR[t][p], ZOUT[t][p]);
+        gl_unkey(t, md_each_of(t, key_of(t, p)));
+        g_held[t] -= g_held[t] > 0;
+    }
+    ZC[t][p] += ZC[t][p] < 255, ZOWN[t][p] |= (uint8_t)own, ZOUT[t][p] |= (uint8_t)out;
+    set_key(t, p, key);
+    d_note_went(t, key, p);
+}
+void z_away(int t, int p, int key, int own, int out)
+{
+    g_held[t] -= g_held[t] > 0;
+    mods_key(t, 0, g_held[t]);
+    q_deliver(t, p, key, 0, -1, 0, 0, own, 0, out);
 }
 /* one pair's note ends: on along where it went */
 static void end_pair(fd_zout *ctx, int s, int i)
@@ -389,6 +446,12 @@ static void each_put(int t, int ch, int bend, int press)      /* a place's bend 
     EV[t][ch].bend = bend, EV[t][ch].press = (uint8_t)press;
     md_each(t, ch, (float)bend * (EACH_SEMIS / (bend > 0 ? 8191.0f : 8192.0f)), (float)press / 127.0f);
 }
+void z_seq_put(int t, int ch, float semis, float press)       /* .. one of the sequencer's: exactly to who plays it here, and as near as MIDI says it out there */
+{
+    EV[t][ch].bend = (int)lroundf(semis * ((semis > 0 ? 8191.0f : 8192.0f) / EACH_SEMIS)), EV[t][ch].press = (uint8_t)lroundf(press * 127);
+    md_each(t, ch, semis, press);
+}
+void z_seq_rest(int t, int ch) { EV[t][ch].bend = 0, EV[t][ch].press = 0; }
 int z_each_at(int t, int ch, int *bend, int *press)
 {
     if (t < 0 || t >= FD_NT || ch < 1 || ch >= FD_NEACH)
@@ -411,9 +474,9 @@ float z_each_top(int t)
 {
     int p, top = 0;
     for (p = 0; p < 128; p++)
-        if (ZC[t][p] && EV[t][md_each_of(t, p)].press > top)
-            top = EV[t][md_each_of(t, p)].press;
-    return (float)top / 127.0f;
+        if (ZC[t][p] && EV[t][md_each_of(t, key_of(t, p))].press > top)
+            top = EV[t][md_each_of(t, key_of(t, p))].press;
+    return fmaxf((float)top / 127.0f, gl_top(t));
 }
 static void x_free(int kind, void *st)
 {
@@ -835,13 +898,14 @@ static fd_zout entry_ctx(int t, int own, unsigned fars, int out)
     ctx.t = t, ctx.own = own, ctx.fars = fars, ctx.out = out, ctx.lane = -1, ctx.jat = 255, ctx.entry = 1;
     return ctx;
 }
-void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, int own, unsigned fars, int out)
+static void begin(int t, int pitch, int vel, int clip, int step, int slide, int from, int own, unsigned fars, int out, int ch)
 {
     fd_zout ctx = entry_ctx(t, own, fars, out);
     fd_znote n;
     memset(&n, 0, sizeof n);
     n.tick = Q.tick, n.pitch = (uint8_t)(pitch & 127), n.vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), n.clip = (int8_t)clip, n.step = (int16_t)step;
     n.slide = (uint8_t)slide, n.from = (uint8_t)from, ctx.away = from >= ZF_TRACK && from < ZF_SLOT ? AW_FAR : AW_OWN;
+    ctx.who.ch = (uint8_t)ch;                           /* (the place its shape has for it: 809) */
     if (from == ZF_PAD || from == ZF_MIDI)              /* (a hand's: its key's pressure is its own, and begins at nothing) */
         ctx.who.key = (uint8_t)(n.pitch + 1), KP[t][n.pitch] = 0;
     if (P.t[t].type == TY_AUDIO)
@@ -849,6 +913,8 @@ void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, in
     else
         pass(&ctx, 0, &n);
 }
+void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, int own, unsigned fars, int out) { begin(t, pitch, vel, clip, step, slide, from, own, fars, out, 0); }
+void z_on_at(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out, int ch) { begin(t, pitch, vel, clip, step, slide, ZF_CLIP, own, fars, out, ch); }
 static void z_end(int t, int pitch, unsigned fars, int quiet, int away)
 {
     fd_zout ctx = entry_ctx(t, 1, fars, 1);
@@ -870,12 +936,13 @@ void z_hush(int t)
 {
     const fd_track *k = &P.t[t &= FD_NT - 1];
     int p, s;
+    gl_rest(t);                                         /* (what glides ends: 809) */
     for (p = 0; p < 128; p++)
         if (ZC[t][p]) {
-            const int own = ZOWN[t][p], out = ZOUT[t][p];
+            const int own = ZOWN[t][p], out = ZOUT[t][p], key = key_of(t, p);
             const unsigned fars = ZFAR[t][p];
-            ZC[t][p] = 0, ZOWN[t][p] = ZOUT[t][p] = ZFAR[t][p] = 0;
-            q_deliver(t, p, 0, -1, 0, 0, own, fars, out);
+            ZC[t][p] = 0, ZOWN[t][p] = ZOUT[t][p] = ZFAR[t][p] = 0, set_key(t, p, p);
+            q_deliver(t, p, key, 0, -1, 0, 0, own, fars, out);
         }
     g_held[t] = 0;
     mods_hush(t);
@@ -898,6 +965,7 @@ void z_reset(void)
     int t;
     x_forget();
     memset(g_held, 0, sizeof g_held);
+    gl_init(), memset(ZK, 0, sizeof ZK), memset(g_off, 0, sizeof g_off);
     memset(Z, 0, sizeof Z), memset(ZC, 0, sizeof ZC), memset(ZOWN, 0, sizeof ZOWN), memset(ZOUT, 0, sizeof ZOUT), memset(ZFAR, 0, sizeof ZFAR);
     for (t = 0; t < FD_NT; t++)
         z_hush(t), q_mpe_new(t);

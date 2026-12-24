@@ -69,7 +69,7 @@ void md_each_rest(int t)
 {
     int c;
     memset(g_ekey[t], 0, sizeof g_ekey[t]);
-    for (c = 0; c < FD_NEACH && g_eon[t]; c++)
+    for (c = 0; c < FD_SEQCH && g_eon[t]; c++)          /* (a shaped note's stays where it is for what rings on: core/glide.c) */
         g_eto[t][c] = 0, g_e[t][c].press = 0;
 }
 void md_bend_go(int t, float to, float ms, int how)

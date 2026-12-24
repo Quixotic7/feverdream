@@ -14,6 +14,7 @@
 
 #include "badrec.h"
 #include "core.h"
+#include "glide.h"
 #include "tone.h"
 #include "elasti.h"
 #include "device.h"
@@ -385,6 +386,9 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
 extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
+/* a note struck at that key still sounds, its key held (d_held) */
+#define QUIET_ENV 0.001f        /* an envelope under this has died away: -60 dB */
+int fm_held(const void *state, int key), mu_held(const void *state, int key), ju_held(const void *state, int key), qt_held(const void *state, int key), wv_held(const void *state, int key), ev_held(const void *state, int key), tn_held(const void *state, int key);
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
@@ -1983,7 +1987,12 @@ void d_lay_hear(int t, int pad, int layer, int vel)
 static uint64_t g_clockf, g_non[FD_NT], g_noff[FD_NT];
 static uint8_t g_npitch[FD_NT];
 static uint32_t g_lnn[FD_NT];                           /* any track's newest note (d_note_last): how many, which, how hard, held */
-static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT];
+static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT], g_lnk[FD_NT];      /* (lnk: the key it was struck at, where it is another pitch by now: 809) */
+void d_note_went(int t, int key, int pitch)
+{
+    if (g_lnk[t &= FD_NT - 1] == (uint8_t)key && g_lnh[t])
+        g_lnp[t] = (uint8_t)pitch;
+}
 uint32_t d_note_last(int t, int *pitch, int *vel, int *held)
 {
     t &= FD_NT - 1;
@@ -2005,7 +2014,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         g_non[t] = g_clockf + 1, g_noff[t] = 0, g_npitch[t] = (uint8_t)pitch;
     if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
-    g_lnn[t]++, g_lnp[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
+    g_lnn[t]++, g_lnp[t] = g_lnk[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
@@ -2054,7 +2063,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 
 void d_note_off(int t, int pitch)
 {
-    if (g_lnp[t & (FD_NT - 1)] == (uint8_t)pitch)
+    if (g_lnk[t & (FD_NT - 1)] == (uint8_t)pitch)
         g_lnh[t & (FD_NT - 1)] = 0;
     if (P.t[t].type == TY_SYNTH && g_non[t] && !g_noff[t] && g_npitch[t] == (uint8_t)pitch)
         g_noff[t] = g_clockf + 1;
@@ -2072,9 +2081,35 @@ void d_note_off(int t, int pitch)
     }
 }
 
+/* 1: the instrument still sounds the note struck at that key, or cannot say. One it has given up for another, or that has died away while its key is
+ * held, is not there to go on as the next (core/glide.c): that one is struck */
+int d_held(int t, int key)
+{
+    const fd_track *k = &P.t[t];
+    const in_at *q = inst(t);
+    int i;
+    if (k->type == TY_SAMPLER) {
+        for (i = 0; i < NMV; i++)
+            if (SMP[t].v[i].on && SMP[t].v[i].gate && SMP[t].v[i].pitch == key)
+                return 1;
+        return 0;
+    }
+    if (k->type != TY_SYNTH || !q->st)
+        return 1;
+    if (q->cls == &C_SUB) {
+        const syn_t *s = q->st;
+        for (i = 0; i < NSV; i++)
+            if (s->v[i].on && s->v[i].gate && s->v[i].pitch == key && (s->v[i].astage == 0 || s->v[i].aenv > QUIET_ENV))
+                return 1;
+        return 0;
+    }
+    return q->cls == &E_FM ? fm_held(q->st, key) : q->cls == &E_MULTI ? mu_held(q->st, key) : q->cls == &E_JUNE ? ju_held(q->st, key) : q->cls == &E_QUARTET ? qt_held(q->st, key)
+         : q->cls == &E_WAVES ? wv_held(q->st, key) : q->cls == &E_EVIL ? ev_held(q->st, key) : q->cls == &E_TONE ? tn_held(q->st, key) : 1;
+}
 void d_all_off(int t)
 {
     int k;
+    gl_cut(t);                                          /* what glides ends as well (809) */
     if (PLT[t].st)                                      /* whatever instrument holds state for the track, even one about to give way */
         PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
