@@ -137,7 +137,7 @@ drew K7
 drew 0%
 nodrew NOT MAPPED
 cc 77 4
-said Pressure now moves Cutoff
+said Pressure now moves Filter Frequency
 expect nmap=1
 shape 1 60 6 20
 wait 50
@@ -265,7 +265,7 @@ said Sequencer, BEND, page 2 of 3
 note 7 100
 said Pressure at the end: 0%, for new notes
 cc 78 2
-said Pressure now moves Cutoff
+said Pressure now moves Filter Frequency
 expect nmap=1
 shape 0 0 7 10
 cc 78 1

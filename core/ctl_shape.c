@@ -238,7 +238,7 @@ static void set_all(int d, int clicks, int plain)       /* each by as much, or e
     if (moved) {                                        /* the first pressure on an instrument that hears none: what it moves now */
         const fd_param *p = dev_param(c_dev_at(C.trk, DV_SOUND), moved - 1);
         if (p)
-            say("Pressure now moves %s", !strcmp(p->name, "Filter Frequency") ? "Cutoff" : p->name);
+            say("Pressure now moves %s", p->name);
     }
 }
 /* a finger on a knob: its card; with Delete, its value back to a plain note's. One touch is one step of undo, with a step held too:
