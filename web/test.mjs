@@ -2838,6 +2838,7 @@ const instOf = (t, dv) => { const d = dv === 16 || dv === 17 ? find(model.device
     if (w !== begun + ended || !got || !stays || !knob || h.refused.length) bad.push([lanes ? "lanes" : "clips", who, JSON.stringify([at0, at1, at2]), "knob " + was + " then " + mix(x, r), w, h.refused.join()].join(" "));
   }
   ok("815: a fader of the mixer moved with Record on: said, written while it is held, let go, and not a point or a lock after that", !bad.length, bad.length + " of 8 wrong" + (bad.length ? ": " + bad.slice(0, 2).join(" | ") : ""));
+  { const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8"), vols = page.split("\n").filter((l) => /tip: "Volume " \+/.test(l)); ok("815: .. and the volume beside the scenes and on the phone is the master's fader", vols.length === 3 && vols.every((l) => /drag: \(d, v0\) => mixTurn\(sxT\(2\), 0, /.test(l)), vols.length + " sliders"); }
   // a return's effect and the master's level by their knobs, the strip shown: taken hold of at 0.8, turned to 0.2, held
   const strips = [];
   for (const lanes of [1, 0]) for (const arm of [true, false]) {

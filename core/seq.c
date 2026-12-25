@@ -692,7 +692,7 @@ static void start_head(int t, int64_t at)
  * as they would have gone, so the step under the playhead is the one that would be there. A sequencer of its own
  * (TUMBLE, an arp's) begins afresh; an audio clip reads its sound from there */
 static void lanes_run(int t, int64_t until);
-#define WINDS 65536                                     /* the steps a clip is wound on by, at the most: more than the timeline has in the fastest clip (one left behind would play them all at once, 812) */
+#define WINDS 65536                                     /* the steps a clip is wound on by, at the most: 2048 bars of one item at 2X, the fastest (one left behind would play them all at once, 812) */
 static void start_at(int t, int64_t at, int64_t off)
 {
     fd_play *p = &Q.tr[t];

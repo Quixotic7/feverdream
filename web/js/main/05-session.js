@@ -444,21 +444,21 @@ function drawSession() {
   rect(x, MIXY, W - x, 1, LINE);
   if (nStrips()) ;                                    // (the master is its own strip, beside the returns)
   else if (tall) {
-    const s = S.state, m = Math.round(Math.min(1, s[5] * 1.4) * (fh - 2)), vol = Math.round(s[7] * 100), fx0 = x + 16;
+    const s = S.state, m = Math.round(Math.min(1, s[5] * 1.4) * (fh - 2)), lv = stripSt(2).level, vol = Math.round(lv * 100), fx0 = x + 16;      // (the volume is the master's fader, recorded and shown as it is: 815)
     mixMeter(x + 4, fy, 8, fh, "m", s[5], "The master");
     {                                                   // the master's limiter at work (docs/DEVICES-PLAN.md 7.5): a bar down from the top, as much as it takes off, 12 dB the whole height
       const lg = s[176] > 0 && s[176] <= 1 ? s[176] : 1, gr = -20 * Math.log10(lg), lh = Math.round(Math.min(1, gr / 12) * (fh - 4));
       if (lh > 0) rect(x + 13, fy + 4, 2, lh, ACC.fx);
       hit(x + 12, fy, 4, fh, { tip: gr >= 0.1 ? "The limiter is taking " + gr.toFixed(1) + " dB off the loudest moments, so nothing passes 0 dB" : "The limiter: it takes the loudest moments down so nothing passes 0 dB. It is doing nothing now" });
     }
-    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => s[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
+    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
-    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
+    fillr(fx0 + 3, fy + fh - 5 - Math.round(lv * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
-    const vol = Math.round(S.state[7] * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
+    const lv = stripSt(2).level, vol = Math.round(lv * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
     mixMeter(x + 3, MIXY + 5, mw, 7, "m", S.state[5], "The master");
-    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or right for more, down or left for less", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
+    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or right for more, down or left for less", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
   }
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
