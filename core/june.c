@@ -32,6 +32,9 @@
 #define JU_HISS_ST 3.40e-4f     /* the chorus's steady hiss and its swish (per ms of the mode's depth), at HISS 20 % (7.6 item 8) */
 #define JU_HISS_SW 1.502e-3f
 
+typedef struct { float x, y; } ju_kept;                /* what a function was asked last, and what it said (KEPT, below) */
+enum { K_PITCH, K_FREQ, K_OCT, K_TAN, K_A, K_D, K_R, K_N };
+
 typedef struct {
     int on, gate, pitch, stage, used, slid;             /* stage: 0 attack, 1 decay and sustain, 2 release; slid: bending to a slide's key */
     uint32_t age, mask;
@@ -47,10 +50,16 @@ typedef struct {
     int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
     uint32_t freed;                                     /* the frame its key was let go: the voice free longest takes a new note (7.6 item 4) */
     uint32_t rng;
+    ju_kept k[K_N];
 } ju_voice;
 
 typedef struct { float b0, a1, a2, k, p; } ju_lpc;   /* the chorus's low-pass: a biquad (b0 · 1, 2, 1) and a one-pole */
-typedef struct { float s1, s2, x1, y1; } ju_lp;
+typedef struct { float s1[2], s2[2], x1[2], y1[2]; } ju_lp;     /* (two of them side by side: a side each) */
+typedef struct {                                        /* what depends on the rate alone, worked out when it changes (814): */
+    float sr, sma, hpst, hp[3], mhc, hpc, gsc, vcc;     /* the control smoother; the HIGH PASS's; the voices' own (ju_rated) */
+    float fst, cmid, k6, p6, chp, c4, turn[4], dep[4];  /* the chorus and its hiss; each mode's step a frame, and how far it goes in frames */
+    ju_lpc lc;
+} ju_rate;
 
 typedef struct {
     ju_voice v[NJV];
@@ -60,11 +69,11 @@ typedef struct {
     float last;                                         /* the key struck last: POLY 2 slides from it */
     float lph, ldel, lin;                               /* the LFO's phase; how far through its DELAY; how much of it is let in */
     struct {                                            /* what falls away when nothing sounds (made nothing when tiny) */
-        float ds[2][5];                                 /* down from the doubled rate: each path's last in, then each allpass's last out */
+        float ds[5][2];                                 /* down from the doubled rate, two paths side by side: each one's last in, then each allpass's last out */
         float hp, mx, my;                               /* the HPF; the 0.35 Hz high-pass on the six together: last in and out (7.6 item 2) */
-        ju_lp pre, post[2], npre[2];                    /* the chorus's low-pass before the line, after each side's read, and each side's
-                                                           noise's own "before" */
-        float hn[2][6];                                 /* each side's noise: under 20 kHz (in, out), the shelf, the swish (in, out, low-pass) */
+        ju_lp pre, post, npre;                          /* the chorus's low-pass before the line (one side of it alone), after each side's read, and
+                                                           each side's noise's own "before" */
+        float hn[6][2];                                 /* each side's noise: under 20 kHz (in, out), the shelf, the swish (in, out, low-pass) */
     } q;
     float cph, cfade;                                   /* the chorus's LFO; how far in it is (0 the dry alone) */
     float sm[JU_NP];                                    /* the values as the voices hear them: a knob's, a macro's, a modulator's, through a 15 ms smoother (9.11) */
@@ -74,6 +83,8 @@ typedef struct {
     float line[CHN];
     int wp;
     uint32_t rng, hrng[2];
+    ju_rate k;
+    ju_kept klfo, kporta, kgain;
 } june_t;
 
 /* each voice's own small differences: cents, octaves of cutoff, the envelope's speed */
@@ -86,57 +97,205 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, clamp01(v)); }
 static float coef(float ms, float sr) { return 1.0f - expf(-3.0f / (ms * 0.001f * sr)); }       /* most of the way there in ms */
 static float coef_n(float ms, float sr, float n) { return 1.0f - expf(-n / (ms * 0.001f * sr)); }    /* n time constants in ms */
-static float sat(float x)                               /* tanh, near enough, and cheap */
+/* The Move's compiler joins a product to the sum it goes into where it sees them together, rounding once for the two. A voice
+ * worked out in another order would be joined in other places, and a pitch a hair beside what it was drifts from it for as
+ * long as it sounds. So what the compiler kept apart in the voice as it was first written is kept apart by name, and what it
+ * joined is written so that it does (814): the Move's own build gives the same bits as before too */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__aarch64__)
+static inline float apart(float x) { __asm__("" : "+w"(x)); return x; }
+#else
+#define apart(x) (x)
+#endif
+
+/* ------------------------------------------------------------------ side by side: up to six voices in one go, and the chorus's two sides (814)
+ * NEON where there is one; the same steps for one voice after another, and the same bits, in the browser and with
+ * -DJU_PLAIN. Every step is the ordinary one of its lane: no estimates, nothing joined, so a voice sounds the same
+ * whichever lane it is in and whoever is beside it. A v6 is four lanes and two, and W says which of them count: 2 the two
+ * alone, 4 the four, 6 all (lanes 0 to 3 are then the four). W is written out where the lanes are called, so what does not
+ * count is not worked out at all. */
+#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(JU_PLAIN)
+#include <arm_neon.h>
+#define ABREAST 6               /* voices in one go */
+#define SIDES 2                 /* sides of the chorus in one go */
+#define EVERY static inline __attribute__((always_inline))
+typedef struct { float32x4_t a; float32x2_t b; } v6;
+typedef struct { uint32x4_t a; uint32x2_t b; } u6;
+#define TWO(name, T, R, qa, qb) EVERY R name(T x, T y) { R r; r.a = qa(x.a, y.a), r.b = qb(x.b, y.b); return r; }
+EVERY v6 V6(float x) { v6 r; r.a = vdupq_n_f32(x), r.b = vget_low_f32(r.a); return r; }
+EVERY u6 U6(uint32_t x) { u6 r; r.a = vdupq_n_u32(x), r.b = vget_low_u32(r.a); return r; }
+EVERY v6 vat(const float *p, int W) { v6 r; r.a = W > 2 ? vld1q_f32(p) : vdupq_n_f32(0), r.b = W == 4 ? vdup_n_f32(0) : vld1_f32(W > 4 ? p + 4 : p); return r; }
+EVERY u6 uat(const uint32_t *p, int W) { u6 r; r.a = W > 2 ? vld1q_u32(p) : vdupq_n_u32(0), r.b = W == 4 ? vdup_n_u32(0) : vld1_u32(W > 4 ? p + 4 : p); return r; }
+EVERY void vto(float *p, v6 x, int W) { if (W > 2) vst1q_f32(p, x.a); if (W != 4) vst1_f32(W > 4 ? p + 4 : p, x.b); }
+EVERY void uto(uint32_t *p, u6 x, int W) { if (W > 2) vst1q_u32(p, x.a); if (W != 4) vst1_u32(W > 4 ? p + 4 : p, x.b); }
+TWO(vadd, v6, v6, vaddq_f32, vadd_f32)
+TWO(vsub, v6, v6, vsubq_f32, vsub_f32)
+TWO(vmul, v6, v6, vmulq_f32, vmul_f32)
+TWO(vdiv, v6, v6, vdivq_f32, vdiv_f32)
+TWO(vlow, v6, v6, vminq_f32, vmin_f32)
+TWO(vtop, v6, v6, vmaxq_f32, vmax_f32)
+TWO(vless, v6, u6, vcltq_f32, vclt_f32)                 /* all ones where x < y (over: x >= y), as C has it: a NAN never is */
+TWO(vover, v6, u6, vcgeq_f32, vcge_f32)
+TWO(vsame, v6, u6, vceqq_f32, vceq_f32)
+TWO(uand, u6, u6, vandq_u32, vand_u32)
+TWO(uor, u6, u6, vorrq_u32, vorr_u32)
+TWO(uxor, u6, u6, veorq_u32, veor_u32)
+TWO(uless, u6, u6, vbicq_u32, vbic_u32)                 /* x where y is not */
+EVERY u6 vbits(v6 x) { u6 r; r.a = vreinterpretq_u32_f32(x.a), r.b = vreinterpret_u32_f32(x.b); return r; }
+EVERY v6 vreal(u6 x) { v6 r; r.a = vreinterpretq_f32_u32(x.a), r.b = vreinterpret_f32_u32(x.b); return r; }
+EVERY v6 vpick(u6 m, v6 x, v6 y) { x.a = vbslq_f32(m.a, x.a, y.a), x.b = vbsl_f32(m.b, x.b, y.b); return x; }       /* x where m, else y */
+EVERY v6 vsize(v6 x) { x.a = vabsq_f32(x.a), x.b = vabs_f32(x.b); return x; }
+#if defined(__GNUC__) && !defined(__clang__)
+EVERY v6 vapart(v6 x) { __asm__("" : "+w"(x.a)); __asm__("" : "+w"(x.b)); return x; }
+#else
+#define vapart(x) (x)
+#endif
+EVERY int uany(u6 m, int W)
 {
-    x = x < -3 ? -3 : x > 3 ? 3 : x;
-    return x * (27 + x * x) / (27 + 9 * x * x);
+    uint32x2_t r = W > 2 ? vorr_u32(vget_low_u32(m.a), vget_high_u32(m.a)) : m.b;
+    if (W > 4)
+        r = vorr_u32(r, m.b);
+    return vget_lane_u64(vreinterpret_u64_u32(r), 0) != 0;
 }
-static float noise(uint32_t *r)
+EVERY v6 vnoise(u6 *r)                                  /* each lane's next number, -1..1 */
 {
-    *r = *r * 1664525u + 1013904223u;
-    return (float)(int32_t)*r / 2147483648.0f;
+    v6 y;
+    r->a = vmlaq_u32(vdupq_n_u32(1013904223u), r->a, vdupq_n_u32(1664525u)), r->b = vmla_u32(vdup_n_u32(1013904223u), r->b, vdup_n_u32(1664525u));
+    y.a = vcvtq_n_f32_s32(vreinterpretq_s32_u32(r->a), 31), y.b = vcvt_n_f32_s32(vreinterpret_s32_u32(r->b), 31);
+    return y;
+}
+EVERY v6 vline(const float *l, const int *i, int o)     /* the chorus's line, o frames before each side's place */
+{
+    v6 r;
+    r.a = vdupq_n_f32(0), r.b = vld1_lane_f32(l + ((i[1] + o) & (CHN - 1)), vld1_dup_f32(l + ((i[0] + o) & (CHN - 1))), 1);
+    return r;
+}
+#undef TWO
+#else
+#define ABREAST 1
+#define SIDES 1
+#define EVERY static inline
+typedef float v6;
+typedef uint32_t u6;
+#define V6(x) ((float)(x))
+#define U6(x) ((uint32_t)(x))
+#define vat(p, W) (*(p))
+#define uat(p, W) (*(p))
+#define vto(p, x, W) (*(p) = (x))
+#define uto(p, x, W) (*(p) = (x))
+#define vadd(x, y) ((x) + (y))
+#define vsub(x, y) ((x) - (y))
+#define vmul(x, y) ((x) * (y))
+#define vdiv(x, y) ((x) / (y))
+EVERY v6 vlow(v6 x, v6 y) { return x < y ? x : y; }
+#define vless(x, y) ((x) < (y) ? ~0u : 0u)
+#define vover(x, y) ((x) >= (y) ? ~0u : 0u)
+#define vsame(x, y) ((x) == (y) ? ~0u : 0u)
+#define uand(x, y) ((x) & (y))
+#define uor(x, y) ((x) | (y))
+#define uxor(x, y) ((x) ^ (y))
+#define uless(x, y) ((x) & ~(y))
+EVERY u6 vbits(v6 x) { u6 r; memcpy(&r, &x, sizeof r); return r; }
+EVERY v6 vreal(u6 x) { v6 r; memcpy(&r, &x, sizeof r); return r; }
+#define vpick(m, x, y) ((m) ? (x) : (y))
+#define vsize(x) fabsf(x)
+#define vapart(x) apart(x)
+#define uany(m, W) ((void)(W), (m) != 0)
+EVERY v6 vnoise(u6 *r) { *r = *r * 1664525u + 1013904223u; return (float)(int32_t)*r / 2147483648.0f; }
+#define vline(l, i, o) ((l)[((i)[0] + (o)) & (CHN - 1)])
+#endif
+#define SIGN 0x80000000u
+EVERY v6 vsat(v6 x)                                     /* tanh, near enough, and cheap (a NAN stays one, as it would) */
+{
+#if ABREAST == 1
+    x = x < -3 ? -3 : x > 3 ? 3 : x;
+#else
+    x = vtop(vlow(x, V6(3)), V6(-3));
+#endif
+    return vdiv(vmul(x, vadd(V6(27), vmul(x, x))), vadd(V6(27), vmul(vmul(V6(9), x), x)));
 }
 /* What a jump of one leaves near it, s steps away (0..2), on the side before it; on the side after it is less this
  * (7.6 item 6). Two steps either way: the jump made of the integral of a cubic B-spline, four steps wide, whose
  * spectrum falls away fast, so at the doubled rate almost nothing folds back under 20 kHz */
-static float bq(float s)
+EVERY v6 vbq(v6 s)
 {
-    if (s < 1)
-        return 0.5f - (4 * s - 2 * s * s * s + 0.75f * s * s * s * s) * (1 / 6.0f);
-    s = 2 - s, s *= s;
-    return s * s * (1 / 24.0f);
+    const v6 t = vsub(V6(2), s), t2 = vmul(t, t);
+    const v6 near = vsub(V6(0.5f), vmul(vadd(vsub(vmul(V6(4), s), vapart(vmul(vmul(vmul(V6(2), s), s), s))), vmul(vmul(vmul(vmul(V6(0.75f), s), s), s), s)), V6(1 / 6.0f)));
+    return vpick(vless(s, V6(1)), near, vmul(vmul(t2, t2), V6(1 / 24.0f)));
 }
+/* twice what the jumps at a turn's two ends leave at x (0..1 of a turn; the jump at 1 is the one just coming), 0 where neither is within `wide`, two steps. wide is under
+ * half a turn (a step is 0.225 at the most), so only the nearer end can be: one place is worked out where there were two */
+EVERY v6 vends(v6 x, v6 wide, v6 per, int W)
+{
+    const v6 c = vsub(V6(1), x), t = vlow(x, c);
+    const u6 is = vless(t, wide);
+    if (!uany(is, W))
+        return V6(0);
+    return vreal(uand(is, uxor(vbits(vmul(V6(2), vbq(vmul(t, per)))), uand(vless(x, c), U6(SIGN)))));     /* a turn just gone: less it */
+}
+
 /* down from the doubled rate: a half-band of two paths of four first-order allpasses each (the elliptic kind), flat to
- * 21 kHz and 100 dB down from 24 kHz. st: the path's last input, then each allpass's last output */
-static const float DS0[4] = { 0.040633461f, 0.300757056f, 0.609524315f, 0.849223810f };
-static const float DS1[4] = { 0.150505129f, 0.460774505f, 0.738503841f, 0.949742784f };
-static float ap4(float *st, const float *c, float x)
+ * 21 kHz and 100 dB down from 24 kHz. The path of the first of each two frames, then the second's. st: the path's last input,
+ * then each allpass's last output */
+static const float DS[4][2] = { { 0.150505129f, 0.040633461f }, { 0.460774505f, 0.300757056f }, { 0.738503841f, 0.609524315f }, { 0.949742784f, 0.849223810f } };
+static void halved(float st[5][2], const float *in, float *out, int m)
 {
-    int j;
-    for (j = 0; j < 4; j++) {
-        const float y = c[j] * (x - st[j + 1]) + st[j];
-        st[j] = x, x = y;
+    float o[SUBN][2];
+    int i, h;
+    for (h = 0; h < 2; h += SIDES) {
+        const v6 c0 = vat(&DS[0][h], 2), c1 = vat(&DS[1][h], 2), c2 = vat(&DS[2][h], 2), c3 = vat(&DS[3][h], 2);
+        v6 t0 = vat(&st[0][h], 2), t1 = vat(&st[1][h], 2), t2 = vat(&st[2][h], 2), t3 = vat(&st[3][h], 2), t4 = vat(&st[4][h], 2);
+        for (i = 0; i < m; i++) {
+            const v6 x = vat(in + 2 * i + h, 2), y0 = vadd(vmul(c0, vsub(x, t1)), t0), y1 = vadd(vmul(c1, vsub(y0, t2)), t1),
+                     y2 = vadd(vmul(c2, vsub(y1, t3)), t2), y3 = vadd(vmul(c3, vsub(y2, t4)), t3);
+            t0 = x, t1 = y0, t2 = y1, t3 = y2, t4 = y3;
+            vto(&o[i][h], y3, 2);
+        }
+        vto(&st[0][h], t0, 2), vto(&st[1][h], t1, 2), vto(&st[2][h], t2, 2), vto(&st[3][h], t3, 2), vto(&st[4][h], t4, 2);
     }
-    st[4] = x;
-    return x;
+    for (i = 0; i < m; i++)
+        out[i] = 0.5f * (o[i][0] + o[i][1]);
 }
-/* the chorus (7.6 item 7): I and II triangles, I+II a sine, about 3.3 ms; their rates (Hz) and how far either way (ms) */
+/* the chorus (7.6 item 7): I and II triangles, I+II a sine, about 3.3 ms; their rates (Hz) and how far either way (ms). What it does to a side it does to both
+ * at once where it can (SIDES; h: the side it is at) */
 static const float CRATE[4] = { 0, 0.514f, 0.842f, 7.85f }, CDEP[4] = { 0, 2.13f, 1.71f, 0.236f };
-static float tap(const float *line, int wp, float d)    /* d frames back in the line, read by a cubic through the four nearest */
+EVERY v6 tap(const float *line, int wp, const float *d) /* d frames back in the line, read by a cubic through the four nearest */
 {
-    const int n = (int)d, i = wp - n + CHN;
-    const float f = d - (float)n;
-    const float x0 = line[(i + 1) & (CHN - 1)], x1 = line[i & (CHN - 1)], x2 = line[(i - 1) & (CHN - 1)], x3 = line[(i - 2) & (CHN - 1)];
-    const float c1 = 0.5f * (x2 - x0), c2 = x0 - 2.5f * x1 + 2 * x2 - 0.5f * x3, c3 = 0.5f * (x3 - x0) + 1.5f * (x1 - x2);
-    return ((c3 * f + c2) * f + c1) * f + x1;
+    const int n[2] = { (int)d[0], (int)d[SIDES - 1] }, i[2] = { wp - n[0] + CHN, wp - n[1] + CHN };
+    const float whole[2] = { (float)n[0], (float)n[1] };
+    const v6 f = vsub(vat(d, 2), vat(whole, 2)), x0 = vline(line, i, 1), x1 = vline(line, i, 0), x2 = vline(line, i, -1), x3 = vline(line, i, -2), half = V6(0.5f);
+    const v6 c1 = vmul(half, vsub(x2, x0)), c2 = vsub(vadd(vsub(x0, vmul(V6(2.5f), x1)), vmul(V6(2), x2)), vmul(half, x3)), c3 = vadd(vmul(half, vsub(x3, x0)), vmul(V6(1.5f), vsub(x1, x2)));
+    return vadd(vmul(vadd(vmul(vadd(vmul(c3, f), c2), f), c1), f), x1);
 }
-static float lp_run(ju_lp *f, const ju_lpc *c, float x)
+EVERY v6 lp_run(ju_lp *f, int h, const ju_lpc *c, v6 x)
 {
-    const float y = c->b0 * x + f->s1, o = c->k * (y + f->x1) + c->p * f->y1;
-    f->s1 = 2 * c->b0 * x - c->a1 * y + f->s2;
-    f->s2 = c->b0 * x - c->a2 * y;
-    f->x1 = y, f->y1 = o;
+    const v6 b0 = V6(c->b0), y = vadd(vmul(b0, x), vat(f->s1 + h, 2)), o = vadd(vmul(V6(c->k), vadd(y, vat(f->x1 + h, 2))), vmul(V6(c->p), vat(f->y1 + h, 2)));
+    vto(f->s1 + h, vadd(vsub(vmul(vmul(V6(2), b0), x), vapart(vmul(V6(c->a1), y))), vat(f->s2 + h, 2)), 2);
+    vto(f->s2 + h, vsub(vmul(b0, x), vapart(vmul(V6(c->a2), y))), 2);
+    vto(f->x1 + h, y, 2), vto(f->y1 + h, o, 2);
     return o;
+}
+static float lp_one(ju_lp *f, const ju_lpc *c, float x) /* one alone, before the line */
+{
+    const float y = c->b0 * x + f->s1[0], o = c->k * (y + f->x1[0]) + c->p * f->y1[0];
+    f->s1[0] = 2 * c->b0 * x - c->a1 * y + f->s2[0];
+    f->s2[0] = c->b0 * x - c->a2 * y;
+    f->x1[0] = y, f->y1[0] = o;
+    return o;
+}
+EVERY v6 hissed(june_t *z, int h, const ju_rate *c, float hiss, v6 pos)       /* a side's own noise, as it goes in where the line does */
+{
+    float (*const hn)[2] = z->q.hn;
+    u6 rng = uat(z->hrng + h, 2);
+    const v6 a = vnoise(&rng), b = vnoise(&rng), was = vat(hn[1] + h, 2);
+    v6 st = vadd(vmul(V6(c->lc.k), vadd(a, vat(hn[0] + h, 2))), vmul(V6(c->lc.p), was));      /* white, under 20 kHz */
+    const v6 low = vadd(vmul(V6(c->k6), vadd(st, was)), vmul(V6(c->p6), vat(hn[2] + h, 2)));     /* the shelf: twice it less a low-pass at 6 kHz, */
+    const v6 up = vmul(V6(c->chp), vsub(vadd(vat(hn[4] + h, 2), b), vat(hn[3] + h, 2)));     /* +6 dB above, turning up from 3 kHz; the swish: 800 Hz up */
+    v6 sw = vat(hn[5] + h, 2);
+    sw = vadd(sw, vmul(vsub(up, sw), V6(c->c4)));                                                            /* to 4 kHz */
+    uto(z->hrng + h, rng, 2);
+    vto(hn[0] + h, a, 2), vto(hn[1] + h, st, 2), vto(hn[2] + h, low, 2), vto(hn[3] + h, b, 2), vto(hn[4] + h, up, 2), vto(hn[5] + h, sw, 2);
+    st = vsub(vmul(V6(2), st), low);
+    return vmul(V6(hiss), vadd(vmul(V6(JU_HISS_ST), st), vmul(vmul(V6(JU_HISS_SW * CDEP[z->cmode]), vadd(V6(0.013f), vmul(V6(0.987f), pos))), sw)));
 }
 
 void ju_bind(void *state, int t) { ((june_t *)state)->track = t + 1; }
@@ -157,12 +316,11 @@ void ju_bind(void *state, int t) { ((june_t *)state)->track = t + 1; }
 static float ju_place(float v) { return floorf((v < 0 ? 0 : v > 1 ? 1 : v) * 127.0f + 0.5f) / 127.0f; }   /* one of 128 places */
 static void smooth(float *to, const float *from, uint32_t only, float a, int steps, int jump)
 {
-    int i;
-    for (i = 0; i < JU_NP; i++) {
-        float w;
-        if (!((only >> i) & 1u))
-            continue;
-        w = from[i];
+    if (!steps && !memcmp(to, from, JU_NP * sizeof *to))       /* (all of them there: nothing moves) */
+        return;
+    for (only &= (1u << JU_NP) - 1; only; only &= only - 1) {
+        const int i = __builtin_ctz(only);
+        const float w = from[i];
         if ((JU_STEPPED >> i) & 1u)
             to[i] = w;
         else if (steps && (i == JU_FREQ || i == JU_RES))
@@ -338,38 +496,293 @@ static const ju_voice *newest_on(const june_t *z)
             best = &z->v[k];
     return best;
 }
+/* ------------------------------------------------------------------ the voices side by side, for the frames of one pass (814) */
+enum { L_PH, L_SUB, L_S0, L_S1, L_S2, L_S3, L_X0, L_Y0, L_X1, L_Y1, L_GS, L_ENV, L_GATE, L_VCA, L_KILL, L_BACK,           /* what goes back to the voice */
+       L_DT = L_BACK, L_DDT, L_PW, L_DPW, L_G, L_RES, L_IN, L_AMP, L_SAW, L_PUL, L_SQ, L_NOI, L_TO, L_CO, L_SUS, L_CD, L_KEY, L_KC, L_N };
+enum { M_RNG, M_RISE, M_HOLD, M_BYGATE, M_N };          /* the noise; and all ones for: a voice in stage 0, one in stage 1, one whose level is the gate's */
+enum { H_SAW = 1, H_PUL = 2, H_SQ = 4, H_MOVE = 8, H_RISE = 16, H_HOLD = 32, H_KILL = 64 };       /* one of them, at least, has: a saw, a pulse, the sub, a pitch or a width on its way,
+                                                           an envelope in stage 0, one in stage 1; or is being cut short */
+typedef struct {
+    float f[L_N][ABREAST];
+    uint32_t u[M_N][ABREAST];
+    int n, has;
+    ju_voice *v[ABREAST];
+} ju_set;
+
+/* m frames at twice the rate. One voice at a time, it is added to out; side by side, out is given each frame's two and then its
+ * level, a row of ABREAST each, to be added in their order (together) */
+EVERY void lanes(ju_set *q, const ju_rate *K, int m, float *out, const int W)
+{
+    const int has = q->has;
+    const v6 one = V6(1), half = V6(0.5f);
+    const v6 dt0 = vat(q->f[L_DT], W), ddt = vat(q->f[L_DDT], W), pw0 = vat(q->f[L_PW], W), dpw = vat(q->f[L_DPW], W), g = vat(q->f[L_G], W), res = vat(q->f[L_RES], W),
+             in = vat(q->f[L_IN], W), amp = vat(q->f[L_AMP], W), saw = vat(q->f[L_SAW], W), pul = vat(q->f[L_PUL], W), sq = vat(q->f[L_SQ], W), noi = vat(q->f[L_NOI], W),
+             sus = vat(q->f[L_SUS], W), cd = vat(q->f[L_CD], W), key = vat(q->f[L_KEY], W), kc = vat(q->f[L_KC], W);
+    const u6 bygate = uat(q->u[M_BYGATE], W);
+    v6 ph = vat(q->f[L_PH], W), sb = vat(q->f[L_SUB], W), s0 = vat(q->f[L_S0], W), s1 = vat(q->f[L_S1], W), s2 = vat(q->f[L_S2], W), s3 = vat(q->f[L_S3], W);
+    v6 x0 = vat(q->f[L_X0], W), y0 = vat(q->f[L_Y0], W), x1 = vat(q->f[L_X1], W), y1 = vat(q->f[L_Y1], W);
+    v6 gs = vat(q->f[L_GS], W), env = vat(q->f[L_ENV], W), gate = vat(q->f[L_GATE], W), vca = vat(q->f[L_VCA], W), kill = vat(q->f[L_KILL], W);
+    v6 to = vat(q->f[L_TO], W), co = vat(q->f[L_CO], W);
+    u6 rng = uat(q->u[M_RNG], W), rise = uat(q->u[M_RISE], W), hold = uat(q->u[M_HOLD], W);
+    v6 pwc = pw0, per = one, wide = one, d2 = one, a0 = one, a1 = one, a2 = one, a3 = one, inv = one, yin = one, gq = one;
+    int i, h, calm = 0, still = 0, moved = has & H_KILL;
+    for (i = 0; i < m; i++) {
+        if (!i || (has & H_MOVE)) {                     /* pitch and width move every frame (7.6 item 3), or not at all */
+            const v6 at = V6((float)(i + 1)), dt = vadd(dt0, vmul(ddt, at));
+            pwc = vadd(pw0, vmul(dpw, at)), d2 = vmul(dt, half), per = vdiv(one, d2), wide = vmul(V6(2), d2);
+        }
+        if (!calm) {                                    /* the cutoff through a smoother of 0.52 ms, and what the ladder needs of it. (Calm: the first frame
+                                                           moved no voice's by a bit, so none of the others would) */
+            const v6 was = gs;
+            v6 G, G2, G3, G4;
+            gs = vadd(gs, vmul(vsub(g, gs), V6(K->gsc)));
+            G = vdiv(gs, vadd(one, gs)), G2 = vmul(G, G), G3 = vmul(G2, G), G4 = vmul(G3, G);
+            a3 = vsub(one, G), a2 = vmul(G, a3), a1 = vmul(G2, a3), a0 = vmul(G3, a3), inv = vdiv(one, vadd(one, vmul(res, G4))), yin = vmul(vmul(G4, in), inv), gq = vmul(G, V6(1 / 0.35f));
+            calm = !i && !uany(uless(U6(~0u), vsame(gs, was)), W);
+        }
+        if (!still) {                                   /* the envelope, and the gate. Each lane goes to its stage's end by its stage's step: 1.3, SUSTAIN, 0 */
+            const v6 e0 = env, g0 = gate, v0 = vca;
+            env = vadd(env, vmul(vsub(to, env), co));
+            if (has & (H_RISE | H_HOLD)) {
+                const u6 there = uand(hold, vless(vsize(vsub(env, sus)), V6(1e-7f)));          /* arrived: held there, not crept toward for ever */
+                env = vpick(there, sus, env);
+            }
+            if (has & H_RISE) {                         /* the top: 1, and on to SUSTAIN */
+                const u6 up = uand(rise, vover(env, one));
+                if (uany(up, W))
+                    env = vpick(up, one, env), to = vpick(up, sus, to), co = vpick(up, cd, co), rise = uless(rise, up), hold = uor(hold, up), moved = 1;
+            }
+            gate = vadd(gate, vmul(vsub(key, gate), V6(0.02f)));
+            {
+                v6 lv = vmul(amp, vpick(bygate, gate, env));
+                if (has & H_KILL)
+                    kill = vmul(kill, kc), lv = vmul(lv, kill);
+                vca = vadd(vca, vmul(vsub(vapart(lv), vca), V6(K->vcc)));     /* the gain through 0.687 ms */
+            }
+            if (!i && !moved)                           /* (still: the same of these) */
+                still = !uany(uless(U6(~0u), uand(vsame(env, e0), uand(vsame(gate, g0), vsame(vca, v0)))), W);
+        }
+        for (h = 0; h < 2; h++) {                       /* the oscillators and the filter twice a frame (7.6 items 5 and 6) */
+            v6 o = V6(0), ends = V6(0), y, u, w;
+            u6 turn;
+            ph = vadd(ph, d2);
+            turn = vover(ph, one), ph = vsub(ph, vreal(uand(turn, vbits(one)))), sb = vreal(uxor(vbits(sb), uand(turn, U6(SIGN))));
+            if (has & (H_SAW | H_PUL | H_SQ))
+                ends = vends(ph, wide, per, W);
+            if (has & H_SAW)
+                o = vapart(vmul(saw, vsub(vsub(vmul(V6(2), ph), one), ends)));
+            if (has & H_PUL) {                          /* centred at every width: no steady offset however narrow (7.6 item 2) */
+                v6 p2 = vsub(ph, pwc);
+                const u6 low = vless(p2, V6(0));
+                p2 = vadd(p2, vreal(uand(low, vbits(one))));
+                o = vadd(o, vmul(pul, vsub(vsub(vadd(vreal(uxor(vbits(V6(-1)), uand(low, U6(SIGN)))), ends), vends(p2, wide, per, W)), vsub(vmul(V6(2), pwc), one))));
+            }
+            if (has & H_SQ)
+                o = vadd(o, vmul(vmul(sq, sb), vsub(one, vsize(ends))));
+            o = vadd(o, vapart(vmul(noi, vnoise(&rng))));       /* (a breath of noise, as there always is: the filter sings with nothing else) */
+            y0 = vapart(vmul(V6(K->hpc), vsub(vadd(y0, o), x0))), x0 = o, o = y0;     /* 1.6 Hz before the filter */
+            /* the ladder: the feedback solved for this step, then the four in turn. What bends is the feedback and
+             * each stage's step from its input to its output, not what comes in (7.6 item 1) */
+            o = vmul(o, V6(0.142f));                    /* the filter's own level: in at 0.142, where a full oscillator leaves it near a line */
+            y = vadd(vmul(yin, o), vmul(vadd(vadd(vadd(vmul(a0, s0), vmul(a1, s1)), vmul(a2, s2)), vmul(a3, s3)), inv));
+            u = vsub(o, vmul(vmul(res, vsat(vmul(vsub(y, vmul(V6(JU_RESIN), o)), V6(1 / 0.142f)))), V6(0.142f)));
+#define STAGE(s) w = vapart(vmul(vsat(vmul(vsub(u, s), V6(0.35f))), gq)), u = vadd(w, s), s = vadd(u, w)
+            STAGE(s0), STAGE(s1), STAGE(s2), STAGE(s3);
+#undef STAGE
+            u = vmul(u, V6(1 / 0.142f));
+            y1 = vapart(vmul(V6(K->hpc), vsub(vadd(y1, u), x1))), x1 = u;      /* and 1.6 Hz after it */
+#if ABREAST == 1
+            out[2 * i + h] += y1 * vca;
+#else
+            vto(out + ABREAST * (3 * i + h), y1, W);
+        }
+        vto(out + ABREAST * (3 * i + 2), vca, W);
+        {
+#endif
+        }
+    }
+    vto(q->f[L_PH], ph, W), vto(q->f[L_SUB], sb, W), vto(q->f[L_S0], s0, W), vto(q->f[L_S1], s1, W), vto(q->f[L_S2], s2, W), vto(q->f[L_S3], s3, W);
+    vto(q->f[L_X0], x0, W), vto(q->f[L_Y0], y0, W), vto(q->f[L_X1], x1, W), vto(q->f[L_Y1], y1, W);
+    vto(q->f[L_GS], gs, W), vto(q->f[L_ENV], env, W), vto(q->f[L_GATE], gate, W), vto(q->f[L_VCA], vca, W), vto(q->f[L_KILL], kill, W);
+    uto(q->u[M_RNG], rng, W), uto(q->u[M_RISE], rise, W);
+}
+#if ABREAST == 1
+#define together(q, K, m, out) lanes(q, K, m, out, 1)
+#else
+static void together(ju_set *q, const ju_rate *K, int m, float *out)
+{
+    float own[SUBN][3][ABREAST];
+    const int n = q->n, W = n <= 2 ? 2 : n <= 4 ? 4 : 6;
+    int j, k;
+    for (k = n; k < W; k++) {                           /* a lane with no voice does what the first does, and is not heard */
+        for (j = 0; j < L_N; j++)
+            q->f[j][k] = q->f[j][0];
+        for (j = 0; j < M_N; j++)
+            q->u[j][k] = q->u[j][0];
+    }
+    if (W == 2)
+        lanes(q, K, m, own[0][0], 2);
+    else if (W == 4)
+        lanes(q, K, m, own[0][0], 4);
+    else
+        lanes(q, K, m, own[0][0], 6);
+    for (j = 0; j < m; j++) {                           /* added as they always were, the first voice first: the last bit hangs on it */
+        float s0 = 0, s1 = 0;
+        for (k = 0; k < n; k++)
+            s0 += own[j][0][k] * own[j][2][k], s1 += own[j][1][k] * own[j][2][k];
+        out[2 * j] = s0, out[2 * j + 1] = s1;
+    }
+}
+#endif
+
+#define KEPT(q, in, f) ((q)->x == (in) && (q)->y > 0 ? (q)->y : ((q)->x = (in), (q)->y = (f)))      /* what f says of `in`: asked again only when that has moved (814). None of
+                                                           those asked is ever 0, so what a fresh state holds is never taken for an answer */
+static void ju_rated(june_t *z, float sr)               /* another rate, or the first */
+{
+    ju_rate *const c = &z->k;
+    const float sr2 = 2 * sr;
+    int k;
+    for (k = 0; k < NJV; k++)
+        memset(z->v[k].k, 0, sizeof z->v[k].k);
+    c->sr = sr;
+    c->sma = 1.0f - expf(-(float)SUBN / (0.015f * sr));     /* (15 ms) */
+    c->hpst = 1.0f / (0.005f * sr);
+    c->hp[0] = 1.0f - expf(-2 * PI * 120.0f / sr), c->hp[1] = 1.0f - expf(-2 * PI * 720.0f / sr), c->hp[2] = 1.0f - expf(-2 * PI * 240.0f / sr);
+    c->mhc = expf(-2 * PI * 0.35f / sr);
+    /* the voices at twice the rate: the 1.6 Hz high-passes, the cutoff's smoother (0.52 ms) and the gain's (0.687 ms),
+     * the last two moved once a frame */
+    c->hpc = expf(-2 * PI * 1.6f / sr2), c->gsc = 1.0f - expf(-1.0f / (0.00052f * sr)), c->vcc = 1.0f - expf(-1.0f / (0.000687f * sr));
+    /* the chorus: a change's 5 ms, the line's middle in frames; the hiss's shelf's low-pass at 6 kHz (so the shelf turns up
+     * from 3 kHz), the swish's band 800 Hz to 4 kHz */
+    c->fst = 1.0f / (0.005f * sr), c->cmid = 3.30f * 0.001f * sr;
+    c->k6 = tanf(PI * 6000.0f / sr) / (1 + tanf(PI * 6000.0f / sr)), c->p6 = 1 - 2 * c->k6, c->chp = expf(-2 * PI * 800.0f / sr), c->c4 = 1.0f - expf(-2 * PI * 4000.0f / sr);
+    for (k = 0; k < 4; k++)
+        c->turn[k] = CRATE[k] / sr, c->dep[k] = CDEP[k] * 0.001f * sr;
+    {   /* the chorus's low-pass, the same before the line and after it: a second-order Butterworth at 9.66 kHz and a
+         * one-pole at 20 kHz, both by the bilinear transform; the two together -0.4 dB at 5 kHz, -7 at 10, -29 at 15 */
+        const float K = tanf(PI * 9660.0f / sr), K2 = tanf(PI * (sr > 44000 ? 20000.0f : 0.45f * sr) / sr), nn = 1 / (1 + K * 1.41421356f + K * K);
+        c->lc.b0 = K * K * nn, c->lc.a1 = 2 * (K * K - 1) * nn, c->lc.a2 = (1 - K * 1.41421356f + K * K) * nn;
+        c->lc.k = K2 / (1 + K2), c->lc.p = (1 - K2) / (1 + K2);
+    }
+}
+/* how a voice's controls come out for the m frames that begin: its lane in q */
+static void ju_controls(june_t *z, int k, ju_set *q, int m, float bend, float lever0, float tri)
+{
+    ju_voice *const v = &z->v[k];
+    const float sr = z->k.sr, sr2 = 2 * sr;
+    const float *p = z->sm;                             /* its values: the device's, with its own locks over them */
+    float own[JU_NP], dt, pw, fc, g, oct, mix_n;
+    const int j = q->n++;
+    int i, has = 0;
+    if (v->mask) {
+        for (i = 0; i < JU_NP; i++)
+            own[i] = (v->mask >> i) & 1u ? v->ls[i] : p[i];
+        p = own;
+    }
+    {                                                   /* the pitch: the key, sliding; the range; the wheel; the LFO */
+        const float porta = p[JU_PORTA], lever = md_hard(lever0, v->ch);        /* (its note's own pressure with it, and below its own bend, in semitones whatever BEND is: 807) */
+        const float vib = apart(12 * p[JU_DLFO] * p[JU_DLFO] * z->lin) + 12 * p[JU_MODLFO] * p[JU_MODLFO] * lever;
+        const int slides = v->slid;
+        if (v->slid && fabsf(v->target - v->semi) < 0.01f)
+            v->slid = 0;
+        if (v->semi != v->target) {                     /* (there: nothing to glide) */
+            const float glide = porta > 0.001f ? coef(KEPT(&z->kporta, porta, expmap(JU_PORTA_LO, JU_PORTA_HI, porta)), sr / (float)m)
+                              : slides ? coef(60.0f, sr / (float)m) : 1;           /* a slide bends even with PORTA off: 60 ms */
+            v->semi += (v->target - v->semi) * apart(glide);
+        }
+        dt = (v->semi - 69 + 12 * (p[JU_RANGE] - 1) + bend * p[JU_BEND] + md_ch[v->ch].st[1] + vib * tri + VDET[k] * 0.01f) / 12.0f;
+        dt = 440.0f * KEPT(&v->k[K_PITCH], dt, powf(2.0f, dt)) / sr;
+        dt = dt > 0.45f ? 0.45f : dt;
+    }
+    {                                                   /* the pulse's width: 0 a square, the top narrowest */
+        const int by = (int)p[JU_PWMBY];
+        const float a = p[JU_PWM], src = by == JU_BY_MAN ? 1 : by == JU_BY_ENV ? v->env : 0.5f + 0.5f * tri * z->lin;  /* LFO DELAY holds its swing back here too */
+        pw = 0.5f - 0.45f * a * src;
+    }
+    if (v->dts <= 0)                                    /* (a voice's first frames: its controls start where they are) */
+        v->dts = dt, v->pws = pw;
+    oct = apart((p[JU_FENV] * 2 - 1) * 9 * v->env) + p[JU_FLFO] * 4 * tri * z->lin + p[JU_KEY] * (v->semi - 60) / 12.0f
+          + p[JU_BENDF] * 4 * bend + VCUT[k];
+    fc = KEPT(&v->k[K_FREQ], p[JU_FREQ], expmap(JU_FREQ_LO, JU_FREQ_HI, p[JU_FREQ])) * KEPT(&v->k[K_OCT], oct, powf(2.0f, oct));
+    v->cutk = p[JU_FREQ] + oct * (1.0f / 10.9658f);     /* (FREQ spans log2(40000 / 20) octaves) */
+    fc = fc < 8 ? 8 : fc > 0.85f * sr ? 0.85f * sr : fc;       /* up to 0.85 of the doubled rate's half: 37.5 kHz (7.6 item 5) */
+    g = KEPT(&v->k[K_TAN], fc, tanf(PI * fc / sr2));
+    if (v->gs <= 0)
+        v->gs = g;
+    q->v[j] = v;
+    q->f[L_PH][j] = v->ph, q->f[L_SUB][j] = v->sub, q->u[M_RNG][j] = v->rng;
+    q->f[L_S0][j] = v->s[0], q->f[L_S1][j] = v->s[1], q->f[L_S2][j] = v->s[2], q->f[L_S3][j] = v->s[3];
+    q->f[L_X0][j] = v->hx[0], q->f[L_Y0][j] = v->hy[0], q->f[L_X1][j] = v->hx[1], q->f[L_Y1][j] = v->hy[1];
+    q->f[L_GS][j] = v->gs, q->f[L_ENV][j] = v->env, q->f[L_GATE][j] = v->gatev, q->f[L_VCA][j] = v->vca;
+    q->f[L_KILL][j] = v->kill > 0 ? v->kill : 1, q->f[L_KC][j] = v->kill > 0 ? 0.993f : 1, has |= v->kill > 0 ? H_KILL : 0;
+    q->f[L_DT][j] = v->dts, q->f[L_DDT][j] = (dt - v->dts) / (float)m, q->f[L_PW][j] = v->pws, q->f[L_DPW][j] = (pw - v->pws) / (float)m;
+    has |= dt != v->dts || pw != v->pws ? H_MOVE : 0;
+    v->dts = dt, v->pws = pw;
+    /* the amplifier that feeds the resonance back also takes the input in, so the resonance costs the bass little:
+     * about 2.5 dB at 50 %, 3.3 dB at full (7.6 item 5) */
+    q->f[L_G][j] = g, q->f[L_RES][j] = 4.3f * p[JU_RES], q->f[L_IN][j] = 1 + apart(4.3f * p[JU_RES] * JU_RESIN);
+    {                                                   /* the envelope: where the stage it is in goes, and by how much a frame */
+        const float sus = p[JU_S], cd = KEPT(&v->k[K_D], p[JU_D], coef_n(expmap(JU_A_LO, JU_DR_HI, p[JU_D]) * VENV[k], sr, 4.6f));       /* DECAY and RELEASE: a hundredth left at theirs */
+        q->f[L_SUS][j] = sus, q->f[L_CD][j] = cd;
+        q->u[M_RISE][j] = v->stage == 0 ? ~0u : 0, q->u[M_HOLD][j] = v->stage == 1 ? ~0u : 0;
+        if (v->stage == 0)                              /* the top reached at ATTACK's time */
+            q->f[L_TO][j] = 1.3f, q->f[L_CO][j] = KEPT(&v->k[K_A], p[JU_A], coef_n(expmap(JU_A_LO, JU_A_HI, p[JU_A]) * VENV[k], sr, 1.466f)), has |= H_RISE;
+        else if (v->stage == 1)
+            q->f[L_TO][j] = sus, q->f[L_CO][j] = cd, has |= H_HOLD;
+        else
+            q->f[L_TO][j] = 0, q->f[L_CO][j] = KEPT(&v->k[K_R], p[JU_R], coef_n(expmap(JU_A_LO, JU_DR_HI, p[JU_R]) * VENV[k], sr, 4.6f));
+    }
+    q->f[L_KEY][j] = v->gate ? 1.0f : 0.0f, q->u[M_BYGATE][j] = (int)p[JU_VCABY] == 1 ? ~0u : 0;
+    q->f[L_AMP][j] = 0.5f * ((1 - p[JU_VEL]) + p[JU_VEL] * v->vel);
+    q->f[L_SAW][j] = p[JU_SAW] >= 0.5f ? 0.25f : 0, q->f[L_PUL][j] = p[JU_PULSE] >= 0.5f ? 0.25f : 0, q->f[L_SQ][j] = 0.25f * p[JU_SUB];
+    has |= (p[JU_SAW] >= 0.5f ? H_SAW : 0) | (p[JU_PULSE] >= 0.5f ? H_PUL : 0) | (q->f[L_SQ][j] != 0 ? H_SQ : 0);
+    mix_n = 0.25f * 1.41421356f * p[JU_NOISE];          /* (noise made at the doubled rate: half its power is above the band, given back) */
+    q->f[L_NOI][j] = mix_n != 0 ? mix_n : 1e-5f;
+    q->has |= has;
+}
+/* .. and what the pass left of it, put back: is it over? */
+static void ju_back(ju_set *q)
+{
+    int j;
+    for (j = 0; j < q->n; j++) {
+        ju_voice *const v = q->v[j];
+        const int by_gate = q->u[M_BYGATE][j] != 0;
+        v->ph = q->f[L_PH][j], v->sub = q->f[L_SUB][j], v->rng = q->u[M_RNG][j];
+        v->s[0] = q->f[L_S0][j], v->s[1] = q->f[L_S1][j], v->s[2] = q->f[L_S2][j], v->s[3] = q->f[L_S3][j];
+        v->hx[0] = q->f[L_X0][j], v->hy[0] = q->f[L_Y0][j], v->hx[1] = q->f[L_X1][j], v->hy[1] = q->f[L_Y1][j];
+        v->gs = q->f[L_GS][j], v->env = q->f[L_ENV][j], v->gatev = q->f[L_GATE][j], v->vca = q->f[L_VCA][j];
+        if (v->kill > 0)
+            v->kill = q->f[L_KILL][j];
+        if (v->stage == 0 && !q->u[M_RISE][j])
+            v->stage = 1;
+        if (!v->gate && v->vca < 1e-4f && ((by_gate ? v->gatev : v->env) < 1e-4f || (v->kill > 0 && v->kill < 1e-3f)))
+            v->on = 0, v->kill = 0;
+    }
+    q->n = q->has = 0;
+}
 static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     june_t *z = state;
     const float *const raw = x->v, *b = z->sm;          /* (b: the values as the voices hear them, through the control smoother) */
-    const float sr = x->rate > 0 ? x->rate : (float)FD_SR, sr2 = 2 * sr;
+    const float sr = x->rate > 0 ? x->rate : (float)FD_SR;
     const int steps = raw[JU_FSTEP] >= 0.5f;
-    const float sma = 1.0f - expf(-(float)SUBN / (0.015f * sr));      /* (15 ms) */
     const ju_voice *const nv = (smooth(z->sm, raw, ~0u, 0, steps, !z->smset), z->smset = 1, newest_on(z));     /* (the values that move in steps, as they are) */
     const int t = z->track - 1, assign = (int)b[JU_ASSIGN], chorus = (int)BP(JU_CHORUS), hpf = (int)BP(JU_HPF);
     const float bend = t >= 0 ? 2 * md_expr(t, XS_BEND) - 1 : 0;
     const float lever0 = t >= 0 ? (md_expr(t, XS_WHEEL) > md_expr(t, XS_PRESS) ? md_expr(t, XS_WHEEL) : md_expr(t, XS_PRESS)) : 0;
-    const float gain = JU_OUT * powf(10.0f, ((BP(JU_LEVEL) * 2 - 1) * JU_LEVEL_DB) / 20.0f) * (assign == JU_UNISON ? 0.55f : 1.0f);
-    const float hpa = 1.0f - expf(-2 * PI * (hpf == 0 ? 120.0f : hpf == 2 ? 240.0f : 720.0f) / sr);
-    const float hpst = 1.0f / (0.005f * sr);
-    float hpb;
+    const float level = ((BP(JU_LEVEL) * 2 - 1) * JU_LEVEL_DB) / 20.0f, gain = JU_OUT * KEPT(&z->kgain, level, powf(10.0f, level)) * (assign == JU_UNISON ? 0.55f : 1.0f);
+    /* the hiss (item 8), at 20 % the machine's and scaled by HISS from there, against the voices' own level (JU_OUT) */
+    const float hiss = BP(JU_HISS) * (1 / 0.2f) * JU_OUT;
+    const ju_rate *const c = (z->k.sr != sr ? ju_rated(z, sr) : (void)0, &z->k);
+    const float hpa = c->hp[hpf == 0 ? 0 : hpf == 2 ? 2 : 1];
+    float hpb, mono[SUBN], mono2[2 * SUBN];
+    ju_set q;
+    int i0, k, voices = 0;
     if (!z->hpm)                                        /* HIGH PASS changed: the one before fades out over 5 ms as the new one comes in (9.11) */
         z->hpm = hpf + 1;
     else if (z->hpm - 1 != hpf)
         z->hpold = z->hpm - 1, z->hp2 = z->q.hp, z->hpfade = 1, z->hpm = hpf + 1;
-    hpb = 1.0f - expf(-2 * PI * (z->hpold == 0 ? 120.0f : z->hpold == 2 ? 240.0f : 720.0f) / sr);
-    const float mhc = expf(-2 * PI * 0.35f / sr);
-    /* the voices at twice the rate: the 1.6 Hz high-passes, the cutoff's smoother (0.52 ms) and the gain's (0.687 ms),
-     * the last two moved once a frame */
-    const float hpc = expf(-2 * PI * 1.6f / sr2), gsc = 1.0f - expf(-1.0f / (0.00052f * sr)), vcc = 1.0f - expf(-1.0f / (0.000687f * sr));
-    /* the chorus: its low-pass (7.6 item 7), a change's 5 ms, the line's middle in frames; the hiss (item 8), at 20 % the
-     * machine's and scaled by HISS from there, against the voices' own level (JU_OUT); its shelf's low-pass at 6 kHz
-     * (so the shelf turns up from 3 kHz), the swish's band 800 Hz to 4 kHz */
-    const float hiss = BP(JU_HISS) * (1 / 0.2f) * JU_OUT, fst = 1.0f / (0.005f * sr), cmid = 3.30f * 0.001f * sr;
-    const float k6 = tanf(PI * 6000.0f / sr) / (1 + tanf(PI * 6000.0f / sr)), p6 = 1 - 2 * k6, chp = expf(-2 * PI * 800.0f / sr), c4 = 1.0f - expf(-2 * PI * 4000.0f / sr);
-    ju_lpc lc;
-    float mono[SUBN], mono2[2 * SUBN];
-    int i0, k, voices = 0;
+    hpb = c->hp[z->hpold == 0 ? 0 : z->hpold == 2 ? 2 : 1];
     if (!z->rng)
         z->rng = 0x2545F491u, z->hrng[0] = 0x6C8E9CF5u, z->hrng[1] = 0x1F83D9ABu;
     for (k = 0; k < NJV; k++)
@@ -383,25 +796,23 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         z->frames += (uint32_t)n;
         return 0;
     }
-    {   /* the chorus's low-pass, the same before the line and after it: a second-order Butterworth at 9.66 kHz and a
-         * one-pole at 20 kHz, both by the bilinear transform; the two together -0.4 dB at 5 kHz, -7 at 10, -29 at 15 */
-        const float K = tanf(PI * 9660.0f / sr), K2 = tanf(PI * (sr > 44000 ? 20000.0f : 0.45f * sr) / sr), nn = 1 / (1 + K * 1.41421356f + K * K);
-        lc.b0 = K * K * nn, lc.a1 = 2 * (K * K - 1) * nn, lc.a2 = (1 - K * 1.41421356f + K * K) * nn;
-        lc.k = K2 / (1 + K2), lc.p = (1 - K2) / (1 + K2);
-    }
+    q.n = q.has = 0;
     for (i0 = 0; i0 < n; i0 += SUBN) {
         const int m = n - i0 < SUBN ? n - i0 : SUBN;
         float tri;
         int i, any = 0;
-        smooth(z->sm, raw, ~0u, sma, steps, 0);          /* (the control smoother, a step of it each control frame) */
+        smooth(z->sm, raw, ~0u, c->sma, steps, 0);       /* (the control smoother, a step of it each control frame) */
         for (k = 0; k < NJV; k++)
             for (i = 0; i < JU_NP && z->v[k].on && z->v[k].fol; i++)
                 if (z->v[k].fol >> i & 1u)
                     z->v[k].lv[i] = raw[i];
         for (k = 0; k < NJV; k++)
             if (z->v[k].on && z->v[k].mask)
-                smooth(z->v[k].ls, z->v[k].lv, z->v[k].mask, sma, steps, 0);
-        z->lph += expmap(JU_RATE_LO, JU_RATE_HI, BP(JU_LRATE)) * (float)m / sr;     /* one LFO for all six, a triangle */
+                smooth(z->v[k].ls, z->v[k].lv, z->v[k].mask, c->sma, steps, 0);
+        {                                               /* one LFO for all six, a triangle */
+            const float rate = BP(JU_LRATE);
+            z->lph += KEPT(&z->klfo, rate, expmap(JU_RATE_LO, JU_RATE_HI, rate)) * (float)m / sr;
+        }
         z->lph -= (float)(int)z->lph;
         tri = 4 * fabsf(z->lph - 0.5f) - 1;
         if (z->held) {
@@ -411,122 +822,17 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         }
         z->lin = z->ldel < 0.5f ? 0 : (z->ldel - 0.5f) * 2;   /* nothing for the first half of DELAY, then it comes in */
         memset(mono2, 0, sizeof mono2);
-        for (k = 0; k < NJV; k++) {
-            ju_voice *const v = &z->v[k];
-            float dt, pw, fc, g, G, G2, G3, G4, kres, kc, ca, cd, cr, sus, glide, amp, oct, mix_s, mix_p, mix_sub, mix_n;
-            int gate_vca;
-            if (!v->on)
-                continue;
-            any = 1;
-            {                                           /* the pitch: the key, sliding; the range; the wheel; the LFO */
-                const float porta = SP(JU_PORTA), lever = md_hard(lever0, v->ch);        /* (its note's own pressure with it, and below its own bend, in semitones whatever BEND is: 807) */
-                const float vib = 12 * SP(JU_DLFO) * SP(JU_DLFO) * z->lin + 12 * SP(JU_MODLFO) * SP(JU_MODLFO) * lever;
-                glide = porta > 0.001f ? coef(expmap(JU_PORTA_LO, JU_PORTA_HI, porta), sr / (float)m)
-                      : v->slid ? coef(60.0f, sr / (float)m) : 1;                   /* a slide bends even with PORTA off: 60 ms */
-                if (v->slid && fabsf(v->target - v->semi) < 0.01f)
-                    v->slid = 0;
-                v->semi += (v->target - v->semi) * glide;
-                dt = 440.0f * powf(2.0f, (v->semi - 69 + 12 * (SP(JU_RANGE) - 1) + bend * SP(JU_BEND) + md_ch[v->ch].st[1] + vib * tri + VDET[k] * 0.01f) / 12.0f) / sr;
-                dt = dt > 0.45f ? 0.45f : dt;
-            }
-            {                                           /* the pulse's width: 0 a square, the top narrowest */
-                const int by = (int)SP(JU_PWMBY);
-                const float a = SP(JU_PWM), src = by == JU_BY_MAN ? 1 : by == JU_BY_ENV ? v->env : 0.5f + 0.5f * tri * z->lin;  /* LFO DELAY holds its swing back here too */
-                pw = 0.5f - 0.45f * a * src;
-            }
-            if (v->dts <= 0)                            /* (a voice's first frames: its controls start where they are) */
-                v->dts = dt, v->pws = pw;
-            oct = (SP(JU_FENV) * 2 - 1) * 9 * v->env + SP(JU_FLFO) * 4 * tri * z->lin + SP(JU_KEY) * (v->semi - 60) / 12.0f
-                  + SP(JU_BENDF) * 4 * bend + VCUT[k];
-            fc = expmap(JU_FREQ_LO, JU_FREQ_HI, SP(JU_FREQ)) * powf(2.0f, oct);
-            v->cutk = SP(JU_FREQ) + oct * (1.0f / 10.9658f);        /* (FREQ spans log2(40000 / 20) octaves) */
-            fc = fc < 8 ? 8 : fc > 0.85f * sr ? 0.85f * sr : fc;   /* up to 0.85 of the doubled rate's half: 37.5 kHz (7.6 item 5) */
-            g = tanf(PI * fc / sr2);
-            if (v->gs <= 0)
-                v->gs = g;
-            kres = 4.3f * SP(JU_RES);
-            /* the amplifier that feeds the resonance back also takes the input in, so the resonance costs the bass little:
-             * about 2.5 dB at 50 %, 3.3 dB at full (7.6 item 5) */
-            kc = kres * JU_RESIN;
-            ca = coef_n(expmap(JU_A_LO, JU_A_HI, SP(JU_A)) * VENV[k], sr, 1.466f);      /* the top reached at ATTACK's time */
-            cd = coef_n(expmap(JU_A_LO, JU_DR_HI, SP(JU_D)) * VENV[k], sr, 4.6f);       /* DECAY and RELEASE: a hundredth left at theirs */
-            cr = coef_n(expmap(JU_A_LO, JU_DR_HI, SP(JU_R)) * VENV[k], sr, 4.6f);
-            sus = SP(JU_S);
-            gate_vca = (int)SP(JU_VCABY) == 1;
-            amp = 0.5f * ((1 - SP(JU_VEL)) + SP(JU_VEL) * v->vel);
-            mix_s = SP(JU_SAW) >= 0.5f ? 0.25f : 0, mix_p = SP(JU_PULSE) >= 0.5f ? 0.25f : 0, mix_sub = 0.25f * SP(JU_SUB);
-            mix_n = 0.25f * 1.41421356f * SP(JU_NOISE);     /* (noise made at the doubled rate: half its power is above the band, given back) */
-            {
-            const float dt0 = v->dts, pw0 = v->pws, ddt = (dt - dt0) / (float)m, dpw = (pw - pw0) / (float)m;
-            /* (what runs twice a frame kept at hand for the frames of this pass, and put back after) */
-            float ph = v->ph, sb = v->sub, s0 = v->s[0], s1 = v->s[1], s2 = v->s[2], s3 = v->s[3], hx0 = v->hx[0], hy0 = v->hy[0], hx1 = v->hx[1], hy1 = v->hy[1];
-            uint32_t rng = v->rng;
-            for (i = 0; i < m; i++) {
-                const float dtc = dt0 + ddt * (float)(i + 1), pwc = pw0 + dpw * (float)(i + 1), d2 = dtc * 0.5f, id2 = 1 / d2, w2 = 2 * d2;   /* pitch and width move every frame (7.6 item 3) */
-                float a0, a1, a2, a3, yin, inv, gq;
-                int h;
-                v->gs += (g - v->gs) * gsc;             /* the cutoff through a smoother of 0.52 ms */
-                G = v->gs / (1 + v->gs), G2 = G * G, G3 = G2 * G, G4 = G3 * G;
-                a3 = 1 - G, a2 = G * a3, a1 = G2 * a3, a0 = G3 * a3, inv = 1 / (1 + kres * G4), yin = G4 * (1 + kc) * inv, gq = G * (1 / 0.35f);
-                /* the envelope, and the gate */
-                if (v->stage == 0) {
-                    v->env += (1.3f - v->env) * ca;
-                    if (v->env >= 1)
-                        v->env = 1, v->stage = 1;
-                } else if (v->stage == 1) {
-                    v->env += (sus - v->env) * cd;
-                    v->env = fabsf(v->env - sus) < 1e-7f ? sus : v->env;     /* arrived: held there, not crept toward for ever */
-                } else
-                    v->env -= v->env * cr;
-                v->gatev += ((v->gate ? 1.0f : 0.0f) - v->gatev) * 0.02f;
-                if (v->kill > 0)
-                    v->kill *= 0.993f;
-                v->vca += (amp * (gate_vca ? v->gatev : v->env) * (v->kill > 0 ? v->kill : 1) - v->vca) * vcc;     /* the gain through 0.687 ms */
-                for (h = 0; h < 2; h++) {               /* the oscillators and the filter twice a frame (7.6 items 5 and 6) */
-                    float o = 0, y, u, w, qa, qb;
-                    ph += d2;
-                    if (ph >= 1)
-                        ph -= 1, sb = -sb;
-                    qa = ph < w2 ? bq(ph * id2) : 0;    /* a turn just gone, or just coming */
-                    qb = 1 - ph < w2 ? bq((1 - ph) * id2) : 0;
-                    if (mix_s)
-                        o += mix_s * (2 * ph - 1 - 2 * (qb - qa));
-                    if (mix_p) {                        /* centred at every width: no steady offset however narrow (7.6 item 2) */
-                        float p2 = ph - pwc, ra, rb;
-                        p2 += p2 < 0 ? 1 : 0;
-                        ra = p2 < w2 ? bq(p2 * id2) : 0, rb = 1 - p2 < w2 ? bq((1 - p2) * id2) : 0;
-                        o += mix_p * ((ph < pwc ? 1.0f : -1.0f) + 2 * (qb - qa) - 2 * (rb - ra) - (2 * pwc - 1));
-                    }
-                    if (mix_sub)
-                        o += mix_sub * sb * (1 - 2 * (qa + qb));
-                    o += mix_n ? mix_n * noise(&rng) : 1e-5f * noise(&rng);     /* (a breath of noise, as there always is: the filter sings with nothing else) */
-                    hy0 = hpc * (hy0 + o - hx0), hx0 = o, o = hy0;     /* 1.6 Hz before the filter */
-                    /* the ladder: the feedback solved for this step, then the four in turn. What bends is the feedback and
-                     * each stage's step from its input to its output, not what comes in (7.6 item 1) */
-                    o *= 0.142f;                        /* the filter's own level: in at 0.142, where a full oscillator leaves it near a line */
-                    y = yin * o + (a0 * s0 + a1 * s1 + a2 * s2 + a3 * s3) * inv;
-                    u = o - kres * sat((y - JU_RESIN * o) * (1 / 0.142f)) * 0.142f;
-                    w = sat((u - s0) * 0.35f) * gq, u = w + s0, s0 = u + w;
-                    w = sat((u - s1) * 0.35f) * gq, u = w + s1, s1 = u + w;
-                    w = sat((u - s2) * 0.35f) * gq, u = w + s2, s2 = u + w;
-                    w = sat((u - s3) * 0.35f) * gq, u = w + s3, s3 = u + w;
-                    u *= 1 / 0.142f;
-                    hy1 = hpc * (hy1 + u - hx1), hx1 = u, u = hy1;     /* and 1.6 Hz after it */
-                    mono2[2 * i + h] += u * v->vca;
-                }
-            }
-            v->ph = ph, v->sub = sb, v->s[0] = s0, v->s[1] = s1, v->s[2] = s2, v->s[3] = s3, v->hx[0] = hx0, v->hy[0] = hy0, v->hx[1] = hx1, v->hy[1] = hy1, v->rng = rng;
-            v->dts = dt, v->pws = pw;
-            }
-            if (!v->gate && v->vca < 1e-4f && ((gate_vca ? v->gatev : v->env) < 1e-4f || (v->kill > 0 && v->kill < 1e-3f)))
-                v->on = 0, v->kill = 0;
+        for (k = 0; k < NJV; k++) {                     /* the voices' controls, then the voices, side by side where they can be */
+            if (z->v[k].on)
+                any = 1, ju_controls(z, k, &q, m, bend, lever0, tri);
+            if (q.n == ABREAST || (k == NJV - 1 && q.n))
+                together(&q, c, m, mono2), ju_back(&q);
         }
         z->idle = any ? 0 : z->idle + (uint32_t)m;
-        for (i = 0; i < m; i++)                         /* the six together, down to the rate once (a half-band of two allpass paths) */
-            mono[i] = 0.5f * (ap4(z->q.ds[0], DS0, mono2[2 * i + 1]) + ap4(z->q.ds[1], DS1, mono2[2 * i]));
+        halved(z->q.ds, mono2, mono, m);
         for (i = 0; i < m; i++) {                       /* after the voices: the high-pass, LEVEL, the chorus */
-            float s = mono[i];
-            z->q.my = mhc * (z->q.my + s - z->q.mx), z->q.mx = s, s = z->q.my;      /* 0.35 Hz: the six together, no offset (7.6 item 2) */
+            float s = mono[i], in[2], w[2];
+            z->q.my = c->mhc * (z->q.my + s - z->q.mx), z->q.mx = s, s = z->q.my;      /* 0.35 Hz: the six together, no offset (7.6 item 2) */
             {
                 const float s0 = s;
                 z->q.hp += (s - z->q.hp) * hpa;
@@ -536,43 +842,38 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     z->hp2 += (s0 - z->hp2) * hpb;
                     so = z->hpold == 0 ? s0 + 0.8f * z->hp2 : z->hpold == 1 ? s0 : s0 - z->hp2;
                     s += (so - s) * z->hpfade;
-                    z->hpfade -= hpst;
+                    z->hpfade -= c->hpst;
                 }
             }
             s *= gain;                                  /* (nothing bends the six together: 7.6 item 1) */
-            z->line[z->wp] = lp_run(&z->q.pre, &lc, s); /* the line and its filters run always, so they are full when the chorus comes in */
+            z->line[z->wp] = lp_one(&z->q.pre, &c->lc, s);       /* the line and its filters run always, so they are full when the chorus comes in */
             /* a change of mode goes out to the dry alone over 5 ms and comes in as the new one over 5 ms; on and off the same */
             if (z->cmode != chorus) {
-                z->cfade -= fst;
+                z->cfade -= c->fst;
                 if (z->cfade <= 0)
                     z->cfade = 0, z->cmode = chorus;
             } else if (chorus != JU_CH_OFF)
-                z->cfade = z->cfade + fst > 1 ? 1 : z->cfade + fst;
+                z->cfade = z->cfade + c->fst > 1 ? 1 : z->cfade + c->fst;
             if (z->cmode == JU_CH_OFF) {
                 l[i0 + i] += s, r[i0 + i] += s;
             } else {
                 /* two reads of the one line, moved opposite ways about 3.3 ms by one LFO: I and II triangles, I+II a sine.
                  * Each side's own noise goes in where the line does, so it has the line's low-pass on both sides of it */
-                const float dep = CDEP[z->cmode] * 0.001f * sr;
-                float lfo, w[2];
-                int s2;
-                z->cph += CRATE[z->cmode] / sr;
+                const float dep = c->dep[z->cmode];
+                float lfo;
+                int h;
+                z->cph += c->turn[z->cmode];
                 z->cph -= z->cph >= 1 ? 1 : 0;
                 lfo = z->cmode == JU_CH_BOTH ? sinf(2 * PI * z->cph) : 4 * fabsf(z->cph - 0.5f) - 1;
-                w[0] = tap(z->line, z->wp, cmid + dep * lfo), w[1] = tap(z->line, z->wp, cmid - dep * lfo);
-                for (s2 = 0; s2 < 2 && hiss > 0; s2++) {
-                    float *const hn = z->q.hn[s2];
-                    const float a = noise(&z->hrng[s2]), c = noise(&z->hrng[s2]);
-                    const float pos = s2 ? 0.5f - 0.5f * lfo : 0.5f + 0.5f * lfo;   /* how long this side's line is now, 0..1 */
-                    float st, sw;
-                    st = lc.k * (a + hn[0]) + lc.p * hn[1];                          /* white, under 20 kHz */
-                    hn[2] = k6 * (st + hn[1]) + p6 * hn[2], hn[0] = a, hn[1] = st;    /* the shelf: twice it less a low-pass at */
-                    st = 2 * st - hn[2];                                             /* 6 kHz, +6 dB above, turning up from 3 kHz */
-                    hn[4] = chp * (hn[4] + c - hn[3]), hn[3] = c;                    /* the swish: 800 Hz up */
-                    hn[5] += (hn[4] - hn[5]) * c4, sw = hn[5];                        /* to 4 kHz */
-                    w[s2] += lp_run(&z->q.npre[s2], &lc, hiss * (JU_HISS_ST * st + JU_HISS_SW * CDEP[z->cmode] * (0.013f + 0.987f * pos) * sw));
+                in[0] = c->cmid + dep * lfo, in[1] = c->cmid - dep * lfo;
+                for (h = 0; h < 2; h += SIDES) {
+                    v6 y = tap(z->line, z->wp, in + h);
+                    if (hiss > 0) {
+                        const float pos[2] = { 0.5f + 0.5f * lfo, 0.5f - 0.5f * lfo };       /* how long each side's line is now, 0..1 */
+                        y = vadd(y, lp_run(&z->q.npre, h, &c->lc, hissed(z, h, c, hiss, vat(pos + h, 2))));
+                    }
+                    vto(w + h, lp_run(&z->q.post, h, &c->lc, y), 2);
                 }
-                w[0] = lp_run(&z->q.post[0], &lc, w[0]), w[1] = lp_run(&z->q.post[1], &lc, w[1]);
                 {
                     const float dry = 1 - (1 - 0.863f) * z->cfade, wet = 1.257f * z->cfade;     /* dry 0.863, each delayed side 1.257 */
                     l[i0 + i] += dry * s + wet * w[0], r[i0 + i] += dry * s + wet * w[1];
