@@ -16,7 +16,8 @@
  *             could know)
  *   when      a note is struck where it is nudged to; an early one is struck on its step's line only where that step could not be known before
  *   look      what a look ahead told is what was then struck
- *   hanging   a note sounds longer than any of its track's, or on after the clock has stopped
+ *   hanging   a note sounds longer than any of its track's, or on after the clock has stopped; one of a clip that gave way sounds on after that (815)
+ *   arp       in every third seed an ARP stands before each of the three: it strikes no key that no clip holds down (815)
  *
  * `fd-clockfuzz n first`: n seeds from seed first. A seed that fails is played again with its steps taken out one at a time, while it fails, and shown. */
 #include <math.h>
@@ -50,9 +51,13 @@ static int C(int op, int t, int c, int a, int b, int d, float v)
 #define NON 60000
 static struct { int64_t tick; uint8_t t, p, used; } ON[NON];
 static int non;
+static int64_t DOWN[3][128], UPTO[3][128];              /* the clips' keys: when each went down last, and when it is up again at the latest */
+static void down(int t, int p, int64_t k);
 static void tap(int t, int p, int v, int64_t k)
 {
     (void)v;
+    if (t >= T0 && t < T0 + NT)
+        down(t - T0, p, k);
     if (non < NON && t >= T0 && t < T0 + NT)
         ON[non].tick = k, ON[non].t = (uint8_t)(t - T0), ON[non].p = (uint8_t)p, ON[non].used = 0, non++;
 }
@@ -132,6 +137,7 @@ typedef struct { int clip, luck; int64_t at, off, end; } seg;     /* luck: a FOL
 static seg SG[NT][NSEG];
 static int nsg[NT];
 static struct { int clip, q; int64_t t0, qt, qo; int luck; } H[NT];
+static int64_t OVER[NT];                                /* a clip gave way in this chunk: when, -1 none */
 static int g_play, g_fol, g_apos, g_jpos, g_arec;
 static int64_t g_org, g_next, g_jat;
 #define NCMD 400
@@ -177,12 +183,15 @@ static int64_t quant(int64_t now, int when)
 static void m_seek(int64_t now, int pos) { g_jat = -1, g_apos = pos; if (g_play) line(now, 1), g_next = now + FD_STEP; }
 static void m_play(int64_t now)
 {
+    const int jump = g_jat >= 0;
     int t;
     g_org = now;
     if (g_jat >= 0)
         g_apos = g_jpos, g_jat = -1;
     for (t = 0; t < NT; t++) {
         const fd_arr *i = item(t, g_apos);
+        if (H[t].q != -1 || (jump && (g_fol >> t & 1) && (i || H[t].clip >= 0)))      /* (with nothing that waits, what sounds goes on: 812) */
+            OVER[t] = now;
         if (g_fol >> t & 1)
             H[t].clip = i ? i->clip : -1, H[t].q = -1, H[t].qo = into(i, g_apos);
         else
@@ -285,7 +294,7 @@ static void m_chunk(int64_t t1)                         /* the clock went on to 
     for (t = 0; t < NT; t++) {
         m_follow(t, t1);
         if (H[t].q != -1 && H[t].qt < t1)
-            begin_seg(t, H[t].q == -2 ? -1 : H[t].q, H[t].qt, H[t].qo, H[t].luck);
+            OVER[t] = H[t].qt, begin_seg(t, H[t].q == -2 ? -1 : H[t].q, H[t].qt, H[t].qo, H[t].luck);
     }
 }
 
@@ -440,12 +449,28 @@ static int g_mdown[NT][128], g_hang;
 static int64_t g_since[NT][128];
 static int g_long[NT];
 static char g_why[400];
+static int g_arp;                                       /* an ARP stands before each track */
+static void down(int t, int p, int64_t k)
+{
+    DOWN[t][p] = k, UPTO[t][p] = k + g_long[t];
+}
+/* a clip gave way: its keys are up, but for the early notes of the step the new one begins on */
+static int early_one(int t, int p, int64_t since)
+{
+    const fd_clip *c = H[t].clip >= 0 ? CL(t, H[t].clip) : 0;
+    int i;
+    for (i = 0; c && i < c->nn; i++)
+        if (c->n[i].pitch == p && c->n[i].micro < 0 && since >= OVER[t] + (int64_t)c->n[i].micro * FD_MICRO - 2 * SLACK)
+            return 1;
+    return 0;
+}
 static int g_bt, g_bp;                                  /* .. and whose note, about when */
 static int64_t g_ba;
 
 static void chunk(void)
 {
     fd_mev e[FD_NMO];
+    const int64_t was = Q.tick;
     int i, n, t, p;
     if (g_down.p && Q.tick >= g_down.off)
         C(FC_PAD, T0 + g_down.t, -1, g_down.p, 0, 0, 0), C(FC_RECORD, -1, -1, 0, 0, 0, 0), g_down.p = 0;
@@ -456,9 +481,22 @@ static void chunk(void)
         t = (e[i].st & 15) - T0, p = e[i].d1 & 127;
         if (t < 0 || t >= NT)
             continue;
-        if ((e[i].st & 0xF0) == 0x90 && e[i].d2) g_mdown[t][p]++, g_since[t][p] = Q.tick;
+        if ((e[i].st & 0xF0) == 0x90 && e[i].d2) {
+            g_mdown[t][p]++, g_since[t][p] = Q.tick;
+            if (g_arp && p < 100 && !g_hang && was > (OVER[t] >= 0 && DOWN[t][p] < OVER[t] && !early_one(t, p, DOWN[t][p]) ? OVER[t] : UPTO[t][p]) + SLACK)
+                g_hang = 1, snprintf(g_why, sizeof g_why, "arp: track %d strikes pitch %d at %.3f, its key up since %.3f", T0 + t + 1, p, (double)(Q.tick - g_org) / FD_STEP, (double)(UPTO[t][p] - g_org) / FD_STEP);
+        }
         else if ((e[i].st & 0xF0) == 0x80) g_mdown[t][p] -= g_mdown[t][p] > 0;
         else if ((e[i].st & 0xF0) == 0xB0 && e[i].d1 == 123) memset(g_mdown[t], 0, sizeof g_mdown[t]);
+    }
+    for (t = 0; t < NT; t++) {                          /* where a clip gave way, nothing of it is left on */
+        for (p = 0; p < 100 && OVER[t] >= 0; p++) {
+            if (DOWN[t][p] < OVER[t] && UPTO[t][p] > OVER[t] && !early_one(t, p, DOWN[t][p]))
+                UPTO[t][p] = OVER[t];
+            if (!g_arp && !g_hang && g_mdown[t][p] && g_since[t][p] <= was && !early_one(t, p, g_since[t][p]))
+                g_hang = 1, snprintf(g_why, sizeof g_why, "hanging: track %d pitch %d since %.3f, its clip gone at %.3f", T0 + t + 1, p, (double)(g_since[t][p] - g_org) / FD_STEP, (double)(OVER[t] - g_org) / FD_STEP);
+        }
+        OVER[t] = -1;
     }
     for (t = 0; t < NT && !g_hang; t++)
         for (p = 0; p < 128; p++)
@@ -471,6 +509,10 @@ static void setup(int seed)
     int t, c, i, k;
     g_r = (uint32_t)seed * 2654435761u + 12345u;
     for (i = 0; i < 8; i++) pick(2);
+    g_arp = seed % 3 == 1;
+    for (t = 0; t < NT; t++)
+        for (OVER[t] = -1, i = 0; i < 128; i++)
+            DOWN[t][i] = UPTO[t][i] = INT64_MIN / 4;
     w_init();
     C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
     C(FC_TEMPO, -1, -1, 0, 0, 0, (float)ONE(70, 120, 137, 174, 240, 300));
@@ -482,6 +524,8 @@ static void setup(int seed)
         C(FC_TRACK_TYPE, T0 + t, -1, kit ? 2 : 0, kit ? 0 : 1, 0, 0);
         if (kit)
             C(FC_SEQ_TYPE, T0 + t, -1, SQ_LANES, 0, 0, 0);
+        if (g_arp && (i = C(FC_MIDI_FX, T0 + t, -1, 1, -1, MZ_ARP, 0)) >= 0)
+            T->mfxp[i][2] = 9, T->mfxp[i][3] = 1, T->mfxp[i][5] = 0.2f;        /* (sixteenths, one octave, short) */
         T->na = 0, T->mo = (uint8_t)(T0 + t + 1), T->off |= OFF_SOUND;     /* (its notes go out as MIDI, and nothing is made to sound: quicker, and their ends are seen) */
         g_long[t] = 0;
         for (c = 0; c < NC; c++) {

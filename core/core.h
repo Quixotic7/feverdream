@@ -1078,8 +1078,9 @@ typedef struct fd_mfxops {
  * passes notes as it always did. */
 int z_active(int t);
 void z_on(int t, int pitch, int vel, int clip, int step, int slide, int from, int own, unsigned fars, int out);
-void z_off(int t, int pitch, unsigned fars);
-void z_off_far(int t, int pitch);                       /* a note another track sent here ends */
+void z_off(int t, int pitch, unsigned fars);           /* a clip's note ends: its key goes up, unless a hand or another track has it down yet (815) */
+void z_off_hand(int t, int pitch, int from, unsigned fars);    /* .. a hand's (ZF_PAD, ZF_MIDI) */
+void z_off_far(int t, int pitch, int from);             /* a note another track (from) sent here ends */
 void z_slid(int t, int pitch, unsigned fars);  /* a note slid away from, ended after the slide began (its voice has bent on) */
 void z_hush(int t);                                     /* its notes out of the zone end, everywhere they went, and its devices begin again */
 void z_reset(void);                                     /* every track's */

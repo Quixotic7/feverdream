@@ -462,7 +462,7 @@ void q_deliver(int t, int pitch, int key, int vel, int clip, int step, int slide
     d_note_off(t, key);
     for (u = 0; u < FD_NT; u++)
         if (fars >> u & 1) {
-            z_off_far(u, pitch);
+            z_off_far(u, pitch, t);
             rec_let(u, pitch);
         }
     if (out)                                            /* (only a note that went out ends out there) */
@@ -515,6 +515,35 @@ void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len
     emit(e);
 }
 static void ended(int t, int pitch, int whole) { note_off(t, pitch); if (gl_on[t]) gl_end(t, pitch, whole); }      /* .. a clip's */
+/* .. a clip's that was struck just now: its end waits in the queue (type 0) until its length is up, with how many were struck before it (land), and whose
+ * step's early note it is (grid) */
+static void ends(const ev_t *e)
+{
+    static int64_t struck;
+    const int n0 = ne;
+    push(0, e->tick + e->len, e->track, -1, 0, e->pitch, 0, 0, 0);
+    if (ne > n0)
+        E[n0].land = ++struck, E[n0].fl = e->fl & EF_EARLY, E[n0].grid = e->grid;
+}
+/* Track t's clip, its item or its launch is over: the keys its notes hold down go up now, not where the notes were written to end (docs/M0-AUDIT.md 815). The
+ * instrument has let go already (d_all_off); this is for the MIDI effects, which would play on, the tracks its notes also play and what goes out as MIDI. The
+ * oldest first: a MONO goes back to no key that is about to go up. stays: early notes of the step at that tick stay down, they are the new round's; -1 none */
+static int64_t g_stays[FD_NT];                          /* .. where the head was put last: the line whose early notes are the same as before (sent), -1 none */
+static void keys_up(int t, int64_t stays)
+{
+    int i, j;
+    if (!z_active(t) && !P.t[t].mo && !evs_of(t))       /* (nobody else: as it always was, to the last bit) */
+        return;
+    for (;;) {
+        for (i = 0, j = -1; i < ne; i++)
+            if (E[i].type == 0 && E[i].track == t && !((E[i].fl & EF_EARLY) && stays >= 0 && E[i].grid == stays) && (j < 0 || E[i].land < E[j].land))
+                j = i;
+        if (j < 0)
+            return;
+        i = E[j].pitch, E[j] = E[--ne];
+        ended(t, i, 0);
+    }
+}
 void q_cut(int t, int pitch)
 {
     int i;
@@ -536,13 +565,17 @@ int q_comes(int t, int clip, int step, int wp)
 void q_hush(int t)
 {
     int i;
-    for (i = 0; i < ne; i++)                            /* (what of its sounds, the zone's far end knows and ends: z_hush) */
-        if (E[i].track == t) {
+    for (i = 0; i < ne; i++)
+        if (E[i].track == t && E[i].type) {
             if (E[i].type == 1 && (E[i].fl & EF_EARLY) && E[i].grid == X[t].pre_at)
                 X[t].pre_valid = 0;                     /* (early notes not struck yet: they come with their step, 812) */
             E[i--] = E[--ne];
         }
     z_hush(t);                                          /* what its MIDI effects put out ends wherever it went, and they begin again */
+    keys_up(t, -1);                                     /* (as in silence: 815) */
+    for (i = 0; i < ne; i++)                            /* (what of its sounded, the zone's far end knew and ended) */
+        if (E[i].track == t)
+            E[i--] = E[--ne];
     mo_hush(t);
     for (i = 0; i < 8; i++)
         if (R[i].on && R[i].t == t)
@@ -608,7 +641,8 @@ static void sent(int t, int64_t at, const xt *w)       /* .. a track's, at `at`:
 {
     if (BAKING(t))
         return;
-    if (!again_on(t, w))
+    g_stays[t] = again_on(t, w) ? X[t].pre_at : -1;
+    if (g_stays[t] < 0)
         unsend(t, at);
 }
 static void head_to(int t, int64_t at)
@@ -657,7 +691,7 @@ static void start_at(int t, int64_t at, int64_t off)
     p->t0 = at;
     o = seq_of(t);
     if (o != &Q_STEP && o != &Q_LANES) {
-        unsend(t, at);
+        g_stays[t] = -1, unsend(t, at);
         return;
     }
     g_ff = 1;
@@ -708,7 +742,7 @@ static void silence(void)
 {
     int t;
     for (t = 0; t < FD_NT; t++)
-        z_hush(t), d_all_off(t);
+        z_hush(t), keys_up(t, -1), d_all_off(t);        /* (its MIDI effects begin again first, so that no key that goes up strikes another; a RAKE keeps what is held over it, and a clip holds nothing any more: 815) */
     for (t = 0; t < FD_NT; t++)
         mo_hush(t), X[t].pre_valid = 0;                 /* (nothing of theirs is sent ahead any more) */
     ne = 0;
@@ -1065,6 +1099,7 @@ void q_play(int on)
             memset(g_mpsaid, 0, sizeof g_mpsaid);
     }
     if (on) {
+        unsigned over = 0;                              /* the tracks whose clip gives way: a bit each */
         g_origin = Q.tick;
         if (g_jat >= 0)                                 /* pressed while it runs, a jump waiting: it lands now, as the clips that wait do (its line was counted from the old start) */
             q_arr_seek16(g_jpos);
@@ -1078,20 +1113,22 @@ void q_play(int on)
             if (!fol(t))
                 continue;
             if (t < FD_NT && p->queued != -1)
-                d_all_off(t);                           /* (what sounded where the jump left from, as at its line) */
+                d_all_off(t), over |= 1u << t;          /* (what sounded where the jump left from, as at its line) */
             p->clip = (int8_t)(i < 0 ? -1 : tl->arr[i].clip), p->queued = -1;
             p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP;
         }
         g_anext = Q.tick + FD_STEP;
         for (t = 0; t < FD_NT; t++) {
             if (Q.tr[t].queued != -1) {                 /* pressed while it runs: what waits is carried out, a stop too, as at its line (what sounds of the old clip ends) */
-                d_all_off(t);
+                d_all_off(t), over |= 1u << t;
                 Q.tr[t].clip = (int8_t)(Q.tr[t].queued == -2 ? -1 : Q.tr[t].queued);
             }
             Q.tr[t].queued = -1;
             d_lay_rewind(t);                            /* a pad's layers take their turns from the first again: the same from every start */
             start_at(t, Q.tick, fol(t) ? Q.tr[t].qoff : 0);
             Q.tr[t].qoff = 0;
+            if (over >> t & 1)
+                keys_up(t, g_stays[t]);
         }
         for (t = 0; t < 3; t++) {                       /* the strips' clips from their first step too (230) */
             if (Q.sx[t].queued != -1)
@@ -2160,7 +2197,7 @@ static void fire(int64_t until)
                     if (rx_all)
                         rx_given(1);
                     if (!gn.next)
-                        push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
+                        ends(&e);
                     again = 1;
                     continue;
                 }
@@ -2182,7 +2219,7 @@ static void fire(int64_t until)
                     continue;
                 }
             }
-            push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
+            ends(&e);
             again = 1;
         }
     }
@@ -2352,6 +2389,7 @@ void q_process(float *l, float *r, int frames)
                     p->queued = -1;
                     start_at(t, p->qtick, p->qoff);
                     p->qoff = 0;
+                    keys_up(t, g_stays[t]);             /* (after the instrument has let go: a key the hand holds may sound again) */
                 }
                 if (p->clip >= 0)
                     seq_of(t)->advance(t, t1, n);
@@ -2718,7 +2756,7 @@ void q_pad(int t, int pitch, int vel)
         g_pitched[t] &= ~(1u << (pitch - 36));
         d_note_off(t, pitch);                           /* (a pad struck off its pitch sounded only on its own track, past the MIDI effects) */
     } else
-        note_off(t, pitch);
+        z_off_hand(t, pitch, g_from, evs_of(t));
     rec_let(t, pitch);
 }
 /* Recording: a note played on track t, or come to it from another track (docs/mockups/midifx/NOTES.md 2), written into

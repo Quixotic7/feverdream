@@ -203,6 +203,18 @@ static const char *heard(int from)
         at += snprintf(s + at, sizeof s - (size_t)at, "%s%02x:%d:%d", at ? " " : "", LG[i].st, LG[i].d1, LG[i].d2);
     return s;
 }
+static const char *keys(int from)                      /* .. the notes alone: "+64 -64" */
+{
+    static char s[2][200];
+    static int turn;
+    char *o = s[turn++ & 1];
+    int i, at = 0;
+    o[0] = 0;
+    for (i = from; i < nlg && at < 180; i++)
+        if (LG[i].st == 0x90 || LG[i].st == 0x80)
+            at += snprintf(o + at, 200 - (size_t)at, "%s%c%d", at ? " " : "", LG[i].st == 0x90 ? '+' : '-', LG[i].d1);
+    return o;
+}
 static int reg(const fd_devdesc *q, char *why) { return r_register(q, why, 160); }
 static int cmpd(const void *a, const void *b) { return *(const double *)a < *(const double *)b ? -1 : *(const double *)a > *(const double *)b; }
 static double period(long a, long b)                    /* the middle distance between upward crossings of nothing */
@@ -876,6 +888,34 @@ int main(int argc, char **argv)
                 bad++, at += snprintf(d + at, sizeof d - (size_t)at, "%s: %d sounded, %d left, %d ends too many; ", HOW[i], n, left(), unbegun);
         }
         ok("its notes end when it is switched off, taken out, swapped, moved, stopped or undone, or its track is made audio", !bad, d);
+    }
+
+    /* ---- a clip's key goes up where its item is over (815) */
+    for (i = 0; i < 2; i++) {
+        fresh(), g_mode = M_PASS;
+        ADD(0, i ? all : nd->kind), run(0.01);
+        w_toggle(0, 0, 0, 64), C(FC_NOTE_SET, 0, 0, 0, 64, 100, 60);
+        C(FC_CLIP_LEN, 0, 0, 64, 0, 0, 0), C(FC_ARR_LAY, 0, -1, 0, 16, 0, 0), C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+        run(1.0);                                       /* (the note, heard as it was written) */
+        nev = nlg = 0, g_now = 0, w_play(1);
+        if (!i) {
+            run(6.0);
+            const long last = nev ? EV[nev - 1].at : 0, before = nev > 1 ? EV[nev - 2].at : 0;
+            snprintf(d, sizeof d, "%s; the last %.3f s after Play, the one before %.3f", seen(0), last / 44100.0, before / 44100.0);
+            ok("NOTE DELAY: a note cut by its item's end ends there, its echo as long after as it began", !left() && !unbegun && labs(last - 99225) <= 128 && EV[nev - 1].d1 == 64 && (EV[nev - 1].st & 0xF0) == 0x80, d);
+        } else {
+            char a[60], b[60], c[60];
+            run(0.5), PAD(0, 72, 100), PAD(0, 64, 100), run(1.0), snprintf(a, sizeof a, "%.50s", keys(0)), n = nlg;
+            run(1.0), snprintf(b, sizeof b, "%.50s", keys(n)), n = nlg;
+            PAD(0, 64, 0), PAD(0, 72, 0), run(0.1), snprintf(c, sizeof c, "%.50s", keys(n));
+            snprintf(d, sizeof d, "from the clip and the hand %s; over the item's end %s; as the hand lets go %s", a, b[0] ? b : "nothing", c);
+            ok("one from outside: a key the hand has down as well stays down past the item's end", !strcmp(a, "+64 +72 -64 +64") && !b[0] && !strcmp(c, "-64 -72") && !left(), d);
+            C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0), run(0.5), PAD(0, 72, 100), run(1.0), n = nlg, run(1.0);
+            snprintf(d, sizeof d, "over the item's end %s", keys(n));
+            ok(".. the clip's own goes up, the hand's other key stays", !strcmp(keys(n), "-64"), d);
+            PAD(0, 72, 0), run(0.1);
+        }
+        w_play(0);
     }
 
     /* ---- what it is told */

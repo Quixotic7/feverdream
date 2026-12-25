@@ -20638,3 +20638,37 @@ The worst block falls as the mean does (six notes: 343 to 120 at most). In the p
 **Compared:** 90,000 lives of chance from ten seeds, 72,250 seconds of sound, in NEON and in the plain way, and 120 short songs through the engine; fewer with gcc, in WebAssembly, at -O3 and under the sanitizers; and on the Move itself, with the Move's own flags. No bit differs in any of them.
 
 **Tests.** `make june-same` is in `check`. `june-same-long`, `-time`, `-move`, `-web`, `-cover` and `-teeth` are for a change to JUNE; the last spoils the old one in 86 places and each must be found. A change of JUNE's sound that is meant is made in `tools/june_old.c` too, as the notes' numbers of 811 were. The Move's sameness depends on which products gcc 12.2 fuses: with another compiler, run `june-same-move` again. The Mac's own app (`make sim`, clang, fusing allowed) may differ from before by rounding.
+
+## 815. A clip that is over lets its keys go in the MIDI effects too (25 December 2026)
+
+On the arrangement an ARP played on past the end of its item, into the empty bars after it. A plain synth was cut where the item is cut.
+
+**Who held the key.** A clip's note puts its end into the queue as it is struck, at the length it was written with. Where a clip gives way, only the instrument was told to let go (`d_all_off`). The MIDI effects stand before the instrument and heard nothing until the written end came. So did the tracks the notes are sent to, and what goes out as MIDI.
+
+- **Wrong:** an item cut in a held note, with silence, another clip, the same clip or a clip with nothing in it after it; an item split; the arrangement's loop jumping back; a click on the ruler and a jump that waits; a clip stopped or launched over, at once or on the bar; FOLLOW; a scene with nothing for the track; STOP ALL; BACK TO ARR; Play pressed while something waits; an item taken out or made shorter; a clip deleted.
+- **Right already:** a note's own end; a note deleted (it sounds to its end, as a plain one does); Stop and From the top; mute; an effect switched off or taken out.
+- **Two more found on the way.** After Stop a RAKE kept the clip's key for good, because it keeps what the hand holds over a Stop. And a clip's note that ended, at its own end too, took the same key away from a hand or another track that still held it, in ARP, MONO, REPEAT and most other effects that remember their keys.
+
+**What holds now.**
+
+- **Where a clip, its item or its launch is over, the keys it holds go up at that moment** (`keys_up`), just as at the notes' own ends, the oldest first. What an effect does after a key goes up it does here too: a NOTE DELAY's echoes come, a latch (ARP HOLD, REPEAT HOLD, RAKE LATCH) goes on.
+- **The new round's early notes stay down.** A first note struck a little before the line belongs to the clip that begins there, when it is the same one.
+- **A key is up when the last one lets it go.** Each track knows who else holds a key: the pads, MIDI in, each track that plays it (`ZH`). A clip's end leaves such a key down, in every effect, and for one from outside too.
+- **A track without MIDI effects, MIDI out or notes to other tracks** does nothing new.
+
+An arpeggiator falls silent when the clip that feeds it ends, as people know it from Live.
+
+**Songs.** The seven example songs were played from bar 1 to four bars past their ends in the page's engine, before and after. Six are the same to the last bit (one library sound was not at hand for EVERGREEN and EVERGREEN 2, and another stood in for it). RUSH TIDE has an ARP, on track 4, and it changes from two places on, both ends of an item: bar 24.5 and bar 56.5. The eight notes the ARP played on into the empty half bar are gone. The next item's chord then begins its phrase from its first note, where the old chord's keys had still been in it: sixteen notes, to the end of bars 25 and 57. From there on it strikes what it did before. The sound still differs a little after that, on that track and on the RADIO, which has it among its stations. With the ARP taken out the song is the same to the last bit.
+
+**What it costs.** Instructions for 60 s of a song, three runs each, before and after, in thousand millions: RUSH TIDE 32.04 and 32.01, SLEIGHER 38.47 and 38.47, EVERGREEN 2 37.77 and 37.77. The largest difference to more is 0.01 %, less than from run to run.
+
+**Left as it is**
+
+- On a track with none of the three, a modulator's envelope and a gliding note's tail still hear the key until its written end.
+- Late hits of the old clip that still wait (a late nudge, STRUM, SWING, ratchets) are struck after the line, on plain synths too.
+- On a plain synth an early first note of the same clip, laid or launched again, is struck before the line and cut at it. With an ARP it plays on.
+- What a hand holds on a plain synth is cut where a clip gives way. A key the hand lets go while a clip holds it too goes up for both.
+- Keys written to end at the same tick: a MONO or a CHORALROOT may strike one that is just going up, at their own ends.
+- An effect switched off or taken out forgets the hand's keys too.
+
+**Tests.** `mfx-test`: 31 ways a clip's key ends, under an ARP; 34 sets of MIDI effects, each at an item's end and at a stop held against the note's own end, with another key held by hand, on a kit, and with the hand on the same key; keys from another track; MIDI out; RAKE at Stop. `extmidi-test`: NOTE DELAY and a device from outside at an item's end. `clock-fuzz`: where a clip gives way nothing of it may be left on, and in every third seed an ARP stands before each track and may strike no key that no clip holds. The engine from before fails 35 cases of `mfx-test`, 3 of `extmidi-test` and 20 of the first 29 seeds of `clock-fuzz`. Now all pass, and 700 seeds more.
