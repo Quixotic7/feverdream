@@ -24,6 +24,8 @@
     <a class="btn" href="#ideas">The ideas</a>
     <a class="btn" href="#page">The page</a>
     <a class="btn" href="#move">On the Move</a>
+    <a class="btn" href="#bends">Note bends</a>
+    <a class="btn" href="#radio">The radio</a>
     <a class="btn" href="#devices">Devices</a>
   </nav>
 
@@ -105,7 +107,7 @@
           <li>Choose no step, and controls set the device itself again</li></ul></div>
         <div class="panel"><div class="name">The clip editor</div><ul>
           <li>The CLIP tab shows the chosen clip's notes on steps, with lanes under them for velocity, chance, condition, ratchet and function</li>
-          <li>BEND, beside NOTES: drag a note's ends to bend it, or its right end onto the next chord to glide there. PRESSURE is the lane under it.</li>
+          <li>BEND, beside NOTES, gives <a href="#bends">each note a bend and a pressure of its own</a></li>
           <li>A kit under LANES opens as lanes: a row a pad, each with its own length and rate.</li>
           <li>An audio clip shows its sound large, with REC to record into it</li></ul></div>
         <div class="panel"><div class="name">Right-click</div><ul>
@@ -168,7 +170,7 @@
         <div class="panel"><div class="name">With a step held</div><ul>
           <li><kbd>Volume</kbd>: its velocity.</li>
           <li>The wheel: its length. Wheel press: the TRIG page (chance, conditions, micro timing).</li>
-          <li>Press the wheel again: the BEND page. Each note bends and is pressed by itself, and TO NEXT glides it into the next chord.</li>
+          <li>Press the wheel again: the BEND page, where <a href="#bends">each note has a bend and a pressure of its own</a>.</li>
           <li><kbd>Plus</kbd> / <kbd>Minus</kbd>: transpose. <kbd>Left</kbd> / <kbd>Right</kbd>: nudge.</li>
           <li>A pad: adds or removes that note.</li>
           <li>A knob: locks that value on the step.</li></ul></div>
@@ -257,6 +259,103 @@
       <h2 class="sub">Leaving</h2>
       <p><kbd>Shift</kbd> + <kbd>Step 2</kbd>, then <strong>Exit to Move</strong>. The power button opens the same list. Move's own software comes back, and your project is kept.</p>
       <p>The same list shows the battery: <kbd>Shift</kbd> + <kbd>Step 2</kbd>, second row. A bolt beside it means it is charging, a plug that it is plugged in and not charging.</p>
+    </section>
+
+    <section id="bends">
+      <h2>Note bends</h2>
+      <p>Every note in a clip can have a bend and a pressure of its own. A note can start off its pitch and come to it, leave it before it ends, glide on into the next chord, or be pressed harder while it sounds. A note with none of this plays as it always did.</p>
+      <div class="well mid mt12"><picture><source media="(max-width: 900px)" srcset="img/page-bend-phone.png" width="352" height="208"><img src="img/page-bend.png" width="896" height="310" alt="The clip editor with BEND chosen: four chords, each note with a line that curves up or down to a note of the next chord. One note is chosen and white, its eight numbers are at the left, and the PRESSURE lane is underneath."></picture></div>
+
+      <h2 class="sub">On the Move</h2>
+      <div class="grid gpic">
+        <div><ul>
+          <li>Hold a step and press the wheel twice: first TRIG, then BEND. BEND stays for the next steps you hold, and <kbd>Back</kbd> leaves it.</li>
+          <li>The step's notes are white on the pads, and all of them are chosen. Press one to choose it alone, and the same one again for all.</li>
+          <li>Turn a knob: every chosen note changes by the same amount.</li>
+          <li><kbd>Delete</kbd> held + a knob puts that value back to a plain note's</li>
+          <li>With no step held, the same knobs shape the notes you put in from then on; notes you record stay plain. BEND is then the second page of the track's sequencer.</li></ul></div>
+        <div><div class="well"><img class="scr" src="img/move-bend.png" width="512" height="256" alt="The Move's screen on the BEND page: ALL 3, BEND, and three lines that glide from one chord to the three notes of the next, getting thicker as they are pressed harder."></div></div>
+      </div>
+
+      <h2 class="sub">In the page</h2>
+      <ul>
+        <li>In the CLIP tab, click BEND beside NOTES. Each note then has a line.</li>
+        <li>Drag either end of a line up or down: it moves by semitones, and with <kbd>Shift</kbd> by tenths.</li>
+        <li>Pull a line's right end onto the next chord: it turns blue, and the note glides there. Pull it back to let go.</li>
+        <li>Click a note to choose it. Its eight numbers are at the left, on a phone over the notes. Once it bends it has green dots, IN where it starts off its pitch and OUT where it leaves it: drag them sideways.</li>
+        <li>PRESSURE is the lane under the notes. Drag the left half of a note's ramp for its start, the right half for its end. In a chord this sets every note, or only the ones you chose.</li>
+      </ul>
+
+      <h2 class="sub">The eight values</h2>
+      <dl class="ctl">
+        <dt>START, END</dt><dd>How far off its pitch the note begins, and how far off it ends: up to 24 semitones either way.</dd>
+        <dt>IN, OUT</dt><dd>How much of the note it takes to come to its pitch, and to leave it again.</dd>
+        <dt>TO NEXT</dt><dd>The note glides to a note of the next chord and sounds on there, without being struck again. No two notes cross on the way.</dd>
+        <dt>CURVE</dt><dd>Above 0 a bend is quick at first, below 0 slow at first.</dd>
+        <dt>PRESS START, PRESS END</dt><dd>How hard the note is pressed as it begins and as it ends.</dd>
+      </dl>
+
+      <h2 class="sub">Good to know</h2>
+      <ul>
+        <li>Kits and audio tracks have no BEND. BAD RECEPTION has it, but only the pressure does something there.</li>
+        <li>TO NEXT strikes the next chord after all where the note itself is needed: with a MIDI effect that changes notes, when another track plays this track's notes too, on MIDI OUT that is not MPE, and with PLUCK, STRUM, BRACKISH, ELASTICAT or a one-shot sample. The Move shows STRIKES, and why.</li>
+        <li>A note more than 48 semitones away is struck too, and so is a sound that has died away by then</li>
+        <li>JUNE, BRACKISH and BAD RECEPTION hear pressure as they come. QUARTET, STRUM and WAVES hear it once you give it a job there: a cable from PRESS, FORCE BY on PRESS, a PRESSURE row in the MATRIX.</li>
+        <li>On most others the first pressure you set is mapped to one value, such as the filter's. The page says which; on the Move the screen reader does. The expression mapper changes it.</li>
+        <li>MIDI OUT as MPE sends every note's bend and pressure to a synth outside</li>
+        <li>Beta 30 and older play these notes plain. They also save by themselves, so once you open the project there the bends are gone. Save a copy first.</li>
+      </ul>
+    </section>
+
+    <section id="radio">
+      <h2>BAD RECEPTION</h2>
+      <p>A radio, as an instrument. It has no sound of its own but the air, and the stations on its dial are your other tracks. On a station you hear that track. Between two stations you hear one track's tune in the other's beat.</p>
+      <div class="well mid mt12"><picture><source media="(max-width: 900px)" srcset="img/page-radio-phone.png" width="352" height="276"><img src="img/page-radio.png" width="860" height="324" alt="BAD RECEPTION in the page: the dial with its eight stations under a picture of where the needle stands, the DICE, NUDGE, UNDO and KEEP buttons, and the first eight knobs."></picture></div>
+
+      <h2 class="sub">Start here</h2>
+      <div class="grid gpic">
+        <div><ol>
+          <li>Open a song with a few clips playing, and choose a free track at the end, such as track 8. Neighbours on the dial mix, and the radio's own track is a gap there.</li>
+          <li>Put BAD RECEPTION on it. In the page it is under INSTRUMENTS; on the Move, <kbd>Shift</kbd> + <kbd>Step 7</kbd> opens the list on a synth track or an empty one. Any other track you make a SYNTH first, with <kbd>Shift</kbd> + <kbd>Step 4</kbd>.</li>
+          <li>Press <kbd>Play</kbd> and turn TUNE slowly</li>
+          <li>Turn RECEPT down to let the neighbours in: one track's tune in another's beat. All the way up is one clean station.</li>
+          <li>Mute the tracks you tune to. Now only the radio has them, and with HOW on NOTES it plays their notes again in another track's beat.</li></ol>
+          <p>When you like a place on the dial, stay: its groove comes round every two bars. DRIFT and FADE change it slowly. With both off it stays the same.</p></div>
+        <div><div class="well"><img class="scr" src="img/move-radio.png" width="512" height="256" alt="The Move's screen with BAD RECEPTION: 93.4, the station LEAD, the dial with its stations as hills and the needle beside one, and eight small faders."></div></div>
+      </div>
+
+      <h2 class="sub">Its pads</h2>
+      <p>Each column is a track. The rows are the same on the Move and in the page, where EXPAND in the device's header shows all four. The first three rows are notes, so they record, and a clip can play them.</p>
+      <div class="scroll-x"><table>
+        <tr><th>Row, from the top</th><th>Does</th></tr>
+        <tr><td>TUNE IN</td><td>Held: that station. Harder is clearer; in the page, slide up. Two held: the first one's tune in the second one's beat.</td></tr>
+        <tr><td>BEAT</td><td>Held: whatever you hear is played in that track's beat.</td></tr>
+        <tr><td>BITS</td><td>Held: torn pieces of that track.</td></tr>
+        <tr><td>KEPT</td><td>Eight moments to go back to. Hold an empty one to keep what you hear, tap a full one to go back to it. A full one held for a second and a half is written over.</td></tr>
+      </table></div>
+
+      <div class="grid g2">
+        <div class="panel"><div class="name">DICE, NUDGE, UNDO, KEEP</div><ul>
+          <li>DICE throws a new universe. There are 1,023, each with a number.</li>
+          <li>NUDGE moves four values a little</li>
+          <li>UNDO goes back, up to 60 steps. KEEP puts what you hear on the next free KEPT pad, or on the eighth when all are full.</li>
+          <li>On the Move, press the wheel to open its pages. There a press is NUDGE and a hold is DICE, and <kbd>Undo</kbd> takes them back.</li>
+          <li>In the page, choose a step first, and DICE, NUDGE or UNDO is locked on that step. On the Move, hold the step and turn ON HIT, the last knob of the second page.</li></ul></div>
+        <div class="panel"><div class="name">A station that keeps a sound</div><ul>
+          <li>A station can hold a sound in place of its track, up to eight bars: the last bars you heard, a sound file, or a scene.</li>
+          <li>In the page, right-click the station's number on the dial; with a finger, hold it</li>
+          <li>On the Move, <kbd>Shift</kbd> + a press of the wheel, then STATIONS; a pad chooses the station. <kbd>Shift</kbd> + <kbd>Sample</kbd>, then a station's pad, grabs the last bars for it.</li>
+          <li>One radio holds 95 seconds of sound</li>
+          <li>The same list gives the station its track again</li></ul></div>
+      </div>
+
+      <h2 class="sub">Good to know</h2>
+      <ul>
+        <li>The radio does not turn the other tracks down. Mute them, or take their faders all the way to zero, to hear them through it alone.</li>
+        <li>It never hears itself, another radio, or a track it plays into. Those places are gaps on the dial, and so is a track with nothing playing. The pad says why.</li>
+        <li>An audio track lends its beat, but its notes cannot be played again</li>
+        <li>Beta 30 and older do not know the radio. The track is a plain synth there, silent without notes; with notes it plays them as pitches.</li>
+      </ul>
     </section>
 
     <section id="devices">
