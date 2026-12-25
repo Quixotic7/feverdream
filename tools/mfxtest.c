@@ -546,6 +546,12 @@ static int on_at(double at)                             /* .. how many notes sou
 }
 static void rake_on(int place, int latch) { SETV(0, place, 7, 0.6f), SETV(0, place, 8, 1), SETV(0, place, 5, (float)latch); }      /* its LFO swings it */
 static void midi_key(int t, int p, int v) { C(FC_MIDI_IN, t, -1, v ? 0x9F : 0x8F, p, v, 0); }
+static void midi_from(const char *src, int t, int p, int v)      /* .. a device's, on its channel 1 */
+{
+    const fd_cmd k = { FC_MIDI_IN, 0, 0, (int16_t)t, -1, -1, -1, v ? 0x90 : 0x80, p, v, 0 };
+    fd_reply r;
+    fd_cmd_apply(&k, (const uint8_t *)src, (int)strlen(src), &r);
+}
 static void who_holds(void)
 {
     static const char *const WHEN[7] = { "Stop", "From the top", "Stop and Play", "the first switched off and on", "RAKE switched off and on", "the first taken out", "another effect put first" };
@@ -705,6 +711,44 @@ static void who_holds(void)
         snprintf(d, sizeof d, "at sixteenth 22 the instrument holds it by key %d, at 25 by %d", key, up);
         ok("a note that glides into the next round's early first note sounds on over the item's line", key == 60 && up < 0, d);
     }
+    /* MONO, the hand resting on a key the clip plays too (the last hand on 815) */
+    fresh();                                            /* the clip's comes past by CHANCE while another key is over the hand's: the hand's sounds again, once, and ends as it is let go */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 8, 60, 2, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(2.5), PAD(0, 60, 100), to16(5.5), PAD(0, 64, 100), to16(7), SETV(0, 0, 0, 0), to16(11), SETV(0, 0, 0, 1), to16(12.5), PAD(0, 64, 0), to16(14), PAD(0, 60, 0), to16(20);
+    ok("MONO: a clip's note that CHANCE let past on the hand's own key leaves nothing sounding", on_at(13.5) == 1 && !left_on() && !unbegun, seen(0));
+    fresh();                                            /* a long note of the clip's comes back after a short one, though the hand is on the short one's key; and the hand's sounds when both are over */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 1, 0), NOTE(0, 8, 60, 1, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(0.5), PAD(0, 60, 100), to16(15.5), PAD(0, 60, 0), to16(20);
+    ok("MONO: the clip's long note comes back while the hand rests on the short one's key", !strcmp(seen(0), "+60 -60 +64 -64 +60 -60 +64 -64 +60 -60 +64 -64 +60 -60") && !left_on(), seen(0));
+    {                                                   /* a MIDI keyboard's key let go after another track is chosen goes up where it went down: the clip's own note there keeps its length */
+        static const int KIND[6] = { MZ_MONITOR, MZ_TRANSPOSE, MZ_MONO, MZ_HARMONIZE, MZ_REPEAT, MZ_ARP };
+        char bad[300] = "", alone[600];
+        int nbad = 0;
+        for (i = 0; i < 6; i++) {
+            for (w = 0; w < 2; w++) {
+                fresh(), ADD(0, KIND[i]), CLIP(0, 0, 16), NOTE(0, 8, 60, 2, 0), LAY(0, 0, 64, 0, 0), play(1), to16(2);
+                if (w)
+                    midi_from("KEYS", 0, 60, 90);
+                to16(5);
+                if (w)
+                    midi_from("KEYS", 1, 60, 0);
+                to16(7), n = nev, to16(48);
+                if (!w)
+                    snprintf(alone, sizeof alone, "%s", seen(n));
+            }
+            if (strcmp(alone, seen(n)) || left_on())
+                snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "%s%s", nbad++ ? ", " : ": ", FD_MFX_NAME[KIND[i]]);
+        }
+        snprintf(d, sizeof d, "6 MIDI effects, %d wrong%s", nbad, bad);
+        ok("a MIDI keyboard's key let go with another track chosen goes up where it went down", !nbad, d);
+    }
+    fresh();                                            /* .. and no other keyboard's: two of them, each on a track of its own, on the same key */
+    for (i = 0; i < 2; i++)
+        strcpy(P.t[i].mfrom, i ? "B" : "A"), P.t[i].mon = MON_IN;
+    midi_from("A", 3, 60, 90), midi_from("B", 3, 60, 90), run(0.05), i = z_key(0, 60), n = z_key(1, 60);
+    midi_from("A", 3, 60, 0), run(0.05);
+    snprintf(d, sizeof d, "both down: %d and %d; the first let go: %d and %d (-1 up)", i, n, z_key(0, 60), z_key(1, 60));
+    ok(".. and another keyboard's same key on another track stays down", i == 60 && n == 60 && z_key(0, 60) < 0 && z_key(1, 60) == 60, d);
 }
 
 int main(void)

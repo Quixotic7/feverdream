@@ -3427,6 +3427,16 @@ static int hears(int t, int chosen, const char *src, int ch)
         return 1;
     return (!k->mfrom[0] || !strcmp(k->mfrom, src)) && (!k->mi || k->mi == ch) && (k->mon == MON_IN || (k->mon == MON_AUTO && t == chosen));
 }
+/* Which device's key, on which channel, each track's key was put down by last. Its end goes there too, whatever is chosen or let in by then: it would stay down
+ * there, and hold every later note of the clip's on that key (815) */
+static uint32_t g_mkey[FD_NT][128];
+static uint32_t mkey_of(const char *src, int ch)
+{
+    uint32_t h = 2166136261u ^ (uint32_t)ch;
+    for (; *src; src++)
+        h = (h ^ (uint8_t)*src) * 16777619u;
+    return h | 1;
+}
 /* A note from outside the engine (a keyboard on the host's MIDI input, or one of the page's). chosen: the track the
  * player has chosen, or -1. src: the device it came from (FD_MIDI_MOVE: the Move's own socket). Every track that
  * hears it plays it */
@@ -3454,7 +3464,18 @@ void q_midi_in(int chosen, int st, int d1, int d2, const char *src)
     if (kind != 0x90 && kind != 0x80 && xs < 0)
         return;
     for (t = 0; t < FD_NT; t++) {
-        if (hears(t, chosen, src, ch)) {
+        const int on = hears(t, chosen, src, ch);
+        if (xs < 0) {                                   /* a key */
+            uint32_t *by = &g_mkey[t][d1 & 127];
+            if (on && vel)
+                *by = mkey_of(src, ch);
+            else if (!vel && *by && *by == mkey_of(src, ch)) {
+                *by = 0;
+                if (!on && z_midi_down(t, d1 & 127))
+                    g_from = ZF_MIDI, q_pad(t, d1 & 127, 0), g_from = ZF_PAD;
+            }
+        }
+        if (on) {
             Q.heard[t]++;                               /* (its light on the page: a count that moves when MIDI comes in for it) */
             if (kind == 0xA0 && z_each(t)) {            /* (one key's pressure is its note's, where a MIDI effect takes each by itself: 807) */
                 z_key_press(t, d1 & 127, d2 & 127);

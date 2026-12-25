@@ -985,6 +985,7 @@ static void z_end(int t, int pitch, unsigned fars, int quiet, int away)
         pass(&ctx, 0, &n);
 }
 void z_off(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN); }
+int z_midi_down(int t, int pitch) { return ZH[t][pitch & 127] >> (FD_NT + 1) & 1; }
 void z_off_hand(int t, int pitch, int from, unsigned fars) { ZH[t][pitch & 127] &= (uint16_t)~held_by(from), z_end(t, pitch, fars, 0, AW_OWN); }
 void z_off_far(int t, int pitch, int from) { ZH[t][pitch & 127] &= (uint16_t)~held_by(ZF_TRACK + from), z_end(t, pitch, 0, 0, AW_FAR); }       /* (a device may strike notes again at a key's end: they are the other track's as well) */
 /* a note slid away from (seq.c), ended after the slide's new note has begun: a synth's voice has bent to the new pitch
@@ -1229,16 +1230,28 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     mono_st *m = st;
     if (!in->vel) {
-        if (out->still)
-            return;
-        mo_drop(m, in->pitch);
-        if (m->cur == in->pitch + 1) {
+        const int cur = m->cur == in->pitch + 1;
+        if (out->still) {                               /* somebody else has it down yet: struck last by the clip, it is now the other's, the oldest of the keys held */
+            mo_key k;
+            int i;
+            for (i = 0; i < m->n && m->k[i].pitch != in->pitch; i++)
+                ;
+            if (i == m->n || m->k[i].clip < 0 || m->n < 2)
+                return;
+            k = m->k[i], k.clip = -1;
+            memmove(&m->k[1], &m->k[0], (size_t)i * sizeof m->k[0]);
+            m->k[0] = k;
+        } else
+            mo_drop(m, in->pitch);
+        if (cur) {
             m->cur = 0;
             if (m->n) {                                 /* the newest key still held sounds again, after this one ends */
                 const mo_key *h = &m->k[m->n - 1];
                 fd_znote off = *in, back = *in;
                 z_put(out, &off);
                 back.pitch = h->pitch, back.vel = h->vel, back.clip = h->clip, back.step = h->step, back.slide = 0;
+                if (ZH[out->t][h->pitch])               /* (a clip's that CHANCE let past, and whose end left it to the hand, ends: the key has one note, and one end) */
+                    z_restrike(out, h->pitch);
                 z_as_key(out, h->pitch);
                 m->cur = h->pitch + 1;
                 z_put(out, &back);
