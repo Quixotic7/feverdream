@@ -4355,9 +4355,29 @@ static void test_row_last_mark(void)
     free(x), free(y);
 }
 
+/* BAKE of a clip whose first note is early (812): it comes out where it is, once a round, its nudge kept; it stood on the line and again at the end */
+static void baked(int bars, const char *want, const char *name)
+{
+    char s[300] = "";
+    const fd_clip *c = &P.t[1].clip[0];
+    int i;
+    fresh();
+    C(FC_NOTE_PUT, 1, 0, 0, 60, 110, 24), C(FC_NOTE_EDIT, 1, 0, 0, 60, 3, -12), C(FC_NOTE_PUT, 1, 0, 4, 64, 110, 24), C(FC_NOTE_PUT, 1, 0, 15, 67, 110, 24), C(FC_NOTE_EDIT, 1, 0, 15, 67, 3, 10);
+    C(FC_BAKE, 1, 0, bars, 0, 0, 0);
+    for (i = 0; i < c->nn; i++)
+        snprintf(s + strlen(s), sizeof s - strlen(s), " %d%+d/%d", c->n[i].step, c->n[i].micro, c->n[i].pitch);
+    ok(name, !strcmp(s, want), s);
+}
+static void test_bake_early(void)
+{
+    baked(1, " 0-12/60 4+0/64 15+10/67", "812: BAKE keeps an early first note where it is, once");
+    baked(2, " 0-12/60 4+0/64 15+10/67 16-12/60 20+0/64 31+10/67", ".. and once a round into two bars");
+}
+
 int main(void)
 {
     test_within();
+    test_bake_early();
     test_audio_across();
     test_held_undone();
     test_loop_past();
