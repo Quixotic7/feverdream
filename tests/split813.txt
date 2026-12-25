@@ -1,0 +1,21 @@
+# A row of 64 items on the Move (docs/M0-AUDIT.md 813): the four-bar item held and a step pressed would cut it in two, one more than a row holds: refused in words, on the
+# screen and spoken, and the item is as long as it was (its later part was cut off and laid nowhere)
+speech 1
+include tests/full813.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+tap 42
+wait 1100
+pad 17 100
+wait 350
+note 18 100
+note 18 0
+wait 60
+said No room on the timeline: a track has 64 items
+shot split813
+pad 17 0
+wait 50
+items 2 64
+itemlen 2 0 64

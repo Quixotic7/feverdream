@@ -20,6 +20,7 @@
 
 int u_depth(void);
 int u_redo_depth(void);
+float *w_state(void);
 
 static int failed;
 static void ok(const char *name, int pass, const char *detail)
@@ -4355,8 +4356,181 @@ static void test_row_last_mark(void)
     free(x), free(y);
 }
 
+/* a row of the timeline that is full, and the timeline's end (813): what does not fit is refused in words before anything is cut, taken off or made */
+static int no813(int op, int t, int pad, int a, int b, int d, float v, const char *words, char *det, size_t nd)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, (int16_t)pad, a, b, d, v };
+    char *before = text(), *after;
+    const int d0 = u_depth(), done_ = (R.err[0] = 0, fd_cmd_apply(&k, 0, 0, &R));
+    int pass;
+    after = text();
+    pass = !done_ && !strncmp(R.err, words, sizeof R.err - 1) && same(before, after) && u_depth() == d0;
+    if (!pass)
+        snprintf(det + strlen(det), nd - strlen(det), "%s (pad %d, %d, %d, %d): %s \"%s\"%s; ", fd_cmd_name(op), pad, a, b, d, done_ ? "DONE" : "refused", R.err, same(before, after) && u_depth() == d0 ? "" : ", CHANGED");
+    free(before), free(after);
+    return !pass;
+}
+static void fill813(int t, int n, int own)              /* n items: the first four bars long, the others a bar each with a bar free after it */
+{
+    int i;
+    C(FC_ARR_LAY, t, -1, 0, 64, 0, 0);
+    for (i = 1; i < n; i++)
+        C(FC_ARR_LAY, t, -1, 64 + 32 * i, 16, 0, 0);
+    if (own)
+        C(FC_ARR_EDIT, t, -1, 0, 6, 0, 0), C(FC_ARR_EDIT, t, -1, 96, 6, 0, 0);
+}
+static void test_full813(void)
+{
+    static const char *const FULL = "No room on the timeline: a track has 64 items", *const END = "That does not fit on the timeline";
+    char why[700], det[500] = "";
+    int bad = 0, n, k, own;
+    for (own = 0; own < 2; own++) {                     /* the item split and copied: linked to its session clip, and one of its own (its copy is made last) */
+        fresh();
+        notes(1, 0, 3), notes(2, 0, 2), notes(1, 1, 1);
+        fill813(1, 64, own);
+        C(FC_ARR_LAY, 2, -1, 80, 16, 0, 0);
+        n = P.t[1].tl.na;
+        bad += n != 64;
+        bad += no813(FC_ARR_EDIT, 1, -1, 0, 3, 32, 0, FULL, det, sizeof det);       /* a split */
+        bad += no813(FC_ARR_EDIT, 1, -1, 96, 4, 0, 0, FULL, det, sizeof det);        /* a copy after it, onto free bars */
+        bad += no813(FC_ARR_LAY, 1, -1, 64, 16, 1, 0, FULL, det, sizeof det);       /* laid on free bars */
+        bad += no813(FC_ARR_LAY, 1, -1, 16, 16, 1, 0, FULL, det, sizeof det);       /* .. and inside the long item, which it would cut round */
+        bad += no813(FC_ARR_LAY, 1, 2, 64, 16, 0, 0, FULL, det, sizeof det);        /* another track's clip */
+        bad += no813(FC_ARR_PUT, 1, -1, 4, 1, 1, 0, FULL, det, sizeof det);         /* by bars */
+        bad += no813(FC_ARR_EDIT, 2, 1, 80, 8, 64, 0, FULL, det, sizeof det);       /* moved here from another track: it stays there */
+    }
+    snprintf(why, sizeof why, "%d items; %s", n, bad ? det : "all refused, each item where it was");
+    ok("813: a row of 64 items: a split, a copy, a clip laid, laid by bars or moved here from another track refused, nothing changed", !bad, why);
+    /* what covers one whole takes no more than there are; and with 63 each is done */
+    bad = 0, det[0] = 0;
+    fresh(), notes(1, 0, 3), notes(1, 1, 1), notes(2, 0, 2), fill813(1, 64, 0);
+    C(FC_ARR_LAY, 2, -1, 80, 16, 0, 0);
+    bad += C(FC_ARR_LAY, 1, -1, 96, 16, 1, 0) < 0 || P.t[1].tl.na != 64;
+    bad += C(FC_ARR_PUT, 1, -1, 8, 1, 1, 0) < 0 || P.t[1].tl.na != 64;
+    bad += C(FC_ARR_EDIT, 1, -1, 160, 0, 176, 0) < 0 || P.t[1].tl.na != 64;      /* moved on its own row */
+    n = bad;
+    for (k = 0; k < 5; k++) {
+        static const int E[5][5] = { { FC_ARR_EDIT, 0, 3, 32, 0 }, { FC_ARR_EDIT, 96, 4, 0, 0 }, { FC_ARR_LAY, 64, 16, 1, 0 }, { FC_ARR_PUT, 4, 1, 1, 0 }, { FC_ARR_EDIT, 80, 8, 64, 1 } };
+        const int from = E[k][4] ? 2 : 1;
+        fd_cmd c = { (uint16_t)E[k][0], 0, 0, (int16_t)from, -1, -1, -1, E[k][1], E[k][2], E[k][3], 0 };
+        c.pad = (int16_t)(E[k][4] ? 1 : -1);
+        fresh(), notes(1, 0, 3), notes(1, 1, 1), notes(2, 0, 2), fill813(1, 63, 0);
+        C(FC_ARR_LAY, 2, -1, 80, 16, 0, 0);
+        if (!fd_cmd_apply(&c, 0, 0, &R) || P.t[1].tl.na != 64)
+            bad++, snprintf(det + strlen(det), sizeof det - strlen(det), "%d of 63: %d items \"%s\"; ", k, P.t[1].tl.na, R.err);
+    }
+    snprintf(why, sizeof why, "on 64 %d wrong of 3, on 63 %d of 5. %s", n, bad - n, det);
+    ok("813: .. a clip over one of the 64 whole, and each of them on a row of 63, done", !bad, why);
+    /* nothing begins past the timeline's end: an item was taken off its row and laid nowhere */
+    bad = 0, det[0] = 0;
+    fresh(), notes(1, 0, 3), notes(2, 0, 2);
+    C(FC_ARR_LAY, 1, -1, FD_ARR_END - 32, 64, 0, 0), C(FC_ARR_LAY, 2, -1, 0, 16, 0, 0);
+    bad += P.t[1].tl.na != 1 || P.t[2].tl.na != 1;
+    bad += no813(FC_ARR_EDIT, 1, -1, FD_ARR_END, 0, FD_ARR_END + 1, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_EDIT, 1, -1, FD_ARR_END, 2, FD_ARR_END + 8, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_EDIT, 1, -1, FD_ARR_END, 3, FD_ARR_END + 8, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_EDIT, 1, -1, FD_ARR_END, 4, 0, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_EDIT, 2, 1, 0, 8, FD_ARR_END + 16, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_LAY, 1, -1, FD_ARR_END + 16, 16, 0, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_PUT, 1, -1, FD_ARR_END / 16 + 1, 1, 0, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_MOVE, 2, -1, 0, FD_ARR_END / 16 + 1, 1, 0, END, det, sizeof det);
+    bad += no813(FC_ARR_PUT, 1, -1, 0, 0, 0, 0, "No such clip, or no length", det, sizeof det);
+    bad += no813(FC_ARR_PUT, 1, -1, 0, 1, FD_NCA, 0, "No such clip, or no length", det, sizeof det);
+    snprintf(why, sizeof why, "%s", bad ? det : "ten refused, both items where they were");
+    ok("813: nothing is moved, split, cut, copied or laid to begin past the timeline's end, nothing changed", !bad, why);
+}
+/* the session written into a row of the timeline that is full, or fills up while it is written (813) */
+static int same_arr(const fd_tline *x, const fd_tline *y) { return x->na == y->na && !memcmp(x->arr, y->arr, sizeof x->arr[0] * x->na); }
+static void grid813(int t, int n, int bars)             /* n items one after another, each of `bars` bars, of clips 1 and 2 in turn */
+{
+    int i;
+    for (i = 0; i < n; i++)
+        C(FC_ARR_LAY, t, -1, 16 * bars * i, 16 * bars, i & 1, 0);
+}
+static void perform813(int t, int clip, int from16, double seconds)      /* clip launched, the clock run from from16 with the session written, and stopped */
+{
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    C(FC_LAUNCH, t, clip, 1, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, from16, 0, 1, 0);
+    C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(seconds);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+}
+static void test_full_written813(void)
+{
+    static fd_tline was, was2;
+    char why[700];
+    int n0, told, a, b = 0, c, e, i, len, whys, t;
+    /* 64 items of four bars, clip 3 performed from bar 2 for five bars: no room to cut the first one round. The row stays whole and it is told once, by its own reason */
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), notes(1, 2, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    grid813(1, 64, 4), was = P.t[1].tl, n0 = q_rec_lost();
+    perform813(1, 2, 16, 5.2);
+    told = q_rec_lost() - n0, whys = q_rec_lost_why(), a = same_arr(&was, &P.t[1].tl);
+    snprintf(why, sizeof why, "%d items (64), as they were %d, told %d (1), why %d (3), the page's word for why %d (3)", P.t[1].tl.na, a, told, whys, (int)w_state()[15] >> 12 & 3);
+    ok("813: the session performed into the middle of an item of a full row: the row stays as it is, told once, why: a track has 64 items", a && was.na == 64 && told == 1 && whys == 3 && ((int)w_state()[15] >> 12 & 3) == 3, why);
+    /* with 63 it is as with 64: cut round, and the clip, are two more; not even its last sixteenth, where one alone would fit, is written over */
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), notes(1, 2, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    grid813(1, 63, 4), was = P.t[1].tl, n0 = q_rec_lost();
+    perform813(1, 2, 16, 5.2);
+    told = q_rec_lost() - n0, a = same_arr(&was, &P.t[1].tl), b = P.t[1].tl.na;
+    /* .. and a track at rest, whose silence would cut that item round */
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), notes(1, 2, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    grid813(1, 64, 4), was = P.t[1].tl;
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 16, 0, 1, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(4.2), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    c = same_arr(&was, &P.t[1].tl);
+    snprintf(why, sizeof why, "63 items: as they were %d (%d of them), told %d (1); at rest over 64: as they were %d", a, b, told, c);
+    ok("813: .. nor into one of 63 items, nor a track's rest into one of 64, nor the last sixteenth of either", a && b == 63 && told == 1 && c, why);
+    /* what fits is written as before: over items one after another where there is one place free; and into a row of 32 */
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), notes(1, 2, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    grid813(1, 63, 1), n0 = q_rec_lost();
+    perform813(1, 2, 16, 4.0);
+    told = q_rec_lost() - n0;
+    for (i = 0, a = 0, len = 0; i < P.t[1].tl.na; i++)
+        if (P.t[1].tl.arr[i].clip == 2)
+            a++, len = P.t[1].tl.arr[i].len, b = (int)P.t[1].tl.arr[i].at;
+    c = P.t[1].tl.na;
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), notes(1, 2, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    grid813(1, 32, 4), n0 = q_rec_lost();
+    perform813(1, 2, 16, 5.0);
+    for (i = 0, e = 0; i < P.t[1].tl.na; i++)
+        e += P.t[1].tl.arr[i].clip == 2 && P.t[1].tl.arr[i].at == 16 && P.t[1].tl.arr[i].len > 64;
+    snprintf(why, sizeof why, "over 63 of a bar: %d of clip 3 (1), from %d (16), %d long, %d items, told %d (0); over 32 of four bars: %d (1), told %d (0)", a, b, len, c, told, e, q_rec_lost() - n0);
+    ok("813: .. and what fits is written as ever: over the items of a row with one place free, and into one with room", a == 1 && b == 16 && len >= 48 && c <= 64 && !told && e == 1 && q_rec_lost() == n0, why);
+    /* a launch a bar, 80 of them, onto an empty row: 64 items, and the rest told of once; the next launch is asked anew once there is room */
+    fresh(), notes(1, 0, 1), notes(1, 1, 1), C(FC_TEMPO, -1, -1, 0, 0, 0, 240), C(FC_LAUNCH_AT, -1, -1, 0, 0, 0, 0);
+    n0 = q_rec_lost();
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    for (i = 1; i <= 80; i++)
+        play(1.0), C(FC_LAUNCH, 1, i & 1, 1, 0, 0, 0);
+    a = P.t[1].tl.na, told = q_rec_lost() - n0, whys = q_rec_lost_why(), was2 = P.t[1].tl;
+    for (i = 40; i < 44; i++)
+        C(FC_ARR_EDIT, 1, -1, 16 * i, 5, 0, 0);
+    b = P.t[1].tl.na;
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), play(3.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    c = P.t[1].tl.na;
+    snprintf(why, sizeof why, "%d items (64), told %d (1), why %d (3); four taken out: %d, and what is launched then written: %d (61)", a, told, whys, b, c);
+    ok("813: launches written until the row is full, told once; with room again, the next launch is written", a == 64 && told == 1 && whys == 3 && c == b + 1, why);
+    /* eight rows found full at one sixteenth: one count (the page has three bits of it) */
+    fresh(), C(FC_TEMPO, -1, -1, 0, 0, 0, 240);
+    for (t = 0; t < 8; t++)
+        notes(t, 0, 1), notes(t, 1, 1), notes(t, 2, 1), grid813(t, 64, 4), C(FC_LAUNCH, t, 2, 1, 0, 0, 0);
+    n0 = q_rec_lost(), was = P.t[0].tl;
+    perform813(1, 2, 16, 1.0);
+    for (t = 0, a = 0; t < 8; t++)
+        a += same_arr(&was, &P.t[t].tl);
+    told = q_rec_lost() - n0;
+    snprintf(why, sizeof why, "%d rows as they were (8), told %d (1)", a, told);
+    ok("813: .. eight rows found full at once are one count", a == 8 && told == 1, why);
+}
+
 int main(void)
 {
+    test_full813();
+    test_full_written813();
     test_within();
     test_audio_across();
     test_held_undone();
