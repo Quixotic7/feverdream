@@ -20698,7 +20698,7 @@ Three readers went over the engine, the keys and the page. What they found, and 
 - A lane that stands where the knob is, is the knob to the bit. Told again at each step, it made other whistles. LATE SIGNAL has such lanes: its whistles change a little from bar 4 on, 29 dB and more under the song, and no bar's level by 0.01 dB. The other six songs are the same to the last bit by all of this second reading.
 
 **Names and slots**
-- A timeline's own clip is in no slot: copy, cut, delete, paste and Enter say so, and send nothing. They spoke of SLOT 17. The session opened with one chosen has a slot chosen: the one it was made from, or the one that plays.
+- A timeline's own clip is in no slot: copy, cut, delete, paste and Enter say so, and send nothing. They spoke of SLOT 17. It stays chosen as ARRANGE is left, and NOTES and SOUND go on with it.
 - RENAME on the Move steps over and takes out whole letters, also those of two bytes and more.
 
 **Left as it is**
@@ -20708,3 +20708,26 @@ Three readers went over the engine, the keys and the page. What they found, and 
 - A radio launched at once, off the beat, has other whistles for a moment than one that began on the line: 3 of 300 random songs.
 
 **Tests.** `value-test`: a knob a macro holds, touched, and the master's level written and played back. `badrec-test`: locks and lanes as a clip begins, and notes of the radio's own under a flat lane. `web-test`: the page's own text of a hand on a value (`hand`), beside the engine: eight faders, a return's knob four ways, KNOB MOVES off, clicks, double clicks, a macro, the slots and the quick picks, and the mixer as it is heard. For the Move `tests/held815.txt` and `rename815.txt`. Each fails on what was there before.
+
+### A third reading: what the second one broke
+
+Three readers held 811 to 815 against the state before the second reading, and against beta 31. Mended:
+
+**Who holds a key**
+- **MONO left a note on.** With CHANCE under 100 % a clip's note may pass it as it is, on a key the hand holds too. When the hand's key came back after another, it was struck on top of that note, and the hand's end took off one of the two. What sounds there ends first now.
+- **MONO lost the clip's long note** while a hand rested on a key the clip also plays: the end of that key was not looked at. Now the clip's part of it is over there, and the key goes to the bottom of those held, as the hand's.
+- **A MIDI keyboard's key let go after another track was chosen** stayed down on the first one, as it did before 815, but there it now held every later note of the clip's on that key. Each track remembers which device, on which channel, put a key down last (`g_mkey`), and its end goes there, whatever is chosen by then. The page also tells a key let go while a name is typed or another view is open.
+
+**Knob moves in the page**
+- **What a press or a let-go sets itself** counted as a click. So GRIII's FILL and DROP and an effect's HOLD were not recorded, the tank's tilt never sprang back in its lane, and the radio's dial and GRIII's MAP kept the place they were pressed at. They are the hand's from the press to the let-go (`handSets`). A quick click on the dial is a short hold: with Record on it is recorded, and the needle goes back.
+- **A fader taken hold of** while a lock or a lane had it elsewhere made that value the project's: 4 points up took a level from 0.72 to 0.16. Its drag begins at the project's own value (`mixFrom`), and so does the MIX knob's. Their words say that value too: they changed all the time under a lane, and a screen reader read each one. A drag that is recorded goes on from what is heard.
+- **A fader let go** stood still for as long as another control was held. It now goes back after its own time: a second and a half over a lane, else half a second, so that it does not jump back over a slow link.
+
+**Taken out again.** The session opened with a timeline's own clip chosen chose a slot instead. It did so at MIX and at the phone's NOTES and SOUND as well, and a note meant for the own clip went into the session's.
+
+**Left as it is**
+- The volume faded to nothing while the session is written, with a macro on the master's LEVEL, is played back at the macro's share and not silent. In beta 31 it was silent, and everything above the share too loud.
+- On the Move, two knobs held on a kit pad's sound and another pad struck meanwhile: the one let go first goes on being written into the new pad's lane until the other is let go.
+- A fader pressed under a moving lane goes on with the lane until the hand moves.
+
+**Tests.** `mfx-test`: MONO's two scenes, a MIDI key let go with another track chosen under six effects, and two keyboards on one key. `web-test`: a held key, a dial and a tilt, into the clip and into the lanes, a let-go that sets without a recording, nine faders under a lane and a lock, two let go while another is held, the own clip as ARRANGE is left, and a MIDI key let go in a box. Each fails on what was there before, but the two keyboards, which were right.
