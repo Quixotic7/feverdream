@@ -3608,7 +3608,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     say("LOST617"); recLostWatch(); out.once = heard() === "LOST617";
     up(2); recLostWatch(); out.again = heard() === words;
     { const k15 = st[15], why = (w) => { st[15] = (k15 & 4095) | w << 12; }, keyIs = () => S.state[15] & 4095, n0 = keyIs(); out.key = true;      // why it was (691), over the key's notes: they stay as they are
-      for (const [w, s] of [[1, "NOT RECORDED: THIS TRACK WENT TO ITS SESSION."], [2, "NOT RECORDED: THE LOOP NO LONGER REACHES THAT BAR."], [3, words], [0, words]]) {
+      for (const [w, s] of [[1, "NOT RECORDED: THIS TRACK WENT TO ITS SESSION."], [2, "NOT RECORDED: THE LOOP NO LONGER REACHES THAT BAR."], [3, "NOT RECORDED: A TRACK HAS 64 ITEMS."], [0, words]]) {
         say("LOST617"); why(w); recLostWatch(); out["still" + w] = heard() === "LOST617"; up(w % 2 ? 3 : 4); recLostWatch(); out["why" + w] = heard() === s; out.key = out.key && keyIs() === n0;
       }
       st[15] = 4096; out.alone = keyIs() === 0; st[15] = k15; }
@@ -4138,6 +4138,46 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const want = ["laid", "noneE", "edge", "outside", "one", "oneUndo", "many", "manyUndo", "manyNone", "dPrevented", "dupItem", "dupMany", "writingE", "writingD", "sessE", "dupSlot", "nameBox"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join(); out.heard = heard();
     window.fdSelfTest.keys608Result = out; console.log("CMD+E AND CMD+D page check", JSON.stringify(out));
+    return out;
+  },
+  // Sixteen names, the box, the arrows, and no word of what was refused (docs/M0-AUDIT.md 813): the names of slots 9 to 16 and of scenes 9 to 16 are shown; the box
+  // opens on a clip's own name, a timeline's own clip's too, and shut as it was opened it sends nothing: an undo takes back what was done before, an empty slot stays
+  // empty; the arrows go to row 16; a split, a copy, a paste and a fifth effect that are refused say why, and never that they are done. -> fdSelfTest.names813Result
+  names813: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(40); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const key = (k, cmdOn) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: !!cmdOn && MAC, ctrlKey: !!cmdOn && !MAC, bubbles: true, cancelable: true })), nk = (k) => nameIn.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    const nm = (c) => clipOf(model, 0, c).name, notes = (c) => clipOf(model, 0, c).notes.length, there = (c) => (tr(0).used >> c & 1) === 1, items = (t) => arrParse()[t].length, at = (t, p) => arrParse()[t].find((i) => i.at === p), rows0 = ui.rows;
+    const refused = async (what, words) => { const n = PAGE_LOG.length; if (flash) flash.text = ""; what(); await till(() => heard()); const first = heard(); await wait(400); return first === words && heard() === words && !PAGE_LOG.slice(n).some((l) => / IS SPLIT| IS DUPLICATED| IS PASTED| ARE COPIED| IS MOVED| IS COPIED|ADDED /.test(l)) ? true : first + " / " + heard(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    projectReplaced("w_newempty", "A NEW PROJECT"); await wait(900); setArrange(false); send("w_tracktype", 0, 0, 1); send("w_tracktype", 1, 0, 1);
+    for (const c of [0, 2, 8, 11, 15]) { send("w_noteput", 0, c, 0, 60, 100, 24); send("w_clipname", 0, c, "NAME " + (c + 1)); }
+    send("w_noteput", 1, 0, 0, 60, 100, 24); send("w_scenename", 8, "NINE"); send("w_scenename", 15, "LAST");
+    out.named = await till(() => clipName(0, 8) === "NAME 9" && clipName(0, 11) === "NAME 12" && clipName(0, 15) === "NAME 16" && snames[8] === "NINE" && snames[15] === "LAST" && nm(15) === "NAME 16");
+    if (!out.named) out.namedSaw = [8, 11, 15].map((c) => clipName(0, c)).join() + " " + snames.join();
+    // the box: open, shut as it was, and an undo after it
+    gest.begin(); send("w_noteput", 0, 8, 4, 64, 100, 24); await till(() => notes(8) === 2); select(0, 8); await wait(150);
+    nameClip(0, 8); out.box9 = !!edit && nameIn.value === "NAME 9"; nameIn.blur(); await wait(300); if (edit) renameEnd(true); out.kept9 = nm(8) === "NAME 9";
+    gest.begin(); key("z", true); out.undo9 = await till(() => notes(8) === 1, 1500) && nm(8) === "NAME 9";
+    nameClip(0, 4); out.boxEmpty = nameIn.value === ""; nk("Enter"); await wait(400); out.stillEmpty = !there(4) && !model.tracks[0].clips.some((q) => q.i === 4);
+    nameClip(0, 8); nameIn.value = "HELLO"; nk("Enter"); out.new9 = await till(() => nm(8) === "HELLO" && clipName(0, 8) === "HELLO") && heard() === "CLIP 9 OF " + names[0] + " IS NOW HELLO";
+    nameClip(0, 8); nameIn.value = ""; nk("Enter"); out.cleared = await till(() => nm(8) === "") && there(8);
+    // the arrows, sixteen rows
+    ui.rows = 16; select(0, 11); focusOn("clip"); gridFocus = true; frame1(); key("ArrowUp"); const up = sel.c; select(0, 11); key("ArrowRight"); const right = sel.t * 100 + sel.c; select(0, 6); for (let i = 0; i < 12; i++) key("ArrowDown"); out.arrows = up === 10 && right === 111 && sel.c === 15; if (!out.arrows) out.arrowsSaw = [up, right, sel.c].join();
+    // the timeline's own clip
+    select(0, 0); setArrange(true); send("w_arrlay", 0, 0, 64, 0, 0); await till(() => items(0) === 1); send("w_arredit", 0, 0, 6, 0); await till(() => at(0, 0) && at(0, 0).own); const own = at(0, 0).clip; send("w_clipname", 0, own, "MINE"); await till(() => nm(own) === "MINE");
+    nameClip(0, own); out.boxOwn = nameIn.value === "MINE"; nk("Enter"); await wait(300); out.keptOwn = nm(own) === "MINE"; nameClip(0, own); nameIn.value = "YOURS"; nk("Enter"); out.newOwn = await till(() => nm(own) === "YOURS") && heard() === "OWN CLIP OF " + names[0] + " IS NOW YOURS";
+    // a full row: 64 items, the first four bars long, then one a bar with a bar between
+    for (let i = 1; i < 64; i++) send("w_arrlay", 0, 64 + i * 32, 16, 0, 0); send("w_arrlay", 1, 80, 16, 0, 0); out.full = await till(() => items(0) === 64 && items(1) === 1);
+    const FULL = "NO ROOM ON THE TIMELINE: A TRACK HAS 64 ITEMS.", one = (t, p) => { proj.arrMany = []; proj.selArr = { t, at: p }; lastPick = "item"; }, sh = JSON.stringify(arrParse()), same = () => JSON.stringify(arrParse()) === sh;
+    one(0, 0); send("w_arrseek16", 32); await till(() => Math.round((S.state[9] + S.state[12]) * 16) === 32); out.split = await refused(() => key("e", true), FULL); one(0, 96); out.dup = await refused(() => key("d", true), FULL); out.still = !!proj.selArr && proj.selArr.t === 0 && proj.selArr.at === 96;
+    out.drag = await refused(() => arrDragMove(1, at(1, 80), 0, 112), FULL); out.dragCopy = await refused(() => arrDragCopy(1, at(1, 80), 0, 112), FULL); out.same = same();
+    // the engine's word over the page's own count: five effects asked for at once, the fifth refused
+    { const fx = effectKinds()[0]; out.fifth = await (async () => { const n = PAGE_LOG.length, it = browserItems("AUDIO FX").find((q) => q.fxk === fx[1]); if (flash) flash.text = ""; for (let i = 0; i < 5; i++) it.load(0); await till(() => /FOUR EFFECTS/.test(heard())); await wait(400); const l = PAGE_LOG.slice(n).join("\n"); return tr(0).ins.every((q) => q) && (l.match(/ADDED /g) || []).length === 4 && / THAT TRACK HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS\./.test(l) ? true : l; })(); }
+    ui.rows = rows0; setArrange(false); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.names813Result = out; console.log("SIXTEEN NAMES, AND NO WORD OF WHAT WAS REFUSED page check", JSON.stringify(out));
     return out;
   },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
@@ -6417,7 +6457,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept", "rad808hands", "shape809"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept", "rad808hands", "shape809", "names813"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

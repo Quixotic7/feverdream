@@ -219,7 +219,7 @@ function mfxAdd(t, kind, name, at = -1) {
   send("w_mfx", t, 1, at, kind);
   mfxGuess = { t, rev: model.rev, n: n + 1 };
   if (t === sel.t) seldev = "mfx" + (at < 0 || at > n ? n : at);
-  say("ADDED " + name + " TO " + trackName(t) + ": MIDI EFFECT " + ((at < 0 || at > n ? n : at) + 1) + " OF " + (n + 1) + ".");
+  sayDone("ADDED " + name + " TO " + trackName(t) + ": MIDI EFFECT " + ((at < 0 || at > n ? n : at) + 1) + " OF " + (n + 1) + ".");
 }
 function fxRemove(t, at, title) {                      // an effect taken out of the chain; the sound passes on without it (undo brings it back)
   send("w_insert", t, at, 0);

@@ -261,13 +261,13 @@ function drawStripBar(cx) {
     add("sfx", i, device(cx.x(), y(), ip.w, h, "sfx" + s + ":" + i, ip.name, (bx, by) => ip.draw(bx, by, P0.dv, m), { acc: c, sslot: i, help: helpText("fx:" + catPanel(P0.dev)),
       big: bg ? { open: bigKey === bk, what: bg.what, toggle: () => bigToggle(bk) } : null,
       power: { on: P0.dev.on !== false && P0.dev.on !== 0, set: (on) => { send("w_stripfx", s, 3, i, on ? 1 : 0); say(ip.name + " OF " + who + (on ? " ON." : " OFF.")); } },
-      swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => { send("w_stripfx", s, 5, i, k); say(who + ": " + ip.name + " SWAPPED FOR " + nm + ", IN ITS PLACE."); }     /* (one command: refused, the old one stays: review 13) */ })),
+      swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => { send("w_stripfx", s, 5, i, k); sayDone(who + ": " + ip.name + " SWAPPED FOR " + nm + ", IN ITS PLACE."); }     /* (one command: refused, the old one stays: review 13) */ })),
         { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); deviceLetGo(); say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
   });
   if (L.length < 4) {                                   // room for another: click for the list
     fits(30);
     const ax = cx.x(), ay = y(), over = hit(ax, ay, 30, h, { tip: "An empty place for an effect on " + who.toLowerCase() + ". Click for the list",
-      click: () => openMenu(OX + ax, ay + 14, "ADD AN EFFECT TO " + who, effectKinds().map(([nm, k]) => ({ label: nm, pick: () => { send("w_stripfx", s, 0, k); say("ADDED " + nm + " TO " + who + (s < 2 ? ", FULLY WET." : ".")); } }))) });
+      click: () => openMenu(OX + ax, ay + 14, "ADD AN EFFECT TO " + who, effectKinds().map(([nm, k]) => ({ label: nm, pick: () => { send("w_stripfx", s, 0, k); sayDone("ADDED " + nm + " TO " + who + (s < 2 ? ", FULLY WET." : ".")); } }))) });
     for (let i = 0; i < h; i += 4) { rect(ax, ay + i, 1, 2, over ? c : GREY); rect(ax + 29, ay + i, 1, 2, over ? c : GREY); }
     for (let i = 0; i < 30; i += 4) { rect(ax + i, ay, 2, 1, over ? c : GREY); rect(ax + i, ay + h - 1, 2, 1, over ? c : GREY); }
     text(ax + 12, ay + 4, "+", over ? c : INK);
@@ -763,8 +763,8 @@ const lenWords = (n) => (n % 16 ? (n / 16 >= 1 ? (n / 16).toFixed(2).replace(/0$
 // An item just laid, copied, moved or cut: chosen at once, and its clip shown below as soon as the engine has made it (the owner, 582: the copy was
 // marked on the timeline while the clip view went on with the clip it came from). Called straight after the command is sent; what the person
 // chooses meanwhile stands
-function arrPick(t, at) { lastPick = "item"; proj.selArr = { t, at }; proj.arrWait = { id: sentId, t, at, ans: null }; }
-function arrPickAnswer(a) { if (proj.arrWait && proj.arrWait.id === a.id) { if (a.ok) proj.arrWait.ans = a; else proj.arrWait = null; } }
+function arrPick(t, at) { const had = proj.selArr; lastPick = "item"; proj.selArr = { t, at }; proj.arrWait = { id: sentId, t, at, ans: null, had }; }
+function arrPickAnswer(a) { if (proj.arrWait && proj.arrWait.id === a.id) { if (a.ok) proj.arrWait.ans = a; else { const q = proj.arrWait, s = proj.selArr; proj.arrWait = null; if (s && s.t === q.t && s.at === q.at) proj.selArr = q.had; } } }      // (refused: what was chosen before is again, not a place with nothing on it, 813)
 function arrPickWatch() {
   const q = proj.arrWait; if (!q || !q.ans || !revAt(q.ans.rev)) return;
   proj.arrWait = null;
@@ -801,6 +801,7 @@ function manyToggle(t, at) {
 }
 const manySay = () => say(proj.arrMany.length ? proj.arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
 function whenDone(fn, no) { proj.doneWaits.push({ id: sentId, fn, no, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said; or no(answer) is what is done, and says it
+function sayDone(words) { whenDone(() => say(words)); }      // what the command just sent did, said once it is done: refused, the engine's own words are all that is said (813: it said IS SPLIT, IS MOVED TO, ADDED before it knew)
 function doneAnswer(a) {                                // (a command may have more than one thing follow it.) 1: refused, and one of them has said so
   let told = 0;
   for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); if (q.no) { q.no(a); told = 1; } }
@@ -821,13 +822,12 @@ function manyMove(dt, dr, copy) {
   const snds = dr ? its.map((i) => ({ t: i.t, snd: i.t < 8 ? sndOf(i.t, i.clip) : 0, to: i.t + dr, at: () => itemAt(i.t + dr, i.at + dt) })) : [];
   send("w_arrgroup", copy ? 1 : 0, dt, dr, its.map((i) => [i.t, i.at]));
   soundsGo(snds);
-  whenDone(() => manySet(its.map((i) => ({ t: i.t + dr, at: i.at + dt }))));
-  say(its.length + " CLIPS ARE " + (copy ? "COPIED." : "MOVED."));
+  whenDone(() => { manySet(its.map((i) => ({ t: i.t + dr, at: i.at + dt }))); say(its.length + " CLIPS ARE " + (copy ? "COPIED." : "MOVED.")); });
 }
 function manyDel() {
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   const its = manyItems(); if (!its.length) return;
-  send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); proj.arrMany = []; proj.selArr = null; say(its.length + " CLIPS ARE DELETED. UNDO BRINGS THEM BACK.");
+  send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); proj.arrMany = []; proj.selArr = null; sayDone(its.length + " CLIPS ARE DELETED. UNDO BRINGS THEM BACK.");
 }
 function manyCopy(cut, its = manyItems()) {              // held by the engine, their clips with them, so they paste when they are gone too. its: one alone, cut (734)
   if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
@@ -845,7 +845,7 @@ function manyPaste(at, dr, quiet = false) {             // the first at sixteent
   if (quiet) { soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) }))); return whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at })))); }
   soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) })));
   whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
-  say((q.many > 1 ? q.many + " CLIPS ARE" : q.name + " IS") + " PASTED AT " + posWords(at).toUpperCase() + ".");
+  sayDone((q.many > 1 ? q.many + " CLIPS ARE" : q.name + " IS") + " PASTED AT " + posWords(at).toUpperCase() + ".");
 }
 const manySpan = (its) => { const a = Math.min(...its.map((i) => i.at)), n = Math.max(...its.map((i) => i.at + i.len)) - a; return Math.ceil(n / agrid()) * agrid(); };
 function manyMenu(t, line) {
@@ -943,7 +943,7 @@ function rename(t, x, y, what) {                        // x, y: where the name 
   edit = { t, x, y, ...what };
   nameIn.maxLength = edit.max || 11;
   nameIn.value = edit.raw ? edit.def : edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (model && clipOf(model, t, edit.clip).name) || "" : names[t] || "";
-  edit.was = nameIn.value;
+  edit.was = nameIn.value;                              // (a clip's name from the project itself, a timeline's own too; renameEnd looks whether it was changed: 813)
   nameIn.style.left = Math.max(0, Math.min(r.left + (BWID + x) * k, innerWidth - 124)) + "px"; nameIn.style.top = Math.max(0, Math.min(r.top + y * k, innerHeight - 24)) + "px";
   nameIn.focus({ preventScroll: true }); nameIn.select();     // (the hidden field kept inside the window: past its right edge it widened the page, which then scrolled sideways, 282)
 }
@@ -951,10 +951,11 @@ function renameEnd(ok) {
   if (!edit) return;
   const e = edit, t = e.t, name = nameIn.value.replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, e.max || 11);
   edit = null;
-  if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit" || e.save === "chain") saveKit(t, name, e.save === "chain"); else if (e.save === "synthchain") saveChain(t, name); else savePreset(t, e.save, name, e.pad); } }
-  else if (ok && (e.scene !== undefined || e.clip !== undefined) && nameIn.value === e.was) { }      // (shut as it was opened: nothing to send, no step of undo)
+  if (e.save === "sclip" && nameIn.value === e.was) { }                  // (a return's or the master's clip: as a track's, below)
+  else if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit" || e.save === "chain") saveKit(t, name, e.save === "chain"); else if (e.save === "synthchain") saveChain(t, name); else savePreset(t, e.save, name, e.pad); } }
+  else if (ok && (e.scene !== undefined || e.clip !== undefined) && nameIn.value === e.was) { }      // (shut as it was opened: nothing is sent, so there is no step of undo that undoes nothing, and an empty slot stays one: 813)
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
-  else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
+  else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? (e.clip < 16 ? "CLIP " + (e.clip + 1) : "OWN CLIP") + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
   cv.focus();
 }
@@ -1340,20 +1341,20 @@ function itemMenu(t, it, at, line = afloor(at)) {
   const name = rowName(t), label = rowClip(t, it.clip), w = itemWords(t, it);
   openMenu(mouse.x, mouse.y, label + ", " + (inTime() ? stretchWords(it.at, it.len) : "BARS " + (Math.floor(it.at / 16) + 1) + " TO " + Math.ceil((it.at + it.len) / 16)), [
     { label: "RENAME", tip: "Give " + label + " a name of up to eleven letters" + (it.own ? "" : ". It is the session's clip: its slot takes the name too"),      // (the clip it plays: a linked item's is the session's, 524)
-      pick: () => { if (t < 8 && it.own) (cnames[t] = cnames[t] || [])[it.clip] = label; nameClip(rowPT(t), it.clip); } },
+      pick: () => nameClip(rowPT(t), it.clip) },
     { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); ui.tab = 1; } },
     { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => { arrShow(t, it); arrCopyItem(t, it); } },     // (it is chosen too: the paste key then goes onto its track, 361)
-    { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); arrPick(t, it.at + it.len); say(w + " IS DUPLICATED AFTER ITSELF."); } },
+    { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); arrPick(t, it.at + it.len); sayDone(w + " IS DUPLICATED AFTER ITSELF."); } },
     { label: "SPLIT HERE", tip: "Cut it in two at the grid line nearest the pointer. Nothing heard changes", pick: () => {
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
       if (at <= it.at || at >= it.at + it.len) return say("A SPLIT FALLS INSIDE THE ITEM: THE GRID LINE NEAREST THE POINTER IS AT ITS EDGE.");
-      send("w_arredit", t, it.at, 3, at); say(label + " IS SPLIT AT " + posWords(at).toUpperCase() + "."); } },
+      send("w_arredit", t, it.at, 3, at); sayDone(label + " IS SPLIT AT " + posWords(at).toUpperCase() + "."); } },
     ...(it.own ? ((clipOf(model, rowPT(t), it.clip).src | 0) === 255 ? [] : [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + rowClip(t, (clipOf(model, rowPT(t), it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => {     // (not offered when its session clip is gone, src 255: the engine refuses it, docs/REFACTOR-SPEC.md 2.4)
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
       const s0 = sentId, src = clipOf(model, rowPT(t), it.clip).src | 0; send("w_arredit", t, it.at, 7, 0);
       landSay(sentId !== s0 ? sentId : 0, rowPT(t), src, 0, label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN"); } }])     // (said from its answer: a refusal says its own words, docs/M0-AUDIT.md 503)
       : [{ label: "MAKE IT ITS OWN", tip: "Give this item a copy of its clip that is its alone: a change to it is heard here only", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrMakeOwn(t, it); } }]),
-    { label: "DELETE", tip: "Take it off the timeline" + (it.own ? ", its own clip with it" : "") + ". Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 5, 0); proj.selArr = null; say(w + " IS DELETED."); } },
+    { label: "DELETE", tip: "Take it off the timeline" + (it.own ? ", its own clip with it" : "") + ". Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 5, 0); proj.selArr = null; sayDone(w + " IS DELETED."); } },
     { sep: true }, ...pasteRows(t, line)]);
 }
 // An item made its own (the arranger's notes 1): the slot the engine gives its clip is the first own one free, as
@@ -1364,7 +1365,7 @@ function arrMakeOwn(t, it, quiet) {
   if (k < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return -1; }
   send("w_arredit", t, it.at, 6, 0);
   if (t < 8 ? sel.t === t && sel.c === it.clip : showMaster && strip === t - 8 && sselOf(t - 8) === it.clip) rowSelect(t, k);
-  if (!quiet) say(rowClip(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
+  if (!quiet) sayDone(rowClip(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
   return k;
 }
 function arrCopyItem(t, it) {                           // (and held by the engine as several are, so the shifting pastes lay it as it was copied, 734)
@@ -1380,7 +1381,7 @@ function arrPaste(t, at) {                              // the copied item laid 
     const q = proj.arrCopy;
     if (rowAudio(t) !== rowAudio(q.t)) return say(AU_KIND);
     manyPaste(at, t - q.t, true);
-    return say(q.name + (q.t !== t ? " OF " + trackName(rowPT(q.t)) : "") + " IS PASTED AT " + posWords(at).toUpperCase() + (q.t !== t ? ", ITS OWN COPY ON " + trackName(rowPT(t)) : "") + ".");
+    return sayDone(q.name + (q.t !== t ? " OF " + trackName(rowPT(q.t)) : "") + " IS PASTED AT " + posWords(at).toUpperCase() + (q.t !== t ? ", ITS OWN COPY ON " + trackName(rowPT(t)) : "") + ".");
   }
   if (proj.arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
     const from = trackName(rowPT(proj.arrCopy.t));
@@ -1388,9 +1389,9 @@ function arrPaste(t, at) {                              // the copied item laid 
     if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
     const snd = { t: proj.arrCopy.t, snd: t < 8 ? sndOf(proj.arrCopy.t, proj.arrCopy.clip) : 0, to: t, at: () => itemAt(t, at) };
     send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off, proj.arrCopy.t); arrPick(t, at); soundsGo([snd]);
-    return say(rowClip(proj.arrCopy.t, proj.arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + trackName(rowPT(t)) + ".");
+    return sayDone(rowClip(proj.arrCopy.t, proj.arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + trackName(rowPT(t)) + ".");
   }
-  send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off); arrPick(t, at); say(rowClip(t, proj.arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
+  send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off); arrPick(t, at); sayDone(rowClip(t, proj.arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
 }
 // An item laid as a copy by Alt and a drag (524): what COPY then PASTE HERE would lay there, in their refusals; t0 its
 // track, t the row it is let go on. Answers whether it was sent
@@ -1402,7 +1403,7 @@ function arrDragCopy(t0, it, t, at) {
   if ((t !== t0 || it.own) && ownSlot(t) < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return false; }
   if (t !== t0) send("w_arrlay", t, at, it.len, it.clip, it.off, t0); else send("w_arrlay", t, at, it.len, it.clip, it.off);
   arrPick(t, at); soundsGo([snd]);
-  say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(rowPT(t)) + ", " : "") + posWords(at).toUpperCase() + ".");
+  sayDone(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(rowPT(t)) + ", " : "") + posWords(at).toUpperCase() + ".");
   return true;
 }
 // An item dragged onto another track's row (525): laid there as PASTE HERE lays it (a clip of that track's own, notes and
@@ -1415,7 +1416,7 @@ function arrDragMove(t0, it, t, at) {
   if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
   send("w_arredit", t0, it.at, 8, at, t);
   arrPick(t, at); soundsGo([snd]);
-  say(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
+  sayDone(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 // What a tall row's item shows under its name (560): a note clip's notes as small bars, time across and pitch up, the clip's loop

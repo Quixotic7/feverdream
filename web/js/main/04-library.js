@@ -125,7 +125,7 @@ function loadPresetStrip(p, s, pasted = false) {
   if (strip === s && shownFx() >= 0) { const P0 = L[shownFx()], y = P0 && CAT.byType.get(P0.dev.type); if (y && y.name === f.device) at = shownFx(); }     // (U3, 325)
   if (at < 0 && L.length >= 4) return say(SNAME[s] + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
   send("w_presetload", 8 + s, at, p.text);
-  say((pasted ? "PASTED " + f.device : "LOADED YOUR PRESET " + p.name) + (at >= 0 ? " INTO THE " + f.device + " OF " : " ONTO THE END OF ") + SNAME[s] + ".");
+  sayDone((pasted ? "PASTED " + f.device : "LOADED YOUR PRESET " + p.name) + (at >= 0 ? " INTO THE " + f.device + " OF " : " ONTO THE END OF ") + SNAME[s] + ".");
 }
 // What the browser loads while a return or the master is shown goes onto it (266): an effect added, an effect's preset loaded; anything
 // else is refused in the Move's words. Else, onto the track it was meant for
@@ -136,7 +136,7 @@ function loadOn(it, t, at) {                            // t a track, or a retur
   const strip = -1 - t;
   if (it.fxk) {
     if (stripPlaces(strip).length >= 4) return say(SNAME[strip] + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
-    send("w_stripfx", strip, 0, it.fxk); return say("ADDED " + it.label + " TO " + SNAME[strip] + ".");
+    send("w_stripfx", strip, 0, it.fxk); return sayDone("ADDED " + it.label + " TO " + SNAME[strip] + ".");
   }
   if (it.pre) return loadPresetStrip(it.pre, strip);
   if (it.fxr) return loadFxRack(it.fxr, sxT(strip));      // an effects rack (281)
@@ -152,7 +152,7 @@ function loadModPreset(p, f, t) {
   const i = shown ? modSel() : -1, at = i >= 0 && i < n && MOK[modKind(i)] && f.device.toUpperCase().includes(MOK[modKind(i)]) ? i : -1;     // (modSel, modKind: the shown owner's, 248)
   if (at < 0 && n >= NMOD) return say(trackName(t) + " HAS EIGHT MODULATORS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
   send("w_presetload", engT(t), at < 0 ? -1 : 96 + at, p.text);
-  return say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO MODULATOR " + (at + 1) + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + "'S MODULATORS WITH YOUR PRESET " + p.name + ".");
+  return sayDone(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO MODULATOR " + (at + 1) + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + "'S MODULATORS WITH YOUR PRESET " + p.name + ".");
 }
 function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
@@ -165,7 +165,7 @@ function loadPreset(p, t) {
     if (t === sel.t && chosenMfx() >= 0) { const d = find(model.tracks[t].devices, "midi", chosenMfx()), y = d && CAT.byType.get(d.type); if (y && y.name === f.device) at = d.at; }
     if (at < 0 && mfxOf(t).length >= 4) return say(trackName(t) + " HAS FOUR MIDI EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
     send("w_presetload", t, at < 0 ? -1 : 64 + at, p.text);
-    return say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
+    return sayDone(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
   }
   if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
     const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curSlot(t) : 0) : 0;
@@ -193,7 +193,7 @@ function loadPreset(p, t) {
   if (t === sel.t && chosenEffect() >= 0) { const d = find(model.tracks[t].devices, "ins", chosenEffect()), y = d && CAT.byType.get(d.type); if (y && y.name === f.device) at = d.at; }
   if (at < 0 && T.ins.indexOf(0) < 0) return say(trackName(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
   send("w_presetload", t, at, p.text);
-  say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
+  sayDone(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
 }
 // A synth's chain onto a synth track (docs/M0-AUDIT.md 139): its instrument, and its effects in place of the track's,
 // as one step of undo. A track with no instrument becomes a synth first, as one with an instrument's preset does
