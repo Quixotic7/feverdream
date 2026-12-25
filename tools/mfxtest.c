@@ -736,6 +736,11 @@ static void who_holds(void)
     ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 4, 0), LAY(0, 0, 16, 0, 0);
     play(1), to16(5), SETV(0, 0, 0, 0), to16(6), PAD(0, 60, 90), SETV(0, 0, 0, 1), to16(15), PAD(0, 60, 0), to16(20);
     ok("MONO: a hand's key that CHANCE let past over the clip's note stays the hand's", !strcmp(seen(0), "+64 -64 +60 -60 +60 -60") && !left_on(), seen(0));
+    fresh();                                            /* the hand's strike let past by CHANCE before the clip's note came: MONO never had it, so it is under the clip's long note, which comes back */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 0), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 1, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(0.5), PAD(0, 60, 90), to16(1), SETV(0, 0, 0, 1), to16(8), i = z_key(0, 64), n = on_at(8), to16(15.5), PAD(0, 60, 0), to16(20);
+    snprintf(d, sizeof d, "E at sixteenth 8: %d (-1 up), %d on; %s", i, n, seen(0));
+    ok("MONO: the clip's long note comes back over a hand's key that CHANCE let past", i == 64 && n == 1 && !left_on(), d);
     fresh();                                            /* behind SCALE each note brings its own end: the clip's C sharp, made a C and let past by CHANCE, ends before the hand's C does */
     ADD(0, MZ_SCALE), SETV(0, 0, 0, 1), SETV(0, 0, 1, 0), SETV(0, 0, 2, 0), ADD(0, MZ_MONO), SETV(0, 1, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 4, 0), NOTE(0, 4, 61, 10, 0), LAY(0, 0, 16, 0, 0);
     play(1), to16(0.5), PAD(0, 60, 90), to16(3), SETV(0, 1, 0, 0), to16(5), SETV(0, 1, 0, 1), to16(14.7), i = z_key(0, 60), to16(15.5), PAD(0, 60, 0), to16(20);

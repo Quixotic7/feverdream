@@ -22973,9 +22973,9 @@ cv.addEventListener("pointerdown", (e) => {
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
-  if (!r.sets) laneTouch(r, 1);                         // a value pressed: held, for knob moves into the lanes by Touch (529)
+  laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
   let v0 = 0;
-  handSets = !r.sets;                                   // (sets: a press that chooses, a chord pad or a HOLD that latches: a click, whose value stays)
+  handSets = !r.sets;                                   // (sets: a press that chooses, a chord pad or a HOLD that latches: a click's, as a switch's is)
   try { if (r.start) v0 = r.start(p); } finally { handSets = false; }
   drag = { r, p, v0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };

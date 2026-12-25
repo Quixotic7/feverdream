@@ -1279,8 +1279,10 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         z_put(out, &off);
     }
     own = ++m->now;
-    if (i < m->n && in->clip >= 0)
+    if (in->clip >= 0 && i < m->n)
         own = m->k[i].own;                              /* (where a hand struck it, if one has it down) */
+    else if (in->clip >= 0 && zs(out->t, out->s)->straight && ZH[out->t][in->pitch])
+        own = 0;                                        /* (.. past MONO, by CHANCE, or so long ago that it is forgotten here: under all the others) */
     mo_drop(m, in->pitch);
     if (m->n == MO_HELD)
         memmove(&m->k[0], &m->k[1], (MO_HELD - 1) * sizeof m->k[0]), m->n--;
