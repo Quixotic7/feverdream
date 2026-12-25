@@ -155,24 +155,27 @@ const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv
 // comes off that step. With Record on and the clip playing, the engine writes it as a lock on each step that plays
 // while it is held (recTurn: so the release can tell the engine the hand has let go).
 const LOCKDV = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]), recArmed = () => !!S && (S.state[8] & 2) > 0;
-let recTurn = false, recStep = -1, recWhy = "";
+let recTurn = "", recStep = -1, recWhy = "";
 function recStepNow() { recStep = tr(sel.t).step; }     // the step the hand has been recorded on
-function recTurnDone() { recTurn = false; }
+function recTurnDone() { recTurn = ""; }
 function recWhyNone() { recWhy = ""; }                  // the next drag says again why it records nothing
-// Record is on and a value is turned: is it being recorded? Said either way, once a drag, so a turn that records
-// nothing says why (docs/M0-AUDIT.md 111)
+// Record is on and a value is turned: is it being recorded, and where to? "lock": on the steps of the clip that plays; "lane": into its lane on the timeline; "": neither.
+// Said each way, once a drag, so a turn that records nothing says why (docs/M0-AUDIT.md 111). Whatever kind of track it is: with knob moves going into the lanes, a track that
+// follows its arrangement writes no lock (518), and what has no lane is only turned; the mixer goes there too while a session is written into the timeline (812)
+const noLane = (dv, p) => dv >= 18 || (dv === 2 && ((isRadio(sel.t) && p.id === RXP.ONHIT) || (isBrackish(sel.t) && p.id === BKP.ONHIT)));      // (a MIDI effect's, and ON HIT, which is each step's own)
 function recCheck(dv, p) {
-  if (!drag || lockStep >= 0 || !S || !recArmed()) return false;
-  if (SQS >= 0 && sxDv(SQS, dv)) return false;          // (a strip's value: its own clip's recording, in send1, never the track's: 266)
-  const T = tr(sel.t);
-  if (T.type === 3 && ((model && model.rlanes && follows(sel.t) && S.state[0] > 0) || (dv === 3 && arrWriting()))) return false;      // (an audio track's: it goes into the timeline's lanes, 518)
-  const why = !(p.lock && LOCKDV.has(dv)) ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
-    : T.type === 3 ? "RECORD IS ON BUT AN AUDIO CLIP HAS NO STEPS TO LOCK: " + p.label + " IS JUST TURNED."       // (812: the engine writes no lock there)
-    : !(S.state[0] > 0) ? "RECORD IS ON BUT NOTHING PLAYS: " + p.label + " IS JUST TURNED. PRESS PLAY TO RECORD IT AS LOCKS."
-    : T.clip < 0 ? "RECORD IS ON BUT " + trackName(sel.t) + " PLAYS NO CLIP: " + p.label + " IS JUST TURNED. LAUNCH A CLIP TO RECORD IT AS LOCKS." : "";
-  if (why) { if (recWhy !== why) say(recWhy = why); return false; }
-  if (!recTurn) say("RECORDING " + p.label + " AS LOCKS INTO CLIP " + (T.clip + 1) + " OF " + trackName(sel.t) + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD.");
-  return true;
+  if (!drag || lockStep >= 0 || !S || !recArmed() || ui.arm === false) return "";      // (KNOB MOVES off: nothing is written, and that was said as it was switched)
+  if (SQS >= 0 && sxDv(SQS, dv)) return "";             // (a strip's value: its own clip's recording, in send1, never the track's: 266)
+  const T = tr(sel.t), own = follows(sel.t), lanes = !!(model && model.rlanes) && own, runs = S.state[0] > 0, can = dv === 3 || (p.lock && LOCKDV.has(dv)), just = p.label + " IS JUST TURNED", to = lanes ? "IT" : "IT AS LOCKS";
+  if (runs && can && (lanes ? !noLane(dv, p) : dv === 3 && arrWriting() && !own)) { if (!recTurn) say("RECORDING " + p.label + " INTO ITS LANE ON THE TIMELINE OF " + trackName(sel.t) + "."); return "lane"; }
+  const why = !can ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
+    : lanes && noLane(dv, p) ? just + ": THE TIMELINE HAS NO LANE FOR IT."
+    : T.type === 3 && !lanes ? just + ": AN AUDIO CLIP HAS NO STEPS."      // (812: the engine writes no lock there. The value first, so a phone's one line has what matters)
+    : !runs ? "RECORD IS ON BUT NOTHING PLAYS: " + just + ". PRESS PLAY TO RECORD " + to + "."
+    : T.clip < 0 ? "RECORD IS ON BUT " + trackName(sel.t) + " PLAYS NO CLIP: " + just + ". LAUNCH A CLIP TO RECORD IT AS LOCKS." : "";
+  if (why) { if (recWhy !== why) say(recWhy = why); return ""; }
+  if (!recTurn) say("RECORDING " + p.label + " AS LOCKS INTO " + clipWord(sel.t, T.clip) + " OF " + trackName(sel.t) + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD.");
+  return "lock";
 }
 function snapV(p, v) {
   if (p.kind !== 0) {
@@ -220,7 +223,7 @@ function setPar(dv, p, v) {
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
   else clickHand.set(dv + ":" + p.id, { dv, id: p.id, v, until: performance.now() + 500 });
-  if (recCheck(dv, p)) { recTurn = true; recStepNow(); }
+  { const w = recCheck(dv, p); if (w) { if (recTurn !== "lock") recTurn = w; recStepNow(); } }      // (locks and a lane in one drag, a track sent back to its session meanwhile: the locks are told of)
   const nv = p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min));
   if (dv === 2 && isEvil(sel.t) && p.id >= 1 && p.id < 22 && (p.id - 1) % 7 === 0 && nv === 7) {     // EVIL's OWN chosen, never drawn: the shape is drawn in and DEPTH goes to 100 % (core/cmd.c): said (review F7)
     const k = (p.id - 1) / 7, B = (find(model.tracks[sel.t].devices, "src") || {}).blob || [], d = par.get(EV.PAL(k, 3));

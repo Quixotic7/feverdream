@@ -2038,7 +2038,7 @@ static struct { uint8_t n, any; int16_t step; uint32_t inst[NLT]; uint8_t par[NL
  * wheels, bend, pressure and modulators are in the values every voice reads (ctx_of); these add their own to that, and are told where it has it whenever that has
  * moved, by a lock for that note alone (md_lk). A value a step locked is the step's to the note's end; one a clip's lane holds is the lane's until it lets go */
 #define HN 16
-#define HP 16
+#define HP FD_NINSTV                                    /* (every value may be one of a note's own: one there was no place for would stand still where it was struck) */
 typedef struct { uint8_t on, down, pitch, ch, n, par[HP]; float own[HP], last[HP]; uint32_t id; uint64_t at; } hnote;     /* id: the note's number (md_nid), which its voices keep; last: what they were told, NAN: to be told; down: its key is */
 static hnote HND[FD_NT][HN];
 static uint8_t g_hn[FD_NT];
@@ -2055,7 +2055,7 @@ int d_locks_now(int t, const fd_clip *c, int step, fd_lock *out)
             out[n].step = (uint8_t)(LNS[t].step < 0 ? 0 : LNS[t].step), out[n].inst = LNS[t].inst[j], out[n].param = LNS[t].par[j], out[n++].v = LNS[t].v[j];
     return n;
 }
-static int lane_has(int t, int par)                     /* a clip's lane holds that value of the instrument now */
+int d_lane_has(int t, int par)                          /* a clip's lane holds that value of the instrument now */
 {
     int j;
     for (j = 0; j < LNS[t].n; j++)
@@ -2077,7 +2077,7 @@ static void hand_went(int t, const in_at *q, const hnote *was, const uint32_t *b
     int i, k;
     for (i = 0; i < was->n; i++) {
         const int p = was->par[i];
-        if (!lane_has(t, p) && !(but && (but[p >> 5] >> (p & 31) & 1u)))
+        if (!d_lane_has(t, p) && !(but && (but[p >> 5] >> (p & 31) & 1u)))
             lw[p >> 5] |= 1u << (p & 31), lv[p] = NAN;
     }
     md_lkp = MD_BACK;
@@ -2122,7 +2122,7 @@ static void hand_note(int t, int pitch, int ch, const uint32_t *held, const floa
     g_hn[t] += !h->on;
     h->on = h->down = 1, h->pitch = (uint8_t)pitch, h->ch = (uint8_t)ch, h->n = (uint8_t)n, h->at = g_clockf, h->id = md_nid;
     for (i = 0; i < n; i++)
-        h->par[i] = par[i], h->own[i] = own[par[i]], h->last[i] = lane_has(t, par[i]) || !((lw[par[i] >> 5] >> (par[i] & 31)) & 1u) ? NAN : lv[par[i]];
+        h->par[i] = par[i], h->own[i] = own[par[i]], h->last[i] = d_lane_has(t, par[i]) || !((lw[par[i] >> 5] >> (par[i] & 31)) & 1u) ? NAN : lv[par[i]];
 }
 static void d_follow(int t, const in_at *q, const fd_inctx *x)     /* every stretch, before the instrument sounds */
 {
@@ -2145,7 +2145,7 @@ static void d_follow(int t, const in_at *q, const fd_inctx *x)     /* every stre
         for (i = 0; i < h->n; i++) {
             const int p = h->par[i];
             float v = x->v[p] + h->own[i], pr = 0;
-            if (lane_has(t, p)) {
+            if (d_lane_has(t, p)) {
                 h->last[i] = NAN;
                 continue;
             }
@@ -2481,6 +2481,9 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
         said[i] = send[i] || was < 0 ? ek[i].v : LNS[t].v[was];     /* (what was told last: a slow line adds up until it is worth telling) */
         any |= send[i];
     }
+    LNS[t].n = (uint8_t)n, LNS[t].any = n > 0, LNS[t].step = (int16_t)step;       /* (before anything is told: a radio asks what a lane holds, 811) */
+    for (i = 0; i < n; i++)
+        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = rel[i] != 1, LNS[t].v[i] = said[i], LNS[t].tl[i] = fromtl[i];
     if (any && tr->type != TY_SYNTH) {
         int k;
         for (i = 0; i < n; i++)
@@ -2527,9 +2530,6 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
             r = &NOWT[t][g_nowat[t]++ % NOW_N], r->inst = ek[i].inst, r->n = 0;
         now_put(r, ek[i].param, 0, ek[i].v);
     }
-    LNS[t].n = (uint8_t)n, LNS[t].any = n > 0, LNS[t].step = (int16_t)step;
-    for (i = 0; i < n; i++)
-        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = rel[i] != 1, LNS[t].v[i] = said[i], LNS[t].tl[i] = fromtl[i];
 }
 
 float d_live(int t, int id)
@@ -2711,6 +2711,14 @@ int d_sounds(int t)                                     /* track t gets past its
     float mx[MX_NP];
     mix_now(t, mx);
     return q_open(t) && !g_lmute[t] && mx[MX_LEVEL] > 0.0005f;
+}
+void d_rx_clock(int t)
+{
+    const in_at *q = inst(t);
+    if (q->st && q->cls == &E_BADREC) {
+        const fd_inctx x = ctx_of(t);
+        rx_enter(q->st, &x);
+    }
 }
 void d_rx_brain(int t)                                  /* a radio's choices for the stretch to come, before its notes (808) */
 {

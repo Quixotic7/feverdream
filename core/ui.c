@@ -1310,7 +1310,7 @@ static void draw_name(gfx *s)
     char b[2] = { 0, 0 };
     int d, i, x = 4;
     g_fill(s, 0, 0, GW, 8, 1);
-    g_tiny(s, 2, 1, C.nm_for == PROJ_RENAME ? "RENAME" : "SAVE AS", 0, 1);
+    g_tiny(s, 2, 1, C.nm_for == PROJ_RENAME || C.nm_for == NM_CLIP ? "RENAME" : "SAVE AS", 0, 1);
     if (C.nm_hi && C.nm_hi < C.nm_hn && !strcmp(C.nm, C.nm_hist[C.nm_hi])) {      /* a die: five dots, dark on the bar */
         g_fill(s, 119, 0, 7, 7, 0);
         g_set(s, 120, 1, 1), g_set(s, 124, 1, 1), g_set(s, 122, 3, 1), g_set(s, 120, 5, 1), g_set(s, 124, 5, 1);

@@ -800,6 +800,53 @@ static void t_heard(void)
     snprintf(d, sizeof d, "24 values turned from their bottom to their top while it plays, the least is %s, %.1f dB apart; STATIC by a macro, a modulator and a lock; not heard: %s", dev()->par[what].label, least, n ? un : "none");
     ok("every value is heard, by hand, macro, modulator and lock", !n, d);
 }
+/* ---- a lane of its own clip that plays by itself (HOLD, STEP, GLIDE): TUNE held by it is TUNE's knob standing there, from the first note to the last, and moved by it
+ * the knob turned with its steps. Its choices are made as a sixteenth begins, and every one was made from where the knob stood (811) */
+static void l_run(int how, int moves, float *o, int8_t *w)      /* how: 0 the knob, else LANE_*; w: the whistles' two notes, a block */
+{
+    static const float V[4] = { 0.17f, 0.62f, 0.31f, 0.86f };
+    int i, s, was = -1;
+    w_init(), song(), universe_to(5), C(FC_CLIP_LEN, T, 0, 16, 0, 0, 0);
+    val_to(RX_RECEP, 0.45f), val_to(RX_LOCK, 0.1f), val_to(RX_DRIFT, 0), val_to(RX_FADE, 0), val_to(RX_STATIC, 0.8f), val_to(RX_PULSE, 0.9f), val_to(RX_WHISTLE, 0.8f), val_to(RX_BLEED, 0), val_to(RX_HOW, RXH_OPEN);
+    val_to(RX_TUNE, how ? 0.4f : V[0]);
+    w_lock(T, 0, 6, RX_STATIC, 0.1f);                   /* (and a step's own lock on another value: over with its step, whatever a lane goes on telling) */
+    for (s = 0; s < 16 && how; s += how == LANE_STEP ? 1 : 4)
+        w_lock(T, 0, s, RX_TUNE, moves ? V[s / 4] : V[0]);
+    if (how)
+        C(FC_LANE_MODE, T, 0, RX_TUNE, how, (int)k()->id_src, 0);
+    for (w_play(1), i = 0; i < HEARD; i++) {
+        const int at = (int)(((double)(q_song_tick() < 0 ? 0 : q_song_tick()) + 128 * 117.6 * FD_STEP * 4 / 60 / FD_SR) / FD_STEP) / 4 % 4;      /* (the beat this block comes to the end in) */
+        const float *v;
+        if (!how && moves && at != was)
+            val_to(RX_TUNE, V[at]), was = at;
+        memcpy(o + 256 * i, w_render(128), 256 * sizeof *o), v = x_fx_view(T, RX_SLOT, 0), w[2 * i] = (int8_t)v[1 + RXV_WN0], w[2 * i + 1] = (int8_t)v[1 + RXV_WN1];
+    }
+}
+static void t_lanes(void)
+{
+    static const char *const W[4] = { "", "STEP", "HOLD", "GLIDE" };
+    static float a[HEARD * 256], b[HEARD * 256];
+    static int8_t wa[HEARD * 2], wb[HEARD * 2];
+    char said[400] = "";
+    int moves, how, i, bad = 0, notes = 0;
+    for (moves = 0; moves < 2; moves++) {
+        l_run(0, moves, a, wa);
+        for (i = 2; i < HEARD * 2; i++)
+            notes += wa[i] != wa[i - 2];
+        for (how = LANE_STEP; how <= (moves ? LANE_HOLD : LANE_GLIDE); how++) {
+            int off = 0;
+            double q;
+            l_run(how, moves, b, wb), q = apart(a, b);
+            for (i = 0; i < HEARD * 2; i += 2)
+                off += wa[i] != wb[i] || wa[i + 1] != wb[i + 1];
+            bad += moves ? off > HEARD / 100 : off || q > -90;      /* (moved: the knob is a block early, and its hand is heard at once) */
+            snprintf(said + strlen(said), sizeof said - strlen(said), "%s %s: other whistles in %d of %d blocks, %.0f dB apart; ", moves ? "moved by" : "held by", W[how], off, HEARD, q);
+        }
+        if (moves)
+            bad += notes < 20;
+    }
+    ok("811: TUNE held by a lane of its clip is its knob standing there, and moved by one its knob turned with the steps", !bad, said);
+}
 /* ---- a station's hits: each once, at its own time, as hard and as long as it was played, with the gap to the next */
 static int told_is(int i, int k, double at, float v, float len, float gap, int pitch)
 {
@@ -1847,7 +1894,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_codes(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_lanes(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_codes(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

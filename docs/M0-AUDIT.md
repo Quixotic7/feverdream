@@ -17508,7 +17508,7 @@ both.
   an effect's value is a layer of its own (`x_tlanes`, `TLM`, `TLV`), under a step's lock and a clip's own lane; a
   strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them (since 811 a layer of their own,
   `x_stlanes`). A step's lock wins on its step, then a clip's own lane, then the timeline's lane, then the knob;
-  mappings and macros on top (answer 9; a macro is not: 811). A lane whose device is gone matches nothing and plays
+  mappings and macros on top (answer 9; the macros since 811). A lane whose device is gone matches nothing and plays
   nothing; it plays again when the id comes back (undo).
 - Found, not changed (for the design session): on a track's effects a clip's own lanes that play by themselves
   (`LNM`, `x_lanes`) reach the knobs' pictures (`x_lock_held`) but not the sound: `x_insert_one` applies a step's locks
@@ -20482,7 +20482,8 @@ Found with three test songs: a lane drawn on the arrangement did nothing to a no
 
 **The rule now**
 - What moves a value is heard as if its knob had been turned to the same places, by a note that is held and by one struck meanwhile.
-- What stands over what: a step's lock, then a clip's own lane, then the arrangement's lane, then the knob. A modulator and the hand (velocity, bend, wheel, pressure) add to the last two. Nothing adds to a lock or to a clip's own lane.
+- What stands over what: a step's lock, then a clip's own lane, then the arrangement's lane, then the knob. A modulator, the hand (velocity, bend, wheel, pressure) and a macro add to the last two. Nothing adds to a lock or to a clip's own lane.
+- **A macro** moves the value from where the arrangement's lane has it, by as much as it moves its knob (its MIN to where it stands now), and it stops at the value's ends. A clip's own lane wins over it, as over every mapping.
 - It is the same on a track's instrument, its effects and its mixer, and on the effects and the MIX of a return and of the master.
 
 **What was wrong, and is mended**
@@ -20495,6 +20496,10 @@ Found with three test songs: a lane drawn on the arrangement did nothing to a no
 - A kit pad's PITCH had a lane one could draw and nobody heard, on the timeline and in a clip. It goes by whole semitones, as the knob does.
 - A note's own pressure (807, 809) mapped to an effect did nothing. An effect belongs to no note: it hears the hardest pressed of the notes held.
 - After a lane let go, the note did not go back to its knob.
+- A macro did nothing to a value the arrangement had a lane of: the lane stood over the knob the macro had turned.
+- With more than sixteen values of one instrument mapped to velocity, a random source or pressure, the seventeenth on stood still for the whole note.
+- **BAD RECEPTION** makes its choices as each sixteenth begins, and had its knobs then, whatever a HOLD, STEP or slow GLIDE lane of its clip held; at the first step after Play too. The lane is heard all through now, and as the choices are made.
+- **Knob moves into the lanes** (518): a MIDI effect's knob touched with Record on, a modulator's, or a pad's PITCH, MORPH or FADE, drew a flat line in the mixer's lane of the same number. The pad's go into their own lanes now, the others into none.
 - **Below nothing:** a pad's PITCH set to -12 was kept as -11, by its knob, by a step's lock or by a lane, as whole numbers were rounded towards nothing; and a point of the arrangement's lane under nothing (TUNE, OCTAVE, SEMI, PITCH) was put at nothing. A song saved with such a point has the wrong number in its file.
 - **Backwards:** a sample played in reverse went on one frame past its first and read the memory before it. Older than this entry; found by the address sanitizer.
 
@@ -20509,11 +20514,13 @@ Found with three test songs: a lane drawn on the arrangement did nothing to a no
 
 **What it costs.** Instructions a block of 128 frames, before and after, for sixteen kinds of instrument:
 - eight notes with nothing mapped: 0.6 to 1.1 % more, MULTI and ZONES 2.1 %;
-- with velocity, pressure and an LFO on one value: from 0.4 % less to 5.1 % more (MULTI and FM TONE);
+- with velocity, pressure and an LFO on one value: from 0.4 % less to 5.1 % more (MULTI and FM TONE). In time it is more: up to about 9 % for PLUCK, 7.6 % for MULTI, 6.5 % for FM TONE, and 6.8 % for MULTI with the LFO alone. The LFO is heard there now, and was not before;
 - under a lane of the arrangement: 0.6 to 1.8 % more;
 - a whole song in the page's engine: 0.4 % more (213.9 and 214.1 thousand million, then 214.9 and 214.8). `fd-bench --instruments` shows no difference beyond its own from run to run.
 
 **Songs made before** sound the same to the last bit where none of this is in play. Of five, one is the same through its first four minutes. In another only one track is different: its LFO now goes on over the arrangement's lane.
+- **A radio with drawn lanes can sound different.** A gliding lane on BAD RECEPTION is now heard all through the step. In LATE SIGNAL it is bars 45 to 48 (about 9 dB under the mix; the beat at 45.50 is 1.7 dB louder) and two beats where the radio is alone (30.00 and 31.00, 0.7 dB louder). In RUSH TIDE it is the ends of two rises, bars 24.0 to 24.4 and 56.0 to 56.4: the radio's hiss between 5 and 16 kHz falls there from 34 dB under full level to 46 dB under. The other five example songs have no such lane.
+- **LATE SIGNAL has one strike more:** the BAND's key 41, velocity 73, at step 730 (bar 46.6); in scene 7 played alone at step 26 and every 64 steps after. The radio had taken the note, because its HOW, held at OPEN by the clip's lane, fell back to its knob, NOTES, for a moment.
 
 **bend-test** asked that a note's own pressure be the track's pressed long before, to the bit, on each value it is mapped to. It held because both were frozen as the note was struck. Now ELASTICAT, STRUM and JUNE go to a value over a few milliseconds, as they do under the hand, and a note's own begins at the strike. So:
 - a note's own must be, to the bit and to the end, the track's pressed long before or the track's pressed with the key;
@@ -20522,15 +20529,15 @@ Found with three test songs: a lane drawn on the arrangement did nothing to a no
 
 One of the four was a fault after all: STRUM's VELOCITY did not hear its own note.
 
-**Tests.** `make value-test` (new, 40 seconds; `tools/valuetest.c`): every value of every instrument, of the sampler, a sampled pad and a drum synth, against its knob turned 32 frames at a time. Lanes, pressure, LFO, wheel, velocity, held notes, notes struck by hand, two notes at once, one key struck twice, the order of what stands over what, nine places no note carries, new projects and new instruments, and random commands with every number that comes out looked at. 445 checks; the engine before this entry fails 216 of them. Four of its seven parts were run with the address and undefined-behaviour sanitizers too: nothing but shifts of numbers below nothing in FM TONE's borrowed code. `bend-test` has the hardest of the notes held on an effect; `clip-test` and `seq-test` look for a timeline's mixer lanes where they now stand.
+**Tests.** `make value-test` (new, 40 seconds; `tools/valuetest.c`): every value of every instrument, of the sampler, a sampled pad and a drum synth, against its knob turned 32 frames at a time. Lanes, pressure, LFO, wheel, velocity, held notes, notes struck by hand, two notes at once, one key struck twice, the order of what stands over what, nine places no note carries, new projects and new instruments, and random commands with every number that comes out looked at. Macros over a lane, on every instrument, effect, level and send. One check for each mend that could be taken out unseen: a step's lock, a trigless lock, a slide, MONO going back, STRUM's order, twenty-four values mapped at once. 507 checks in eight parts; the engine before this entry fails 272 of them. Six of the parts, `badrec-test` and `seq-test` were run with the address and undefined-behaviour sanitizers too: nothing but shifts of numbers below nothing in FM TONE's borrowed code, and BAD RECEPTION's two scratch copies, which are kept without their delay lines. `bend-test` has the hardest of the notes held on an effect; `clip-test` and `seq-test` look for a timeline's mixer lanes where they now stand. `badrec-test`: TUNE held by a lane that stands where the knob is, and moved by one, against the knob itself, in HOLD, STEP and GLIDE. `clip-test`: what a knob touched for the lanes writes, and what it does not. `dev-test`: a pad's instrument from outside, by the wheel, a lane and both.
 
 **Limits**
 - A clip's lane whose clip stops or changes leaves a note still ringing where it was, as before.
 - BRACKISH keeps what the strike gave a tank (velocity, a random source) until it is struck again, and no LFO or knob moves that value in it. A LEVEL locked there while an LFO moves the same LEVEL is up to four times too loud.
 - FM TONE: a note slid from gives its own pressure back only as it ends, and the tail of a key struck again stands at its last own values.
 - An instrument from outside is given a clip's lane as a lock and keeps its last number.
+- An instrument from outside keeps, for the whole note, a value that velocity, a random source or the note's own pressure is mapped to; an LFO there is heard only as it stood at the strike.
 - A pad with its own playhead takes a lane as it strikes.
-- A macro writes the knob it is mapped to, so under a lane of the arrangement it is not heard.
 
 ## 812. The clock: a note struck twice, a note lost, a wait thrown away (24 December 2026)
 
@@ -20554,12 +20561,13 @@ Three test songs had notes that were not theirs, all where a clip's first note i
 **Recording**
 - **A pad hit just before its step** and let go before the line was struck again on the line. It is not, wherever the head was put meanwhile, for a synth, a kit and two pads at once. The next round plays it.
 - **While the session is written into the arrangement,** a track that follows its arrangement struck one step more at an item's end. It does not.
-- **Over an audio track** a knob turned with Record on wrote locks nobody could see and then fell back. It is just turned, and the page says RECORD IS ON BUT AN AUDIO CLIP HAS NO STEPS TO LOCK. Lanes in audio clips stay unplayed. With the lanes chosen for recording, or the session being written, it goes into the timeline as before.
+- **Over an audio track** a knob turned with Record on wrote locks nobody could see and then fell back. It is just turned, and the page says so, the value first: SIZE IS JUST TURNED: AN AUDIO CLIP HAS NO STEPS. Lanes in audio clips stay unplayed. With the lanes chosen for recording, what the track's effects and its mixer are turned to goes into the timeline; while the session is written into the arrangement, only the mixer's does. LOOP's own values never do, and that is said as well.
+- **The page says where a turned knob is recorded** as the engine has it, on every kind of track (`recCheck`): RECORDING DETUNE INTO ITS LANE ON THE TIMELINE OF BASS, or as locks, or that it is just turned and why. With the lanes chosen it said locks and wrote none; of the mixer's knobs it said that no step can lock them, and wrote locks. Those knobs, too, go back to where they stood as the hand lets go.
 - **BAKE** keeps an early first note where it is, once a round. It came out on the line and again at the end. After the MIDI effects the first round's is on the line.
 
-**An old fault found on the way:** Play from bar 9 on of one long item struck a pad on a length of its own 64 times and more at once, for the rounds that were left over when the lane was wound on (64 steps at the most; `WINDS` now, more than a timeline has). Winding on is silent; from bar 512 of one item it takes 1.6 ms on the desk computer.
+**An old fault found on the way:** Play from bar 9 on of one long item struck a pad on a length of its own 64 times and more at once, for the rounds that were left over when the lane was wound on (64 steps at the most; `WINDS` now, more than a timeline has). Winding on is silent. A pad's own rounds are passed all at once: with eight kits under LANES, Play from bar 990 of one item took 12.4 ms in one block on the desk computer, 24.9 ms at the fastest speed, and takes 3.6 and 7.4 ms, what the clips' own steps need.
 
-**In the seven example songs** six play the very same notes. LATE SIGNAL has three more, all of one pad where a clip is entered part way: they were lost before.
+**In the seven example songs** the clock strikes the very same notes. LATE SIGNAL has one more, by the lane its radio hears (811), not by the clock.
 
 **Left as it is**
 - Where an item begins after another clip or silence, or the arrangement's loop begins inside a longer clip, the first step's early note is struck on the line. It is never lost and never doubled.
@@ -20568,8 +20576,9 @@ Three test songs had notes that were not theirs, all where a clip's first note i
 - From the top while the session is written into the arrangement starts the clips of following tracks at their first step.
 
 **Tests**
-- `make clock-fuzz`, new and in `make check`: two synths and a kit under LANES, 26 acts a seed (launches, stops, scenes, jumps, Play, loops, LAUNCH AT, tempo, FOLLOW, Record, looks ahead), every strike held against a simple reference: none lost, none extra, each at its time, what BAD RECEPTION was told is what is struck, nothing left hanging. A failing seed is made short and shown. `fd-clockfuzz n first` runs others. It leaves out CHANCE, RANDOM, the strips, glides and the MIDI effects.
-- `seq-test`: `early`, `far_in`, `early_strip`, `play_waits`, `arec_follow`, `lanes_ways`, and two in `bake_fx`. `rec-test`: the pad before its step, the knob over an audio track. `clip-test`: BAKE.
+- `make clock-fuzz`, new and in `make check`: two synths and a kit under LANES, 26 acts a seed (launches, stops, scenes, jumps, Play, loops, LAUNCH AT, tempo, FOLLOW, Record, looks ahead), every strike held against a simple reference: none lost, none extra, each at its time, what BAD RECEPTION was told is what is struck, nothing left hanging. `make check` runs 300 seeds, about 91,700 strikes, in 19 seconds: two of the mends above are seen only by seeds 83 and 283. A failing seed is made short and shown. `fd-clockfuzz n first` runs others. It leaves out CHANCE, RANDOM, the strips, glides and the MIDI effects.
+- `seq-test`: `early`, `far_in`, `early_strip`, `play_waits`, `arec_follow`, `lanes_ways`, and two in `bake_fx`. Among them a launch taken back in the hold-back itself, a condition asked in the round the note is struck in, a loop and a jump that come before a note sent ahead, and a strip's holds the same. `rec-test`: the pad before its step, the knob over an audio track. `clip-test`: BAKE.
+- `web-test`: what the page says of a turned knob beside what the engine does with it, for a synth, a radio, a kit and an audio track, each kind of device, lanes or clips, following or not, the session written or not: 184 turns, 51 of them said wrong before.
 
 ## 813. Sixteen names, full rows, the fifth effect and the arrows (24 December 2026)
 
@@ -20583,15 +20592,16 @@ Found while three test songs were made. Each was the engine or the page saying i
 - An item moved, split, cut at its left edge or copied to begin past the timeline's end (bar 10000) was taken off and laid nowhere.
 - A fifth effect and a clip's seventh function: nothing was added, yet the answer was done, and undo had an empty step.
 - The session written into a full row cut what it went over and wrote nothing, without a word.
+- On the Move an item's clip renamed was no step of undo: Undo took back what was done before it.
 
 **What it does now:**
-- **Refused, in words, before anything changes** and with no step of undo: ARR_LAY, ARR_PUT, ARR_EDIT (each op that lays an item again) and ARR_MOVE where the row is full or the place is past the end; INSERT_ADD and INSERT_SET with four effects or a kind that is none; FN with six functions or a function that is none ("No such function"). ARR_PUT without a clip or a length is refused as ARR_LAY is; it was an empty step of undo. What covers a whole item takes no more than there are, so on a full row it is still done. `core/cmd.def` says each.
+- **Refused, in words, before anything changes** and with no step of undo: ARR_LAY, ARR_PUT, ARR_EDIT (each op that lays an item again) and ARR_MOVE where the row is full or the place is past the end; INSERT_ADD and INSERT_SET with four effects or a kind that is none; FN with six functions or a function that is none ("No such function"). ARR_PUT without a clip or a length is refused as ARR_LAY is; it was an empty step of undo. What covers a whole item takes no more than there are, so on a full row it is still done. Several items moved or copied at once (ARR_GROUP) are refused in the same words: No room on the timeline: a track has 64 items. `core/cmd.def` says each.
 - **The session written into a full row** (`arr_rec`): where what a track plays, or its rest, takes one item more than 64, it is not written and what lies there stays. That holds from its launch to the track's next one, not for a sixteenth: at the last sixteenth of the item under it there was room, and the clip was written from there with its first step. So on a row of 64 nothing is written that begins inside or at the start of a longer item; on 63 what begins with an item is.
 - It is told as notes lost are (617, 691), by a reason of its own, 3 (`RL_ITEMS`): NOT RECORDED: A TRACK HAS 64 ITEMS on the page; on the Move A TRACK HAS / 64 ITEMS, a strip in the arranger, spoken "Not recorded: a track has 64 items". Once a row, from when Record or Play begins. Rows found full at the same sixteenth are one count, as the page has three bits of it. It is no Record pass's, so notes lost in the same pass are still told.
-- **The page's lists hold sixteen.** The box opens on the name in the project, a timeline's own clip's too; shut unchanged it sends nothing, and so for a return's or the master's clip. A timeline's own clip is OWN CLIP in the words, not CLIP 17.
+- **The page's lists hold sixteen.** The box opens on the name in the project, a timeline's own clip's too; shut unchanged it sends nothing, and so for a return's or the master's clip. A timeline's own clip is its name, or OWN CLIP, wherever a clip is said by its number (`clipWord`): under the steps, in the tools, BAKE and SOUND, in what is said of its length; never CLIP 17. LAY DOWN's list and a clip being dragged show the clips' names. A return's or the master's clip, renamed, says so.
 - **The arrow keys** go to the last row there is, sixteen where sixteen are shown, on tracks and on returns.
 - **The page says what is done once it is done.** SPLIT, DUPLICATE, DELETE, PASTE, COPIED TO, MOVED TO, MAKE IT ITS OWN, an effect added or swapped, a preset loaded into an effect or a modulator and what a scene's list does are said after the engine's answer (`sayDone`, by `whenDone`). Refused, the engine's words are all that is said, and the item that was chosen before is chosen again.
-- **On the Move** the list for a new effect says NO ROOM FOR EFFECTS where a page put the fourth in meanwhile, before it asks the engine.
+- **On the Move** the list for a new effect says NO ROOM FOR EFFECTS where a page put the fourth in meanwhile, before it asks the engine. An item's clip renamed in the arranger is a step of undo, named RENAME; given the name it has, it is none.
 
 **Left as it is:**
 - REC_TL that waited and finds its row full says there is no room for another clip of its own (reason 0): `tests/reclost625.txt` holds that.
@@ -20599,7 +20609,7 @@ Found while three test songs were made. Each was the engine or the page saying i
 - The page still says at once what a kit, a rack or an instrument's preset loads: those are several commands, and a refusal's words come after them, as before.
 - The phone's row of clips under the notes shows slots 1 to 8.
 
-**Tests.** `cmd-test`: nine refusals, the project and the undo's depth the same. `clip-test`: a row of 64 and of 63, linked items and own ones, by five commands; the timeline's end, ten ways; the session performed into full rows (64 and 63 long items, a rest, one place free, 80 launches, eight rows at once). `web-test`: the lists, the engine's answers, the box, the arrows and the words after the answer, from the page's own text. The page's self-test `names813`, by its keys and its box. For the Move `tests/fx813.txt`, `split813.txt` and `rec813.txt`; the simulator's script has `page insadd T KIND`. Each fails on the engine and the page from before.
+**Tests.** `cmd-test`: nine refusals, the project and the undo's depth the same. `clip-test`: a row of 64 and of 63, linked items and own ones, by five commands; the timeline's end, ten ways; the session performed into full rows (64 and 63 long items, a rest, one place free, 80 launches, eight rows at once). `web-test`: the lists, the engine's answers, the box, the arrows, a clip said by its number and the words after the answer, from the page's own text. The page's self-test `names813`, by its keys and its box. For the Move `tests/fx813.txt`, `split813.txt`, `rec813.txt` and `rename813.txt`; the simulator's script has `page insadd T KIND`. Each fails on the engine and the page from before.
 
 ## 814. JUNE made lighter, its sound the same to the last bit (24 December 2026)
 

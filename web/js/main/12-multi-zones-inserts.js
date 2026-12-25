@@ -659,7 +659,7 @@ function soundPic(x, y, w, h, tall) {
   if (!au) {
     const m1 = recHere(t, c) && recOn() ? (recState() === 1 ? "WAITING FOR THE BAR" : "RECORDING") : "NO SOUND IN THIS CLIP", m2 = recHere(t, c) && recOn() ? "PRESS REC AGAIN TO END" : tall ? "PRESS REC, DROP A SOUND FILE ON THE PAGE, OR CLICK HERE TO CHOOSE ONE" : "DROP A FILE OR PRESS LOAD";
     text(x + ((w - tw(m1)) >> 1), y + (h >> 1) - 9, m1, INK); text(x + Math.max(2, (w - tw(m2)) >> 1), y + (h >> 1) + 2, fitw(m2, w), DIM);
-    hit(x, y, w, h, { tip: "Clip " + (c + 1) + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
+    hit(x, y, w, h, { tip: clipWord(t, c, "Clip ") + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
     return;
   }
   const as = au[1], ae = Math.min(1, au[2]), xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);

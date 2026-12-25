@@ -265,7 +265,7 @@ async function run() {
         if (!q || performance.now() > h.until || Math.abs(q.v - h.v) < 1e-4) clickHand.delete(k);
         else q.v = h.v;
       }
-      if (drag && recTurn && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
+      if (drag && recTurn === "lock" && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
         recStepNow();
         for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q && q.lock && LOCKDV.has(h.dv)) send("w_set", sel.t, h.dv, h.id, q.kind === 0 ? h.v : Math.round(q.min + h.v * (q.max - q.min))); }
       }
@@ -548,7 +548,7 @@ const recWords = (t) => {                               // what a recording into
   return !s ? own || "NOTHING" : !own || (a <= 2 && monOf(t) === 0) ? s : own + " AND " + s;
 };
 const recNeedsMic = (t) => afOf(t) <= 2 && !(sentTo(t).length && monOf(t) === 0);
-const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound " + (recTl() ? "onto the timeline of " : "into clip " + ((S.live[8] | 0) + 1) + " of ") + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
+const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound " + (recTl() ? "onto the timeline of " : "into " + clipWord(S.live[7] | 0, S.live[8] | 0, "clip ") + " of ") + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
   : "Record " + recWords(sel.t).toLowerCase() + (arrange ? " onto the timeline of " : " into clip " + (recSlotFor(sel.t) + 1) + " of ") + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : arrange ? ", from the playhead: it starts playing" : ", from now") + ". R";
 // the session slot sound goes into: the chosen one; with a clip of the timeline's own chosen, the first that is empty
 const recSlotFor = (t) => { if (sel.c < 16) return sel.c; for (let k = 0; k < 16; k++) if (!slotUsed(t, k)) return k; return 0; };
@@ -732,7 +732,7 @@ function recWatch() {
   }
   if (!au || JSON.stringify(au) === was) return say("NOTHING WAS RECORDED.");
   const bars = q.len / 16;
-  say("RECORDED " + (bars >= 1 && Number.isInteger(bars) ? bars + (bars === 1 ? " BAR" : " BARS") : q.len + (q.len === 1 ? " STEP" : " STEPS")) + " INTO CLIP " + (c + 1) + " OF " + trackName(t)
+  say("RECORDED " + (bars >= 1 && Number.isInteger(bars) ? bars + (bars === 1 ? " BAR" : " BARS") : q.len + (q.len === 1 ? " STEP" : " STEPS")) + " INTO " + clipWord(t, c) + " OF " + trackName(t)
     + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". EDIT > UNDO TAKES IT OUT AGAIN."));
   dirty = true;
   if (!engine) node.port.postMessage({ sound: { t, slot: au[0] - 1 } });

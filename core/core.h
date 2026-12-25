@@ -461,7 +461,8 @@ typedef struct { FD_TL_FIELDS } fd_tline;
  *   ML_MOD  one of the track's modulators (src: its slot; docs/DEVICES-PLAN.md 1.2): the value is what its knob says
  *           plus a times the modulator's number now (-1..1), read each block. Up to four on one value; they add
  *   ML_MAC  one of a kit's macros (0..1). This one takes the value over: it is a at the macro's nothing and b at its
- *           full turn, the device's own value is written from it, and the value is not set by hand while it is held
+ *           full turn, the device's own value is written from it, and the value is not set by hand while it is held.
+ *           Where a lane of the arrangement stands, it moves the value by as much from there (seq.c, mac_on: 811)
  * A device is named by its instance id, as a lock names it, so a mapping follows its device about and is never
  * pointed at another; one whose device is gone does nothing and is dropped when the room is wanted. A value follows
  * one source a layer. Only a continuous value can be mapped; and of a note's own, how hard it is struck and how late
@@ -1568,6 +1569,7 @@ extern uint32_t md_nid, md_lki;                         /* the note that begins 
 int md_hand_add(int t, uint32_t inst, float *v, int np, float press);        /* what the track's wheels, bend and pressure add to a device's values now, held in range; 1: something is mapped. press under 0: as hard as the hardest of its notes */
 int md_own_press(int t, uint32_t inst, int ch, float *add, uint8_t *par, int max);     /* how much harder the note at place ch is pressed than the track, on each value pressure is mapped to: how many, which */
 int d_locks_now(int t, const fd_clip *c, int step, fd_lock *out);     /* what a note that begins now is locked at: its step's and its clip's lanes, or for one of no step what the clip's lanes hold */
+int d_lane_has(int t, int par);                         /* 1: a lane of the clip that plays holds that value of the track's instrument now */
 int d_tl_base(int t, uint32_t inst, float *v, int np);  /* the timeline's lanes of a device's values laid over them: as a knob turned (516, answer 9) */
 void md_bend_for(int t);                                /* md_st and md_ch are track t's from now; -1: no track's */
 extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */

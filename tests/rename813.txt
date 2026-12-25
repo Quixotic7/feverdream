@@ -1,0 +1,60 @@
+# An arranger item's clip renamed on the Move (docs/M0-AUDIT.md 813): a step of undo of its own, as on the page. Undo gave back the edit before it, and the new
+# name stayed; and the box was headed SAVE AS. Kept as it was opened, it is no step at all
+speech 1
+include tests/arrsong.inc
+page loop 5 8
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127
+cc 42 0
+wait 20
+page note 2 3 60 1
+notes 2 0 1
+wait 200
+pad 19 100
+pad 19 0
+wait 400
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 4
+cc 3 127
+cc 3 0
+said Name of Sub 1
+expect ov=19
+shot rename813
+pad 1 100
+pad 1 0
+wait 60
+tap 52
+wait 60
+said CLIP SUB 1Y
+wait 1100
+tap 56                  # the old name again, and the note stays
+said Undo rename
+notes 2 0 1
+wait 1100
+pad 19 100
+pad 19 0
+wait 20
+said Sub 1, linked
+wait 400
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 4
+cc 3 127
+cc 3 0
+said Name of Sub 1
+tap 52                  # kept as it was: no step, so Undo takes the note back
+wait 60
+said CLIP SUB 1
+wait 1100
+tap 56
+said Undo edit
+notes 2 0 0

@@ -607,8 +607,16 @@ void name_done(void)                             /* the tick, or Capture: the na
     }
     if (C.nm_for == NM_CLIP) {                          /* an arranger item's clip (622): a command, as a page's renaming is */
         const int h = C.arr_nmrow < FD_NT ? C.arr_nmrow : FD_NT + (C.arr_nmrow - FD_NT) % 3;
+        char was[sizeof C.nm];
+        int done = 1;
         C.ov = OV_NONE;
-        if (cmdq(FC_CLIP_NAME, h, C.arr_nmclip, -1, 0, 0, 0, 0, C.nm, (int)strlen(C.nm)))
+        snprintf(was, sizeof was, "%.11s", m_tclips(&P, h)[C.arr_nmclip % FD_NCA].name);       /* (as it was put here) */
+        if (strcmp(was, C.nm)) {                        /* a step of undo, as the page's is; the same name is none (813) */
+            keep("RENAME");
+            done = cmdq(FC_CLIP_NAME, h, C.arr_nmclip, -1, 0, 0, 0, 0, C.nm, (int)strlen(C.nm));
+            g_keep = 0;
+        }
+        if (done)
             msg("CLIP", C.nm);
         else
             refused();

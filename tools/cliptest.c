@@ -2604,7 +2604,7 @@ static void test_room(void)
         for (i = 0; i < FD_NARR - 1; i++)
             C(FC_ARR_LAY, 1, -1, 16 * i, 16, 0, 0);
         { static const int it[1][2] = { { 1, 0 } }; sp_hold(it, 1); }
-        q = paste_at(24, 0, 0), got[8] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No room: a timeline row holds 64 items");     /* (63, a piece more and the one laid) */
+        q = paste_at(24, 0, 0), got[8] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No room on the timeline: a track has 64 items");     /* (63, a piece more and the one laid) */
         a = sp_round(&(fd_cmd){ FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 6, 32, 0, 0 }, w, sizeof w);      /* (between two: the 64th) */
         for (i = bad = 0; i < 9; i++)
             bad += got[i] != -1000;
@@ -3008,7 +3008,7 @@ static void test_shape(void)
             { 0, 0, -1, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 0, FD_ARR_END + 1, 8, "An item cannot start before bar 1, or past the timeline's end" },
             { 0, 0, FD_ARR_END - 7, 8, "That does not fit on the timeline" }, { 0, 0, 0, 999 * 16 + 1, "That does not fit on the timeline" },
             { -17, 0, 16, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 7, 16, 8, "Clips move between tracks, or between returns and master" },
-            { 0, 3, 16, 8, 0 }, { 0, 4, 16, 8, "No room: a timeline row holds 64 items" }, { 16, 0, 100, 29, "Those clips would lie over each other" }, { 0, 0, 170, 100, "Those clips would lie over each other" } };
+            { 0, 3, 16, 8, 0 }, { 0, 4, 16, 8, "No room on the timeline: a track has 64 items" }, { 16, 0, 100, 29, "Those clips would lie over each other" }, { 0, 0, 170, 100, "Those clips would lie over each other" } };
         static char said[300];
         const fd_cmd nan1 = { FC_ARR_GROUP, 0, 0, -1, 8, -1, 1, 0, 0, 0, NAN };
         char *t0, *t1;
@@ -3190,6 +3190,35 @@ static void test_touch(void)
         free(un), free(pre);
     }
     }
+    /* a pad's routing goes into its own lane; what no lane can be of, held and turned, makes none and moves nothing of the mixer (811): each was taken for the
+     * mixer's value of the same number, so a MIDI effect's knob touched drew a flat line in the track's LEVEL, PAN or SEND */
+    fresh();
+    C(FC_TRACK_TYPE, 1, -1, TY_KIT, 0, 0, 0);
+    C(FC_NOTE_PUT, 1, 0, 0, 36, 100, 24);
+    fx = C(FC_MIDI_FX, 1, -1, 0, 0, 1, 0);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(0.2);
+    for (i = 0; i < 3; i++)
+        touch(1, DV_MFX1, i, 1), touch(1, DV_MOD1, i, 1), touch(1, DV_ALL, i, 1);
+    play(0.3);
+    b = P.t[1].tl.nal;
+    ii = P.t[1].slot[0].sid;
+    const float was = P.t[1].slot[0].strip[PS_PITCH];
+    {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, -1, -1, -1, PS_PITCH, -1, (int32_t)ii, 5.0f };
+        a = fd_cmd_apply(&k, 0, 0, &R);
+    }
+    play(0.5);
+    lane = m_al_find(&P.t[1].tl, ii, PS_PITCH);
+    nl0 = P.t[1].tl.nal;
+    C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0);
+    for (i = 0, inside = 0; i < P.t[1].tl.napt; i++)
+        inside += P.t[1].tl.apt[i].lane == lane && fabsf(P.t[1].tl.apt[i].v - 5.0f) < 1e-6f;
+    snprintf(why, sizeof why, "lanes after the touches %d; the pad's PITCH turned: %d, its lane %d of %d with %d points; let go it stands at %.2f (it stood at %.2f); the clip's locks %d", b, a, lane, nl0, inside, (double)P.t[1].slot[0].strip[PS_PITCH], (double)was, P.t[1].clip[0].nl);
+    ok("into the lanes, a pad's routing into its own; a MIDI effect's, a modulator's and a pad's by its place into none, the mixer's least of all", b == 0 && a && lane == 0 && nl0 == 1 && inside >= 4 && P.t[1].slot[0].strip[PS_PITCH] == was && was != 5.0f && !P.t[1].clip[0].nl, why);
     /* a value of the mixer turned with no lane: its lane made and shown */
     fresh();
     notes(2, 0, 16);

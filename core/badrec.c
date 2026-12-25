@@ -116,7 +116,8 @@ typedef struct {
     thrown_t thrown[NTHROWN];
     struct { int n, k, moved; } did;                    /* the last thing a step did, for the picture */
     double actAt; int hasact, loose;
-    uint32_t lk; long lkend; float lv[RX_NP];           /* a step's locks, until its end */
+    uint32_t lk; long lkend; float lv[RX_NP];           /* a step's locks, until its end; a clip's lane's, until it lets go (lk_left) */
+    int lklate;                                         /* they came just after their sixteenth's choice was made */
     /* the hands */
     int nheld, held[16]; float heldv[16]; uint8_t heldc[16];    /* the notes held, the oldest first; the place each one's own pressure is at (807), 0 none */
     int beat, bits, bitnow;
@@ -360,11 +361,29 @@ static int way_for(const rad *z, const cell_t *c, int *why)     /* HOW is the wi
     return *why == RXW_CAN ? RXH_NOTES : RXH_OPEN;
 }
 static void way_of(rad *z) { z->way = way_for(z, &z->c, &z->why); }
+static uint32_t by_lane(const rad *z, uint32_t bits)    /* those of them a lane of the clip holds now */
+{
+    uint32_t b = 0;
+    int i;
+    for (i = 0; i < RX_NP && z->track > 0; i++)
+        b |= (bits >> i & 1u && d_lane_has(z->track - 1, i) ? 1u : 0u) << i;
+    return b;
+}
+static uint32_t lk_left(const rad *z, long s) { return s >= z->lkend ? by_lane(z, z->lk) : z->lk; }      /* what is still locked at sixteenth s of the clock: a step's own locks are over with it, what a lane holds is not (811) */
+static void whistles(rad *z, const aim_t *x)           /* they move only on a sixteenth, and only to notes of the key */
+{
+    int k;
+    for (k = 0; k < 2; k++) {
+        const int n = snap(z, 60 + z->root + 3 + fmin(1, k ? x->db : x->da) * 12 * (1 + 2 * (double)val(z, RX_RANGE)));
+        if (n != z->wn[k])
+            z->wn[k] = n, z->wenv = 1;
+    }
+    z->lklate = 0;
+}
 static void brain(rad *z)
 {
     double p0 = clock_of(z, z->now);
     long s = (long)floor(clock_of(z, z->now + TICK) - 1e-7) + z->off;
-    int k;
     aim_t x;
     if (z->dial.n != uni_of(z))
         rx_universe(uni_of(z), &z->dial);
@@ -376,8 +395,8 @@ static void brain(rad *z)
         z->on = z->pull = z->hand = 0, z->last = -1;
         return;
     }
-    if (s != z->last && z->lk && s - z->off >= z->lkend)
-        z->lk = 0;
+    if (s != z->last && z->lk)
+        z->lk = lk_left(z, s - z->off);
     if (s != z->last || z->last < 0)
         station_look(z);
     hands(z), aim(z, p0 + (double)z->off, &x);
@@ -388,13 +407,11 @@ static void brain(rad *z)
             hush(z, 0);
         if (z->c.m == z->c.r)
             z->gateHold = 0;
-        for (k = 0; k < 2; k++) {                       /* the whistles move only on a sixteenth, and only to notes of the key */
-            const int n = snap(z, 60 + z->root + 3 + fmin(1, k ? x.db : x.da) * 12 * (1 + 2 * (double)val(z, RX_RANGE)));
-            if (n != z->wn[k])
-                z->wn[k] = n, z->wenv = 1;
-        }
+        whistles(z, &x);
     } else {                                            /* a hand or a knob is heard at once, not on the next sixteenth */
         const cell_t c = cell(z, s, &x);
+        if (z->lklate)
+            whistles(z, &x);
         if (z->bitnow && z->bits >= 0)
             z->bitnow = 0, hush(z, 1), tear(z, z->bits, 0.9, z->step, 0);
         const int was = z->way, moved = c.m != z->c.m || c.r != z->c.r;
@@ -890,10 +907,13 @@ static void step_lock(rad *z, uint32_t bits, const float *lv)   /* a step's lock
     bits &= (1u << RX_NP) - 1;
     if (!bits)
         return;
-    z->lkend = (long)floor(here(z) + 0.25) + (ticks > FD_STEP ? (ticks + FD_STEP - 1) / FD_STEP : 1), z->lk |= bits;
+    if (bits & ~by_lane(z, bits))                       /* (a lane's makes no step's last longer) */
+        z->lkend = (long)floor(here(z) + 0.25) + (ticks > FD_STEP ? (ticks + FD_STEP - 1) / FD_STEP : 1);
+    z->lk |= bits;
     for (i = 0; i < RX_NP; i++)
         if (bits >> i & 1)
             z->lv[i] = within(i, lv[i]);
+    z->lklate = z->last >= 0 && here(z) + (double)z->off - (double)z->last < 2 * TICK / z->step;       /* (a step that begins on the last tick of a stretch is played in the next one, and the choice is made by then: 811) */
 }
 static void rx_on(void *state, const fd_inctx *x, const fd_noteon *n)
 {
@@ -946,6 +966,8 @@ static void rx_lockw(void *state, const uint32_t *bits, const float *lockv)
     rad *z = state;
     uint32_t back = 0;
     int i;
+    if (z->track > 0)
+        d_rx_clock(z->track - 1);                       /* (as a note's: the first step's, and a lane's at Play, were wiped when the song began, a moment later: 811) */
     if (!z->ready)
         return;
     for (i = 0; i < RX_NP; i++)
@@ -956,6 +978,7 @@ static void rx_lockw(void *state, const uint32_t *bits, const float *lockv)
     if ((bits[0] & ~back) >> RX_ONHIT & 1)              /* a step with the lock and no note acts too */
         act(z, pick(z, RX_ONHIT));
 }
+void rx_enter(void *state, const void *inctx) { enter(state, inctx); }
 void rx_brain(void *state, const void *inctx)
 {
     rad *z = state;
@@ -1035,8 +1058,7 @@ int rx_now_at(int t, double at, rx_now *w)
         aim_t x;
         cell_t c;
         int why;
-        if (b - z->off >= z->lkend)                     /* (a step's locks may be over by then) */
-            z->lk = 0;
+        z->lk = lk_left(z, b - z->off);                 /* (a step's locks may be over by then) */
         aim(z, (double)b, &x), c = cell(z, b, &x), w->way = way_for(z, &c, &why), z->lk = lk;
         w->m = c.m, w->r = c.r;
         if (why == RXW_TAKEN)                           /* (another radio's now: who has it then is for the caller to find) */

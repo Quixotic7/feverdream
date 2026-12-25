@@ -2901,7 +2901,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
             if (!add)
                 continue;
             if (tl->na + add > FD_NARR)
-                return refuse(r, "No room: a timeline row holds 64 items");
+                return refuse(r, "No room on the timeline: a track has 64 items");
             for (c = FD_NC; c < FD_NCA; c++)
                 have += !cls[c].used && !m_own_refs(tl, c);
             if (need > have)
@@ -2981,7 +2981,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
             if (g[i].t + dr == t) {
                 need += put ? g[i].h >= 0 : dr != 0 || (k->a == 1 && g[i].a.clip >= FD_NC);
                 if ((shape && !i ? m_arr_lay(&sim, (int)first.at, first.len, first.clip, first.off) : m_arr_lay(&sim, (int)(g[i].a.at + by), g[i].a.len, g[i].a.clip, g[i].a.off)) < 0)
-                    return refuse(r, "No room: a timeline row holds 64 items");
+                    return refuse(r, "No room on the timeline: a track has 64 items");
             }
         if (need > own_room(t))
             return refuse(r, "No room for more clips of their own: a track has 64");
@@ -5351,6 +5351,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     r->result = 2;
                     break;
                 }
+                if (k->b == -1 && c < 0 && in.role == RL_STRIP)     /* a pad's routing, while knob moves go into the lanes: into its own, as any other value (518, 811) */
+                    lane_take(t, inst, k->a, v, dv, k->a, in.p[q->id]);
                 in.p[q->id] = v;
                 touch_track(t);
                 break;
@@ -5872,9 +5874,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_DEVICE_POWER: {
-        const int bit = k->a == 0 ? OFF_SEQ : k->a == 1 ? OFF_SOUND : OFF_INS << (k->a - 2);
         if (k->a < 0 || k->a >= 2 + FD_NINS)
             return refuse(r, "No such device");
+        const int bit = k->a == 0 ? OFF_SEQ : k->a == 1 ? OFF_SOUND : OFF_INS << (k->a - 2);
         if (k->b && (P.t[t].off & bit) && k->a >= 1     /* switched on again: it costs again */
             && !room(k->a == 1 ? (P.t[t].type == TY_SYNTH ? cls(r_type_engine(P.t[t].engine)) : 5) : cls(r_type_ins(P.t[t].ins[k->a - 2]))))
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
@@ -6904,6 +6906,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             li = DV_SMIX_S(dv) >= 0 ? 0 : DV_RET_BUS(dv) >= 0 ? P.id_fx[ss] : DV_SFX_S(dv) >= 0 ? P.xid[ss][DV_SFX_I(dv)] : 0, param = DV_SMIX_S(dv) >= 0 ? sx_lane_of(ss, param) : param;
         else if (!li && h < FD_NT)
             li = dv == DV_SOUND ? m_src_inst(&P.t[h], m_cur_slot(&P.t[h])) : DV_INS_SLOT(dv) >= 0 ? P.t[h].id_ins[DV_INS_SLOT(dv)] : 0;
+        if (!li && k->d <= 0 && (h < FD_NT ? dv != DV_MIX : DV_SMIX_S(dv) < 0))
+            break;                                      /* (a value no lane can be of, a pad's routing by its place, a MIDI effect's, a modulator's: it was taken for the mixer's of the same number, 811) */
         li = lane_inst(h, li);
         if (!k->a) {
             q_touch(h, li, param, 0, 0);

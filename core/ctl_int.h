@@ -43,9 +43,6 @@ void recm_put(int row, int v);
 void recm_say(int row);
 enum { ST_SPEECH, ST_BATTERY, ST_SOUND, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_WHEEL, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_EXIT, ST_N };
 enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_COLOUR, TR_N };
-#define NM_MACRO 101                                    /* .. and the kit's macro turned last (docs/M0-AUDIT.md 100) */
-#define NM_CLIP 102                                     /* .. an arranger item's clip (622) */
-#define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
 /* ctl_lists.c */
 enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_KEEP, SH_STN, SH_N };
