@@ -59,8 +59,8 @@ function drawPhone() {
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
-  for (let i = 0, k0 = LC < 16 ? LC & 8 : 0; i < 8 && ptab !== 0 && ptab !== 1; i++) { const k = k0 + i;           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
-    const x = i * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
+  for (let k = 0; k < 8 && ptab !== 0 && ptab !== 1; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+    const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
@@ -623,17 +623,17 @@ function keySplit(many, one) {
   if (!many.length && !one) return say("CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.");
   if (one) {
     if (!inside(one)) return say("THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM.");
-    send("w_arredit", one.t, one.at, 3, ph); return say(rowClip(one.t, one.clip) + " IS SPLIT AT " + posWords(ph).toUpperCase() + ".");
+    send("w_arredit", one.t, one.at, 3, ph); return sayDone(rowClip(one.t, one.clip) + " IS SPLIT AT " + posWords(ph).toUpperCase() + ".");
   }
   const n = many.filter(inside).length;
   if (!n) return say("THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEMS.");
   const i = many.find(inside);                          // (several chosen: ARR_GROUP 5, which leaves those it is not inside)
-  send("w_arrgroup", 5, 0, ph, many.map((q) => [q.t, q.at])); say((n > 1 ? n + " ITEMS ARE" : rowClip(i.t, i.clip) + " IS") + " SPLIT AT " + posWords(ph).toUpperCase() + ".");
+  send("w_arrgroup", 5, 0, ph, many.map((q) => [q.t, q.at])); sayDone((n > 1 ? n + " ITEMS ARE" : rowClip(i.t, i.clip) + " IS") + " SPLIT AT " + posWords(ph).toUpperCase() + ".");
 }
 // Cmd+D (608): the chosen items as their DUPLICATE; else a slot's clip as the EDIT menu's DUPLICATE THE CLIP; else several notes as their DUPLICATE
 function keyDup(many, one) {
   if (many.length) return manyMove(manySpan(many), 0, true);
-  if (one) { send("w_arredit", one.t, one.at, 4, 0); arrPick(one.t, one.at + one.len); return say(itemWords(one.t, one) + " IS DUPLICATED AFTER ITSELF."); }
+  if (one) { send("w_arredit", one.t, one.at, 4, 0); arrPick(one.t, one.at + one.len); return sayDone(itemWords(one.t, one) + " IS DUPLICATED AFTER ITSELF."); }
   if (!arrange && gridFocus && focusKind === "clip") return clipDup(shownT(), shownC());
   if (ui.tab === 1 && lastPick === "notes" && !(showMaster && strip >= 0) && manyNotes().length) { if (notesCopy(false)) notesPaste(); return; }
   say("CHOOSE A CLIP OR AN ITEM TO DUPLICATE IT.");
@@ -701,7 +701,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && proj.selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(proj.selPt.t, proj.selPt.id, proj.selPt.pos); return; }      // a lane's point chosen
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "item" && manyItems().length) { e.preventDefault(); manyDel(); return; }      // several (586)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && !sxOn && !(arrange && lastPick === "item") && manyNotes().length) { e.preventDefault(); notesDel(); return; }      // several notes (587)
-  if ((e.key === "Delete" || e.key === "Backspace") && arrange && proj.selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", proj.selArr.t, proj.selArr.at, 5, 0); itemLetGo(); say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && proj.selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", proj.selArr.t, proj.selArr.at, 5, 0); itemLetGo(); sayDone("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && proj.selNote && proj.selNote.t === sel.t && proj.selNote.c === sel.c && model && !sxOn) {      // the chosen note
     e.preventDefault();
     if (clipOf(model, sel.t, sel.c).notes.some((q) => q[0] === proj.selNote.s && q[2] === proj.selNote.p)) send("w_toggle", sel.t, sel.c, proj.selNote.s, proj.selNote.p);

@@ -829,35 +829,44 @@ static void arr_now(int64_t at, int force)             /* (the strips' timelines
 /* Recording the session into the arrangement: at each bar, what every track is playing is laid on that bar of the
  * timeline, joined to the item before it when that is the same clip carrying on; a track at rest leaves the bar empty.
  * The strips' too, as the tracks' (515) */
-static uint16_t g_arfull;                               /* the rows found full since the writing began: each told once */
+static int arr_left(const fd_tline *k, int a, int b)   /* how many items a row has with its sixteenths from a up to (not at) b emptied: one cut round is two */
+{
+    int i, n = 0;
+    for (i = 0; i < k->na; i++)
+        n += ((int)k->arr[i].at < a) + ((int)k->arr[i].at + k->arr[i].len > b);
+    return n;
+}
+/* A row holds 64 items. Where what a track plays, or its rest, takes one more, it is not written, and what lies there stays (813: it was cut first, and nothing put
+ * there): not from its launch on to the track's next one, as the end of it alone would be laid from the clip's first step. Told once a row and writing */
+static uint16_t g_arfull, g_arout;                      /* the rows told of since the writing began; those whose track plays what was not written, and what that is */
+static struct { int64_t t0; int clip; } g_arno[FD_NT + 3];
 static void arr_rec(int64_t from)                      /* from: the tick this sixteenth began */
 {
-    int t;
+    int t, full = 0;
     for (t = 0; t < FD_NT + 3; t++) {
         fd_tline *k = m_tl(&P, t);
         const fd_play *pl = QP(t);
         const int clip = pl->clip;
+        const uint16_t row = (uint16_t)(1u << t);
         int i;
         if (fol(t))                                     /* (one that follows its arrangement plays it, and it is left as it is: answer 10, 517) */
             continue;
-        if (k->na + 2 > FD_NARR) {                      /* a row about full: no room for what this sixteenth would add, and the row stays as it is; told once a writing */
-            const int u = m_arr_at(k, Q.apos), b = Q.apos > 0 ? m_arr_at(k, Q.apos - 1) : -1, ue = u < 0 ? 0 : (int)k->arr[u].at + k->arr[u].len;
-            const int join = clip >= 0 && b >= 0 && k->arr[b].clip == clip && pl->t0 < from - FD_STEP;
+        if (g_arout & row) {
+            if (g_arno[t].t0 == pl->t0 && g_arno[t].clip == clip)
+                continue;
+            g_arout &= (uint16_t)~row;
+        }
+        if (k->na + 2 > FD_NARR) {                      /* (this sixteenth can add two: the later part of an item cut round, and the clip. As below: joined, or laid from a) */
+            const int b = Q.apos > 0 ? m_arr_at(k, Q.apos - 1) : -1, join = clip >= 0 && b >= 0 && k->arr[b].clip == clip && pl->t0 < from - FD_STEP;
             const int a = clip >= 0 && !join && Q.apos > 0 && pl->t0 >= from - FD_STEP && from - pl->t0 >= FD_STEP / 2 ? Q.apos - 1 : Q.apos;
-            int n = u >= 0 && (int)k->arr[u].at < Q.apos && ue > Q.apos + 1;      /* (an item cut round: its later part is one more) */
-            if (clip < 0 || join)
-                n += k->na;
-            else
-                for (n++, i = 0; i < k->na; i++)
-                    n += (int)k->arr[i].at < a || (int)k->arr[i].at + k->arr[i].len > Q.apos + 1;
-            if (n > FD_NARR) {
-                if (!(g_arfull >> t & 1))
-                    g_arfull |= (uint16_t)(1u << t), rec_lost(RL_ROOM, 1);
+            if (arr_left(k, a, Q.apos + 1) + (clip >= 0 && !join) > FD_NARR) {
+                g_arout |= row, g_arno[t].t0 = pl->t0, g_arno[t].clip = clip;
+                full |= !(g_arfull & row), g_arfull |= row;
                 continue;
             }
         }
         if (m_arr_at(k, Q.apos) >= 0 || clip >= 0)
-            Q.touched_arr |= (uint16_t)(1u << t);
+            Q.touched_arr |= row;
         m_arr_clear(k, Q.apos, 1);
         if (clip < 0)
             continue;
@@ -869,6 +878,8 @@ static void arr_rec(int64_t from)                      /* from: the tick this si
         else
             m_arr_put(k, Q.apos, 1, clip);
     }
+    if (full)
+        rec_lost(RL_ITEMS, 1);                          /* (several rows found full at once: one count, which the page has three bits of) */
 }
 /* where the timeline's clock is, in sixteenths from its start: 1 while the arrangement plays, or the session is being
  * written into it */
@@ -884,7 +895,7 @@ int q_arr_pos(float *pos)
 void q_arr_rec(int on)
 {
     if (on && !Q.arec)
-        g_arfull = 0;
+        g_arfull = g_arout = 0;
     Q.arec = on != 0;                                   /* (the clock runs on as it was: written from the sixteenth it comes to next, 517) */
 }
 /* A jump that waits (ARR_SEEK b 1; the arranger on the Move, decided 12: 611): while playing, the playhead goes to its place on the launch quantize's
@@ -1070,7 +1081,7 @@ void q_play(int on)
             Q.sx[t].qoff = 0;
         }
         if (Q.arec)                                     /* the session, written down from its first sixteenth */
-            arr_rec(Q.tick);
+            g_arfull = g_arout = 0, arr_rec(Q.tick);
         Q.playing = 1;
     } else {
         if (g_jat >= 0)                                 /* a jump that waited lands now (611) */
@@ -3080,14 +3091,17 @@ static int rec_ok(int t)
     const fd_play *p = &Q.tr[t];
     return Q.rec && Q.playing && p->clip >= 0 && !q_own_gone(t) && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
 }
-static int g_rlost, g_rlostp;                           /* the passes with notes lost for want of a clip of their own, and the last of them (617) */
+static int g_rlost, g_rlostp;                           /* the passes with notes lost for want of a clip of their own, and the last of them (617); and what else is told as they are (RL_*) */
 int q_rec_lost(void) { return g_rlost; }
 static int g_rlwhy;                                     /* .. and why the last of them was (RL_*: 691) */
 int q_rec_lost_why(void) { return g_rlwhy; }
 static void rec_lost(int why, int again)               /* again: also where this pass was told of already */
 {
-    if (g_rlostp != g_rpass || again)
-        g_rlwhy = why, g_rlostp = g_rpass, g_rlost++;   /* (the reason first: who sees the count go up finds it there) */
+    if (g_rlostp != g_rpass || again) {
+        if (why != RL_ITEMS)                            /* (a row found full is no pass's: notes lost in this one are still told, 813) */
+            g_rlostp = g_rpass;
+        g_rlwhy = why, g_rlost++;                       /* (the reason first: who sees the count go up finds it there) */
+    }
 }
 /* A note recorded into an item of the timeline that plays a session clip (the arranger on the Move, engine work 2: 615): the item is made its own
  * first, as ARR_EDIT 6 makes it, and its player goes on in the copy from where it is, so the session clip and the other items linked to it stay as they

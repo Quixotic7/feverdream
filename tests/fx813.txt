@@ -1,0 +1,34 @@
+# NO ROOM FOR EFFECTS (docs/M0-AUDIT.md 813): the list for a fourth effect is open on the Move, and a page puts the fourth in meanwhile: what is chosen there is
+# refused in words, on the screen and spoken; the engine kept no step of undo of it, so the next undo takes back the page's
+speech 1
+page type 2 0
+page insadd 2 1
+page insadd 2 1
+page insadd 2 1
+tap 42
+wait 1200
+expect fx=3
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+wait 100
+said Add an effect
+tap 3
+wait 100
+said EFFECT
+page insadd 2 1
+wait 100
+expect fx=4
+cc 14 8
+tap 3
+wait 60
+said NO ROOM FOR EFFECTS
+drewbig NO ROOM
+drewbig FOR EFFECTS
+expect fx=4
+wait 1500
+tap 56
+wait 100
+said UNDO EFFECT
+expect fx=3

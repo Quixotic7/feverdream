@@ -255,6 +255,7 @@ static void rec_lost_watch(void)
         const int why = q_rec_lost_why();               /* (691: set before the count goes up) */
         if (why == RL_SESSION) toast("GONE TO", "SESSION"), say("Not recorded: this track went to its session");
         else if (why == RL_LOOP) toast("OUT OF", "THE LOOP"), say("Not recorded: the loop no longer reaches that bar");
+        else if (why == RL_ITEMS) toast("A TRACK HAS", "64 ITEMS"), say("Not recorded: a track has 64 items");      /* (the session written into a full row: 813) */
         else toast("NO ROOM", "TO RECORD"), say("Not recorded: this track has no room for another clip of its own");
     }
     was = now;

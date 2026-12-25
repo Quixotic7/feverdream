@@ -454,7 +454,7 @@ function browserItems(cat) {
   if (cat === "MIDI FX") mfxKinds().forEach((k) => list.push({ label: k.name, kind: "midi effect", tag: k.name === "MONITOR" ? "TOOL" : "NOTES", tip: helpFlat(MFX_HELP[k.panel]) || MFX_OUTSIDE, load: (t, at = -1) => mfxAdd(t, k.kind, k.name, at) }));
   if (cat === "AUDIO FX") effectKinds().forEach(([label, k]) => list.push({ label, kind: "effect", fxk: k, tag: FX_TAG[label] || "OTHER", load: (t, at = -1) => {
     if (tr(t).ins.indexOf(0) < 0) return say(nm(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
-    send("w_insadd", t, at, k); say("ADDED " + label + " TO " + nm(t));
+    send("w_insadd", t, at, k); sayDone("ADDED " + label + " TO " + nm(t));
   } }));
   if (cat === "TAGS") {                                 // your own tags: made, renamed and forgotten here
     list.push({ label: "+ NEW TAG", kind: "tag", pin: true, tip: "Make a tag of your own, to put on samples, presets and kits", act: () => tagNew() });

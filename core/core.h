@@ -1736,9 +1736,10 @@ float m_lock_clamp(const fd_param *pr, float v);                                
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 int m_arr_fits(const fd_tline *t, int at, int len);     /* whether a timeline has room for one more item there (617) */
 int q_rec_lost(void);                                   /* how many Record passes had notes that could not be recorded, their track having no room for another clip of its
-                                                           own: once a pass (617); and a REC_TL that waited and came to nothing (681, 682). It goes up; who shows it keeps the last it saw (the page has its low three bits in w_state 8) */
-enum { RL_ROOM, RL_SESSION, RL_LOOP };                  /* why: no room for another clip of its own; the REC_TL that waited had its track go to its session; or the loop no longer
-                                                           reaches its bar */
+                                                           own: once a pass (617); a REC_TL that waited and came to nothing (681, 682); and the session written into a row of the timeline that is full (813). It goes up; who
+                                                           shows it keeps the last it saw (the page has its low three bits in w_state 8) */
+enum { RL_ROOM, RL_SESSION, RL_LOOP, RL_ITEMS };        /* why: no room for another clip of its own; the REC_TL that waited had its track go to its session; the loop no longer
+                                                           reaches its bar; or the session was being written into a row that has its 64 items (813) */
 int q_rec_lost_why(void);                               /* .. the last one's reason, set before the count goes up (691; the page has it in w_state 15, bits 12 and 13) */
 int q_own_gone(int t);                                  /* track t still plays a slot of its timeline's own that is no longer in use: nothing is recorded into it (687) */
 int q_rtl_start(int t);                                 /* REC_TL on track t: notes recorded onto its timeline (616); the slot of its clip, -1 none free */

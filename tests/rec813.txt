@@ -1,0 +1,45 @@
+# The session written into a full row of the timeline (docs/M0-AUDIT.md 813, 691): track 2's row holds 64 items; what is launched while the playhead is inside the long
+# one cannot be written: said once, why, and the row stays as it is
+speech 1
+include tests/full813.inc
+tap 50
+cc 49 127
+tap 86
+cc 49 0
+cc 14 1
+cc 3 127
+cc 3 0
+said Song: write what the session plays
+tap 51
+page seek 16
+pad 18 100              # track 2's second clip
+pad 18 0
+tap 86
+said What the session plays is written onto the timeline, from bar 2
+tap 85
+wait 300
+said Not recorded: a track has 64 items
+drewbig A TRACK HAS
+drewbig 64 ITEMS
+shot rec813
+wait 1500
+nosaid Not recorded     # once
+tap 85
+items 2 64
+itemlen 2 0 64
+cc 14 127               # in the arranger, where a message is a strip over the clips (802): played again from there, it is told again, once
+cc 3 127
+cc 3 0
+wait 1100
+page seek 16
+tap 85
+wait 300
+said Not recorded: a track has 64 items
+drewbig A TRACK HAS
+drewbig 64 ITEMS
+shot rec813b
+wait 1500
+nosaid Not recorded
+tap 85
+items 2 64
+itemlen 2 0 64

@@ -2717,5 +2717,40 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const kit = stepsPut(cb, 0, 1, 8, 16, true); run(kit); const kn = clipOf(y.model(), 0, 1).notes.filter((n) => n[0] === 8);
   ok("onto a kit's step they are plain", kn.length === 2 && kn.every((n) => !shaped(n)), JSON.stringify(kn));
 }
+{ // sixteen clips a track and sixteen scenes, named (docs/M0-AUDIT.md 813): the page's lists had the first eight, so slots 9 to 16 were called CLIP 9 and their box opened empty
+  const x = engine(); x.w_new(); for (let c = 0; c < 16; c++) { x.w_noteput(1, c, 0, 60, 100, 24); x.w_clipname(1, c, "C" + (c + 1)); x.w_scenename(c, "S" + (c + 1)); }
+  const L = x.view(0, 0).cnames.split("\n").map((l) => l.split("|")), want = (k) => Array.from({ length: 16 }, (_, i) => k + (i + 1)).join();
+  ok("813: sixteen clips' names and sixteen scenes' in the page's lists", L[1].slice(0, 16).join() === want("C") && L[8].slice(0, 16).join() === want("S"), L[1].join(" ") + " / " + L[8].join(" "));
+}
+{ // what the engine refuses says so in its answer, with the words the page says, and leaves no step of undo (813): a fifth effect, a seventh function, one item too many
+  const x = engine(); x.w_new(); x.w_tracktype(1, 0, 1); x.w_noteput(1, 0, 0, 60, 100, 24); x.w_noteput(2, 0, 0, 60, 100, 24); for (let i = 0; i < 4; i++) x.w_insadd(1, -1, 1 + i); for (let i = 0; i < 6; i++) x.w_fn(1, 0, 0, 0, 4);
+  x.w_arrlay(1, 0, 64, 0, 0); for (let i = 1; i < 64; i++) x.w_arrlay(1, 64 + 32 * i, 16, 0, 0); x.w_arrlay(2, 80, 16, 0, 0);
+  const t0 = x.text(), rows = [["w_insadd", 1, -1, 2], ["w_fn", 1, 0, 0, 0, 4], ["w_arredit", 1, 0, 3, 32], ["w_arredit", 1, 96, 4, 0], ["w_arrlay", 1, 64, 16, 0, 0], ["w_arrlay", 1, 64, 16, 0, 0, 2], ["w_arredit", 2, 80, 8, 64, 1]];
+  const said = rows.map(([f, ...a]) => { x[f](...a); return (x.last.ok ? "DONE" : x.last.err) + (x.text() === t0 ? "" : " (CHANGED)"); }), FULL = "No room on the timeline: a track has 64 items";
+  ok("813: a fifth effect, a seventh function, and a split, a copy, a paste and a move that make a 65th item: refused with their words, nothing changed", said.join("|") === ["That track has four effects, which is all it holds", "That clip has six functions, which is all it holds", FULL, FULL, FULL, FULL, FULL].join("|"), said.join(" | "));
+}
+{ // the page's own rules, from its text: the name's box, the arrows, the words after the answer, and why a row was not recorded (813)
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8"), take = (re) => (re.exec(src) || [""])[0], fn = (n) => take(new RegExp("\\nfunction " + n + "\\([^\\n]*\\) \\{[^\\n]*(\\}[^\\n}]*\\n|\\n[\\s\\S]*?\\n\\})"));
+  // the box, on a project whose lists were read a while ago: slot 9, a timeline's own clip (slot 17 on), an empty slot, a scene; shut unchanged, changed, emptied
+  const box = (what, type, list) => { const sent = [], said = [], nameIn = { style: {}, value: "", maxLength: 0, focus() {}, select() {} }, clips = { 8: "NINE", 16: "MINE" };
+    new Function("nameIn", "cv", "FW", "BWID", "innerWidth", "innerHeight", "tidy", "clipOf", "names", "cnames", "snames", "send", "say", "saveKit", "saveChain", "savePreset", "let edit = null; const model = {};" + fn("rename") + fn("renameEnd") + "; return (w, typed) => { rename(1, 0, 0, w); const had = nameIn.value; if (typed !== undefined) nameIn.value = typed; renameEnd(true); return had; };")(nameIn, { getBoundingClientRect: () => ({ width: 800, left: 0, top: 0 }), focus() {} }, 800, 0, 1600, 1000, (q) => q || "", (m, t, c) => ({ name: clips[c] || "" }), ["KIT", "BASS"], list || [[], []], Array.from({ length: 16 }, (_, i) => (i === 11 ? "TWELVE" : "")), (...a) => sent.push(a), (w) => said.push(w), 0, 0, 0)(what.save ? { ...what, ask: (n) => sent.push(["asked", n]) } : what, type);
+    return { had: nameIn.value, sent: sent.map((q) => q.join(":")).join(), said: said.join() }; };
+  const q9 = box({ clip: 8 }), q17 = box({ clip: 16 }), q5 = box({ clip: 4 }), s12 = box({ scene: 11 }), st = box({ save: "sclip", def: "LIFT" });
+  ok("813: the name's box opens on the clip's own name, slot 9's and a timeline's own clip's too, and shut unchanged sends nothing, a return's clip's neither", q9.had === "NINE" && q17.had === "MINE" && q5.had === "" && s12.had === "TWELVE" && st.had === "LIFT" && [q9, q17, q5, s12, st].every((q) => !q.sent && !q.said), JSON.stringify([q9, q17, q5, s12, st]));
+  const c9 = box({ clip: 8 }, "NEW"), c17 = box({ clip: 16 }, "YOURS"), e9 = box({ clip: 8 }, ""), n5 = box({ clip: 4 }, "FIVE");
+  ok("813: .. a name typed there is sent for its slot, and one emptied is taken off", c9.sent === "w_clipname:1:8:NEW" && c9.said === "CLIP 9 OF BASS IS NOW NEW" && c17.sent === "w_clipname:1:16:YOURS" && c17.said === "OWN CLIP OF BASS IS NOW YOURS" && e9.sent === "w_clipname:1:8:" && n5.sent === "w_clipname:1:4:FIVE", JSON.stringify([c9, c17, e9, n5]));
+  // the arrow keys in the session: to row 16 when sixteen are shown, on a track and on a return, and no farther than the rows there are
+  const from = src.indexOf('if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track") && sxOn)'), to = src.indexOf('if (e.key === "Enter" && !arrange && !menu && focusKind === "clip"', from), body = src.slice(from, to);
+  const arrows = (sxOn, ROWS, at, key, n) => { const o = { t: 1, c: at }; const press = new Function("o", "sxOn", "ROWS", "const arrange = false, menu = null, focusKind = 'clip', strip = 0, sel = o, SNAME = ['A', 'B', 'M'], sselOf = () => o.c, nStrips = () => 3; let gridFocus; const select = (t, c) => { o.t = t; o.c = c; }, selectStrip = (s, c) => { o.c = c; }, focusOn = () => {}, arrowSaid = () => {}, stripArrowSaid = () => {}, say = () => {}; return (e) => { " + body + " };")(o, sxOn, ROWS); for (let i = 0; i < n; i++) press({ key, preventDefault() {} }); return o.t + ":" + (o.c + 1); };
+  const keys = [arrows(false, 16, 6, "ArrowDown", 12), arrows(true, 16, 6, "ArrowDown", 12), arrows(false, 16, 11, "ArrowUp", 1), arrows(false, 16, 11, "ArrowRight", 1), arrows(true, 16, 11, "ArrowUp", 1), arrows(false, 8, 6, "ArrowDown", 12)];
+  ok("813: the arrow keys go to row 16, and leave a clip below row 8 for the one beside it", from > 0 && to > from && keys.join() === "1:16,1:16,1:11,2:12,1:11,1:8", keys.join());
+  // said only once the engine has answered: refused, nothing but the engine's words
+  const words = (good) => { const said = [], proj = { doneWaits: [] }; const f = new Function("proj", "say", "revAt", "let sentId = 7;" + take(/\nfunction whenDone\([^\n]*/) + take(/\nfunction sayDone\([^\n]*/) + fn("doneAnswer") + take(/\nfunction doneWatch\([^\n]*/) + "; return { sayDone, doneAnswer, doneWatch };")(proj, (w) => said.push(w), () => true); f.sayDone("IS SPLIT"); const before = said.length; f.doneAnswer({ id: 7, ok: good, rev: 1 }); f.doneWatch(); return before + ":" + said.join(); };
+  let after = ""; try { after = words(true) + " " + words(false); } catch (e) { after = String(e.message); }
+  const early = src.split("\n").filter((l) => /send\("w_(arredit|arrlay|arrgroup|insadd|stripfx|mfx)"[^;]*;[^\n]*[^.\w]say\([^;]*(IS SPLIT|ARE SPLIT|IS DUPLICATED|IS PASTED|ADDED |IS NOW ITS OWN CLIP)/.test(l) && !/fdSelfTest|heard\(\)/.test(l));
+  ok("813: SPLIT, DUPLICATE, PASTE and ADDED are said after the engine's answer, and not at all when it refuses", after === "0:IS SPLIT 0:" && !early.length, after + (early.length ? "; said before it: " + early.length + ", " + early[0].trim().slice(0, 120) : ""));
+  const why = take(/\nconst REC_LOST = \[[^\n]*\];/), list = why ? new Function(why + "; return REC_LOST;")() : [];
+  ok("813: the fourth reason a take was not recorded has its words", list[3] === "A TRACK HAS 64 ITEMS." && list.length === 4, list.join(" | "));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);
