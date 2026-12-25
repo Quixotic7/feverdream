@@ -996,12 +996,14 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         }
         z->lin = z->ldel < 0.5f ? 0 : (z->ldel - 0.5f) * 2;   /* nothing for the first half of DELAY, then it comes in */
         memset(mono2, 0, sizeof mono2);
-        for (k = 0; k < NJV; k++) {                     /* the voices' controls, then the voices, side by side where they can be */
-            if (z->v[k].on)
+        for (k = 0; k < NJV; k++)                       /* the voices' controls, then the voices, as many side by side as there can be */
+            if (z->v[k].on) {
                 any = 1, ju_controls(z, k, &q, m, bend, lever0, tri);
-            if (q.n == ABREAST || (k == NJV - 1 && q.n))
-                together(&q, c, m, mono2), ju_back(&q);
-        }
+                if (q.n == ABREAST)
+                    together(&q, c, m, mono2), ju_back(&q);
+            }
+        if (ABREAST > 1 && q.n)
+            together(&q, c, m, mono2), ju_back(&q);
         z->idle = any ? 0 : z->idle + (uint32_t)m;
         halved(z->q.ds, mono2, mono, m);
         after(z, c, mono, hpf, gain, chorus, hiss, l + i0, r + i0, m);
