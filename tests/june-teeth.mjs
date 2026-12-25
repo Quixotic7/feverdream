@@ -114,6 +114,10 @@ const SPOILED = [
 const run = (cmd, args) => new Promise((done) => execFile(cmd, args, { cwd: root, maxBuffer: 1 << 26 }, (e, out, err) => done({ code: e ? e.code ?? 1 : 0, out: out + err })));
 const J = "build/tools/june/", list = SPOILED.filter(([n]) => n.includes(only));
 let missed = 0, at = 0;
+if (!list.length) {                                     // (none tried is not all caught)
+  console.log(`FAIL no spoiled one has "${only}" in its name`);
+  process.exit(1);
+}
 async function one(i) {
   const [name, a, b] = list[i], dir = `build/june-teeth/${i}`;
   if (old.split(a).length !== 2 || a === b) {
