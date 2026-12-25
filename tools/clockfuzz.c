@@ -695,7 +695,7 @@ static int judge(void)                                  /* every strike held aga
                 return bad("extra", t, ON[i].p, ON[i].tick, ON[i].tick), 2;
     }
     for (k = 0; k < nlk; k++) {
-        int a = 0, b = 0, j, skip = hand_in(LK[k].now - 1, LK[k].until) || LK[k].until >= Q.tick;
+        int a = 0, b = 0, j, skip = hand_in(LK[k].now - 1, LK[k].until) || LK[k].until >= Q.tick || LK[k].n >= (int)(sizeof LK[k].e / sizeof LK[k].e[0]);     /* (a full list tells no more) */
         t = LK[k].t;
         for (i = 0; i < nsg[t]; i++)
             skip |= (SG[t][i].at >= LK[k].now && SG[t][i].at < LK[k].until + (SG[t][i].luck ? FD_STEP : 0)) || (SG[t][i].end >= LK[k].now && SG[t][i].end < LK[k].until) || (SG[t][i].at <= LK[k].now && SG[t][i].end > LK[k].now && ticks(CL(t, SG[t][i].clip)) < FD_STEP);     /* (a fast clip's early notes are held back to the step before) */

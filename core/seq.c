@@ -592,15 +592,12 @@ static int again_on(int h, const xt *w)
     X[h].pr_s = w->pr_s, X[h].pr_pick = w->pr_pick, X[h].pr_n = w->pr_n, memcpy(X[h].pr_set, w->pr_set, sizeof X[h].pr_set);
     return 1;
 }
-static void sent(int t, int64_t at, const xt *w)       /* .. a track's, at `at`: any other early notes do not come. What a hand has just recorded on that step sounds already */
+static void sent(int t, int64_t at, const xt *w)       /* .. a track's, at `at`: any other early notes do not come */
 {
-    const fd_play *p = &Q.tr[t];
     if (BAKING(t))
         return;
     if (!again_on(t, w))
         unsend(t, at);
-    if (w->skip >= 0 && w->skip_at == p->next && p->clip >= 0 && w->skip_c == p->clip && w->skip == live_step(&P.t[t].clip[p->clip], p->pos))
-        X[t].skip = w->skip;
 }
 static void head_to(int t, int64_t at)
 {
@@ -610,7 +607,7 @@ static void head_to(int t, int64_t at)
     p->pos = p->dir < 0 && c ? c->len - 1 : 0;
     p->rep = p->reps = 0, p->started = 0, p->cycle = 0, p->passed = 1;
     p->next = at, p->t0 = at;
-    X[t].cur = -1, X[t].pre_valid = 0, X[t].cdir = c ? c->dir : 0, X[t].skip = -1;
+    X[t].cur = -1, X[t].pre_valid = 0, X[t].cdir = c ? c->dir : 0;
     {
         int l;
         for (l = 0; l < FD_NLANE; l++) {
@@ -687,7 +684,7 @@ void q_init(void)
     for (t = 0; t < SQ_N; t++)
         OPS[t] = r_type_seq(t) ? r_type_seq(t)->seq : &Q_AUDIO;
     for (t = 0; t < FD_NT; t++) {
-        Q.tr[t].clip = 0, Q.tr[t].queued = -1;
+        Q.tr[t].clip = 0, Q.tr[t].queued = -1, X[t].skip = -1;
         start_head(t, 0);
     }
     for (t = 0; t < 3; t++)                             /* the strips' clips: the first playing, as a track's is, so a lock made on it is heard at once
@@ -1179,7 +1176,7 @@ static void sx_head(int s, int64_t at)
     p->pos = p->dir < 0 && c ? c->len - 1 : 0;
     p->next = at, p->t0 = at, p->started = 0;
     p->rep = p->reps = 0, p->cycle = 0, p->passed = 1;  /* (as a track's head_to: its steps are the track's code's, 242) */
-    X[FD_NT + s].cur = -1, X[FD_NT + s].pre_valid = 0, X[FD_NT + s].cdir = c ? c->dir : 0, X[FD_NT + s].skip = -1;
+    X[FD_NT + s].cur = -1, X[FD_NT + s].pre_valid = 0, X[FD_NT + s].cdir = c ? c->dir : 0;
     Q.sxcur[s] = -1;
 }
 static void sx_start(int s, int64_t at)
@@ -1577,6 +1574,8 @@ static void goes_look(int t, const fd_clip *c, int s, int64_t at, int dur, goes 
     m_sh_pairs(from, g->n, g->pitch, g->m, g->w);
 }
 
+/* step s of clip ci, which begins at `at`, is the one a hand has just recorded for: that very one, wherever the head was put meanwhile (812) */
+static int by_hand(int t, int ci, int s, int64_t at) { return X[t].skip == s && X[t].skip_at == at && X[t].skip_c == ci; }
 /* the notes of step s that belong to this visit: early ones (micro < 0) when early, the rest when not */
 static const xt *g_sent;                                /* (only the early notes that were not sent ahead in that round: do_step) */
 static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early, int both)
@@ -1599,7 +1598,7 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
             continue;                                   /* its lane plays it, on its own playhead */
         if (g_sent && in_round(t, c, s, n->pitch, g_sent->pre_cy, g_sent->pre_ps))
             continue;
-        if (X[t].skip == s) {                           /* just recorded by hand: already sounding */
+        if (by_hand(t, ci, s, at)) {                    /* just recorded by hand: already sounding */
             int k, held = X[t].skm[(n->pitch & 127) >> 5] >> (n->pitch & 31) & 1;     /* (let go already, or held still) */
             for (k = 0; k < 8; k++)
                 held |= R[k].on && R[k].t == t && R[k].pitch == n->pitch;
@@ -1797,7 +1796,7 @@ static int comes(int t, int64_t at, int s, fd_play *as)
     } else if ((f = fol_at(t)) >= 0 && f <= at && (n = fol_to(t, 0)) != FT_ON)
         to = n, when = f;
     if (when < 0)
-        return 1;
+        return live_step(c, p->pos >= c->len ? 0 : p->pos) == s;      /* (0: its loop was changed since) */
     if (to != p->clip || enters(c, off + at - when, &q) != s - m_clip_start(c))
         return 0;
     if (as)
@@ -1893,7 +1892,7 @@ static void do_step(int t)
     }
     if (sent.pre_valid)                                 /* (a kit's pads, each by its own condition) */
         g_sent = &sent, sched(t, p->clip, c, s, at, 1, 0), g_sent = 0;
-    if (X[t].skip == s)
+    if (tk && by_hand(t, p->clip, s, at))
         X[t].skip = -1;
     X[t].pre_valid = 0;
     X[t].cur = s, X[t].cur_t = at, X[t].dur = dur;
@@ -3131,7 +3130,7 @@ static void rec_take(int t, int pitch, int vel)
             if (off > X[t].dur / 2) {
                 s = a + p->pos;
                 off -= X[t].dur;
-                if (X[t].skip != s)
+                if (!by_hand(t, p->clip, s, X[t].cur_t + X[t].dur))
                     memset(X[t].skm, 0, sizeof X[t].skm);
                 X[t].skip = s, X[t].skip_at = X[t].cur_t + X[t].dur, X[t].skip_c = p->clip, X[t].skm[(pitch & 127) >> 5] |= 1u << (pitch & 31);
             }
