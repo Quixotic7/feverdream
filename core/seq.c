@@ -846,15 +846,17 @@ static void touch_all(void)
 }
 static int tl_touched(int h, const fd_alane *a) { return q_touching(h, a->inst, a->param); }
 /* a macro moves the value it holds from where the lane has it as it moves it from where its knob stood, its MIN: by as much (811) */
-static float mac_on(int h, uint32_t inst, int param, float v)
+static float mac_by(int h, uint32_t inst, int param, float v, float way)
 {
     const fd_mm *k = m_mm(&P, h);
     const fd_map *m = k->nmap ? mm_map_held(k, inst, param) : 0;
-    const float by = m ? (m->b - m->a) * k->mac[m->src] : 0;
+    const float by = m ? way * (m->b - m->a) * k->mac[m->src] : 0;
     fd_inst in;
     const fd_param *q = by != 0 && r_find(&P, h, inst, &in) ? dev_param(in.ty->dev, param) : 0;
     return q ? m_par_stored(q, m_par_norm(q, v) + by) : v;
 }
+static float mac_on(int h, uint32_t inst, int param, float v) { return mac_by(h, inst, param, v, 1); }
+float q_mac_off(int h, uint32_t inst, int param, float v) { return mac_by(h, inst, param, v, -1); }
 /* what a timeline's lanes of its mixer hold at pos: a bit a value (MX_*); a strip's MIX counts its values its own way (SX_MIX_INST) */
 static int tl_mix(int h, float pos, float *v)
 {

@@ -461,6 +461,18 @@ static void places(int e)
         line(lo, lo, 0), pl_make(q, e, lo + MBY), GO(), KEEP(A3);
         pl_make(q, e, hi - MBY), C(FC_MAP, q->h, q->id, ML_MAC, (int)pl_inst(q), MBY), C(FC_MACRO, q->h, 0, 0, 0, 1), pl_lane(q), GO();
         SAY("%s, %s: a macro moves it over the arrangement's lane as far as it moves its knob", name_of(e), q->name), ok(n, near_(A3, 0.01, EASED) && apart(A3, A2) > 0.1 * M, d);
+        /* .. and its knob touched, not turned, while knob moves go into the lanes: the macro's to turn, so nothing of it is written, and the lane is as it was (815) */
+        {
+            static fd_tline was;
+            const fd_tline *const tl = m_tl(&P, q->h);
+            int k;
+            line(lo, lo, 0), pl_make(q, e, hi - MBY), C(FC_MAP, q->h, q->id, ML_MAC, (int)pl_inst(q), MBY), C(FC_MACRO, q->h, 0, 0, 0, 1), pl_lane(q), rec(0.1), arrange(), rec(ST);
+            was = *tl, C(FC_REC_LANES, -1, 1, 0, 0, 0), C(FC_RECORD, -1, 1, 0, 0, 0);
+            for (k = 0; k < 2; k++)
+                K(FC_LANE_TOUCH, 0, -1, q->dv, !k, q->id, 0, 0), rec(3 * ST);
+            C(FC_RECORD, -1, 0, 0, 0, 0), snprintf(d, sizeof d, "%d points, then %d, the last %.3f", was.napt, tl->napt, tl->apt[tl->napt - 1].v);
+            SAY("%s, %s: .. its knob touched with Record on leaves the lane as it was", name_of(e), q->name), ok(n, was.napt == 2 && !memcmp(&was, tl, sizeof was), d);
+        }
         /* a clip's own lane of it stands over both */
         line((lo + hi) / 2, (lo + hi) / 2, 0), pl_make(q, e, lo), pl_lfo(q, 0.3f), pl_lane(q);
         if (q->h >= FD_NT) {
@@ -697,6 +709,19 @@ static void own_locks(void)                             /* a step's lock with a 
 #undef SET
 #undef MAKE
 }
+static void own_master(void)                            /* the master's level turned while the session is written into the arrangement, a macro of the master's on it: played back as it was heard (815) */
+{
+    int k;
+    for (k = 0; k < 2; k++) {
+        setup(EN_SUB), clip(8), note(0, 60, 100, 8), C(FC_MASTER, -1, 0, 0, 0, 0.2f);
+        if (k) C(FC_MAP, FD_NT + 2, 0, ML_MAC, (int)SX_MIX_INST(2), 0.4f), C(FC_MACRO, FD_NT + 2, 0, 0, 0, 0.5f);
+        C(FC_ARR_MODE, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, 0, 0, 0, 0), C(FC_ARR_REC, -1, 1, 0, 0, 0), rec(0.02), session();
+        C(FC_MASTER, -1, 0, 0, 0, 0.6f), rec(8 * ST - 0.01), C(FC_MASTER, -1, 0, 0, 0, 0.6f), rec(ST), KEEP(A1);
+        C(FC_ARR_REC, -1, 0, 0, 0, 0), w_play(0), rec(1), C(FC_ARR_MODE, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, 0, 0, 0, 0), w_play(1), nout = 0, rec(8 * ST - 0.01);
+        snprintf(d, sizeof d, "written with it %.4f loud, played back %.4f", power(A1, 3 * ST, 7.5 * ST), power(OUT, 3 * ST, 7.5 * ST));
+        ok(k ? ".. and with a macro of the master's on it too" : "the master's level, turned while the session is written into the arrangement, is played back as it was heard", power(A1, 3 * ST, 7.5 * ST) > 0.01 && fabs(power(OUT, 3 * ST, 7.5 * ST) / power(A1, 3 * ST, 7.5 * ST) - 1) < 0.02, d);
+    }
+}
 static void own_mute(void)                              /* a track's MUTE under a lane of the arrangement */
 {
     double w[2];
@@ -836,7 +861,7 @@ static void own_back(void)                              /* ELASTICAT: every valu
 }
 static void own(void)
 {
-    own_locks(), own_mute(), own_voice(), own_slide(), own_under(DRUM), own_under(PAD), own_under(SAMPLER), own_strum(), own_back();
+    own_locks(), own_mute(), own_master(), own_voice(), own_slide(), own_under(DRUM), own_under(PAD), own_under(SAMPLER), own_strum(), own_back();
 #undef RUN8
 }
 

@@ -3656,7 +3656,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_MASTER:
         P.master = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
-        arr_write(FD_NT + 2, MX_LEVEL, P.master);      /* (the master's level, while the session is written into the arrangement: 515) */
+        arr_write(FD_NT + 2, MX_LEVEL, q_mac_off(FD_NT + 2, SX_MIX_INST(2), 0, P.master));      /* (the master's level, while the session is written into the arrangement: 515; less
+                                                                                                    what a macro adds as the lane plays: 815) */
         touch_project();
         break;
     case FC_KEY:
@@ -6913,6 +6914,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             q_touch(h, li, param, 0, 0);
             break;
         }
+        if (mm_map_held(m_mm(&P, h), li ? li : h < FD_NT ? P.t[h].id_mix : SX_MIX_INST(h - FD_NT), li || h < FD_NT ? param : param == MX_PAN))
+            break;                                      /* (the macro's to turn, as PARAM_SET says: the value has the macro in it, and the lane played it with the macro once more: 815) */
         if (li) {                                       /* the value as it is now */
             fd_inst in;
             if (!r_find(&P, h < FD_NT ? h : -1, li, &in))

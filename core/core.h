@@ -1763,6 +1763,7 @@ void q_arr_resync(int h);
  * lane plays what it had. inst 0: its mixer's value. on 0: let go */
 void q_touch(int h, uint32_t inst, int param, float v, int on);
 void q_touch_end(void);                                 /* every value let go */
+float q_mac_off(int h, uint32_t inst, int param, float v);      /* what a lane has to say for v to be heard, under the macro that holds the value: v less the macro's share (815) */
 int q_touching(int h, uint32_t inst, int param);                               /* a following track's (or strip's) player at once to its timeline under the playhead (517) */
 void q_arr_follow(int h, int on);                       /* track h (FD_NT + s a strip) follows its arrangement, or plays its session (517) */
 #define FD_AFOL_ALL ((uint16_t)((1u << (FD_NT + 3)) - 1))
