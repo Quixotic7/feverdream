@@ -12,7 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "core.h"
+#include "glide.h"
 #include "tone.h"
 #include "elasti.h"
 #include "device.h"
@@ -383,7 +385,10 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL, E_BRACKISH, E_BADREC;
+/* a note struck at that key still sounds, its key held, and it has not died away (d_held) */
+#define QUIET_ENV 0.001f        /* an envelope under this has died away: -60 dB */
+int fm_held(const void *state, int key), mu_held(const void *state, int key), ju_held(const void *state, int key), qt_held(const void *state, int key), wv_held(const void *state, int key), ev_held(const void *state, int key), tn_held(const void *state, int key);
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
@@ -409,12 +414,13 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
+static int g_said[FD_NT];                               /* how many voices each one said were sounding, as it last rendered; at least one from a note's start */
 /* a kit's pads' instruments from outside, a place each (below, xp) */
 static in_at XPT[FD_NT][FD_NSLOT];
 static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
 static float XPG[FD_NT][FD_NSLOT];                      /* its share of the last hit (a layer's, docs/M0-AUDIT.md 82): how loud it is heard */
 static in_at *xp(int t, int s);
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_BRACKISH ? &E_BRACKISH : k->engine == EN_BADREC ? &E_BADREC : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 /* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
  * pulses of any width but a half and STRUM's soft pick leave one, as the real things' would before it (review A6):
@@ -483,6 +489,8 @@ static in_at *inst(int t)
             ev_unbind(q->st);
         if (q->cls == &E_BRACKISH)
             bk_unbind(q->st);
+        if (q->cls == &E_BADREC)
+            rx_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -507,6 +515,8 @@ static in_at *inst(int t)
         ev_bind(q->st, t);                              /* .. and an EVIL GENIUS's: its own shapes, its picture (docs/DEVICES-PLAN.md 5.5) */
     if (c == &E_BRACKISH && q->st)
         bk_bind(q->st, t);                              /* .. and a BRACKISH's: its seed, its tanks' notes, its pressure (docs/M0-AUDIT.md 751) */
+    if (c == &E_BADREC && q->st)
+        rx_bind(q->st, t);                              /* .. and a BAD RECEPTION's: which track is itself, its universe, its key (docs/M0-AUDIT.md 808) */
     return q;
 }
 int d_plan(void)
@@ -552,9 +562,11 @@ static fd_inctx ctx_of(int t)
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
     fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS), 0, REST, REST };
     x.beats = x.playing ? x_beats() : 0;
-    if (r_eachin(P.t[t].engine))                        /* (807) */
+    if (r_eachin(P.t[t].engine)) {                      /* (807) */
         x.bend = md_each_row(t, NB[t], NP[t]), x.nbend = NB[t], x.npress = NP[t];
-    else if (P.t[t].engine >= EN_N)                     /* one that knows only the track's: pressed as hard as the hardest of its notes */
+        if (!r_shapein(P.t[t].engine))                  /* (a shaped note is at place 0 there: 809) */
+            x.press = fmaxf(x.press, z_shape_top(t));
+    } else if (P.t[t].engine >= EN_N)                   /* one that knows only the track's: pressed as hard as the hardest of its notes */
         x.press = fmaxf(x.press, z_each_top(t));
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
@@ -1978,7 +1990,12 @@ void d_lay_hear(int t, int pad, int layer, int vel)
 static uint64_t g_clockf, g_non[FD_NT], g_noff[FD_NT];
 static uint8_t g_npitch[FD_NT];
 static uint32_t g_lnn[FD_NT];                           /* any track's newest note (d_note_last): how many, which, how hard, held */
-static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT];
+static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT], g_lnk[FD_NT];      /* (lnk: the key it was struck at, where it is another pitch by now: 809) */
+void d_note_went(int t, int key, int pitch)
+{
+    if (g_lnk[t &= FD_NT - 1] == (uint8_t)key && g_lnh[t])
+        g_lnp[t] = (uint8_t)pitch;
+}
 uint32_t d_note_last(int t, int *pitch, int *vel, int *held)
 {
     t &= FD_NT - 1;
@@ -2000,7 +2017,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         g_non[t] = g_clockf + 1, g_noff[t] = 0, g_npitch[t] = (uint8_t)pitch;
     if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
-    g_lnn[t]++, g_lnp[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
+    g_lnn[t]++, g_lnp[t] = g_lnk[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
@@ -2028,12 +2045,14 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                 lw[0] = lm;
             }
             {
-                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, md_each_of(t, pitch) };
+                const int ch = md_each_of(t, pitch);
+                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, ch >= FD_SEQCH && tr->engine >= EN_N && !r_shapein(tr->engine) ? 0 : ch };
                 fd_inctx x;
                 md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
                 x = ctx_of(t);
                 q->cls->note_on(q->st, &x, &on);
                 md_bend_for(-1);
+                g_said[t] += !g_said[t];                /* (it sounds from now, before it has rendered) */
             }
         }
     } else if (tr->type == TY_KIT) {
@@ -2049,7 +2068,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 
 void d_note_off(int t, int pitch)
 {
-    if (g_lnp[t & (FD_NT - 1)] == (uint8_t)pitch)
+    if (g_lnk[t & (FD_NT - 1)] == (uint8_t)pitch)
         g_lnh[t & (FD_NT - 1)] = 0;
     if (P.t[t].type == TY_SYNTH && g_non[t] && !g_noff[t] && g_npitch[t] == (uint8_t)pitch)
         g_noff[t] = g_clockf + 1;
@@ -2067,9 +2086,36 @@ void d_note_off(int t, int pitch)
     }
 }
 
+/* 1: the instrument still sounds the note struck at that key, or cannot say. One it has given up for another, or that has died away while its key is
+ * held, is not there to go on as the next (core/glide.c): that one is struck */
+int d_held(int t, int key)
+{
+    const fd_track *k = &P.t[t];
+    const in_at *q = inst(t);
+    int i;
+    if (k->type == TY_SAMPLER) {
+        for (i = 0; i < NMV; i++)
+            if (SMP[t].v[i].on && SMP[t].v[i].gate && SMP[t].v[i].pitch == key)
+                return 1;
+        return 0;
+    }
+    if (k->type != TY_SYNTH || !q->st)
+        return 1;
+    if (q->cls == &C_SUB) {
+        const syn_t *s = q->st;
+        for (i = 0; i < NSV; i++)
+            if (s->v[i].on && s->v[i].gate && s->v[i].pitch == key && (s->v[i].astage == 0 || s->v[i].aenv > QUIET_ENV))
+                return 1;
+        return 0;
+    }
+    return q->cls == &E_FM ? fm_held(q->st, key) : q->cls == &E_MULTI ? mu_held(q->st, key) : q->cls == &E_JUNE ? ju_held(q->st, key) : q->cls == &E_QUARTET ? qt_held(q->st, key)
+         : q->cls == &E_WAVES ? wv_held(q->st, key) : q->cls == &E_EVIL ? ev_held(q->st, key) : q->cls == &E_TONE ? tn_held(q->st, key)
+         : k->engine < EN_N || g_said[t] > 0;           /* (one from outside says how many voices sound, each time it makes some) */
+}
 void d_all_off(int t)
 {
     int k;
+    gl_cut(t);                                          /* what glides ends as well (809) */
     if (PLT[t].st)                                      /* whatever instrument holds state for the track, even one about to give way */
         PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
@@ -2388,6 +2434,7 @@ static unsigned want_outs(int t)                        /* where the project say
     unsigned m = (unsigned)(k->outs & ~(1u << t)) << 1;
     return !k->nomst || !m ? m | 1u : m;
 }
+static uint8_t g_hears[FD_NT];                          /* the tracks each track's radio listens to (BAD RECEPTION, 808) */
 static void order_make(void)                            /* the deepest first: a track before whatever its sound passes through */
 {
     int depth[FD_NT] = { 0 }, t, u, g, d, n = 0;
@@ -2397,7 +2444,7 @@ static void order_make(void)                            /* the deepest first: a 
             if (af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t && depth[af - AF_TRACK] <= depth[t] && depth[t] < 2 * FD_NT)
                 depth[af - AF_TRACK] = depth[t] + 1;
             for (u = 0; u < FD_NT; u++)
-                if (u != t && (g_live[t] >> (u + 1) & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)
+                if (u != t && ((g_live[t] >> (u + 1) & 1) || g_hears[u] >> t & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)       /* (.. and before a radio that listens to it: 808) */
                     depth[t] = depth[u] + 1;
         }
     for (d = 2 * FD_NT; d >= 0; d--)
@@ -2435,6 +2482,21 @@ static int mix_held(int t, float *mx)
     g_lmute[t] = (hm >> MX_LMUTE & 1) && hv[MX_LMUTE] > 0.5f;
     return hm & ((1 << MX_NP) - 1);
 }
+int d_sounds(int t)                                     /* track t gets past its fader, as its modulators and its locks have it (BAD RECEPTION, 808) */
+{
+    float mx[MX_NP];
+    memcpy(mx, &P.t[t].level, sizeof mx);
+    md_mod(t, P.t[t].id_mix, mx, MX_NP), mix_held(t, mx);
+    return q_open(t) && !g_lmute[t] && mx[MX_LEVEL] > 0.0005f;
+}
+void d_rx_brain(int t)                                  /* a radio's choices for the stretch to come, before its notes (808) */
+{
+    const in_at *q = inst(t);
+    if (q->st && q->cls == &E_BADREC) {
+        const fd_inctx x = ctx_of(t);
+        rx_brain(q->st, &x);
+    }
+}
 
 static float *g_stems;                                  /* the stems of a render (d_stems): only a page's second engine, which makes a file, asks for them */
 static int g_stemn, g_stemat;
@@ -2458,6 +2520,9 @@ void d_render(float *l, float *r, int n)
     for (t = 0; t < FD_NT; t++)
         if (g_af[t] != P.t[t].afrom)
             g_af[t] = P.t[t].afrom, moved = 1;
+    for (t = 0; t < FD_NT; t++)
+        if (g_hears[t] != rx_hears(t))
+            g_hears[t] = (uint8_t)rx_hears(t), moved = 1;
     if (moved)
         order_make();
     for (t = 0; t < FD_NT; t++)
@@ -2535,7 +2600,7 @@ void d_render(float *l, float *r, int n)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
                 md_bend_for(t);
-                g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                g_voices += g_said[t] = q->cls->render(q->st, &x, tl, tr, n);
                 md_bend_for(-1);
                 {
                     const float tg = out_trim(k->engine);
@@ -2574,6 +2639,8 @@ void d_render(float *l, float *r, int n)
             x_pre_put(t, tl, tr, n, 0);
             x_insert(t, tl, tr, n);
         }
+        if (rx_all)
+            rx_level(t, tl, tr, n);                     /* a BAD RECEPTION listens to the tracks (808) */
         x_key_put(t, tl, tr, n);                        /* its sound after its chain, before its fader: a key for another's DUCK or COMP */
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
@@ -2788,6 +2855,7 @@ void d_fresh(void)
     g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
     bk_fresh();                                         /* (a BRACKISH of the project before may have the same id as this one's: 755) */
+    rx_fresh();
 }
 void d_init(void)
 {
@@ -2797,7 +2865,7 @@ void d_init(void)
     {
         int t;
         el_forget();                                    /* first: it frees what the states it knew still hold */
-        wv_forget(), st_forget(), ev_forget(), bk_forget();
+        wv_forget(), st_forget(), ev_forget(), bk_forget(), rx_forget();
         for (t = 0; t < FD_NT; t++) {                   /* not on the thread that makes the sound: an instrument's state is simply freed */
             int sl;
             free(PLT[t].st);
@@ -2805,7 +2873,7 @@ void d_init(void)
                 free(XPT[t][sl].st);
         }
         memset(PLT, 0, sizeof PLT), memset(XPT, 0, sizeof XPT), memset(XPN, 0, sizeof XPN);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size), pool_of(E_BRACKISH.state_size), pool_of(E_BADREC.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();
@@ -3075,18 +3143,14 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
 
 /* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept, an audio track's four (593). Or
  * an AIFF file (above) */
-int d_sample_load(int t, int slot, const char *path)
+static int read_sound(const char *path, int au, sample_t *out)       /* au: for an audio track, folded to one channel */
 {
     FILE *f;
     uint8_t h[12], ck[8], fmt[40];
-    sample_t s, old;
+    sample_t s;
     int fmt_tag = 0, ch = 0, bits = 0, rate = 0, have = 0;
     const char *base;
     char file[520];
-    if (!strncmp(path, "builtin:", 8)) {
-        d_sample_builtin(t, slot, atoi(path + 8));
-        return 1;
-    }
     memset(&s, 0, sizeof s);
     if (!fd_host_file(path, file, sizeof file) || !(f = fopen(file, "rb")))      /* the file its reference means, if this host has one */
         return 0;
@@ -3095,7 +3159,7 @@ int d_sample_load(int t, int slot, const char *path)
         return 0;
     }
     if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) {
-        if (!load_aiff(f, h[11] == 'C', &s, P.t[t].type != TY_AUDIO))
+        if (!load_aiff(f, h[11] == 'C', &s, !au))
             free(s.d), s.d = 0;
         memset(h, 0, sizeof h);                         /* (the loop below is the WAV's: it finds nothing more here) */
         fseek(f, 0, SEEK_END);
@@ -3120,12 +3184,12 @@ int d_sample_load(int t, int slot, const char *path)
             uint8_t *raw;
             long i;
             int c, keep2;
-            if (frames > (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS))
-                frames = (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS);
+            if (frames > (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS))
+                frames = (long)rate * (au ? FD_SND_SECS_AU : FD_SND_SECS);
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));
-            keep2 = ch >= 2 && P.t[t].type != TY_AUDIO;       /* two channels kept as two, but for an audio track's clip, which plays one */
+            keep2 = ch >= 2 && !au;       /* two channels kept as two, but for an audio track's clip, which plays one */
             s.d = calloc(((size_t)frames + 4) * (keep2 ? 2 : 1), sizeof(float));
             if (!raw || !s.d) {
                 free(raw), free(s.d), s.d = 0;
@@ -3168,6 +3232,19 @@ int d_sample_load(int t, int slot, const char *path)
         *strrchr(s.name, '.') = 0;
     if (!strncmp(path, "proj:", 5) && strlen(s.name) > 9 && s.name[strlen(s.name) - 9] == '-')      /* a stored sound's name, without the mark of what it holds */
         s.name[strlen(s.name) - 9] = 0;
+    *out = s;
+    return 1;
+}
+int d_sample_read(const char *path, fd_samp *out) { return read_sound(path, 0, out); }         /* a sound's file into memory that is nobody's yet: its two channels, where it has two */
+int d_sample_load(int t, int slot, const char *path)
+{
+    sample_t s, old;
+    if (!strncmp(path, "builtin:", 8)) {
+        d_sample_builtin(t, slot, atoi(path + 8));
+        return 1;
+    }
+    if (!read_sound(path, P.t[t].type == TY_AUDIO, &s))
+        return 0;
     app_lock();
     old = SAM[t][slot];
     smp_kill(t, slot);

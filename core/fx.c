@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "badrec.h"
 #include "brackish.h"
 #include "cmd.h"
 #include "core.h"
@@ -1625,7 +1626,8 @@ static void plan(void)
 /* Large states made ready (pool.c). Called by any thread but the one that makes the sound. */
 void el_serve(void);
 void wv_serve(void);
-void x_provide(void) { pool_provide(); el_serve(); wv_serve(); }
+void rx_serve(void);
+void x_provide(void) { pool_provide(); el_serve(); wv_serve(); rx_serve(); }
 /* Where one thread does everything (the page's engine, the checks, a host before its sound starts): every device is
  * given its state now, so the next stretch of sound has them all. */
 void x_settle(void)
@@ -1676,6 +1678,11 @@ static void key_write(int k, const float *l, const float *r, int n)
         KEYB[k][0][j] = KEYB[k][0][j + KR] = l ? l[i] : 0, KEYB[k][1][j] = KEYB[k][1][j + KR] = r ? r[i] : 0;
     }
     KW[k] = g_kat + (uint64_t)n;
+}
+/* a track's sound of this very stretch, for an instrument that listens to it (BAD RECEPTION, docs/M0-AUDIT.md 808): it was played before (core/dsp.c, order_make). 0: it was not */
+const float *x_key_at(int t, int side)
+{
+    return t >= 0 && t < FD_NT && KW[t] >= g_kat + g_kn ? key_of(t + 1, side) : 0;
 }
 void x_key_put(int t, const float *l, const float *r, int n)
 {
@@ -2465,6 +2472,11 @@ const float *x_fx_view(int t, int s, int n)
         v[0] = (float)i;
         return i ? v : 0;
     }
+    if (s == RX_SLOT) {                                 /* .. and a BAD RECEPTION's (docs/M0-AUDIT.md 808) */
+        i = t < 0 || t >= FD_NT ? 0 : rx_view(t, v + 1);
+        v[0] = (float)i;
+        return i ? v : 0;
+    }
     if (!(q = pic_at(t, s, 0, 0)))
         return 0;
     v[0] = 0;
@@ -2845,6 +2857,11 @@ void x_mix(float *l, float *r, int n)
             }
             g_rmeter[bus] = pk > g_rmeter[bus] ? pk : g_rmeter[bus] * 0.985f;
         }
+    }
+    if (rc_scene_on() && n <= MAXN) {                   /* a scene for a station (808): as the tracks and returns give it, since the station's own track passes the master's effects again */
+        static float pre[2][MAXN];
+        memcpy(pre[0], l, sizeof(float) * (size_t)n), memcpy(pre[1], r, sizeof(float) * (size_t)n);
+        rc_feed(pre[0], pre[1]);
     }
     {                                                   /* the master: DRIVE into the ceiling, GLUE holding the peaks */
         const float dr = x_smix_now(2, 1), glue = x_smix_now(2, 2);     /* (the master's modulators and its clip's locks, 230, 248) */

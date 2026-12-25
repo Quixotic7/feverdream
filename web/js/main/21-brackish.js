@@ -27,10 +27,10 @@ const BK_LISTS = new Set([1, 9, 16, 20, 23, 27, 28, 32]);
 const bk = { V: null, t: -1, at: -1e9, old: null, since: 0, did: 0, count: 0, act: null, wait: null, hand: null, turned: null, part: 0, reach: 0, tip: "", fresh: false, dev: "", down: new Map(), fingers: new Map(), pressed: false };
 const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "brackish"; };
 // a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
-const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
-const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
-const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
-const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
+const bkDoes = (p, t = sel.t) => p >= 0 && (p < 24 ? isBrackish(t) || (p < 16 && isRadio(t)) : isRadio(t));      // (a BAD RECEPTION's are all of them what is done with a station: 808)
+const noteOf = (p, t = sel.t) => (!bkDoes(p, t) ? noteName(p) : isRadio(t) ? rxNote(p) : ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1));
+const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? (isRadio(sel.t) ? rxNote(p).replace(/^(..)\S*\s/, "$1") : ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1)) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
+const noteSaid = (p, t = sel.t) => (!bkDoes(p, t) ? noteName(p) : isRadio(t) ? rxNote(p, true) : ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1));
 const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
 // tear and the weather stands still. The tank, the water and what lives there still move: they are the sound
@@ -75,7 +75,8 @@ function bkName(t) {
 const bkWord = (t, id) => { const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type), q = y.par.get(id); return wordsOf(CAT, q, d.p && d.p[id] !== undefined ? d.p[id] : q.def); };
 
 // ---- DICE, NUDGE, UNDO and KEEP
-const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === BKP.ONHIT); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
+const onHitOf = (t) => (isRadio(t) ? RXP.ONHIT : BKP.ONHIT);      // ON HIT, which the two instruments have
+const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === onHitOf(sel.t)); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
 const bkCan = (k) => { const V = bk.V; return k === "undo" ? lockStep >= 0 || !!(V && V.undo > 0) : k === "keep" ? lockStep < 0 && !!(V && V.thrown) : true; };
 function bkDo(k) {
   const [, w, , n] = BK_ACTS.find((q) => q[0] === k), t = sel.t;
@@ -382,15 +383,15 @@ function bkPart([title, col, beside, rows, knobs, step = 36], X, Y, w, h) {
 
 // ---- what a step does, on its button: a die, two arrows, an arrow back (the phone's steps can ask the same)
 const bkLocks = { at: -1, key: "", m: new Map() };
-function bkStepOf(t, c, s) {                            // step s of clip c on track t: { hit, more } what it does when it plays, and what else it locks. null: neither, or no BRACKISH
-  if (!isBrackish(t)) return null;
+function bkStepOf(t, c, s) {                            // step s of clip c on track t: { hit, more } what it does when it plays, and what else it locks. null: neither, or an instrument with no ON HIT
+  if (!isBrackish(t) && !isRadio(t)) return null;
   const key = t + ":" + c;
   if (bkLocks.at !== now || bkLocks.key !== key) {
     const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type);
     bkLocks.at = now; bkLocks.key = key; bkLocks.m = new Map();
     for (const [st, inst, pa, v] of clipOf(model, t, c).locks || []) if (inst === d.id) {
       const q = bkLocks.m.get(st) || bkLocks.m.set(st, { hit: 0, more: [] }).get(st);
-      if (pa === BKP.ONHIT) q.hit = Math.max(0, Math.min(3, Math.round(v))); else if (y.par.get(pa)) q.more.push(y.par.get(pa).name);
+      if (pa === onHitOf(t)) q.hit = Math.max(0, Math.min(3, Math.round(v))); else if (y.par.get(pa)) q.more.push(y.par.get(pa).name);
     }
   }
   return bkLocks.m.get(s) || null;

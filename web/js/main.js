@@ -7,13 +7,15 @@
 import { FONT5 } from "./font5.js";
 import { SILK } from "./silk.js";
 import { FLAG_BACK, FLAG_CONT, busyClip, command, gesture, isClipEdit, sender } from "./cmds.js";
-import { applyDelta, fromSnapshot } from "./model.js";
+import { applyDelta, defShapeOf, fromSnapshot, noteWhy, SHAPE, SHAPE_PLAIN, shaped, shapeHere, shapeOf } from "./model.js";
+import { glideOf, heardShape, nextChord, shapeBend, shapePress } from "./shape.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./view.js";
 import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState, feverTick } from "./fever.js";
 import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
 import { zoeFrame, zoeLook, zoeState, zoeSwatch, zoeTick } from "./zoetrope.js";
 import { ZOE_LOOPS } from "./zoetab.js";
 import { BK_SLOT, BK_SLOT_ALL, STEPSIGN, actIcon as bkIcon, beats as bkBeats, bkRead, bkReadAll, little as bkLittle, tank as bkTank } from "./brackish.js";
+import { RXS, RX_SLOT, rxDial, rxFollow, rxLabel, rxOrder, rxPicture, rxRead } from "./badrec.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { Fm1Relay } from "./fm1relay.js";
@@ -895,7 +897,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
 // expression add to where a knob stands; a macro holds the knob, as Live's does, and the knob shows whose it is.
 // A mapping as the project keeps it: [device's id, value's id, layer, source, flags (1 off, 2 both ways), a, b].
 const ML_RND = 0, ML_EXP = 1, ML_MAC = 2, ML_MOD = 3, MP_VEL = 240, MP_TIME = 241, LATE_MS = 40;
-const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH"], LAYN = ["RANDOM", "EXPRESSION", "MACRO", "MODULATOR"];
+const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "PRESSURE"], LAYN = ["RANDOM", "EXPRESSION", "MACRO", "MODULATOR"];
 const SBW = 17, EXW = 96, RNW = 172, RNC = 84, rnW = () => (SQS >= 0 ? RNC : RNW),      // (a strip's randomizer: its sources alone, no EACH NOTE column: 252)
   MCW = 54, macW = (n) => 4 * MCW + 10;      // (the macros in four columns, 54 a cell: mock-up 14, 11.12)
 const MAPDV = [2, 12, 4, 5, 10, 11, 3];                 // the places a macro reaches: the pad, its routing, the effects, the mix
@@ -1092,7 +1094,7 @@ function sideTab(x, y, key, hue, on, live, tip, click, menu) {      // menu: its
 function sideBar(x, y, h, inst, glue) {
   gluedPanel(x, y, SBW, h, GREY, glue);
   [["rnd", ML_RND, SRCC[0], "The randomizer", "Four random sources, each given a new number by every note; map one to a knob and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE RANDOMIZER"],
-   ["exp", ML_EXP, SRCC[2], "The expression mapper", "What the hand does to a note, mapped to this track's knobs: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE EXPRESSION MAPPER"],
+   ["exp", ML_EXP, SRCC[2], "The expression mapper", "What the hand does to a note, mapped to this track's knobs: how hard it is struck, the pitch wheel, the mod wheel, pressure", "THE EXPRESSION MAPPER"],
    ["mod", ML_MOD, MOC[1], "The modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of the track for how far it moves it", "THE MODULATORS"]].forEach(([key, layer, hue, name, what, loud], i) => {
     const on = ui.side === key, live = mapsOf().some((m) => (layer === ML_MOD || m[0] === inst) && m[2] === layer && !(m[4] & 1));
     sideTab(x + 2, y + 2 + i * 22, key, hue, on, live, name + ". " + what + (on ? ". Click to put it away" + (live ? ": what it does goes on" : "") : live ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
@@ -1142,7 +1144,7 @@ function rndStrip(x, y, h, inst, glue) {                // the randomizer, glued
 function expStrip(x, y, h, inst, glue) {                // the expression mapper: each source mapped as a random one is
   const on = !!mapping && mapping.layer === ML_EXP, by = y + DH + 4, rp = clamp(Math.floor((h - DH - 8) / 4), 26, 31), w = EXW - 16, bh = rp >= 30 ? 5 : 3;
   gluedPanel(x, y, EXW, h, on ? SRCC[mapping.src] : GREY, glue);
-  hit(x + 1, y + 1, EXW - 2, h - 2, { tip: "The expression mapper. What the hand does to a note of this track: how hard it is struck, the pitch wheel, the mod wheel and aftertouch. Press a source's MAP, then drag a knob of this track's devices for how far that source moves it; click the knob to switch that off and on; Escape ends. The pitch wheel moves a value both ways about where its knob stands" });
+  hit(x + 1, y + 1, EXW - 2, h - 2, { tip: "The expression mapper. What the hand does to a note of this track: how hard it is struck, the pitch wheel, the mod wheel and pressure. Press a source's MAP, then drag a knob of this track's devices for how far that source moves it; click the knob to switch that off and on; Escape ends. The pitch wheel moves a value both ways about where its knob stands" });
   text(x + 6, y + 3, "EXPRESSION", INK);
   for (let i = 0; i < 4; i++) {
     const ry = by + i * rp, c = SRCC[i], n = mapsOf().filter((m) => m[2] === ML_EXP && m[3] === i).length, me = on && mapping.src === i, bi = i === 1;
@@ -1399,7 +1401,7 @@ function macBar(x, y, h, glue) {
   if (tr(t).type !== 3) {                               // (an audio track: its macros alone, as before: nothing else of these reaches a sound player)
     const inst = instOf(t, 2);
     [["mod", ML_MOD, MOC[1], "The track's modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of any device of the track for how far it moves it", "THE TRACK'S MODULATORS"],
-     ["exp", ML_EXP, SRCC[2], "The track's expression mapper", "What the hand does to a note, mapped to any knob of any device of the track: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE TRACK'S EXPRESSION MAPPER"],
+     ["exp", ML_EXP, SRCC[2], "The track's expression mapper", "What the hand does to a note, mapped to any knob of any device of the track: how hard it is struck, the pitch wheel, the mod wheel, pressure", "THE TRACK'S EXPRESSION MAPPER"],
      ["rnd", ML_RND, SRCC[0], "The track's randomizer", "Four random sources, each given a new number by every note; map one to any knob of any device of the track and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE TRACK'S RANDOMIZER"]].forEach(([key, layer, hue, name, what, loud], i) => {
       const on = trackStrip() === key, liveS = mapsOf().some((m) => m[2] === layer && !(m[4] & 1));
       sideTab(x + 2, y + 24 + i * 22, key, hue, on, liveS, name + ". " + what + (on ? ". Click to put it away" + (liveS ? ": what it does goes on" : "") : liveS ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
@@ -2009,7 +2011,7 @@ async function run() {
         }
         if (e.data.keynames) { const [a, b] = e.data.keynames.split("\n"); NOTEN = a.split("|"); SCALEN = (b || "").split("|"); }
         if (e.data.fninfo) FNINFO = e.data.fninfo.trim().split("\n").map((l) => { const q = l.split("|"); return { name: q[0], label: q[1], min: +q[2], max: +q[3] }; });
-        if (e.data.trignames) { const [f, c] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); }
+        if (e.data.trignames) { const [f, c, x] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); nbWhyIs(x); }
         return;
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
@@ -2046,6 +2048,7 @@ async function run() {
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
       bkSay();                                          // a BRACKISH's dice, a nudge, one taken back or kept (757)
+      rxTick();                                         // .. a BAD RECEPTION's, and its pads that are held (808)
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
@@ -2124,6 +2127,7 @@ async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 // a track that reads one sound from its first place: a sampler, or a synth track whose instrument is ELASTICAT (docs/M0-AUDIT.md 103)
 const smpLike = (T) => !!T && (T.type === 1 || (T.type === 0 && (T.devices ? T.devices.some((d) => d.role === "src" && d.type === 27) : T.engine === 5)));     // a sampler, or an ELASTICAT (device type 27, instrument 5): of the project's track, or of the engine's word on it
 // the place of its sixteen an ELASTICAT's SAMPLE value names (docs/M0-AUDIT.md 110): what is shown, and what a load fills. 0 for any other track
+const radioT = (T) => !!T && T.type === 0 && !!T.devices && T.devices.some((d) => d.role === "src" && d.type === 46);      // a BAD RECEPTION (device type 46): its stations may keep sounds, in its first eight places
 const poolSlot = (t) => { const d = model && model.tracks[t] && model.tracks[t].type === 0 && find(model.tracks[t].devices, "src"); if (!d || d.type !== 27) return 0; const v = (d.p || {})[115]; return Math.max(0, Math.min(15, Math.round(v === undefined ? 1 : v) - 1)); };
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 let keepHeld = false;                                   // (a self-test with the owner's kept sounds out of the maps: the store is not written meanwhile, 451)
@@ -2144,6 +2148,15 @@ function keepFile(t, slot, q) {
   if (old && old !== q && asideKey(old) !== asideKey(q)) asideSet(old);
   sampMark(q); userSamples.set(t + ":" + slot, q);
 }
+// A file loaded by hand is kept once the engine has taken it, by its answer to the command just sent (sent: the newest id before it). Refused, as a radio that is full
+// does (808), the place has the file it had: that is what a save or an export finds
+function keepWhenTaken(q, sent) { if (sentId !== sent) proj.fileWaits.push({ id: sentId, q }); }
+function fileAnswer(a) {
+  const i = proj.fileWaits.findIndex((w) => w.id === a.id);
+  if (i < 0) return;
+  const { q } = proj.fileWaits.splice(i, 1)[0];
+  if (a.ok) { keepFile(q.t, q.slot, q); keepSamples(); keepSoon(); }
+}
 function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { asideSet(q); userSamples.delete(t + ":" + slot); keepSamples(); } }
 function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.clear(); keepSamples(); dirty = true; }
 // After any change of the page's copy of the project (an undo or redo by the page or the Move among them), the sound files this page keeps are
@@ -2154,7 +2167,7 @@ function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.cle
 // only that mark. A file no place names any longer is set aside, not forgotten
 let sampRev = -1, sampOf = null;
 const sampTold = new Set();                             // "t:slot:name": said once that it could not be told which sound it is
-const placeWords = (t, slot) => tr(t).type === 2 ? (slot < 16 ? "PAD " + (slot + 1) : "A LAYER") + " OF " + trackName(t) : tr(t).type === 1 ? trackName(t) : "SOUND " + (slot + 1) + " OF " + trackName(t);
+const placeWords = (t, slot) => tr(t).type === 2 ? (slot < 16 ? "PAD " + (slot + 1) : "A LAYER") + " OF " + trackName(t) : tr(t).type === 1 ? trackName(t) : (radioT(model.tracks[t]) ? "STATION " : "SOUND ") + (slot + 1) + " OF " + trackName(t);
 function samplesFollow() {
   if (!model || (model === sampOf && model.rev === sampRev) || (!userSamples.size && !samplesAside.size)) return;      // (a whole project carries no rev: it runs after every one that arrives, 447)
   sampOf = model; sampRev = model.rev;
@@ -2254,7 +2267,7 @@ async function feedBundle(b) {
 // Unused sounds, let go. The engine empties the places nothing plays and its host deletes the stored files nothing
 // names; this page lets go of its own copies of them. A file the project only points at is never touched.
 function cleanSounds() {
-  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T) && !wavesLike(T)) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
+  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T) && !wavesLike(T) && !(radioT(T) && poolOf(T)[q.slot])) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
   send("w_clean");
   for (const q of stale) userSamples.delete(q.t + ":" + q.slot);
   samplesAside.clear();                                 // (the files set aside, which no place names: let go too, BETA-18-REVIEW-6 S7)
@@ -2997,7 +3010,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a); bkAnswer(a);
+  fileAnswer(a); bkAnswer(a); rxAnswer(a); const told = doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -3006,7 +3019,7 @@ function answered(a) {
   const b = proj.kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id) ? proj.kitBack : null;
   const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
   if (b) kitBackEnd(gone);
-  if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
+  if (!gone && !told && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
@@ -3025,8 +3038,10 @@ const freshProj = () => ({
   recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
   pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
   missTold: -1,                                         // how many missing sounds have been told of
+  fileWaits: [],                                        // [{ id, q }]: a sound file sent to the engine, kept under its place once it is taken
   // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
+  rxPlace: null,                                        // { t, k, drop }: the station of a BAD RECEPTION the next sound goes to; drop: a sound was let go on it (23-badrec.js, rxTakes)
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
@@ -3157,7 +3172,7 @@ function pasteSteps(to) {
   const at = to != null ? to : Math.min(...lockSet), top = stepTop(t, c), n = cb.steps.filter((o) => at + o.off < top).length, own = cb.t === t, pad = padCtx(t), byPad = !!pad && cb.steps.some((o) => o.pad !== undefined);
   const lost = cb.steps.reduce((a, o) => a + (at + o.off < top && own && byPad && o.pad !== pad.pitch ? o.locks.length : 0), 0);     // (another pad's own locks on a kit: they stay behind)
   const moved = own ? 0 : cb.steps.reduce((a, o) => a + (at + o.off < top ? o.locks.length : 0), 0);     // (from another track or strip: each carried to the same kind of device here, or dropped: 261, 266)
-  send("w_mark", t, c); for (const m of stepsPut(cb.steps, t, c, at, top, own, pad ? { ...pad, q: clipOf(model, t, c), lanes: (model.tracks[t].seq | 0) === 1 } : null, own ? -1 : engT(cb.t))) send(...m);      // (lanes: a kit under LANES, whose pads keep their own values)
+  send("w_mark", t, c); for (const m of stepsPut(cb.steps, t, c, at, top, own, pad ? { ...pad, q: clipOf(model, t, c), lanes: (model.tracks[t].seq | 0) === 1 } : null, own ? -1 : engT(cb.t), !nbend.old)) send(...m);      // (lanes: a kit under LANES, whose pads keep their own values)
   say("PASTED " + (n > 1 ? n + " STEPS FROM STEP " : "ONE STEP AT STEP ") + (at + 1) + (byPad ? padOfWords(pad) + " IN " : " OF ") + clipName(t, c).toUpperCase() + (n < cb.steps.length ? ". " + (cb.steps.length - n) + " PAST THE CLIP'S END " + (cb.steps.length - n > 1 ? "WERE" : "WAS") + " LEFT" : "")
     + (lost ? ". " + lost + (lost > 1 ? " LOCKS" : " LOCK") + " STAYED BEHIND: THEY NAME ANOTHER PAD'S DEVICES" : "") + (moved ? ". " + (moved > 1 ? "ITS LOCKS GO" : "ITS LOCK GOES") + " ONTO THE SAME KIND OF DEVICE HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED" : "") + ". UNDO PUTS IT BACK.");
 }
@@ -3250,6 +3265,7 @@ class StemFile {
 async function songEngine(bytes) {                      // a second engine with the project in it, its sounds too: { x, run, song, lost }
   const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
   const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // given the same commands
+  run.back = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob, FLAG_CONT | FLAG_BACK); };      // (a sound given back to where it was: sendBack)
   if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
   const song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
   return { x, run, song, lost };
@@ -3264,7 +3280,7 @@ const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
   if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
-  renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
+  renderQ = { ...q, proj, name: q.name || stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
 }
@@ -3305,6 +3321,7 @@ async function renderLoop(bytes) {
   try {
     const e = await songEngine(bytes), w = "RENDERING " + q.name + "...", many = q.name.startsWith("BARS");
     if (q.proj !== proj) return otherSaid("NOTHING WAS RENDERED");       // (its sounds are asked of the engine, which holds another's by now)
+    if (q.to === "station") return await rxScene(e, q, w);      // a scene, for a station of a BAD RECEPTION (23-badrec.js)
     const parts = []; let buf = new Int16Array(1 << 19), o = 0;
     const flush = () => { if (o) { parts.push(new Blob([buf.slice(0, o)])); o = 0; } }, c16 = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
     const got = await renderFrames(e, q, w, q.to === "wav" ? (l, r, a, b) => { for (let j = a; j < b; j++) { buf[o++] = c16(l[j]); buf[o++] = c16(r[j]); if (o === buf.length) flush(); } } : null);
@@ -3429,6 +3446,7 @@ async function renderSounds(x, run, song) {
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
+    if (radioT(song.tracks[r.t])) { if (!q || !run.back("w_sample", r.t, r.slot, q.data, q.name, q.ch).ok) lost.push(nameOf(r.ref) || key); continue; }      // (a station's: as long as the project says it is. One that is missing is a gap)
     if (!q || !run("w_sample", r.t, r.slot, q.data, q.name, q.ch, q.rate).ok) { lost.push(nameOf(r.ref) || key); run("w_sample", r.t, r.slot, new Float32Array(64), ""); }      // (silent, and named: an engine plays one of its own sounds where a file is missing)
   }
   for (const [t, l] of zones) {                           // ZONES: each zone's sound by its name
@@ -4775,8 +4793,12 @@ function manyToggle(t, at) {
   manySet(had.some((q) => q.t === t && q.at === at) ? had.filter((q) => q.t !== t || q.at !== at) : [...had, { t, at }]); manySay();
 }
 const manySay = () => say(proj.arrMany.length ? proj.arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
-function whenDone(fn) { proj.doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
-function doneAnswer(a) { for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); }      // (a command may have more than one thing follow it)
+function whenDone(fn, no) { proj.doneWaits.push({ id: sentId, fn, no, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said; or no(answer) is what is done, and says it
+function doneAnswer(a) {                                // (a command may have more than one thing follow it.) 1: refused, and one of them has said so
+  let told = 0;
+  for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); if (q.no) { q.no(a); told = 1; } }
+  return told;
+}
 function doneWatch() { for (const q of [...proj.doneWaits]) if (q.ans && revAt(q.ans.rev)) { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); q.fn(q.ans); } }
 // where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
 // an audio clip on an audio track's row, a note clip on another's)
@@ -6138,7 +6160,7 @@ function tagMenu(it) {
 }
 function sampleMenu(it) {
   const r = markOf(it.mk).r;
-  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
+  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + (rxPlaced(shownT()) >= 0 ? "STATION " + (rxPlaced(shownT()) + 1) : loName()), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
     ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
     { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) },
     ...(it.ref && it.ref.place === 0 ? libMenu(it.ref.rel, false, it.label) : [])]);
@@ -6162,6 +6184,7 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
     return void audioInto(t, takeSpot(t), label, (at) => send("w_builtin", t, at, i), "builtin:" + i);
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
+  if (isRadio(t)) { const k = rxTakes(t); if (k >= 0) { send("w_builtin", t, k, i); rxLanded(t, k, label); } return; }
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   send("w_builtin", t, T.type === 2 ? pad : poolSlot(t), i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
 }
@@ -6275,8 +6298,10 @@ async function loadMoveKit(rel, label, t) {
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-  if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  const spot = tr(t).type === 3 ? takeSpot(t) : st >= 0 ? { st } : null;     // (where it was let go, before the wait: 565)
   const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
@@ -6286,7 +6311,7 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
     if (forProj !== proj) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
-  } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
+  } catch { rxMissed(); say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
   const key = place + ":" + rel;
@@ -6300,11 +6325,14 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   const T = tr(t), nm = names[t] || "TRACK " + (t + 1);
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (isZones(t)) return zonesAdd(t, [{ path, name: path.slice(path.lastIndexOf("/") + 1) }]);
-  if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  if (path.length >= 160) return rxMissed(), say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
     return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
+  if (st >= 0) { send("w_padfile", t, st, path); return rxLanded(t, st, label); }
   const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
   say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, slot) + " OF " : " ON ") + nm);
@@ -6428,7 +6456,8 @@ function browserItems(cat) {
   } else if (cat === "SAMPLES") {
     list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", pin: true, load: (t) => {
       if (tr(t).type === 4) return say(nm(t) + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+      else if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
       picker.click();
     } });
     PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
@@ -6595,6 +6624,7 @@ function browserDrop(it, t, s) {
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
     atSpot(q, () => loadOn(it, t, at)); return;
   }
+  if (it.kind === "sample") rxDropAt(t);                 // let go on a station of a radio: that station takes it
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A
@@ -7044,16 +7074,16 @@ function fitv(s, w) {                                  // a value in the room it
   return n2;
 }
 const chOpen = new Set();                               // the MIDI effects whose CHANCE strip is pulled out, "track:id"
-function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
+function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "", tight = false) {      // what: its name in the Info box, where that is not the engine's; tight: the knob a dot closer to its label, and its words two to it (808)
   if (!p || (noChance && p.label === "CHANCE")) return;
-  const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1);
+  const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1), ky = y + (tight ? 9 : 10);
   const hb = heldBy(dv, p), bd = bandOf(dv, p), mine = bd && bd.mine;      // held by a macro; and its reach under the source in view
   const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
   text(x + ((cw - tw(l)) >> 1), y, l, mine ? bd.c : idle ? GREY : over ? INK : DIM);
-  knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? tcol(sel.t) : INK, n);
+  knob(kx, ky, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? tcol(sel.t) : INK, n);
   if (mapCan(dv, p)) box(kx - 3, y + 8, n + 6, n + 5, INK);      // a source being mapped can reach it: a white box round the knob (11.12)
-  if (bd) band(kx, y + 10, n, bd);
-  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? tcol(sel.t) : INK);
+  if (bd) band(kx, ky, n, bd);
+  text(x + ((cw - tw(v)) >> 1), y + n + (tight ? 10 : 13), v, mine ? bd.c : idle ? GREY : p.lock === 2 ? tcol(sel.t) : INK);
   if (hb >= 0) { const s = String(hb + 1); text(Math.min(kx + n + (bd ? 5 : 2), x + cw - tw(s)), y + 10, s, MACC); }      // a macro's: its colour and its number, whether the macros are open or not
   else lockSign(p, kx + n + 2, y + 10);                  // locked on the chosen step, or somewhere in the clip
 }
@@ -9253,7 +9283,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const file = (nm, v) => new File([wavFloat(mk(v), 44100, 1)], nm + ".wav", { type: "audio/wav" });
       await loadFile(file("LOADA448", 0.6)); await loadFile(file("LOADB448", 0.2)); await wait(100);
       out.loadAside = asideHas("LOADA448");
-      for (let i = 0; i < 14; i++) putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i);
+      for (let i = 0; i < 14; i++) { putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i); answered({ id: sentId, ok: true, code: 0, result: 9, rev: 0, words: "" }); }      // (a file is kept once the engine has taken it: 808. Withheld here, its answer is given for it)
       const names = [...samplesAside.values()].map((q) => nameOf(q.name)).filter((n) => /^CAP448/.test(n));
       out.capped = samplesAside.size <= 12 && !names.includes("CAP448N0") && names.includes("CAP448N12");
     } finally {
@@ -13200,6 +13230,424 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
     window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
   },
+  // BAD RECEPTION on the page (docs/M0-AUDIT.md 808; docs/BAD-RECEPTION-SPEC.md 9), by mouse and by finger, in its rack and its large view: the picture and the dial dragged; a
+  // station held leans in, and slid up is heard clearer; the beat and the bits of another; a kept moment kept, gone back to and put in another's place by how long its pad is
+  // held; DICE, NUDGE, UNDO and KEEP pressed, and locked on a step and taken off; what a step throws shown and kept; the keys 1 to 0; two pads by two fingers; every
+  // choice; what does nothing grey, with the engine's reason; three pages where it is narrow; less movement; no word cut; nothing asked for out of sight. -> fdSelfTest.rad808Result
+  rad808: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 6, C = 5, src = () => find(model.tracks[T].devices, "src"), mine = () => JSON.stringify(src().p || {}), B = () => src().blob || [], sound = () => (B()[0] | 0) + "," + (B()[1] | 0), own = (id) => { const d = src(), v = (d.p || {})[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; };
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)], press = (h, id) => { if (!h) return false; const [x, y] = mid(h); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); ev("pointerup", x, y, id); frame1(); return true; }, off = () => { mouse = { x: 2, y: H - 2 }; frame1(); };
+    const key = (k, up) => dispatchEvent(new KeyboardEvent(up ? "keyup" : "keydown", { key: k, bubbles: true })), inBig = (h) => bigKey === "src" && h.y >= SY && h.y < TABY, first = (h) => (h.tip || "").split("\n")[0], big = () => bigKey === "src", hs = (f) => hits.filter((h) => inBig(h) === big() && f(h));
+    const named = (w) => hs((h) => first(h) === w)[0], starts = (w) => hs((h) => first(h).startsWith(w))[0], pad = (kind, k) => hs((h) => h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k)[0], pic = () => hs((h) => h.rxPic)[0], dial = () => hs((h) => h.rxDial)[0], stepHit = (n) => hits.find((h) => (h.tip || "").startsWith("Step " + n + ": "));
+    const locks = () => (clipOf(model, T, C).locks || []).filter((l) => l[2] === RXP.ONHIT).map((l) => l[0] + ":" + l[3]).join(), see = (end) => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26 + (end ? Math.max(0, r.w - (W - BWID) + 40) : 0)); frame1(); };
+    const dots = (h) => { const k = cv.width / FW; return [...pix(Math.round(h.x * k), Math.round(h.y * k), Math.round(h.w * k), Math.round(h.h * k)).data].reduce((a, v, i) => (a * 31 + v * (i % 4 !== 3)) | 0, 7); };
+    const sent = [], post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "EXPR") sent.push(+m.k.v.toFixed(2)); return post.call(this, m, x); };
+    try {
+      if (showMaster) { showMaster = false; strip = -1; }
+      if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+      setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); mouse = { x: 2, y: H - 2 };
+      send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T) && par.get(RXP.LEVEL)); send("w_toggle", T, C, 8, 62); await till(() => clipOf(model, T, C).notes && clipOf(model, T, C).notes.length === 1); select(T, C); await wait(300); frame1(); see();
+      out.shown = await till(() => !!pic() && !!rx.V && dial()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808Result = out; }
+      out.asked = fxSent.includes("[" + RX_SLOT + ",0]"); out.stations = [0, 1, 2].every((k) => rx.V.st[k] === RXS.LIVE) && rx.V.st[T] === RXS.SELF && rx.V.st[3] === RXS.EMPTY; out.layout = (model.tracks[T].layout | 0) === 6;
+      out.notes = noteOf(62, T) === "TUNE 3" && noteOf(9, T) === "BEAT 2" && noteOf(0, T) === "BITS 1" && noteSaid(67, T) === "Tune in 8" && noteOf(50, T) === "TUNE 7" && noteOf(75, T) === "TUNE 8" && noteOf(62, 1) === noteName(62);
+      const p00 = mine(), again = async (n = 0) => { send("w_engine", T, 13, n); await wait(150); if (!n) await till(() => mine() === p00 && sound() === "0,0"); frame1(); };
+      // ---- the picture and the dial, by mouse and by finger, in the rack and in the large view
+      for (const [nm, id, large] of [["mouse", 1, false], ["finger", 7, false], ["mouseBig", 1, true], ["fingerBig", 7, true]]) {
+        if (large !== big()) bigToggle("src"); await again(); if (!large) see(); frame1(); const v0 = own(RXP.TUNE), h = pic(), x = h.x + 40, y = h.y + 20;
+        ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); for (let k = 1; k <= 4; k++) { ev("pointermove", x + k * 10, y, id); frame1(); } ev("pointerup", x + 40, y, id); frame1();
+        out[nm + "Pic"] = await till(() => Math.abs(own(RXP.TUNE) - v0 - 40 / h.w * 0.6) < 0.004); off();
+        const q = dial(), at = Math.round(q.w * 0.7); ev("pointermove", q.x + at, q.y + 9, id); frame1(); ev("pointerdown", q.x + at, q.y + 9, id); frame1(); const was0 = own(RXP.TUNE), jumped = id === 1 ? await till(() => Math.abs(own(RXP.TUNE) - at / q.w) < 0.006, 1500) : (await wait(120), frame1(), own(RXP.TUNE) === was0);      /* (a finger's press may still be a scroll: it sets nothing yet) */ ev("pointermove", q.x + at - 50, q.y + 9, id); frame1(); ev("pointerup", q.x + at - 50, q.y + 9, id); frame1();
+        out[nm + "Dial"] = jumped && await till(() => Math.abs(own(RXP.TUNE) - (at - 50) / q.w) < 0.006); if (!out[nm + "Dial"]) out[nm + "Saw"] = [jumped, own(RXP.TUNE), at / q.w]; off();
+      }
+      // ---- the pads of the large view: a station held leans in, slid up it is heard clearer; let go, all of it is over
+      await again(); sent.length = 0; { const [x, y] = mid(pad("in", 1)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); out.tuned = await till(() => rx.V.held === 2 && rx.V.m === 1); await till(() => sent.length > 4 && sent[sent.length - 1] >= 0.77, 4000); out.leans = sent[0] < 0.55 && sent[sent.length - 1] >= 0.77 && sent.every((v, i) => !i || v >= sent[i - 1]) && rx.V.q > 0.7;
+        ev("pointermove", x, y - 25); await wait(80); frame1(); out.harder = await till(() => sent[sent.length - 1] > 0.99, 1000); ev("pointermove", x, y + 9); await wait(80); frame1(); out.softer = await till(() => sent[sent.length - 1] < 0.3, 1000); ev("pointerup", x, y + 9); frame1(); out.lets = await till(() => rx.V.held === 0) && sent[sent.length - 1] === 0 && rx.down.size === 0; if (!out.leans) out.leansSaw = [sent.join(), rx.V.q]; off(); }
+      for (const [kind, f] of [["beat", () => rx.V.beat === 2], ["bits", () => rx.V.bits === 2]]) { const [x, y] = mid(pad(kind, 2)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); out[kind] = await till(f); ev("pointerup", x, y); frame1(); out[kind + "Off"] = await till(() => !f()); off(); }
+      { const a = mid(pad("in", 0)), b = mid(pad("beat", 2)); ev("pointermove", ...a, 71); frame1(); ev("pointerdown", ...a, 71); await till(() => rx.V.held === 1); ev("pointerdown", ...b, 72); out.two = await till(() => rx.V.held === 1 && rx.V.beat === 2) && cmdFinger < 0 && !two && rx.V.m === 0 && rx.V.r === 2; ev("pointerup", ...b, 72); out.one = await till(() => rx.V.held === 1 && rx.V.beat < 0); ev("pointerup", ...a, 71); out.none = await till(() => rx.V.held === 0) && fingers.size === 0 && rx.fingers.size === 0 && rx.down.size === 0; lastPtr = "mouse"; off(); }
+      // ---- the kept moments: a tap on an empty one says how; held, it keeps; a tap goes back; held long, it is put in the other's place
+      { const hold = async (k, ms, until1) => { const [x, y] = mid(pad("kept", k)); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); frame1(); const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); } const r = until1 ? await until1() : true; ev("pointerup", x, y); frame1(); off(); return r; }, at = (k) => B()[RXB.MOM + k * RXB.VMOM] | 0;
+        await hold(3, 60); out.keptEmpty = /Hold it to keep/.test(heard()) && !at(3); send("w_instact", T, 2, 417); await till(() => sound() === "417,0"); const p1 = mine(); await hold(3, 450); out.kept = await till(() => at(3) === 418) && await till(() => /^Kept on pad 4, \d+\.\d$/.test(heard())); out.keptSaid = heard();
+        send("w_instact", T, 2, 88); await till(() => sound() === "88,0"); await hold(3, 60); const near = () => { const a = JSON.parse(p1), b = src().p || {}; return Object.keys(a).every((i) => Math.abs(a[i] - b[i]) < 2e-4); }; out.recalled = await till(() => sound() === "417,0" && near()) && await till(() => /^Kept 4, \d+\.\d$/.test(heard()));
+        send("w_instact", T, 2, 99); await till(() => sound() === "99,0"); await hold(3, 900); await wait(200); out.notYet = at(3) === 418 && sound() === "99,0"; await hold(3, 1620); out.replaced = await till(() => at(3) === 100); out.padSays = /^Kept 4, \d+\.\d, dice 99$/.test(first(pad("kept", 3))); }
+      // ---- the four blocks, in the large view and in the rack
+      for (const large of [true, false]) { const n = large ? "Big" : ""; if (large !== big()) bigToggle("src"); await again(); see(); off(); const b0 = sound(); press(named("DICE")); out["dice" + n] = await till(() => sound() !== b0 && /^[1-9]\d*,0$/.test(sound())) && await till(() => heard() === "Dice " + B()[0]); out["name" + n] = rxName(T) === "DICE " + B()[0]; const p1 = mine();
+        press(named("NUDGE")); out["nudge" + n] = await till(() => /,1$/.test(sound()) && mine() !== p1) && await till(() => /^\d values? moved a little$/.test(heard())) && / \+1$/.test(rxName(T)); press(named("UNDO")); out["undo" + n] = await till(() => /,0$/.test(sound()) && mine() === p1) && await till(() => heard() === "Undone"); const free = [0, 1, 2, 3, 4, 5, 6, 7].find((k) => !rxMoment(T, k)); press(named("KEEP")); out["keep" + n] = await till(() => !!rxMoment(T, free)) && await till(() => heard().startsWith("Kept on pad " + (free + 1))); off(); }
+      // ---- with step 5 chosen: what it does when it plays, on and off; its sign and its words
+      lockStep = 4; lockSet.clear(); lockSet.add(4); off(); { const b1 = sound(), blank = dots(stepHit(5)); for (const [k, , , n] of BK_ACTS.slice(0, 3)) { const W1 = k.toUpperCase(); press(named(W1)); out[k + "Lock"] = await till(() => locks() === "4:" + n) && heard() === "Step 5 now does " + k; off(); frame1(); out[k + "Sign"] = dots(stepHit(5)) !== blank && first(stepHit(5)) === "Step 5: empty, " + BK_DOES[n]; press(named(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; off(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank; }
+        out.noKeep = !rxCan("keep"); press(named("KEEP")); await wait(150); out.untouched = sound() === b1; }
+      send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); off();
+      // ---- a step that throws the dice: the knobs and the name show what is heard, the project keeps what it had
+      { await again(); const d = src(), b2 = sound(), p2 = mine(); send("w_toggle", T, C, 0, 62); send("w_lockput", T, C, 0, d.id, RXP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1); out.thrown = await till(() => S.state[0] > 0 && rx.V && rx.V.thrown === 2); off(); const V = rx.V; out.thrownShows = [0, 5, 13, 16].every((i) => Math.abs(par.get(i).v - V.val[i]) < 1e-3 && par.get(i).text === wordsOf(CAT, par.get(i).q, V.val[i])) && [0, 5, 13, 16].some((i) => Math.abs(V.val[i] - own(i)) > 0.01) && sound() === b2 && mine() === p2; out.thrownName = rxName(T) === "DICE " + rx.V.uni; out.moves = !!rx.act && rx.act.k === "dice";
+        send("w_play", 0); await till(() => !(S.state[0] > 0)); send("w_lockdel", T, C, 0, 0, -1); send("w_toggle", T, C, 0, 62); await wait(300); out.back0 = await till(() => rx.V.thrown === 0 && rxName(T) === "BAD RECEPTION"); }
+      // ---- the computer's keys
+      { await again(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await till(() => rx.V.held === 1 << i, 2000); seen.push(rx.V.held); key(String(i + 1), true); await till(() => rx.V.held === 0, 2000); } out.digits = seen.join() === "1,2,4,8,16,32,64,128" && rx.down.size === 0; const b3 = sound(); key("9"); key("9", true); out.nine = await till(() => sound() !== b3); const b4 = sound(); key("0"); key("0", true); out.zero = await till(() => sound() !== b4 && !/^0,/.test(sound())); key("3"); await till(() => rx.V.held === 4); dispatchEvent(new Event("blur")); out.blur = await till(() => rx.V.held === 0) && rx.down.size === 0; }
+      // ---- every choice, each by a press; and what does nothing, grey, with the engine's words
+      for (const large of [true, false]) { if (large !== big()) bigToggle("src"); await again(); let bad = ""; for (const id of [RXP.HOW, RXP.GRID, RXP.PAT, RXP.ONHIT, RXP.SET]) { const L = par.get(id).q.choices; for (let i = L.length - 1; i >= 0; i--) { see(!large && id !== RXP.TUNE); const h = starts(par.get(id).label + ": " + L[i]); if (!press(h) || !await till(() => own(id) === i, 1500)) bad += par.get(id).label + " " + L[i] + "; "; off(); } } out["choices" + (large ? "Big" : "")] = !bad || bad; }
+      { const says = (i) => { const h = hs((q) => q.par && q.par.id === i && typeof q.tip === "string")[0]; return h ? ((h.tip.match(/It does nothing now: ([^\n]*)/) || [])[1] || "") : "?"; }, set = async (o) => { await again(); for (const [i, v] of Object.entries(o)) send("w_set", T, 2, +i, v, 0); await till(() => Object.entries(o).every(([i, v]) => Math.abs(own(+i) - v) < 1e-3)); frame1(); }; if (!big()) bigToggle("src"); let bad = "";
+        for (const [o, ids, why] of [[{ 4: 0, 5: 0 }, [6], "Drift and Fade are off"], [{ 4: 0 }, [], ""], [{ 5: 0 }, [], ""], [{ 13: 0 }, [14], "Bleed is off"], [{ 16: 0 }, [17], "Static is off"], [{ 18: 0 }, [19, 20], "Whistle is off"], [{ 1: 1 }, [8, 16, 17, 18, 19, 20], "Reception is full"]]) { await set(o); await till(() => says(ids[0] ?? 6) === why, 1500); for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 23]) { const w = says(i), want = ids.includes(i) ? why : ""; if (w !== want) bad += par.get(i).label + " says '" + w + "' not '" + want + "'; "; } } out.idle = !bad || bad; await again(); frame1(); out.deal = /No station is a kept sound/.test((starts("HOW: DEAL") || {}).tip || "") && /NOTES needs track \d muted/.test((starts("HOW: OPEN") || {}).tip || "");
+        // (each reason NOTES is not at work, by its number, on the way chosen and on the one at work, in the rack and in the large view)
+        send("w_set", T, 2, RXP.HOW, 2, 0); await till(() => own(RXP.HOW) === 2); let whys = ""; for (const large of [true, false]) { if (large !== big()) bigToggle("src"); see(!large); [["", "NOTES needs track 4 muted", "Track 4's notes go elsewhere", "Track 4 plays no clip", "Track 4 is audio: its hits have no pitch", "Track 4 has a device that plays by itself", "Another radio moves track 4's notes", "Track 4's sequencer is off"]][0].forEach((w, why) => { const V0 = rx.V; if (!why) return; rx.old = bkWatch(RX_SLOT); rx.V = { ...V0, way: 0, m: 3, why }; frame1(); for (const n of ["HOW: NOTES", "HOW: OPEN"]) if (!((starts(n) || {}).tip || "").includes("At work now: OPEN. " + w)) whys += (large ? "large " : "rack ") + n + " " + why + "; "; rx.old = null; rx.V = V0; }); } out.whys = !whys || whys; if (!big()) bigToggle("src"); await again(); frame1(); }
+      // ---- one page at a time where it is narrow; no word cut and no two run into one, wide and narrow, in its 8 presets and 24 throws
+      { const w0 = W, look = (cut, n, d) => { const f0 = fitCut; fitCut = []; try { for (const c of inFace(SILKF, () => stTouch(d, n === "rack" ? 3 : 4))) cut.add(n + " " + c); for (const c of fitCut) cut.add(n + " " + c); } finally { fitCut = f0; } }, cut = new Set(), views = () => { look(cut, "rack", () => drawRadio(BWID + 30, SY)); inFace(SILKF, () => { for (const id of RX_KNOBS.flat()) { const s = rxShort(par.get(id).text), v = fitv(s, 36); if (v.replace(" ", "") !== s.replace(" ", "")) cut.add(par.get(id).label + " " + s + ">" + v); } }); for (const [w, n] of [[FW - BWID - 16, "wide"], [377, "narrow"]]) for (let p = 0; p < (n === "narrow" ? 3 : 1); p++) { rx.part = p; look(cut, n + p, () => drawRadioBig(BWID + 8, SY + 14, w, n === "narrow" ? 344 : 329)); } };
+        for (let i = 0; i < 8; i++) { send("w_engine", T, 13, i); await wait(70); frame1(); views(); } for (let i = 1; i <= 24; i++) { send("w_instact", T, 2, i * 41); await wait(50); frame1(); views(); } for (const v of [0, 0.05, 0.3, 0.7, 1]) { for (const id of RX_KNOBS.flat()) send("w_set", T, 2, id, v, 0); await wait(150); frame1(); views(); } rx.part = 0; frame1(); out.cut = [...cut].slice(0, 12).join(" | "); out.labels = !out.cut; }
+      // ---- the four blocks at every height they can have: at rest or moving, nothing of one is outside it
+      { const x = BWID + 40, y = SY + 30, part = (yy, h) => { pixAt = -1; return dots({ x: x - 2, y: yy, w: 48, h }); }, poke = new Set(), n0 = rx.count; for (let h = 12; h <= 40; h++) for (const [k] of BK_ACTS) for (const age of [0.05, 0.2, 0.4, 0.7, 9]) { rx.act = { k, at: now - age * 1000 }; rect(x - 2, y - 20, 48, 84, WELL); const a = part(y - 20, 20), b = part(y + h, 20); rxBlock(k, x, y, 44, h); if (part(y - 20, 20) !== a || part(y + h, 20) !== b) poke.add(k + " at " + h); } rx.act = null; rx.count = n0; frame1(); out.inside = !poke.size; out.poke = [...poke].slice(0, 6).join(); }
+      // ---- less movement: the same moment, a second later, is the same picture; and without it, not
+      { await again(); const c = document.createElement("canvas"); c.width = 208; c.height = 90; const q = c.getContext("2d"), two1 = (calm) => { const a = []; for (const s of [5, 6.17]) { rxPicture(q, 208, 90, rx.V, rx.A, s, rxCols(), { calm, still: false }); a.push([...q.getImageData(0, 0, 208, 90).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; }; out.calm = two1(true); out.lively = !two1(false); }
+      // ---- the large view shut, the rack scrolled out of sight: its picture is not asked for
+      { if (big()) bigToggle("src"); for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = rx.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !pic() && rx.at === at1 && !fxSent.includes("[" + RX_SLOT + ",") : "not scrolled"; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => fxSent.includes("[" + RX_SLOT + ",")); }
+      // ---- another instrument: its pads and its names go with it
+      send("w_engine", T, 0, 0); await till(() => !isRadio(T)); out.gone = noteOf(62, T) === noteName(62) && !rxKey({ key: "3", code: "" });
+    } finally { node.port.postMessage = post; }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "asked", "stations", "layout", "notes", ...["mouse", "finger", "mouseBig", "fingerBig"].flatMap((q) => [q + "Pic", q + "Dial"]), "tuned", "leans", "harder", "softer", "lets", "beat", "beatOff", "bits", "bitsOff", "two", "one", "none", "keptEmpty", "kept", "recalled", "notYet", "replaced", "padSays",
+      ...["dice", "name", "nudge", "undo", "keep"].flatMap((q) => [q, q + "Big"]), ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "thrown", "thrownShows", "thrownName", "moves", "back0", "digits", "nine", "zero", "blur", "choices", "choicesBig", "idle", "deal", "whys", "labels", "inside", "calm", "lively", "away", "back", "gone"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808Result = out; console.log("BAD RECEPTION page check", JSON.stringify(out));
+    return out;
+  },
+  // BAD RECEPTION's kept sounds (docs/M0-AUDIT.md 808; docs/BAD-RECEPTION-SPEC.md 6): a station's list from its pads, its button in the rack and its number on
+  // the dial; the last bars, a starter sound, a file of two channels and a scene kept by it, its name and length on the page; a sound with no station chosen
+  // refused in words; one let go on a pad or a number; the track again, and undo; more than it holds refused; saved and opened, its files with it; a file that
+  // is gone named, and found again; the project's second engine, clean, and a preset of it with its universe. -> fdSelfTest.rad808keptResult
+  rad808kept: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 6, src = () => find(model.tracks[T].devices, "src"), long = (k) => ((src().blob || [])[2 + k]) | 0, path = (k) => (model.tracks[T].sounds || [])[k] || "", first = (h) => (h.tip || "").split("\n")[0], inBig = (h) => h.y >= SY && h.y < TABY, big = () => bigKey === "src";
+    const pad = (kind, k) => hits.filter((h) => inBig(h) === big() && h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k)[0], dial = () => hits.filter((h) => inBig(h) === big() && h.rxDial)[0], see = () => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); };
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(), o = { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true }; menu = null; cv.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true })); frame1(); cv.dispatchEvent(new MouseEvent("contextmenu", { ...o, button: 2 })); frame1(); }, on = (h) => rclick(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []), pick = async (w) => { const q = menu && menu.items.find((i) => i.label === w); menu = null; if (!q) return false; q.pick(); await wait(60); frame1(); return true; }, WHOLE = "KEEP THE LAST 1 BAR,KEEP THE LAST 2 BARS,KEEP THE LAST 4 BARS,KEEP THE LAST 8 BARS,A SOUND...,A SCENE...,THE TRACK ITSELF";
+    const number = (k) => { const d = dial(); return [d.x + Math.round(rx.V.place[k] / 8 * d.w), d.y + d.h - 13]; }, sine = (n, ch, hz = 220) => { const f = new Float32Array(n * ch); for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) f[c * n + i] = 0.4 * Math.sin(i * hz * (c + 1) * 2 * Math.PI / 44100) * Math.exp(-(i % 11025) / 3000); return f; }, file = (nm, n, ch) => new File([wavFloat(sine(n, ch), 44100, ch)], nm + ".wav", { type: "audio/wav" });
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, 5); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); send("w_bpm", 240); await till(() => isRadio(T) && par.get(RXP.LEVEL) && Math.abs(S.state[1] - 240) < 0.1); frame1(); see();
+    out.shown = await till(() => !!rx.V && !!dial()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808keptResult = out; }
+    // ---- its list, from the rack's button, the dial's number and the large view's three rows; a KEPT pad has none, and between two numbers it is TUNE's own
+    on(pad("in", 1)); out.rackList = rows().join() === WHOLE && menu.title === "STATION 2: " + names[1]; rclick(...number(2)); out.dialList = rows().join() === WHOLE && menu.title === "STATION 3: " + names[2]; { const d = dial(); rclick(d.x + 40, d.y + 5); out.dialOwn = !!menu && rows().join() !== WHOLE; }
+    bigToggle("src"); await wait(120); frame1(); out.bigList = ["in", "beat", "bits"].every((kind) => { on(pad(kind, 4)); return rows().join() === WHOLE && menu.title === "STATION 5: " + names[4] && menu.items[menu.items.length - 1].on === true; }); on(pad("kept", 4)); out.keptNone = !menu; menu = null;
+    out.deal0 = !rx.V.st.includes(RXS.KEPT) && hits.some((h) => (h.tip || "").includes("No station is a kept sound"));
+    // ---- the last bars: a second each at 240 to the minute
+    send("w_scene", 0); await till(() => S.state[0] > 0); await wait(3400); frame1(); on(pad("in", 3)); await pick("KEEP THE LAST 2 BARS"); out.grab = await till(() => long(3) === 32 && userSamples.has(T + ":3"), 8000); send("w_play", 0); await till(() => !(S.state[0] > 0)); await till(() => rx.V.st[3] === RXS.KEPT);
+    out.grabSaid = heard(); out.grabWords = /^STATION 4 OF .* KEEPS WHAT WAS JUST HEARD: 2 BARS\./.test(heard()); const q3 = userSamples.get(T + ":3"); out.grabLong = !!q3 && q3.ch === 2 && Math.abs(q3.data.byteLength / 8 - 88200) < 400; const nm3 = rxStation(3); out.name = nm3 !== names[3] && nm3.length > 1 && soundName(CAT, path(3)) === nm3;
+    frame1(); out.padSays = first(pad("in", 3)) === "Tune in 4, " + nm3 + ", a kept sound, 2 bars"; on(pad("in", 3)); out.listSays = menu.title === "STATION 4: " + nm3 + ", 2 BARS" && !menu.items[menu.items.length - 1].on; menu = null; out.deal1 = !hits.some((h) => (h.tip || "").includes("No station is a kept sound"));
+    // ---- the track again, and the sound had back
+    on(pad("beat", 3)); await pick("THE TRACK ITSELF"); out.live = await till(() => long(3) === 0) && rxStation(3) === names[3] && await till(() => /^STATION 4 PLAYS .* AGAIN\./.test(heard())); send("w_undo", 0); out.back = await till(() => long(3) === 32 && rx.V.st[3] === RXS.KEPT) && rxStation(3) === nm3; await wait(1500); out.fileBack = userSamples.has(T + ":3");
+    // ---- a sound: with no station chosen it is not guessed; chosen, the browser's next one goes there; let go on a pad or a number, that one
+    const kick = () => sampleItem("KICK", { builtin: 0 }, ""), was = JSON.stringify([src().blob, model.tracks[T].sounds]); proj.rxPlace = null; loadOn(kick(), T); await loadFile(file("NOWHERE", 22050, 1)); await wait(200); out.noGuess = JSON.stringify([src().blob, model.tracks[T].sounds]) === was && /WHICH STATION\?/.test(heard());
+    ui.bopen = false; browseTo("SOUNDS"); frame1(); frame1(); on(pad("bits", 5)); await pick("A SOUND..."); out.browser = ui.bopen && bcat === "SAMPLES" && rxPlaced(T) === 5; frame1(); loadOn(kick(), T); out.starter = await till(() => long(5) > 0 && path(5) === "builtin:0") && rxStation(5) === soundName(CAT, "builtin:0") && await till(() => /^STATION 6 OF .* KEEPS KICK: \d+ SIXTEENTHS?\.$/.test(heard())); out.starterSaid = heard();
+    { const h = pad("in", 6); mouse = { x: h.x + 5, y: h.y + 5 }; browserDrop(kick(), T, -1); out.padDrop = await till(() => long(6) > 0 && path(6) === "builtin:0"); const [x, y] = number(7); mouse = { x, y }; browserDrop(kick(), T, -1); out.dialDrop = await till(() => long(7) > 0 && path(7) === "builtin:0"); mouse = { x: 2, y: H - 2 }; }
+    // ---- a file: two channels, a bar and a half at this tempo; a longer one gives its first eight bars
+    proj.rxPlace = { t: T, k: 4 }; await loadFile(file("TWOSIDES", 66150, 2)); out.file = await till(() => long(4) === 24 && /^page:TWOSIDES/.test(path(4))) && (userSamples.get(T + ":4") || {}).ch === 2 && await till(() => / KEEPS TWOSIDES: 24 SIXTEENTHS\.$/.test(heard())); proj.rxPlace = { t: T, k: 4 }; await loadFile(file("LONGER", 44100 * 10, 1)); out.eight = await till(() => long(4) === 128 + 2400) && rxLongW(T, 4) === "THE FIRST 8 BARS OF IT";
+    // ---- more than it holds: refused, in words, and the station keeps what it had
+    { const had = path(4); for (const k of [0, 1]) { proj.rxPlace = { t: T, k }; putSound(T, k, sine(44100 * 40, 2, 100 + k), "BIG" + k, 2); await till(() => long(k) > 0); } putSound(T, 2, sine(44100 * 30, 2), "BIG2", 2); out.full = await till(() => /The radio holds 95 seconds of kept sound\. This needs \d+ more/i.test(heard())) && long(2) === 0; out.fullSaid = heard(); for (const k of [0, 1]) { send("w_builtin", T, k, 16); await till(() => long(k) === 0); } out.stays = path(4) === had; }
+    // ---- a scene: every track but the radio, as long as its longest clip, and what rings over its end at its beginning
+    on(pad("in", 2)); await pick("A SCENE..."); out.scenes = rows().length > 0 && /^A SCENE FOR STATION 3$/.test(menu.title); { const n = rxSceneBars(T, 0) * 16; await pick(rows()[0]); out.scene = await till(() => long(2) === n && userSamples.has(T + ":2"), 60000); const q = userSamples.get(T + ":2"), d = q ? new Float32Array(q.data) : []; out.sceneLong = !!q && q.ch === 2 && d.length === Math.round(n * 15 / 240 * 44100) * 2; out.scenePeak = +d.reduce((m, v) => Math.max(m, Math.abs(v)), 0).toFixed(3); out.sceneSounds = out.scenePeak > 0.02; out.sceneSaid = await till(() => /^STATION 3 OF .* KEEPS .*: \d+ BARS?\.$/.test(heard())); out.sceneIdle = await till(() => !rendering);
+      // (how long a scene is, by the numbers tools/badrectest.c has the engine count: steps, rate, feel; and a clip made by hand, with nothing in it, is none)
+      { const q = clipOf(model, 0, 0), k = [...Array(16).keys()].find((c) => !model.tracks.some((w, i) => tr(i).used >> c & 1 || w.clips.some((r) => r.i === c))), was = [q.len, q.speed, q.feel], L0 = model.tracks[0].clips;
+        out.sceneCount = [[16, 5, 0, 1], [17, 5, 0, 2], [16, 5, 1, 2], [12, 5, 1, 1], [16, 3, 0, 2], [24, 4, 0, 2], [32, 7, 0, 1], [48, 6, 1, 3], [256, 5, 0, 8], [48, 2, 0, 8]].map(([len, speed, feel, bars]) => { Object.assign(q, { len, speed, feel }); return rxSceneBars(T, 0) === bars ? "" : [len, speed, feel, rxSceneBars(T, 0)].join("/"); }).filter(Boolean).join(" "); [q.len, q.speed, q.feel] = was;
+        model.tracks[0].clips = [...L0, { ...q, i: k, name: "MADE", notes: [], locks: [], trigs: [] }]; out.sceneMade = k !== undefined && slotUsed(0, k) && rxSceneBars(T, k) === 0; model.tracks[0].clips = L0; }
+      out.sceneBars = n === 16 && !out.sceneCount; out.sceneStart = +(d.slice(0, 8).reduce((m, v) => m + Math.abs(v), 0) / 8).toFixed(4); out.sceneRings = out.sceneStart > 0.06;      // (what rings over its end is there from its first frame: 0.18; a first time round has only its sounds coming up, 0.016)
+      const loud1 = model.tracks.map((q, i) => i).filter((i) => i !== T && !model.tracks[i].mute); for (const i of loud1) send("w_mute", i, 1); await till(() => loud1.every((i) => model.tracks[i].mute)); on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); out.sceneAlone = await till(() => /^NOTHING SOUNDS IN /.test(heard()), 60000) && long(2) === n; await till(() => !rendering); for (const i of loud1) send("w_mute", i, 0); await till(() => loud1.every((i) => !model.tracks[i].mute));
+      // not kept after all: why is said, and the station has what it had. No memory for it in the engine, which refuses without a word (js/worklet.js); a refusal in words; and longer than a place holds
+      { const port = node.port, post = port.postMessage, had = path(2), file = userSamples.get(T + ":2"), lost = async (words) => { port.postMessage = function (m, ...r) { if (m && m.name === "PAD_SAMPLE") return void setTimeout(() => answered({ id: m.id, ok: false, code: 1, result: -1, rev: 0, words }), 0); return post.call(this, m, ...r); };
+          try { on(pad("in", 2)); await pick("A SCENE..."); await pick(rows()[0]); const ok = await till(() => /NOTHING WAS KEPT\.$/.test(heard()), 60000); await wait(100); return ok && long(2) === n && path(2) === had && userSamples.get(T + ":2") === file && (await till(() => !rendering)) ? heard() : "NOT SO: " + heard(); } finally { delete port.postMessage; } };
+        out.sceneNoMem = await lost(""); say("."); out.sceneRefused = await lost("The radio holds 95 seconds of kept sound. This needs 3 more"); say("."); await rxScene({ x: {}, run() {}, song: { bpm: 20 }, lost: [] }, { n: 128, t: T, st: 2, k: 0, name: "LONG ONE", proj }, ""); out.sceneTooLong = heard();
+        out.sceneLost = /^THERE WAS NO MEMORY FOR .+\. NOTHING WAS KEPT\.$/.test(out.sceneNoMem) && out.sceneRefused === "THE RADIO HOLDS 95 SECONDS OF KEPT SOUND. THIS NEEDS 3 MORE. NOTHING WAS KEPT." && out.sceneTooLong === "LONG ONE IS 96 SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS 60 AT MOST. NOTHING WAS KEPT." && long(2) === n; } }
+    // ---- another instrument over it, and undone: every station has its sound again, and its file; none is offered to the clean-up
+    { const at = [2, 3, 4], was = at.map((k) => path(k) + long(k)).join(), files = at.map((k) => (userSamples.get(T + ":" + k) || {}).name).join(); out.others = "";
+      for (const eng of [6, 5]) { send("w_engine", T, eng, 0); const off = await till(() => !isRadio(T)); await wait(300); send("w_undo"); const on2 = await till(() => isRadio(T) && at.map((k) => path(k) + long(k)).join() === was); await wait(300); frame1();
+        const back = at.map((k) => (userSamples.get(T + ":" + k) || {}).name).join() === files && await till(() => rx.V && at.every((k) => rx.V.st[k] === RXS.KEPT)); if (!off || !on2 || !back) out.others += " " + eng + ": " + [off, on2, back].join(); }
+      cleanSounds(); await wait(300); out.otherUndone = !out.others && at.every((k) => userSamples.has(T + ":" + k) && path(k)); }
+    // ---- saved, opened, its files with it, at another tempo; the second engine has them all, as long as they were; clean leaves them
+    send("w_bpm", 200); await till(() => Math.abs(S.state[1] - 200) < 0.1);
+    { const bytes = await stProject(), refs = refsOf(model).filter((r) => r.t === T), L = JSON.stringify((src().blob || []).slice(0, 10)); out.refs = refs.map((r) => r.slot).join() === "2,3,4"; const e = await songEngine(bytes); out.second = e.lost.length === 0; const at = e.x.w_save(), J = fromSnapshot(utf8.decode(new Uint8Array(e.x.memory.buffer, at, e.x.w_savelen()))); out.secondLong = JSON.stringify(find(J.tracks[T].devices, "src").blob.slice(0, 10)) === L;
+      const got = new Map(); for (const r of refs) { const q = userSamples.get(r.t + ":" + r.slot); got.set(r.t + ":" + r.slot, { file: fileFor(q.name, new Float32Array(q.data)), bytes: wavFloat(new Float32Array(q.data), 44100, q.ch) }); } const b = bundle(bytes, got, "x"); out.bundled = b.lost.filter((r) => r.t === T).length === 0 && b.kept >= 3;
+      cleanSounds(); await wait(300); out.clean = [2, 3, 4].every((k) => userSamples.has(T + ":" + k) && long(k) > 0); }
+    // ---- a file that is gone: a gap that says which; found again, it is as long as it was
+    { const bytes = await stProject(), had = userSamples.get(T + ":4"), n4 = long(4), nm = nameOf(path(4)); userSamples.delete(T + ":4"); samplesAside.clear(); await stPort({ load: bytes.slice(), name: "", why: "restore" }, (d) => (d.loaded !== undefined && d.why === "restore" ? d.loaded : undefined), 8000); await wait(400); select(T, 5); await wait(300); if (!big()) bigToggle("src"); frame1(); out.missing = await till(() => rx.V && rx.V.st[4] === RXS.MISSING) && long(4) === n4; frame1(); const h = pad("in", 4); out.missingSays = !!h && h.tip.includes("Its sound is missing: " + nm) && rxStation(4) === nm;
+      out.listed = missingList().some((r) => r.t === T && r.slot === 4); await findSounds([new File([wavFloat(new Float32Array(had.data), 44100, had.ch)], nm + ".wav")]); out.found = await till(() => rx.V.st[4] === RXS.KEPT) && long(4) === n4; }
+    // ---- a preset of the radio has its universe, and leaves the stations' sounds alone
+    { send("w_instact", T, 2, 417); await till(() => src().blob[0] === 417); const p = presetOf(model, T, -1, CAT, "MINE"); send("w_instact", T, 2, 88); await till(() => src().blob[0] === 88); const n = [2, 3, 4].map(long).join(); loadPreset(p, T); out.preset = await till(() => src().blob[0] === 417) && [2, 3, 4].map(long).join() === n; }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "rackList", "dialList", "dialOwn", "bigList", "keptNone", "deal0", "grab", "grabWords", "grabLong", "name", "padSays", "listSays", "deal1", "live", "back", "fileBack", "noGuess", "browser", "starter", "padDrop", "dialDrop", "file", "eight", "full", "stays", "scenes", "scene", "sceneLong", "sceneSounds", "sceneSaid", "sceneIdle", "sceneBars", "sceneMade", "sceneRings", "sceneAlone", "sceneLost", "otherUndone", "refs", "second", "secondLong", "bundled", "clean", "missing", "missingSays", "listed", "found", "preset"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808keptResult = out; console.log("BAD RECEPTION'S KEPT SOUNDS page check", JSON.stringify(out));
+    return out;
+  },
+  // BAD RECEPTION by a hand that does not finish (docs/M0-AUDIT.md 808): two fingers put down on the dial or the picture, a drag broken off and a hold leave TUNE as it was, a tap
+  // sets it; a station's number held opens its list, a held pad does not; a KEPT pad broken off, joined by a second finger or slid off does nothing; a drag goes on in no other
+  // track; the station chosen for a sound is let go once the sound is there, or the browser shut; a sound that is refused leaves the station the file it had, in an export too;
+  // the layout's name on a track without the instrument; the words, for a mouse and for a finger. -> fdSelfTest.rad808handsResult
+  rad808hands: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); frame1(); } return !!f(); }, rest = async (ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); } }, heard = () => (flash && flash.text) || "";
+    const T = 6, src = (t = T) => find(model.tracks[t].devices, "src"), own = (id) => { const d = src(), v = (d.p || {})[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; }, tune = () => own(RXP.TUNE), long = (k) => ((src().blob || [])[2 + k]) | 0, path = (k) => (model.tracks[T].sounds || [])[k] || "";
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 100, bubbles: true })); frame1(); };
+    const big = () => bigKey === "src", inBig = (h) => h.y >= SY && h.y < TABY, top = (f) => hits.filter((h) => inBig(h) === big() && f(h)).pop(), dial = () => top((h) => h.rxDial), pic = () => top((h) => h.rxPic), pad = (kind, k) => top((h) => h.rxPad && h.rxPad[0] === kind && h.rxPad[1] === k), mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const see = () => { const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); }, number = (k) => { const d = dial(); return [d.x + Math.round(rx.V.place[k] / 8 * d.w), d.y + d.h - 13]; }, off = () => { menu = null; lastPtr = "mouse"; mouse = { x: 2, y: H - 2 }; frame1(); }, is = (v) => Math.abs(tune() - v) < 1e-3, stays = async (v, ms = 250) => { let ok = is(v); const t0 = performance.now(); while (performance.now() - t0 < ms) { await wait(20); frame1(); ok = ok && is(v) && Math.abs(par.get(RXP.TUNE).v - v) < 1e-3; } return ok; };
+    const post = node.port.postMessage; let tunes = 0; node.port.postMessage = function (m, x) { if (m && m.name === "PARAM_SET" && m.k && m.k.id === RXP.TUNE) tunes++; return post.call(this, m, x); };
+    try {
+      if (showMaster) { showMaster = false; strip = -1; }
+      if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+      setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, 5); off();
+      send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T) && par.get(RXP.LEVEL)); await wait(200); frame1(); see();
+      out.shown = await till(() => !!rx.V && !!dial() && !!pic()); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.rad808handsResult = out; }
+      const put = async (v) => { send("w_set", T, 2, RXP.TUNE, v, 0); await till(() => is(v)); await wait(60); frame1(); };
+      // ---- a finger on the dial and on the picture, in the rack and in the large view
+      for (const large of [false, true]) {
+        const n = large ? "Big" : ""; if (large !== big()) bigToggle("src"); await wait(200); if (!large) see(); off();
+        await put(0.2); { const d = dial(), x = d.x + Math.round(d.w * 0.6), y = d.y + 6; ev("pointerdown", x, y, 7); const held = await stays(0.2, 120); ev("pointerup", x, y, 7); out["tap" + n] = held && await till(() => Math.abs(tune() - (x - d.x) / d.w) < 0.006, 1500); off(); }
+        await put(0.2); tunes = 0; { const [x, y] = number(2); ev("pointerdown", x, y, 7); const same = await stays(0.2, 500); out["number" + n] = same && !!menu && menu.title === "STATION 3: " + names[2]; ev("pointerup", x, y, 7); out["numberStays" + n] = await stays(0.2) && !!menu && tunes === 0; off(); }
+        for (const [nm, h] of [["two", dial], ["twoPic", pic]]) { await put(0.2); tunes = 0; const q = h(), x = q.x + (q.w >> 1), y = q.y + 8, s0 = scrollX; ev("pointerdown", x, y, 7); await wait(15); ev("pointerdown", x + 30, y, 108); for (let i = 1; i <= 8; i++) { ev("pointermove", x - 6 * i, y, 7); ev("pointermove", x + 30 - 6 * i, y, 108); await wait(10); } ev("pointerup", x - 48, y, 7); ev("pointerup", x - 18, y, 108); out[nm + n] = await stays(0.2) && tunes === 0 && !rx.tune; scrollX = s0; two = null; off(); }
+        for (const [nm, h] of [["broken", dial], ["brokenPic", pic]]) { await put(0.2); const q = h(), x = q.x + (q.w >> 1), y = q.y + 8; ev("pointerdown", x, y, 7); for (let i = 1; i <= 5; i++) { ev("pointermove", x + 12 * i, y, 7); await wait(20); } const went = await till(() => tune() > 0.25, 1500); ev("pointercancel", x + 60, y, 7); out[nm + n] = went && await till(() => is(0.2), 1500) && await stays(0.2) && !drag && !rx.tune; off(); }
+      }
+      // (the same with a step chosen: no lock is left on it; one it had is as it was)
+      { await put(0.2); const locks = () => (clipOf(model, T, 5).locks || []).filter((l) => l[2] === RXP.TUNE).map((l) => l[0] + ":" + (+l[3]).toFixed(2)).join(), go = async () => { const q = dial(), x = q.x + (q.w >> 1), y = q.y + 8; ev("pointerdown", x, y, 7); for (let i = 1; i <= 5; i++) { ev("pointermove", x + 12 * i, y, 7); await wait(20); } const went = await till(() => locks() !== was, 1500); ev("pointercancel", x + 60, y, 7); const r = went && await till(() => locks() === was, 1500); off(); return r; };
+        send("w_toggle", T, 5, 4, 62); await wait(200); lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); let was = ""; out.brokenStep = await go(); send("w_lockput", T, 5, 4, src().id, RXP.TUNE, 0.4); await till(() => locks() === "4:0.40"); was = locks(); await wait(100); frame1(); out.brokenLock = was === "4:0.40" && await go(); send("w_lockdel", T, 5, 4, 0, -1); lockStep = -1; lockSet.clear(); send("w_toggle", T, 5, 4, 62); await wait(200); off(); }
+      // ---- a pad held by a finger is a pad: no list, however long
+      { const [x, y] = mid(pad("in", 1)); ev("pointerdown", x, y, 7); await rest(700); out.padHeld = !menu && rx.V.held === 2; ev("pointerup", x, y, 7); await rest(200); out.padHeld = out.padHeld && !menu && rx.down.size === 0; off(); }
+      // ---- a KEPT pad that holds something, and a hand that does not finish
+      { const [x, y] = mid(pad("kept", 0)), mom = () => { const m = rxMoment(T, 0); return m ? m.tune.toFixed(2) : ""; }; await put(0.3); ev("pointermove", x, y); ev("pointerdown", x, y); await rest(420); ev("pointerup", x, y); out.kept = await till(() => mom() === "0.30"); off(); await put(0.8);
+        ev("pointerdown", x, y, 7); await wait(80); ev("pointercancel", x, y, 7); out.keptBroken = await stays(0.8, 400); off(); await put(0.8);
+        ev("pointerdown", x, y, 7); await wait(40); ev("pointerdown", BWID + 12, SY + 6, 108); await wait(40); ev("pointerup", x, y, 7); ev("pointerup", BWID + 12, SY + 6, 108); out.keptTwo = await stays(0.8, 400); two = null; off(); await put(0.8);
+        { const [a, b] = mid(pad("in", 3)); ev("pointerdown", x, y, 7); await wait(40); ev("pointerdown", a, b, 108); await wait(40); ev("pointerup", x, y, 7); ev("pointerup", a, b, 108); out.keptPad = await stays(0.8, 400) && rx.down.size === 0 && rx.fingers.size === 0; off(); await put(0.8); }
+        for (const [nm, id] of [["keptOff", 1], ["keptOffFinger", 7]]) { ev("pointermove", x, y, id); ev("pointerdown", x, y, id); await wait(40); ev("pointermove", x + 6, y - 50, id); ev("pointermove", x + 40, y - 90, id); await wait(40); ev("pointerup", x + 40, y - 90, id); out[nm] = await stays(0.8, 400); off(); await put(0.8); }
+        ev("pointermove", x, y); ev("pointerdown", x, y); await wait(40); ev("pointermove", x + 40, y - 90); await rest(1650); out.keptLong = mom() === "0.30"; ev("pointerup", x + 40, y - 90); await wait(150); out.keptLong = out.keptLong && mom() === "0.30"; off();
+        ev("pointerdown", x, y, 7); await wait(60); ev("pointermove", x + 3, y + 2, 7); ev("pointerup", x + 3, y + 2, 7); out.keptTap = await till(() => is(0.3), 1500); off(); }
+      // ---- another track chosen while the dial or the picture is held: nothing of it changes, whatever its instrument (a second radio too)
+      { send("w_tracktype", 7, 0, 1); send("w_engine", 7, 13, 0); await till(() => isRadio(7)); const vals = (t) => JSON.stringify(src(t).p || {}); for (const [nm, h, to] of [["other", dial, 1], ["otherPic", pic, 1], ["otherRadio", dial, 7]]) { select(T, 5); await wait(150); frame1(); if (!big()) bigToggle("src"); await put(0.2); const q = h(), x = q.x + 60, y = q.y + 8, was = vals(to); ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointermove", x + 20, y); await wait(60); select(to, 0); await wait(150); frame1(); const mine = tune(); for (let i = 3; i < 9; i++) { ev("pointermove", x + 20 * i, y); await wait(20); } await wait(150); ev("pointerup", x + 180, y); await wait(200); frame1(); out[nm] = vals(to) === was && tune() === mine && !rx.tune; off(); }
+        select(T, 5); send("w_tracktype", 7, 4, 0); await wait(200); frame1(); if (!big()) bigToggle("src"); await wait(100); off(); }
+      // ---- the station chosen for a sound: let go once it is there, or the browser shut; a sound let go nowhere is not guessed a place
+      { const item = (w, i) => sampleItem(w, { builtin: i }, ""), choose = async (k) => { ui.bopen = false; browseTo("SOUNDS"); frame1(); rxStationMenu({ x: 200, y: 200 }, k); const q = menu.items.find((i) => i.label === "A SOUND..."); menu = null; q.pick(); await rest(80); return rxPlaced(T) === k && ui.bopen; };
+        out.chosen = await choose(2); loadOn(item("KICK", 0), T); out.placed = await till(() => path(2) === "builtin:0") && await till(() => !proj.rxPlace, 1500); const h = pic(); mouse = { x: h.x + 40, y: h.y + 20 }; browserDrop(item("SNARE", 1), T, -1); await wait(250); out.once = path(2) === "builtin:0" && /WHICH STATION\?/.test(heard()); off();
+        await choose(3); await rest(120); const still = rxPlaced(T) === 3; ui.bopen = false; frame1(); await till(() => !proj.rxPlace, 800); out.shut = still && !proj.rxPlace; loadOn(item("SNARE", 1), T); await wait(250); out.shut = out.shut && long(3) === 0;
+        { const q = pad("in", 4); mouse = { x: q.x + 5, y: q.y + 5 }; rxDropAt(T); const at1 = rxPlaced(T); await loadFile(new File(["no sound"], "BAD.wav")); out.unread = at1 === 4 && !proj.rxPlace && /COULD NOT READ/.test(heard()); rxDropAt(T); loadHostFile(T, "x".repeat(170), "LONG"); out.unread = out.unread && !proj.rxPlace; off(); } }
+      // ---- a sound that is refused: the station's own file stays the page's, and an export has it. The next one the engine takes is kept
+      { const sine = (n, ch, hz) => { const f = new Float32Array(n * ch); for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) f[c * n + i] = 0.4 * Math.sin(i * hz * 2 * Math.PI / 44100) * Math.exp(-(i % 11025) / 3000); return f; }, file = (nm, secs, ch) => new File([wavFloat(sine(44100 * secs, ch, 220), 44100, ch)], nm + ".wav", { type: "audio/wav" }), mine = (k) => { const q = userSamples.get(T + ":" + k); return q ? q.name + " " + Math.round(q.data.byteLength / 4 / 44100 / q.ch) : ""; }, load = async (k, nm, secs) => { proj.rxPlace = { t: T, k, drop: true }; await loadFile(file(nm, secs, secs > 9 ? 2 : 1)); };
+        await load(0, "SMALL", 1); await till(() => mine(0) === "SMALL 1", 3000); await load(1, "BIGA", 55); await till(() => long(1) > 0); await till(() => mine(1) === "BIGA 55", 3000); out.taken = mine(0) === "SMALL 1" && mine(1) === "BIGA 55"; await load(0, "BIGB", 55); out.refused = await till(() => /The radio holds 95 seconds/i.test(heard()), 4000); await wait(200); out.refusedKept = mine(0) === "SMALL 1" && path(0).startsWith("page:SMALL") && !proj.fileWaits.length; if (!out.refusedKept) out.refusedSaw = [mine(0), path(0)];
+        const bytes = await stProject(), got = new Map(); for (const r of refsOf(model).filter((q) => q.t === T)) { const q = userSamples.get(r.t + ":" + r.slot); if (q) got.set(r.t + ":" + r.slot, { file: fileFor(q.name, new Float32Array(q.data)), bytes: wavFloat(new Float32Array(q.data), 44100, q.ch) }); } const b = bundle(bytes, got, "x"); out.export = [...got.values()].some((q) => /SMALL/.test(q.file)) && ![...got.values()].some((q) => /BIGB/.test(q.file)) && b.lost.filter((r) => r.t === T).length === 0;
+        await load(0, "OTHER", 2); out.next = await till(() => mine(0) === "OTHER 2" && path(0).startsWith("page:OTHER"), 3000); send("w_undo", 0); out.nextUndone = await till(() => path(0).startsWith("page:SMALL") && mine(0) === "SMALL 1", 4000); }
+      // ---- the words: how a station gets a sound, for a mouse and for a finger; a project whose scenes hold no clip of another track
+      { const tips = () => { frame1(); return [(pad("in", 1) || {}).tip || "", (pad("bits", 1) || {}).tip || ""]; }, RC = "Right-click for a sound of its own", HO = "Hold its number on the dial for a sound of its own"; lastPtr = "mouse"; const a = tips(); lastPtr = "touch"; const b = tips(); out.words = a.every((w) => w.includes(RC) && !w.includes(HO)) && b.every((w) => w.includes(HO) && !w.includes(RC)); proj.rxPlace = null; rxTakes(T); const c = heard(); lastPtr = "mouse"; rxTakes(T); out.which = /HOLD ITS NUMBER ON THE DIAL/.test(c) && /RIGHT-CLICK THE PAD/.test(heard()); off(); }
+      // ---- the pads' layout by its name: an instrument's own only with that instrument
+      { if (big()) bigToggle("src"); ui.keys = true; const nm = () => { frame1(); const h = hits.find((q) => typeof q.tip === "string" && q.tip.startsWith("Layout: ")); return h ? h.tip.slice(8).split(",")[0] : "?"; }, seen = []; for (const [en, lay] of [[13, 6], [12, 5], [10, 4]]) { send("w_tracktype", T, 0, 1); send("w_engine", T, en, 0); await till(() => model.tracks[T].layout === lay, 2000); const a = keyLayOf(T); send("w_tracktype", T, 1, 0); await till(() => model.tracks[T].type === 1, 2000); await wait(150); frame1(); seen.push(a === lay && model.tracks[T].layout === lay && keyLayOf(T) === 0 && nm() === "iso key" ? "" : [en, a, model.tracks[T].layout, keyLayOf(T), nm()].join("/")); } out.layouts = seen.join("") === "" || seen.join(" "); ui.keys = false; }
+    } finally { node.port.postMessage = post; }
+    projectReplaced("w_newempty", "AN EMPTY PROJECT"); await wait(600); send("w_tracktype", T, 0, 1); send("w_engine", T, 13, 0); await till(() => isRadio(T)); select(T, 0); rxSceneMenu({ x: 100, y: 100 }, T, 0); out.noScene = heard() === "NO SCENE HOLDS A CLIP OF ANOTHER TRACK YET." && !menu;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", ...["", "Big"].flatMap((n) => ["tap", "number", "numberStays", "two", "twoPic", "broken", "brokenPic"].map((q) => q + n)), "brokenStep", "brokenLock", "padHeld", "kept", "keptBroken", "keptTwo", "keptPad", "keptOff", "keptOffFinger", "keptLong", "keptTap", "other", "otherPic", "otherRadio", "chosen", "placed", "once", "shut", "unread", "taken", "refused", "refusedKept", "export", "next", "nextUndone", "words", "which", "layouts", "noScene"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.rad808handsResult = out; console.log("BAD RECEPTION'S HANDS page check", JSON.stringify(out));
+    return out;
+  },
+  // BAD RECEPTION put in view on track t (docs/M0-AUDIT.md 808): its rack, or its large view, on the project that is open. For a look from the console. -> what is drawn of it
+  rad808look: async (t = 6, big = false, preset = 0) => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; select(t, Math.max(0, tr(t).clip));
+    if (!isRadio(t)) { send("w_tracktype", t, 0, 1); await wait(200); send("w_engine", t, 13, preset); await wait(500); }
+    frame1(); const r = devRects.find((d) => d.kind === "sound"); if (r) scrollX = Math.max(0, r.x + scrollX - BWID - 26); if (big) bigToggle("src");
+    await wait(400); frame1();
+    const o = devRects.find((d) => d.kind === "sound"); return { radio: isRadio(t), drawn: !!rx.V, box: o ? [o.x, o.y, o.w, o.h] : null, W, H, FW, faults: drawFaults, V: rx.V ? { a: rx.V.a, m: rx.V.m, r: rx.V.r, q: rx.V.q, st: [...rx.V.st] } : null };
+  },
+  // The roll's BEND (docs/M0-AUDIT.md 809; docs/mockups/note-bends/): each note's own bend and pressure. The bar and where it is not; both ends, by mouse and
+  // by finger, by semitones and with Shift by tenths, one step of undo a drag; IN and OUT; the right end caught by the next chord, round the loop, and pulled
+  // back; several notes as one; a click, a second click, a double click, Shift and a box; the eight numbers, and the track's for new notes; the lane's two
+  // halves; the first pressure's mapping, and one where notes have some or a hand took it away; the first drag on a linked item of the timeline; a note a few dots long; what does not bend; drags broken off; a change from elsewhere; the keys; NOTES; a phone. part: some of them alone, by
+  // its name in `parts`. -> fdSelfTest.shape809Result
+  shape809: async (part = "") => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 3000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, D = SHAPE, notes = () => clipOf(model, T, C).notes || [], text1 = () => JSON.stringify([...notes()].sort((a, b) => a[0] - b[0] || a[2] - b[2])), val = (s, p) => shapeOf(nbIn(notes(), s, p) || []), is = (s, p, d, v) => Math.abs(val(s, p)[d] - v) < 0.001;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(), id = o.id || 1; cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, shiftKey: !!o.shift, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const roll = () => { frame1(); return hits.find((h) => h.nbRoll); }, G = () => (roll() || {}).nbRoll, num = (d) => { frame1(); return hits.find((h) => h.nbNum === d); }, lane = () => { frame1(); return hits.find((h) => h.nbLane); }, hitOf = (w) => { frame1(); return hits.find((h) => (h.tip || "").startsWith(w)); };
+    const away = () => { mouse = { x: 2, y: H - 2 }; frame1(); }, mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const end = (s, p, d) => { const g1 = G(), n = g1.notes.find((q) => q.s === s && q.p === p), e = nbEnds(g1, n, g1.on(n)).find((q) => q.d === d); return e ? [Math.round(e.x) + g1.ox, Math.floor(e.y)] : null; }, body = (s, p) => { const g1 = G(), n = g1.notes.find((q) => q.s === s && q.p === p), o = nbGeo(g1, n); return [o.x0 + Math.round(Math.min(o.w, o.own) * 0.5) + g1.ox, Math.floor(nbY(g1, p))]; };
+    // a press at a, on to each place of b, and let go there. hold: not let go
+    const pull = async (a, b, o = {}) => { let [x, y] = a; ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); frame1(); for (const [x1, y1] of Array.isArray(b[0]) ? b : [b]) { const n = o.steps || 6; for (let i = 1; i <= n; i++) { ev("pointermove", x + (x1 - x) * i / n, y + (y1 - y) * i / n, o); frame1(); } x = x1; y = y1; await wait(20); } if (!o.hold) { ev("pointerup", x, y, o); frame1(); } return [x, y]; };
+    const click = (a, o) => { ev("pointermove", a[0], a[1], o); frame1(); ev("pointerdown", a[0], a[1], o); frame1(); ev("pointerup", a[0], a[1], o); frame1(); }, apart = () => { lastClick = { key: "", t: 0 }; };
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })), CMD1 = MAC ? { metaKey: true } : { ctrlKey: true };
+    const chosen = () => nbChosen(T, C).map((n) => n[0] + ":" + n[2]).sort().join(" "), RH = () => G().RH;
+    const undo = async (was) => { gest.begin(); send("w_undo", 0); return till(() => text1() === was); }, redo = async (is1) => { send("w_undo", 1); return till(() => text1() === is1); };
+    const scene = async (what, pick = [], bend = true) => { ui.botH = 400; await window.fdSelfTest.shape809look(what, pick, bend, T); apart(); frame1(); };
+    let count = 0, group = -1, gap = null; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (gap) { gap.push([m, x]); if (m && m.name === "NOTE_SHAPE") count++; return; } if (m && /^(NOTE_SHAPE|SHAPE_DEF)$/.test(m.name)) count++; if (m && m.name === "NOTE_GROUP") group = m.k.a; return post.call(this, m, x); };
+    const put = (...a) => { gest.begin(); send(...a); gest.begin(); };      // (a step of undo of its own, as another page's or the Move's is)
+    const newInst = async () => { send("w_engine", T, 2, 0); await till(() => tr(T).engine === 2); send("w_engine", T, 0, 0); return till(() => tr(T).engine === 0 && nbDoes().heard === 3); };      // another instrument, that nothing is mapped on yet, nor taken away by hand
+    const arrives = () => { const l = gap || []; gap = null; for (const q of l) node.port.postMessage(...q); };      // gap: what is sent to the engine waits there, as on one far away, until this
+    const parts = {
+      bar: async () => {
+        await scene("plain", [], false); out.barNotes = !!hitOf("Notes: ") && !!hitOf("BEND\n") && !roll(); click(mid(hitOf("BEND\n"))); await wait(30); out.barOn = nbOn(T) && !!roll() && /^BEND: DRAG A NOTE'S ENDS/.test(heard());
+        click(mid(hitOf("Notes: "))); out.barOff = !nbOn(T) && !roll() && /^NOTES: /.test(heard()); ui.rbend = 1; select(0, 0); await wait(120); out.barKit = tr(0).type === 2 && !hitOf("BEND\n") && !roll() && !lane();
+        selectStrip(0); await wait(120); out.barStrip = showMaster && !hitOf("BEND\n") && !roll() && !lane(); showMaster = false; strip = -1; select(T, C); await wait(120); out.barBack = !!roll() && !!lane() && !!num(0);
+      },
+      mapping: async () => {                             // a pressure set where nothing hears it: what is said of its mapping is what the command answers, whatever pressures the notes had
+        await scene("plain", []); await newInst(); const maps = () => (model.tracks[T].maps || []).filter((m) => m[2] === ML_EXP && m[3] === 3), told = () => (/^PRESSURE NOW MOVES /.test(heard()) ? "moves" : /NOTHING IS MAPPED TO PRESSURE\.$/.test(heard()) ? "none" : "?" + heard()), px = 9 * FW / cv.getBoundingClientRect().width;
+        const more = async (n) => { away(); const v = val(0, 67)[D.PRESS1], [x, y] = mid(num(D.PRESS1)); await pull([x, y], [x, y - Math.round(n * px + Math.sign(n))], { steps: 8 }); await till(() => val(0, 67)[D.PRESS1] !== v); await wait(250); frame1(); return told(); };
+        notesSet(T, C, [nKey(0, 67)]); out.hadSome = nbDoes().heard === 3 && !maps().length && val(4, 60)[D.PRESS1] === 50; const w = await more(4); out.hadSome = out.hadSome && w === (maps().length ? "moves" : "none"); out.hadSaid = w;
+        if (!maps().length) { for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0) && is(0, 67, D.PRESS1, 0)); out.firstSaid = await more(4) === "moves"; } out.hasOne = maps().length === 1 && nbDoes().heard === 2;
+        for (const m of maps()) send("w_map", T, m[0], m[1], m[2], m[3], 4, 0); await till(() => !maps().length && nbDoes().heard === 3); const w2 = await more(4); out.handTook = w2 === "none" && !maps().length; if (!out.handTook || !out.hadSome) out.tookSaw = [w, w2, maps().length].join(" | ");      // (a hand took it away: none is made again, and it is said)
+      },
+      ends: async () => {
+        await scene("plain", [[0, 67]]);
+        for (const [nm, id] of [["mouse", 1], ["finger", 7]]) {
+          const was = text1(), a = end(0, 67, D.START); await pull(a, [a[0], a[1] - 2 * RH()], { id }); out[nm + "Start"] = await till(() => is(0, 67, D.START, 2)) && heard() === "START +2, G4 OF STEP 1."; const now1 = text1(); out[nm + "Undo"] = await undo(was) && await redo(now1) && await undo(was);
+          const b = end(0, 67, D.END); await pull(b, [b[0], b[1] + 3 * RH()], { id }); out[nm + "End"] = await till(() => is(0, 67, D.END, -3)) && is(0, 67, D.START, 0) && val(0, 67)[D.NEXT] === 0; if (!out[nm + "End"]) out[nm + "Saw"] = val(0, 67).join(); await undo(was); away();
+        }
+        { const a = end(0, 67, D.START), was = text1(); await pull(a, [a[0], a[1] - RH() - 3], { shift: true }); out.tenths = await till(() => { const v = val(0, 67)[D.START]; return v > 1 && v < 2 && v % 1 !== 0; }); out.tenthsV = val(0, 67)[D.START]; await undo(was); }
+        { const a = end(0, 67, D.START), was = text1(); put("w_noteshape", T, C, 12, 62, D.CURVE, 40); await till(() => is(12, 62, D.CURVE, 40)); await pull(a, [[a[0], a[1] - RH()], a]); await wait(80); gest.begin(); send("w_undo", 0); await wait(80); send("w_undo", 0); out.backAgain = await till(() => text1() === was); }      // (there and back: its own step, nothing else)
+        { const was = text1(), a = end(0, 67, D.START), p0 = count; await pull(a, [a[0] + 9, a[1]]); await wait(60); out.nothing = text1() === was && count === p0; }      // (moved along, not up: nothing is sent)
+        { const g1 = G(), n = g1.notes.find((q) => q.s === 4 && q.p === 60), e = nbEnds(g1, n, false).find((q) => q.d === D.END), a = [Math.round(e.x) + g1.ox, Math.floor(e.y)], was = text1(); await pull(a, [a[0], a[1] - RH()]); out.unchosen = await till(() => is(4, 60, D.END, 1)) && chosen() === "4:60" && is(0, 67, D.END, 0); await undo(was); }
+        { const was = text1(), a = end(4, 60, D.END); await pull(a, [a[0], a[1] - 60 * RH()]); out.most = await till(() => is(4, 60, D.END, 24)); await undo(was); }
+      },
+      inout: async () => {
+        await scene("plain", [[0, 63]]); out.noKnees = !end(0, 63, D.IN) && !end(0, 63, D.OUT); send("w_noteshape", T, C, 0, 63, D.START, 2); send("w_noteshape", T, C, 0, 63, D.END, -2); await till(() => is(0, 63, D.END, -2)); const o = nbGeo(G(), G().notes.find((q) => q.s === 0 && q.p === 63));
+        { const a = end(0, 63, D.IN); await pull(a, [a[0] + Math.round(o.w * 0.15), a[1]]); out.in = await till(() => is(0, 63, D.IN, 40)) && /^IN 40% OF THE NOTE, D#4 OF STEP 1\.$/.test(heard()); if (!out.in) out.inSaw = [val(0, 63).join(), heard()]; }
+        { const a = end(0, 63, D.OUT); await pull(a, [a[0] + Math.round(o.w * 0.3), a[1]]); out.out = await till(() => is(0, 63, D.OUT, 10)) && /^OUT 10%/.test(heard()); if (!out.out) out.outSaw = [val(0, 63).join(), heard()]; }
+        { const a = end(0, 63, D.OUT); await pull(a, [a[0] + o.w, a[1]]); out.least = await till(() => is(0, 63, D.OUT, 5)); }
+      },
+      next: async () => {
+        await scene("plain", [[0, 67]]); const was = text1(), a = end(0, 67, D.END), g1 = G(), x4 = Math.round(g1.xOf(4 * 24)) + g1.ox;
+        await pull(a, [x4 + 5, a[1]], { hold: true }); out.catch = await till(() => val(0, 67)[D.NEXT] === 1) && /^END: GLIDES TO F4, G4 OF STEP 1\.$/.test(heard()); if (!out.catch) out.catchSaw = [val(0, 67).join(), heard()]; ev("pointermove", a[0], a[1] - RH()); frame1(); out.letBack = await till(() => val(0, 67)[D.NEXT] === 0 && is(0, 67, D.END, 1)); ev("pointermove", x4 + 6, a[1]); frame1(); ev("pointerup", x4 + 6, a[1]); frame1(); out.again = await till(() => val(0, 67)[D.NEXT] === 1); out.nextUndo = await undo(was);
+        notesSet(T, C, [nKey(12, 70)]); const b = end(12, 70, D.END), g2 = G(); await pull(b, [g2.gx + g2.gwid + g2.ox + 6, b[1]]); out.round = await till(() => val(12, 70)[D.NEXT] === 1) && /^END: GLIDES TO G4, A#4 OF STEP 13\.$/.test(heard()); if (!out.round) out.roundSaw = [val(12, 70).join(), heard()];
+        { send("w_stepclear", T, C, 0); send("w_noteshape", T, C, 12, 62, D.END, 0); notesSet(T, C, [nKey(12, 62)]); await till(() => !nbIn(notes(), 0, 67)); const f = end(12, 62, D.END), g3 = G(); await pull(f, [g3.gx + g3.gwid + g3.ox + 6, f[1]]); out.roundFar = await till(() => val(12, 62)[D.NEXT] === 1) && /^END: GLIDES TO G#3, D4 OF STEP 13\.$/.test(heard()); if (!out.roundFar) out.farSaw = [val(12, 62).join(), heard()]; send("w_noteput", T, C, 0, 67, 100, 96); await till(() => nbIn(notes(), 0, 67)); notesSet(T, C, [nKey(12, 70)]); }      // (the next chord lies past the loop's end: the edge catches)
+        { const n = G().notes.find((q) => q.s === 12 && q.p === 70), e = nbEnds(G(), n, true).find((q) => q.d === D.END); out.blue = e.c === NBBLUE && e.o.end === -3; const c1 = end(12, 70, D.END); await pull(c1, [c1[0], c1[1] - 2 * RH()]); out.offIt = await till(() => val(12, 70)[D.NEXT] === 0 && is(12, 70, D.END, -1)); if (!out.offIt) out.offSaw = val(12, 70).join(); }
+      },
+      several: async () => {
+        await scene("plain", [[0, 60], [0, 63], [0, 67]]); put("w_noteshape", T, C, 0, 60, D.END, -4); await till(() => is(0, 60, D.END, -4)); const was = text1(), a = end(0, 67, D.END); await pull(a, [a[0], a[1] - 2 * RH()]); out.relative = await till(() => is(0, 67, D.END, 2) && is(0, 63, D.END, 2) && is(0, 60, D.END, -2)) && heard() === "END +2, 3 NOTES."; out.relUndo = await undo(was);
+        const b = end(0, 67, D.END), g1 = G(); await pull(b, [Math.round(g1.xOf(96)) + g1.ox + 5, b[1]]); out.allNext = await till(() => [60, 63, 67].every((p) => val(0, p)[D.NEXT] === 1)); out.allUndo = await undo(was);
+      },
+      choose: async () => {
+        await scene("plain"); const was = text1(); click(body(0, 63)); out.click = chosen() === "0:63" && heard() === "D#4 OF STEP 1 IS CHOSEN."; apart(); click(body(0, 63)); out.clickOff = chosen() === "" && heard() === "NO NOTE IS CHOSEN."; apart(); click(body(4, 60)); click(body(4, 60)); out.dbl = chosen() === "4:56 4:60 4:65" && heard() === "3 NOTES ARE CHOSEN.";
+        apart(); click(body(0, 60), { shift: true }); out.shift = chosen() === "0:60 4:56 4:60 4:65"; apart(); click(body(4, 60), { shift: true }); out.shiftOff = chosen() === "0:60 4:56 4:65"; apart(); mods = { shift: false, cmd: false }; shiftHeld = false;
+        { const g1 = G(), y = Math.floor(nbY(g1, 72)), x = Math.round(g1.xOf(180)) + g1.ox; click([x, y]); out.empty = chosen() === "" && text1() === was; apart(); await pull([Math.round(g1.xOf(196)) + g1.ox, Math.floor(nbY(g1, 71))], [Math.round(g1.xOf(250)) + g1.ox, Math.floor(nbY(g1, 64))]); out.box = chosen() === "8:65 8:70" && !proj.noteBox; if (!out.box) out.boxSaw = chosen(); }
+        { const a = body(8, 65); await pull(a, [a[0] + 20, a[1] - 20]); await wait(60); out.bodyStays = text1() === was; } notesSet(T, C, [nKey(4, 65)]); ui.rbend = 0; frame1(); out.shared = !!proj.selNote && proj.selNote.s === 4 && proj.selNote.p === 65; ui.rbend = 1;
+      },
+      numbers: async () => {
+        const px = () => 9 * FW / cv.getBoundingClientRect().width, drag1 = async (d, n, o) => { const [x, y] = mid(num(d)); await pull([x, y], [x, y - Math.round(n * px() + Math.sign(n))], { steps: 12, ...o }); };
+        await scene("one", [[0, 67]]); out.shown = NBNAME.every((q, d) => !!num(d)); const was = text1();
+        await drag1(D.START, 3); out.numStart = await till(() => is(0, 67, D.START, 3)) && heard() === "START +3, G4 OF STEP 1."; out.numUndo = await undo(was); await drag1(D.IN, 2); out.numIn = await till(() => is(0, 67, D.IN, 35)); await undo(was); await drag1(D.CURVE, -4); out.numCurve = await till(() => is(0, 67, D.CURVE, -40)); await undo(was);
+        await drag1(D.END, 5, { shift: true }); out.numTenths = await till(() => is(0, 67, D.END, 2.5)); if (!out.numTenths) out.numSaw = val(0, 67).join(); await undo(was); mods = { shift: false, cmd: false }; shiftHeld = false; apart(); click(mid(num(D.NEXT))); out.numNext = await till(() => val(0, 67)[D.NEXT] === 1); apart(); click(mid(num(D.NEXT))); out.numNextOff = await till(() => val(0, 67)[D.NEXT] === 0); await undo(text1());
+        apart(); click(mid(num(D.OUT))); click(mid(num(D.OUT))); out.numPlain = await till(() => is(0, 67, D.OUT, 40)); apart(); { const [x, y] = mid(num(D.PRESS0)); await pull([x, y], [x, y - 200], { steps: 12 }); out.numMost = await till(() => is(0, 67, D.PRESS0, 100)); }
+        notesSet(T, C, [nKey(0, 67), nKey(4, 65), nKey(0, 60)]); frame1(); out.numDiffer = /^Start: .* Of 3 notes: VARIES/.test(num(D.START).tip); await drag1(D.START, 1); out.numEach = await till(() => is(0, 67, D.START, 1) && is(4, 65, D.START, -1) && is(0, 60, D.START, 1)) && heard() === "START VARIES, 3 NOTES.";
+        notesSet(T, C, []); const w2 = text1(), def = () => defShapeOf(model.tracks[T]); out.numNew = / For new notes: 0/.test(num(D.START).tip); await drag1(D.START, -2); out.newStart = await till(() => def()[D.START] === -2) && heard() === "START -2, FOR NEW NOTES." && text1() === w2;
+        send("w_toggle", T, C, 14, 72); out.newNote = await till(() => is(14, 72, D.START, -2)); send("w_toggle", T, C, 14, 72); apart(); click(mid(num(D.START))); click(mid(num(D.START))); out.newPlain = await till(() => def()[D.START] === 0); send("w_shapedef", T, -1); await wait(60);
+        out.lowSaw = []; for (const b of [400, 340, 300, 260, 220, 180, 140]) {      // a low lower half: what is over them gives way, then their own last rows; none lies on another thing
+          ui.botH = b; frame1(); const N = hits.filter((h) => h.nbNum !== undefined), under = lane() ? lane().y : H, on = hits.filter((h) => h.nbNum === undefined && h.w < 90 && N.some((q) => h.x < q.x + q.w && q.x < h.x + h.w && h.y < q.y + q.h && q.y < h.y + h.h));
+          out.lowSaw.push(b + ":" + N.length); if (on.length || N.length % 2 || N.some((q) => q.y + q.h > under)) out.low = false; }
+        out.low = out.low !== false && out.lowSaw[0] === "400:8"; ui.botH = 400; frame1();
+      },
+      lane: async () => {
+        await scene("plain", []); await newInst(); for (const s of [0, 4, 8, 12]) for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, s, -1, d, 0); await till(() => is(12, 70, D.PRESS1, 0)); const L = () => lane(), at = (s) => L().nbLane.find((q) => q.s === s), y = (v) => L().y + L().h - 2 - Math.round(v * (L().h - 6)), X = (s, f) => Math.round(at(s).x + at(s).w * f) + G().ox;
+        out.laneName = ((h) => !!h && h.y >= L().y && h.y + h.h <= L().y + L().h)(hitOf("The first lane is the notes' pressure")); const m0 = (model.tracks[T].maps || []).length, was = text1();
+        await pull([X(4, 0.75), y(0)], [X(4, 0.75), y(1)], { hold: true }); out.right = await till(() => [56, 60, 65].every((p) => is(4, p, D.PRESS1, 100) && is(4, p, D.PRESS0, 0))) && /^PRESS END 100%, 3 NOTES\.$/.test(heard()); if (!out.right) out.rightSaw = [val(4, 60).join(), heard()]; ev("pointerup", X(4, 0.75), y(1)); frame1();
+        out.mapped = await till(() => (model.tracks[T].maps || []).length === m0 + 1) && await till(() => /^PRESSURE NOW MOVES [A-Z ]+: AN ORDINARY MAPPING/.test(heard())) && nbDoes().heard === 2; if (!out.mapped) out.mappedSaw = [heard(), JSON.stringify(model.tracks[T].maps)];
+        out.laneUndo = await undo(was) && (model.tracks[T].maps || []).length === m0; notesSet(T, C, [nKey(8, 65)]); await pull([X(8, 0.2), y(0)], [X(8, 0.2), y(0.4)]); out.left = await till(() => is(8, 65, D.PRESS0, 40)) && is(8, 70, D.PRESS0, 0) && is(8, 65, D.PRESS1, 0); if (!out.left) out.leftSaw = [val(8, 65).join(), val(8, 70).join()];
+        { const w2 = text1(), sent = count; click([X(0, 0.2), y(1)]); await wait(60); out.laneClick = text1() === w2 && count === sent; } ui.rbend = 0; frame1(); out.laneBack = !lane() && !!hitOf("Lane "); ui.rbend = 1;
+        const kept = ui.llh, tall = () => lane().h + 1, edge = (n) => hitOf("Lane " + n + " is "); ui.llh = [0, 30]; out.tall = tall() === NBTALL && edge(2).y - edge(1).y === NBTALL && / 34 to 72/.test(edge(1).tip) && ui.llh.join() === "0,30"; if (!out.tall) out.tallSaw = [tall(), edge(1).tip, edge(2).y - edge(1).y];
+        { notesSet(T, C, [nKey(8, 65)]); const got = new Set(), x = X(8, 0.2), y0 = L().y + L().h + 3; ev("pointermove", x, y0 - 8); frame1(); ev("pointerdown", x, y0 - 8); frame1(); for (let q = y0; q >= L().y - 3; q--) { ev("pointermove", x, q); frame1(); const m = /^PRESS START (\d+)%/.exec(heard()); if (m) got.add(+m[1]); } ev("pointerup", x, L().y); frame1(); out.everyFive = [...got].sort((a, b) => a - b).join() === Array.from({ length: 21 }, (_, i) => i * 5).join(); if (!out.everyFive) out.fiveSaw = [...got].join(); }
+        { const a = () => [G().gx + 40 + G().ox, edge(1).y + 1]; await pull(a(), [a()[0], a()[1] + 9]); out.edgeDown = ui.llh[0] === 0 && tall() === NBTALL; await pull(a(), [a()[0], a()[1] - 10]); out.edgeUp = ui.llh[0] === NBTALL + 10 && tall() === NBTALL + 10; ui.llh = [0, 30]; }
+        ui.rbend = 0; frame1(); out.notesLane = edge(2).y - edge(1).y === 22; ui.rbend = 1; ui.llh = [];
+        { let few = 0, many = 0; for (let b = 400; b >= 150; b -= 10) { ui.botH = b; frame1(); if (!lane()) continue; const rows = Math.round(G().ghei / RH()); if (tall() === NBTALL) { many++; if (rows < 10) out.tenRows = false; } else { few++; if (tall() !== 22 || rows >= 12) out.tenRows = false; } } out.tenRows = out.tenRows !== false && few > 0 && many > 0; out.tenSaw = [few, many]; ui.botH = 400; }
+        ui.llh = kept; frame1();
+      },
+      others: async () => {
+        await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 0, 67, D.NEXT, 1); await till(() => val(0, 67)[D.NEXT] === 1); away(); const lost = end(0, 67, D.END), inks = (c) => { away(); const h = roll(), k = cv.width / FW, d = pix(Math.round(h.x * k), Math.round(h.y * k), Math.round(h.w * k), Math.round(h.h * k)).data, w = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === w[0] && d[i + 1] === w[1] && d[i + 2] === w[2]) n++; return n; }; out.inks = inks(NBBLUE) > 0 && inks(NBGREEN) > 0; out.carries = nbDoes().bends && nbDoes().next === 0 && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
+        for (const [nm, n, want] of [["PLUCK", 2, 4], ["ELASTICAT", 5, 5]]) { send("w_engine", T, n, 0); out[nm.toLowerCase()] = await till(() => tr(T).engine === n && nbDoes().next === want && nbDoes().bends) && /, but it strikes the next chord: /.test(num(D.NEXT).tip); if (!out[nm.toLowerCase()]) out[nm + "Saw"] = [tr(T).engine, JSON.stringify(nbDoes())]; }
+        send("w_engine", T, 13, 0); out.radio = await till(() => tr(T).engine === 13 && !nbDoes().bends && nbDoes().heard === 1); out.radioSays = / This instrument does not bend/.test(num(D.START).tip) && /^To next: the note glides on to a note of the next chord\. Of [^:]*: ON\. Click for on or off\. This instrument does not bend$/.test(num(D.NEXT).tip) && /# HERE\n- This instrument does not bend/.test(hitOf("BEND\n").tip);
+        { const n = G().notes.find((q) => q.s === 0 && q.p === 67), g1 = G(), at = [lost[0], lost[1]], was = text1(), sent = count; out.radioLevel = n.sh.slice(0, 6).join() === SHAPE_PLAIN.slice(0, 6).join() && n.sh[D.PRESS0] === 50 && !G().notes.some((q) => nbEnds(g1, q, true).length) && !inks(NBBLUE) && !inks(NBGREEN) && val(0, 67)[D.NEXT] === 1;
+          const ends = nbEnds({ ...g1, bends: true }, n, true).filter((e) => e.d === D.START || e.d === D.END).map((e) => [Math.round(e.x) + g1.ox, Math.floor(e.y)]); for (const w of [at, ...ends]) { await pull(w, [w[0], w[1] - 2 * RH()]); await wait(60); } out.radioStill = ends.length === 2 && text1() === was && count === sent; } send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0 && nbDoes().next === 0);
+        const kind = (p) => mfxKinds().find((y) => y.panel === p).kind; send("w_mfx", T, 1, 0, kind("monitor")); await till(() => mfxOf(T).length === 1); await wait(100); out.monitor = nbDoes().next === 0; send("w_mfx", T, 0, 0, kind("transpose")); out.midifx = await till(() => nbDoes().next === 1) && nbStrikes(T, C, []) === "a MIDI effect needs the note"; send("w_mfx", T, 0, 0, 0); await till(() => nbDoes().next === 0);
+        put("w_notegroup", T, C, 4, 0, [[14, 0, 20, 100, 24, 0, 0, 0, 0, 25, 40, 0, 1, 0, 0, 0]]); await till(() => nbIn(notes(), 14, 20)); out.near = nbStrikes(T, C, [{ s: 14, p: 20 }]) === ""; put("w_noteput", T, C, 13, 20, 100, 24); put("w_noteput", T, C, 14, 126, 100, 24); put("w_notedel", T, C, 14, 20); await till(() => nbIn(notes(), 14, 126) && !nbIn(notes(), 14, 20));
+        out.far = nbStrikes(T, C, [{ s: 13, p: 20 }]) === "it is more than 48 semitones away" && nbStrikes(T, C, [{ s: 0, p: 67 }, { s: 13, p: 20 }]) === "it is more than 48 semitones away" && nbStrikes(T, C, [{ s: 0, p: 67 }]) === "";
+        { const w = NBWHY.map((q) => q.join(":")).join("|"); nbWhyIs(undefined); out.oldHost = !hitOf("BEND\n") && !roll() && !lane() && !!hitOf("All: every semitone"); nbWhyIs(w); out.oldBack = !!roll(); }
+      },
+      broken: async () => {
+        const start = async (o = {}) => { await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 12, 62, D.CURVE, 50); await till(() => is(12, 62, D.CURVE, 50)); const a = end(0, 67, D.START); return pull(a, [a[0], a[1] - 2 * RH()], { hold: true, ...o }); };
+        const rest = async (nm) => { await wait(60); const one = is(0, 67, D.START, 2), told = !nbend.told, box1 = !proj.noteBox; gest.begin(); send("w_undo", 0); const u = await till(() => is(0, 67, D.START, 0)); const stray = is(12, 62, D.CURVE, 50); send("w_undo", 0); const u2 = await till(() => is(12, 62, D.CURVE, 0)); out[nm] = !drag && one && told && box1 && u && stray && u2; if (!out[nm]) out[nm + "Saw"] = [!drag, one, told, box1, u, stray, u2].map(Number).join(""); };
+        { const [x, y] = await start({ id: 7 }); await till(() => is(0, 67, D.START, 2)); ev("pointercancel", x, y, { id: 7 }); frame1(); await rest("cancel"); }
+        { const [x, y] = await start({ id: 7 }); await till(() => is(0, 67, D.START, 2)); ev("pointerdown", x + 60, y + 30, { id: 8 }); frame1(); ev("pointerup", x + 60, y + 30, { id: 8 }); frame1(); ev("pointerup", x, y, { id: 7 }); frame1(); await rest("second"); }
+        { const a = await (async () => { await scene("plain", [[0, 67]]); put("w_noteshape", T, C, 12, 62, D.CURVE, 50); await till(() => is(12, 62, D.CURVE, 50)); return end(0, 67, D.START); })(); ev("pointerdown", a[0], a[1], { id: 7 }); frame1(); ev("pointerdown", a[0] + 60, a[1] + 30, { id: 8 }); frame1(); ev("pointermove", a[0], a[1] - 30, { id: 7 }); ev("pointerup", a[0], a[1] - 30, { id: 7 }); ev("pointerup", a[0] + 60, a[1] + 30, { id: 8 }); frame1(); await wait(80); out.secondFirst = is(0, 67, D.START, 0) && !drag; }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); const w = body(4, 60); ev("pointerdown", w[0], w[1]); frame1(); ev("pointerup", w[0], w[1]); frame1(); out.lostUp = !drag && chosen() === "4:60"; notesSet(T, C, [nKey(0, 67)]); await rest("lost"); }
+        for (const [nm, go, back] of [["clip", () => select(T, 0), () => select(T, C)], ["track", () => select(2, 0), () => select(T, C)], ["mode", () => { ui.rbend = 0; }, () => { ui.rbend = 1; }], ["view", () => { ui.tab = 0; }, () => { ui.tab = 1; }]]) {
+          const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); go(); await wait(60); frame1(); const other = JSON.stringify(model.tracks.map((q) => q.clips)); ev("pointermove", x, y - 30); frame1(); ev("pointermove", x, y - 40); frame1(); await wait(60); const same = JSON.stringify(model.tracks.map((q) => q.clips)) === other; back(); frame1(); ev("pointermove", x, y - 50); frame1(); ev("pointerup", x, y - 50); frame1(); await rest("mid" + nm); out["mid" + nm] = out["mid" + nm] && same;
+        }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); send("w_engine", T, 13, 0); await till(() => tr(T).engine === 13 && !nbDoes().bends); frame1(); const sent = count; ev("pointermove", x, y - 30); frame1(); ev("pointerup", x, y - 30); await wait(60); out.midSound = is(0, 67, D.START, 2) && count === sent && !drag; send("w_engine", T, 0, 0); await till(() => tr(T).engine === 0 && nbDoes().bends); }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); send("w_notedel", T, C, 0, 67); await till(() => !nbIn(notes(), 0, 67)); const now1 = text1(), sent = count; ev("pointermove", x, y - 30); frame1(); ev("pointerup", x, y - 30); await wait(60); out.midGone = text1() === now1 && !drag && count === sent; }
+        { const [x, y] = await start(); await till(() => is(0, 67, D.START, 2)); const p0 = proj; projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(900); const now1 = JSON.stringify(model.tracks.map((q) => q.clips)), sent = count; select(T, C); await wait(200); ev("pointermove", x, y - 30); frame1(); ev("pointerup", x, y - 30); await wait(80); out.midProject = count === sent && JSON.stringify(model.tracks.map((q) => q.clips)) === now1 && !drag && proj !== p0; if (!out.midProject) out.midProjectSaw = [proj !== p0, !drag]; }
+      },
+      item: async () => {                                // a linked item of the timeline: the first change gives it a clip of its own, and the drag goes on while the page has not got it yet. The engine is as far away as the check says
+        const AT = 96, it = () => arrParse()[T].find((i) => i.at === AT), own = () => { const i = it(); return i && i.own ? i.clip : -1; }, of = (s, p) => shapeOf(nbIn(clipOf(model, T, own()).notes, s, p) || []), px = 9 * FW / cv.getBoundingClientRect().width;
+        const laid = async (pick, more = 0) => { away(); setArrange(false); await scene("plain", []); if (more) { send("w_noteput", T, C, 13, 60, 100, 24); send("w_noteput", T, C, 14, 110, 100, 24); } send("w_noteshape", T, C, 4, 60, D.START, 2); send("w_noteshape", T, C, 4, 60, D.END, -2); if (!it()) send("w_arrlay", T, AT, 16, C, 0); await till(() => is(4, 60, D.END, -2) && !!it() && own() < 0); setArrange(true); arrShow(T, { clip: C, at: AT }); ui.tab = 1; ui.rbend = 1; await till(() => !!arrChosen() && !!roll() && G().notes.length === 12 + more); notesSet(T, C, pick.map(([s, p]) => nKey(s, p))); away(); gest.begin(); return text1(); };
+        const lx = (s, u) => { const l = lane(), q = l.nbLane.find((k) => k.s === s); return Math.round(q.x + q.w * u) + G().ox; }, ly = (v) => { const l = lane(); return Math.round(l.y - 1 + l.h + 1 - 2 - v * (l.h + 1 - 7)); }, up = (n) => (a) => [a[0], a[1] - n * RH()], wide = () => nbGeo(G(), G().notes.find((q) => q.s === 4 && q.p === 60)).w;
+        const all = [["Start", [[0, 67]], () => end(0, 67, D.START), up(5), [[0, 67, D.START, 5]]], ["End", [[0, 67]], () => end(0, 67, D.END), up(-3), [[0, 67, D.END, -3]]], ["In", [[4, 60]], () => end(4, 60, D.IN), (a) => [a[0] + Math.round(wide() * 0.25), a[1]], [[4, 60, D.IN, 50]]], ["Out", [[4, 60]], () => end(4, 60, D.OUT), (a) => [a[0] + Math.round(wide() * 0.25), a[1]], [[4, 60, D.OUT, 15]]],
+          ["Next", [[0, 67]], () => end(0, 67, D.END), (a) => [Math.round(G().xOf(96)) + G().ox + 5, a[1]], [[0, 67, D.NEXT, 1]], up(1)], ["Two", [[0, 67], [4, 65]], () => end(0, 67, D.START), up(4), [[0, 67, D.START, 4], [4, 65, D.START, 4]]], ["Number", [[0, 67]], () => mid(num(D.START)), (a) => [a[0], a[1] - Math.round(12 * px + 1)], [[0, 67, D.START, 12]]], ["Lane", [], () => [lx(0, 0.2), ly(0.5)], () => [lx(0, 0.2), ly(1)], [60, 63, 67].map((p) => [0, p, D.PRESS0, 100])]];
+        for (const [nm, pick, from, to, want, part1] of all) for (const late of [false, true]) {      // let go before the clip is there; or held on until it is, and then half the way more
+          const was = await laid(pick), a = from(), b = to(a), half = part1 ? part1(a) : [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2)], key1 = "item" + nm + (late ? "Late" : ""); gap = [];
+          await pull(a, late ? half : b, { steps: 12, hold: true }); for (let i = 0; i < 5; i++) { frame1(); await wait(5); } const none = own() < 0 && gap.some(([m]) => m && m.name === "NOTE_SHAPE");
+          if (late) { arrives(); await till(() => own() >= 0 && !!roll()); await wait(60); frame1(); ev("pointermove", b[0], b[1]); frame1(); } ev("pointerup", b[0], b[1]); frame1(); if (!late) arrives();
+          const good = () => own() >= 16 && want.every(([s, p, d, v]) => Math.abs(of(s, p)[d] - v) < 0.001), came = await till(good); await wait(60); frame1(); const got = came && good(), saw = own() < 0 ? "no clip" : want.map(([s, p, d]) => of(s, p)[d]).join();
+          const kept = text1() === was, there = sel.c === own() && !!roll() && !drag; gest.begin(); send("w_undo", 0); const back = await till(() => own() < 0) && !!it() && text1() === was; out[key1] = none && got && kept && there && back; if (!out[key1]) out[key1 + "Saw"] = [none, got, saw, kept, there, back].join(" ");
+        }
+        for (const [nm, go] of [["Track", () => select(2, 0)], ["Tab", () => { ui.tab = 0; }], ["Mode", () => { ui.rbend = 0; }]]) {      // something else shown before the clip is there: over, as ever
+          await laid([[0, 67]]); const a = end(0, 67, D.START); gap = []; await pull(a, up(2)(a), { hold: true }); go(); for (let i = 0; i < 4; i++) { frame1(); await wait(5); } const sent = count; ev("pointermove", a[0], a[1] - 50); frame1(); ev("pointerup", a[0], a[1] - 50); frame1(); out["item" + nm] = count === sent && !drag; arrives(); await till(() => own() >= 0); ui.tab = 1; ui.rbend = 1; select(T, C); gest.begin(); send("w_undo", 0); await till(() => own() < 0);
+        }
+        { await laid([[13, 60]], 2); const a = end(13, 60, D.END); gap = []; await pull(a, [[a[0], a[1] - RH()], [Math.round(G().xOf(14 * 24)) + G().ox + 5, a[1]]], { hold: true }); out.itemWords = own() < 0 && /^END: GLIDES TO .*STRIKES THE NEXT CHORD: IT IS MORE THAN 48 SEMITONES AWAY\.$/.test(heard()); if (!out.itemWords) out.itemWordsSaw = heard(); ev("pointerup", a[0], a[1]); arrives(); await till(() => own() >= 0); send("w_undo", 0); await till(() => own() < 0); }
+        setArrange(false); select(T, C); send("w_stepclear", T, C, 13); send("w_stepclear", T, C, 14); await till(() => !nbIn(notes(), 13, 60)); out.itemLeft = own() < 0 && !(proj.ownTo && proj.ownTo.to === own());
+      },
+      short: async () => {                               // a line a few dots wide: its two ends stand on its edges, and the half that was pressed says which is meant
+        await scene("plain"); gest.begin(); send("w_clipspan", T, C, -1, -1, 4); send("w_cliploop", T, C, 0, 64); const L = [3, 6, 9, 12, 15, 18, 24, 30, 36]; send("w_notegroup", T, C, 4, 0, [...L.map((l, i) => [17 + i * 3, 0, 68, 100, l, 0, 0, 0, ...SHAPE_PLAIN]), [45, 0, 64, 100, 18, 0, 0, 0, ...SHAPE_PLAIN], [46, 0, 64, 100, 24, 0, 0, 0, ...SHAPE_PLAIN]]); await till(() => !!nbIn(notes(), 46, 64) && G().len === 64); ui.cw = 0; rollX = 0; away();
+        const at = (s, p) => { const g1 = G(), n = g1.notes.find((q) => q.s === s && q.p === p), o = nbGeo(g1, n); return { n, x0: o.x0 + g1.ox, x1: o.x0 + o.w + g1.ox, w: o.w, y: Math.floor(nbY(g1, p)) }; }, ws = []; out.shortSaw = [];
+        for (const on of [false, true]) L.forEach((l, i) => { const s = 17 + i * 3; notesSet(T, C, on ? [nKey(s, 68)] : []); const o = at(s, 68); if (!on) ws.push(o.w); for (let x = o.x0; x <= o.x1; x++) { const e = nbNear(G(), { x, y: o.y }), want = 2 * x <= o.x0 + o.x1 ? D.START : D.END; if (!e || e.n.s !== s || e.d !== want) out.shortSaw.push(o.w + ":" + (x - o.x0) + ":" + (e ? e.d : "-")); } });
+        out.shortHalves = !out.shortSaw.length; out.shortWidths = ws.some((w) => w <= 3) && ws.some((w) => w === 4 || w === 5) && ws.some((w) => w > 6); out.shortWs = ws.join();
+        for (const [nm, s, p, id, off] of [["Mouse", 17, 68, 1, 0], ["Finger", 23, 68, 7, 8]]) { notesSet(T, C, []); const was = text1(), o = at(s, p), a = [o.x1 + Math.round(off * FW / cv.getBoundingClientRect().width), o.y], b = [o.x0 - (a[0] - o.x1), o.y];
+          await pull(a, [a[0], a[1] - 2 * RH()], { id }); out["shortEnd" + nm] = await till(() => is(s, p, D.END, 2)) && is(s, p, D.START, 0); await undo(was); notesSet(T, C, []); await pull(b, [b[0], b[1] - 2 * RH()], { id }); out["shortStart" + nm] = await till(() => is(s, p, D.START, 2)) && is(s, p, D.END, 0); await undo(was); }
+        { notesSet(T, C, []); const was = text1(), o = at(45, 64), a = [o.x1, o.y], far = Math.max(0, at(46, 64).x0 - 1 - o.x1) + 4;      // (the next chord catches it no sooner than a longer note's)
+          await pull(a, [a[0] + far, a[1] - RH()]); out.shortStraight = o.w < 6 && await till(() => is(45, 64, D.END, 1)) && val(45, 64)[D.NEXT] === 0; await undo(was); notesSet(T, C, []); await pull(a, [a[0] + far + 1, a[1]]); out.shortNext = await till(() => val(45, 64)[D.NEXT] === 1); }
+      },
+      live: async () => {                                // another page, or the Move, while this one has the clip open: what it does is seen at once, in the roll and in the numbers, also in the middle of a drag here
+        await scene("plain", [[0, 67]]); const a = end(0, 67, D.END); await pull(a, [a[0], a[1] - RH()], { hold: true }); await till(() => is(0, 67, D.END, 1));
+        send("w_noteshape", T, C, 4, 65, D.END, 5); out.seen = await till(() => { const e = nbEnds(G(), G().notes.find((q) => q.s === 4 && q.p === 65), false).find((q) => q.d === D.END); return e.show && e.o.end === 5; }); ev("pointermove", a[0], a[1] - 2 * RH()); frame1(); out.goesOn = await till(() => is(0, 67, D.END, 2)) && is(4, 65, D.END, 5); ev("pointerup", a[0], a[1] - 2 * RH()); frame1();
+        put("w_noteshape", T, C, 0, 67, D.PRESS0, 80); out.numbers = await till(() => / 80%\. /.test(num(D.PRESS0).tip));
+      },
+      keys: async () => {
+        await scene("one", [[0, 67], [0, 63]]); focusOn("clip"); gridFocus = false; lastPick = "notes"; const s67 = val(0, 67).join(), was = text1(), n0 = notes().length; key("c", CMD1); key("v", CMD1); out.paste = await till(() => notes().length === n0 + 2 && nbChosen(T, C).some((n) => n[2] === 67 && n[0] !== 0 && shapeOf(n).join() === s67)); if (!out.paste) out.pasteSaw = [heard(), notes().length, n0, chosen()]; await undo(was);
+        notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; notesMove(T, C, 24, (p) => p + 1, false); out.move = await till(() => shapeOf(nbIn(notes(), 1, 68) || []).join() === s67); await undo(was); notesSet(T, C, [nKey(0, 67), nKey(0, 63)]); lastPick = "notes"; key("Delete"); out.del = await till(() => notes().length === n0 - 2); key("z", CMD1); out.undo = await till(() => text1() === was);
+        const q = clipOf(model, T, C); for (const m of stepsPut(stepsTake(q, [0]), T, C, 2, 16, true)) send(...m); out.steps = await till(() => shapeOf(nbIn(notes(), 2, 67) || []).join() === s67);
+        { const w = NBWHY.map((v) => v.join(":")).join("|"), n1 = notes().length; nbWhyIs(undefined); notesPaste(10); out.oldPaste = await till(() => notes().length === n1 + 2 && !!nbIn(notes(), 10, 67)) && group === 3; if (!out.oldPaste) out.oldPasteSaw = [heard(), group, notes().length, n1]; nbWhyIs(w); }
+      },
+      notes: async () => {                               // NOTES: a shaped note has its line in its bar, in the paper's colour; one without has none
+        await scene("one", [], false); const k = cv.width / FW, g1 = () => { frame1(); return hits.find((h) => (h.tip || "").includes("Click to put a note here") || h.w > 200 && h.menu && h.dbl && h.y > TABY); };
+        const inBar = async (s, p) => { away(); ui.rbend = 1; const [x, y] = body(s, p); ui.rbend = 0; frame1(); const d = pix(Math.round((x - 8) * k), Math.round(y * k), 1, 1).data; return [d[0], d[1], d[2]].join(); }, paper = "13,16,23";
+        const bent = await inBar(0, 67); for (const d of [D.PRESS0, D.PRESS1]) send("w_noteshape", T, C, 0, 63, d, 0); await till(() => is(0, 63, D.PRESS1, 0)); const plain = await inBar(0, 63); out.line = bent !== plain && !heardShape(val(0, 63)) && heardShape(val(0, 67)); out.lineSaw = [bent, plain];
+      },
+      phone: async () => {
+        const own = ["innerWidth", "innerHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(window, k)]);
+        try {
+          for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
+          fit(); ui.ptab = 3; await scene("glide", [[0, 67]]); out.phoneOn = PHONE && !!roll(); const N = NBNAME.map((q, d) => num(d)), r = roll(); out.phoneNums = N.every((h) => h && h.x >= 0 && h.x + h.w <= W) && N.slice(0, 4).every((h) => h.y === N[0].y) && N.slice(4).every((h) => h.y === N[4].y && h.y > N[0].y) && N[4].y + N[4].h < r.y;
+          out.phoneBar = !!hitOf("BEND\n") && !!hitOf("All: every semitone") && hitOf("All: every semitone").x + 10 < W; const fine = 22 * FW / cv.getBoundingClientRect().width; out.reach = Math.abs(nbReach() - fine) < 0.01 && fine > 12; const was = text1(), a = end(0, 67, D.END), at1 = [a[0] + 5, a[1] + 9], e = nbNear(G(), { x: at1[0], y: at1[1] }); out.caught = !!e && e.n.s === 0 && e.n.p === 67 && e.d === D.END; if (!out.caught) out.caughtSaw = e && [e.n.s, e.n.p, e.d];
+          await pull(at1, [at1[0], at1[1] - 3 * RH()], { id: 7 }); out.phoneEnd = await till(() => val(0, 67)[D.NEXT] === 0 && is(0, 67, D.END, 1)); if (!out.phoneEnd) out.phoneSaw = val(0, 67).join(); out.phoneUndo = await undo(was); const w2 = num(D.IN), [x, y] = mid(w2); await pull([x, y], [x, y - Math.round(18 * FW / cv.getBoundingClientRect().width) - 1], { id: 7, steps: 12 }); out.phoneNum = await till(() => is(0, 67, D.IN, 35)); if (!out.phoneNum) out.phoneNumSaw = val(0, 67).join();
+          select(0, 0); await wait(150); out.phoneKit = tr(0).type === 2 && !hitOf("BEND\n") && !roll() && !lane() && !num(0) && hits.some((h) => h.y > TABY && h.w > 60 && h.h > 100);
+        } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; fit(); frame1(); }
+      } };
+    out.did = []; for (const [nm, f] of Object.entries(parts)) if (!part || part.split(",").includes(nm)) { try { await f(); out.did.push(nm); } catch (e) { out["threw_" + nm] = false; out.why = String(e.stack || e).slice(0, 400); } }
+    arrives(); node.port.postMessage = post; out.faults = drawFaults.length === 0; out.not = Object.keys(out).filter((k) => out[k] === false).join(); out.ok = !out.not; if (!out.faults) out.faultsSaw = JSON.stringify(drawFaults).slice(0, 400);
+    window.fdSelfTest.shape809Result = out; console.log("NOTE BENDS page check", JSON.stringify(out));
+    return out;
+  },
+  // For looking at the roll's BEND beside its mock-up (docs/mockups/note-bends/): the mock-up's four chords with the shapes of its examples, "glide", "one",
+  // "swell", "plain" or "radio" (glides on BAD RECEPTION, which does not bend), on clip 5 of track 1 ("kit": the first clip of track 0); notes chosen by [step, pitch]; then a frame drawn, and what stands where
+  shape809look: async (what = "one", chosen = [], bend = true, t = 1) => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), c = 5, CH = [[0, [60, 63, 67]], [4, [56, 60, 65]], [8, [58, 65, 70]], [12, [62, 67, 70]]], pl = [0, 25, 40, 0, 0, 0, 50, 50], sh = (o) => pl.map((v, d) => (o && o[d] !== undefined ? o[d] : v));
+    const G4 = { 4: 1, 2: 45, 5: -15 }, UP = { 6: 5, 7: 100 }, FADE = { 6: 70, 7: 10 }, SET = { plain: {}, glide: [G4, G4, G4, G4].map((q) => [q, q, q]), one: [[0, 0, { 3: 2, 2: 35 }], [0, 0, { 0: -2, 1: 30 }], [0, 0, { 3: -5, 2: 50, 5: -50 }], [0, { 0: 1, 1: 25 }, 0]], swell: [[FADE, FADE, UP], [UP, FADE, FADE], [FADE, UP, FADE], [{ 6: 20, 7: 80 }, { 6: 20, 7: 80 }, UP]], radio: [UP, FADE, UP, FADE].map((q) => [q, q, q].map((v) => ({ ...G4, 0: -2, ...v }))) }[what], eng = what === "radio" ? 13 : 0;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(200); }
+    setArrange(false); bigKey = ""; menu = null; ui.tab = 1; ui.ptab = 3; ui.ctab = 0; ui.keys = false; ui.rbend = bend ? 1 : 0;
+    if (what === "kit") { select(0, 0); mouse = { x: 2, y: H - 2 }; await wait(400); draw(performance.now()); return { W, H, FW, faults: drawFaults, kit: tr(0).type === 2 }; }
+    if (tr(t).type !== 0) { send("w_tracktype", t, 0, 1); await wait(200); }
+    if (tr(t).engine !== eng) { send("w_engine", t, eng, 0); await wait(200); }
+    { for (const s of new Set([...clipOf(model, t, c).notes.map((n) => n[0]), ...CH.map((q) => q[0])])) send("w_stepclear", t, c, s); send("w_notegroup", t, c, 4, 0, CH.flatMap(([s, ps], i) => ps.map((p, k) => [s, 0, p, 100, 96, 0, 0, 0, ...sh((SET[i] || [])[k])]))); }
+    await wait(300); select(t, c); notesSet(t, c, chosen.map(([s, p]) => nKey(s, p))); mouse = { x: 2, y: H - 2 }; await wait(400); draw(performance.now());
+    return { W, H, FW, faults: drawFaults, notes: (clipOf(model, t, c).notes || []).length, chosen: nbChosen(t, c).length };
+  },
   // BRACKISH's rack (docs/M0-AUDIT.md 757; docs/BRACKISH-SPEC.md 6.7): the ear, the tank's corner, its water and the whole tank dragged, by mouse and by
   // finger, and a tilt that springs back; DICE, NUDGE, UNDO and KEEP pressed, and with a step chosen DICE, NUDGE and UNDO locked on it and taken off; the
   // step's sign and its words; what a step throws shown on the knobs, and kept; the keys 1 to 0; two tanks held by two fingers, and one slid up on;
@@ -14163,7 +14611,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799", "rad808", "rad808kept", "rad808hands", "shape809"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -14205,6 +14653,7 @@ if (window.fdSelfTest)
     const run = window.fdSelfTest[k];
     window.fdSelfTest[k] = async (...a) => {
       const look = stLook(), text = await stProject();
+      if (PAGE_LOG.length > 500) PAGE_LOG.splice(0, PAGE_LOG.length - 500);      // (room for what the test says: at its 2,000 lines the log grows no more, and a test that reads on from its end reads nothing)
       let r;
       try { r = await run(...a); } catch (e) { r = { ok: false, threw: String(e && e.stack || e).slice(0, 600) }; }
       finally {
@@ -15450,7 +15899,7 @@ const PANELS = {
   june: { w: 698, draw: (x, y) => drawJune(x, y) }, quartet: { w: 744, draw: (x, y) => drawQuartet(x, y) },
   waves: { w: 1128, draw: (x, y) => drawWaves(x, y) },
   strum: { w: 812, draw: (x, y) => drawStrum(x, y) },
-  brackish: { w: 752, draw: (x, y) => drawBrackish(x, y) },
+  brackish: { w: 752, draw: (x, y) => drawBrackish(x, y) }, badrec: { w: 752, draw: (x, y) => drawRadio(x, y) },
   evil: { w: 829, draw: (x, y) => drawEvil(x, y) },
   monitor: { w: 146, draw: (x, y, dv, m) => drawMonitor(x, y, dv, m) }, transpose: { w: 96, draw: (x, y, dv, m) => drawTranspose(x, y, dv, m) },      // the MIDI effects (docs/DEVICES-PLAN.md 2.5, 2.6)
   scale: { w: 112, draw: (x, y, dv, m) => drawScale(x, y, dv, m) }, chance: { w: 96, draw: (x, y, dv, m) => drawChanceMfx(x, y, dv, m) },
@@ -18843,6 +19292,7 @@ const BIGS = { choralroot: { draw: drawChoralRootBig, what: "the chord keys, the
   evil: { draw: drawEvilBig, what: "the machine at twice the size, each PAL modulator's 48 frames with your own shapes drawn there, and the chip's registers", open: "LARGE VIEW: THE EVIL GENIUS. EACH ROW IS A PAL MODULATOR'S FRAMES; DRAG ON ONE FOR ITS SPEED AND DEPTH, OR DRAW YOUR OWN SHAPE ON IT." },
   strum: { draw: drawStrumBig, what: "the neck with the chord's fingers on it, the right hand's strings, and the seven chords", open: "LARGE VIEW: STRUM'S NECK AND THE RIGHT HAND'S STRINGS. DRAG ACROSS THE STRINGS TO STRUM; DRAG A FINGER ALONG THE NECK; CLICK A CHORD BELOW TO FRET IT." },
   brackish: { draw: (x, top, Wd, h) => drawBrackishBig(x, top, Wd, h), tall: () => 329, what: "the tank and everything in it, at a size to play, with its eight tanks and every value", open: "LARGE VIEW: BRACKISH. DRAG THE EAR, THE WATER OR THE TANK'S CORNER; CLICK A TANK TO STRIKE IT." },
+  badrec: { draw: (x, top, Wd, h) => drawRadioBig(x, top, Wd, h), tall: () => rxTall(), what: "the picture and the dial, four rows of pads to tune, borrow a beat and go back to a kept moment, and every value", open: "LARGE VIEW: BAD RECEPTION. DRAG THE DIAL; HOLD A PAD TO TUNE IN, AND SLIDE UP TO HEAR IT CLEARER." },
   waves: { draw: drawWavesBig, what: "one oscillator's table at full size, the cycle it reads, every table to choose from and the place to drop a sound file", open: "LARGE VIEW: WAVES' TABLES. CLICK ONE TO PUT IT ON THE OSCILLATOR SHOWN, OR DROP A SOUND FILE TO MAKE ONE." },
   zones: { draw: drawZonesBig, what: "where an instrument is built: the zones' map, its groups, and the chosen zone's wave and numbers", open: "LARGE VIEW: THE ZONES' MAP. DROP SAMPLES ON THE MAP; DRAG A BLOCK'S EDGES FOR ITS RANGES." },
   scope: { draw: (x, top, Wd, h) => { const F = bigFx(); if (!F) return; const { dv, P, slot: i } = F; if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? (val(P(7)) === SC_ZOE ? 230 : val(P(7)) >= SC_FEVER ? 166 : 80) : 0);
@@ -20202,7 +20652,7 @@ function drawStrip() {
     fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
     text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
-    const sg = !isx && bkStepSign(sel.t, sel.c, s, sx + Math.min(cw - 10, Math.max((cw - 9) >> 1, tw(String(k + 1)) + 5)), y + 7, on || s === play);      // what a BRACKISH's step does to its sound (757)
+    const sg = !isx && bkStepSign(sel.t, sel.c, s, sx + Math.min(cw - 10, Math.max((cw - 9) >> 1, tw(String(k + 1)) + 5)), y + 7, on || s === play);      // what a BRACKISH's step does to its sound, or a BAD RECEPTION's (757, 808)
     if (!kit && sn.length > 1 && !(sg && cw < 36)) for (let i = 0; i < sn.length; i++) rect(sx + cw - 6, y + (sn.length > 4 ? 17 - i * 2 : 12 - i * 3), 2, sn.length > 4 ? 1 : 2, PAPER);     // a chord: a mark a note
     fillr(sx, y + 20, cw - 2, 7, me ? INK : overTab ? GREY : WELL);      // under it, the tab that chooses the step for locking
     if (locks > gone) { const dx = sx + ((cw - 2) >> 1) - 2; rect(dx + 2, y + 21, 1, 5, me ? PAPER : INK); rect(dx + 1, y + 22, 3, 3, me ? PAPER : INK); rect(dx, y + 23, 5, 1, me ? PAPER : INK); }     // a lock: a white diamond
@@ -20304,9 +20754,9 @@ function padsResync() {
   resyncAt = 0;
   if (engine) return;
   model.tracks.forEach((T, t) => {
-    if ((T.type !== 2 && T.type !== 3 && !smpLike(T)) || !T.devices) return;
+    if ((T.type !== 2 && T.type !== 3 && !smpLike(T) && !radioT(T)) || !T.devices) return;
     const src = smpLike(T) ? find(T.devices, "src") : null;
-    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen
+    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen, a radio's kept sounds
       : T.type === 3 ? new Set((T.sounds || []).map((r, k) => /^page:/.test(r || "") ? k : -1).filter((k) => k >= 0))    // an audio track's sixteen (docs/M0-AUDIT.md 132)
       : smpLike(T) ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
       : new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
@@ -20335,7 +20785,11 @@ function grabSig(t, place) {                            // what the place holds,
   if (!T) return "";
   if (T.type === 2) return padSig(t, place);
   if (T.type === 1) { const d = T.devices && find(T.devices, "src"); return JSON.stringify(d ? [d.id, d.type, d.path] : 0); }
-  return String((T.sounds || [])[place] || "");
+  return String((T.sounds || [])[place] || "") + (radioT(T) ? rxLong(t, place) : "");
+}
+function grabSend(t, place, c, b) {                     // the last b bars go into a place of track t; c: the clip that plays it, -1 none
+  grabWait = { t, place, c, bars: grabFits(b), was: grabSig(t, place), at: performance.now() };
+  send("w_grab", t, place, b);
 }
 function grabMenu(pt, t, place, c = -1) {
   const T = tr(t), where = T.type === 2 ? "PAD " + (place + 1) : T.type === 1 ? "THE SAMPLER" : "CLIP " + (c + 1), what = T.type === 2 ? "this pad's sound" : T.type === 1 ? "the sampler's sound" : "this clip's sound";
@@ -20344,8 +20798,7 @@ function grabMenu(pt, t, place, c = -1) {
     pick: () => {
       const at = T.type === 3 ? grabPlace(t) : T.type === 1 ? 0 : place;
       if (at < 0) return say(trackName(t) + " HOLDS SIXTEEN SOUNDS, AND A CLIP PLAYS EACH. EMPTY A CLIP FIRST.");
-      grabWait = { t, place: at, c, bars: grabFits(b), was: grabSig(t, at), at: performance.now() };
-      send("w_grab", t, at, b);
+      grabSend(t, at, c, b);
     } })));
 }
 function grabWatch() {                                  // the grabbed sound has arrived, or never came (a refusal is said in the engine's own words)
@@ -20359,6 +20812,7 @@ function grabWatch() {                                  // the grabbed sound has
     send("w_audioclip", q.t, q.c, 0, q.place, 0); select(q.t, q.c); fitWhenKnown(q.t, q.c);
     return say(bars + (q.bars === 1 ? " IS" : " ARE") + " IN CLIP " + (q.c + 1) + " OF " + trackName(q.t) + "." + kept + " ONE UNDO GIVES THE CLIP BACK WHAT IT PLAYED AND THE PLACE WHAT IT HELD.");
   }
+  if (isRadio(q.t)) return say("STATION " + (q.place + 1) + " OF " + trackName(q.t) + " KEEPS WHAT WAS JUST HEARD: " + rxLongW(q.t, q.place) + "." + kept + " UNDO BRINGS BACK WHAT IT HAD.");
   say("GRABBED " + bars + " ONTO " + (tr(q.t).type === 2 ? "PAD " + (q.place + 1) : "THE SAMPLER") + " OF " + trackName(q.t) + "." + kept + (tr(q.t).type === 2 ? " UNDO BRINGS BACK WHAT THE PAD HELD." : " UNDO BRINGS BACK THE SOUND IT HAD."));
 }
 // Sampling into a kit's pad (docs/M0-AUDIT.md 128), as the Move's Sampling Mode does: the input, one side of it, the
@@ -20638,9 +21092,9 @@ function drawBarIn() {
         hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
         hbtn(xr - 76, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
-      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (isBrackish(t) ? bkName(t) : devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (isBrackish(t) ? bkName(t) : isRadio(t) ? rxName(t) : devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
       fits(Math.max(sp.w, tw(stitle) + (tools0 || isQuartet(t) ? 146 : 68)) + sideW());
-      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isBrackish(t) ? { open: bigKey === "src", what: BIGS.brackish.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
+      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isBrackish(t) || isRadio(t) ? { open: bigKey === "src", what: BIGS[isRadio(t) ? "badrec" : "brackish"].what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
         toggle: () => { bigShut(); if (elBig) elClose(); else elOpen(); say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
       const tools = isQuartet(t) ? (xr, ty) => {          // QUARTET: FRONT / FLIP in the header beside EXPAND (11.10), its sounds' < > before it
         const fl = qtFlip.has(t);
@@ -21112,11 +21566,16 @@ function notesPaste(at = -1) {                          // at: the step the firs
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
   if (q.notes.some((n) => n[0] + by >= room || n[0] + by < 0)) return say("THEY DO NOT FIT THERE: THE CLIP HAS " + room + " STEPS. MAKE IT LONGER, OR PASTE THEM EARLIER.");
-  if (send("w_notegroup", t, c, 3, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0])])) === false) return;
+  if (send("w_notegroup", t, c, nbend.old ? 3 : 4, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0]), ...shapeOf(n)])) === false) return;      // (each with its own shape, a plain one plain: 809; a host from before it knows 3 alone)
   const c2 = noteClipNo(t, c), keys = q.notes.map((n) => nKey(n[0] + by, n[2]));
   if (same) { q.next = s0 + q.span; q.c = c2; }
   whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });
   say(q.notes.length + " NOTES ARE PASTED AT STEP " + (s0 + 1) + ".");
+}
+function notesOwn() {                                   // an item's clip became its own as its notes were changed (362): the notes chosen in it stay chosen there (809)
+  const o = proj.ownTo; if (!o || sel.t !== o.t || sel.c !== o.to) return;
+  if (proj.noteMany && proj.noteMany.t === o.t && proj.noteMany.c === o.from) proj.noteMany = { ...proj.noteMany, c: o.to };
+  if (proj.selNote && proj.selNote.t === o.t && proj.selNote.c === o.from) proj.selNote = { ...proj.selNote, c: o.to };
 }
 const noteLetGo = () => { proj.selNote = null; }, notesLetGo = () => { proj.noteMany = null; };      // none chosen in the clip: the note, several
 let noteHand = null;      // a note being moved or stretched, drawn where it would land
@@ -21217,56 +21676,16 @@ function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
   const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : tcol(t), isKit = T.type === 2, y0 = BARY, y1 = BOT - (bigBars && rollWide && !isx ? BARW() : 0), R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
-  if (!isx && (!R || S.at !== t * 128 + c)) return;      // the audio thread has not answered for this clip yet
+  if (!isx && (!R || S.at !== t * 128 + c)) { if (nbOn(t)) nbend.drawn = drawnN; return; }      // the audio thread has not answered for this clip yet (BEND is what is shown all the same: a drag in it goes on, 809)
   const V = isx ? sxView(strip) : null, len = Math.max(1, isx ? V.steps[0] | V.steps[1] << 8 : R[0] | R[1] << 8), notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
   // each note as the project has it: its step, how far off the step it starts (m, in 24ths of a step), its length in
   // 24ths (lu) and, for what counts in whole steps, in steps (l)
-  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1 });
-  // what the clip is, on the left
+  const bends = nbDoes().bends;
+  if (!isx) for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))), ch: q.length > 7 ? q[5] : 100, cd: q.length > 7 ? q[6] : 0, rt: q.length > 7 ? q[7] : 1, sh: shaped(q) ? nbHeard(shapeOf(q), bends) : SHAPE_PLAIN });      // (sh: what is heard of its shape, 809)
+  const bend = nbOn(t); if (bend) nbend.drawn = drawnN;   // BEND in place of NOTES (24-note-bends.js)
+  notesOwn();
   const IW = 88, pages = Math.ceil(len / 16);
-  rect(IW - 1, y0, 1, y1 - y0, LINE);
-  rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, cnm + " " + name, PAPER, IW - 13);
-  hit(3, y0 + 4, IW - 8, 11, isx ? { tip: cnm + " of " + name.toLowerCase() + ": locks only, no notes. Double-click to name it", dbl: () => rename(0, 0, y0 + 3, { save: "sclip", def: sclipOf(strip, c).name, ask: (n2) => send("w_sclip", strip, 11, 0, -1, n2) }) }
-    : { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
-  // one bar of two parts under its name (docs/mockups/session/NOTES.md 2): CLIP, what the column shows, or LAUNCH,
-  // how the clip launches. The lanes' lists under it stay in both
-  const nlc = Math.max(1, Math.min(3, Math.floor((y1 - y0 - 65) / 22))), cside = ui.cside === 1 ? 1 : 0, room = y1 - Math.min(y1 - y0 - 60, Array.from({ length: nlc }, (_, i) => laneH(i)).reduce((a, b) => a + b, 0)) - y0;      // (room: what the lanes leave of this column)
-  segBar(3, y0 + 18, [41, 41], ["CLIP", "LAUNCH"], cside, ["The clip: play it, its rate, its direction, its length, its tools and functions", "How the clip launches: its mode, when it starts, and what follows it"],
-    (i) => { ui.cside = i; keep(); say(i ? "HOW " + clipName(t, c) + " LAUNCHES: ITS MODE, LAUNCH AT AND FOLLOW." : "THE CLIP: PLAY, RATE, DIRECTION, LENGTH, TOOLS AND FUNCTIONS."); }, col);
-  if (cside === 1) drawLaunch(t, c, y0, y0 + room - 2, col, ox, name);
-  else {
-  button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
-    { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
-  {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
-    const sp = isx ? (sclipOf(strip, c).speed ?? 5) & 7 : S.steps[2] & 7, nm = SPEEDS[sp];
-    button(49, y0 + 34, 36, 13, nm, sp !== 5, { tip: "Rate " + nm.toLowerCase() + ": a step of this clip lasts " + STEPLEN[sp] + ". Sixteen steps are still a page. Click to choose",
-      click: () => openMenu(ox + 49, y0 + 48, "RATE", SPEEDS.map((w, k) => ({ label: w, on: k === sp, tip: "A step lasts " + STEPLEN[k], pick: () => { send("w_set", t, 1, 8, k); say(cnm + " OF " + name + " PLAYS AT " + w + ": A STEP LASTS " + STEPLEN[k].toUpperCase() + "."); } }))) }, col);
-    const gr = Math.max(0, Math.min(2, ui.grid | 0));
-    if (!isx) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
-      click: () => { ui.grid = (gr + 1) % 3; keep(); say("GRID: " + ["SIXTEENTHS", "THIRTY-SECONDS", "OFF"][ui.grid] + "."); } }, col);
-  }
-  {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
-    const dir = (clipOf(model, t, c).dir | 0) % 4;
-    button(3, y0 + 49, 82, 13, DIRN[dir], dir !== 0, { tip: "Direction: this clip's steps play " + DIRWORD[dir] + ". Click to choose",
-      click: () => openMenu(ox + 3, y0 + 63, "DIRECTION", DIRN.map((w, k) => ({ label: w, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(cnm + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) }, col);
-  }
-  text(3, y0 + 67, "LENGTH");
-  {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
-    const Q = clipOf(model, t, c), byPage = !clipLoopsToEnd(Q, len), words = (E) => say(cnm + " OF " + name + ": " + (E % 16 ? E + " STEPS." : E / 16 + (E === 16 ? " PAGE." : " PAGES.")));
-    button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it", click: () => { if (len <= 16) return say(cnm + " OF " + name + " IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."); words(clipEnd(t, c, len - 16)); } });
-    button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps: the clip's end. Drag up or right for more, down or left for less" + (byPage ? ", a page at a time: its loop does not reach its end" : ""), start: () => len,
-      drag: (d, v0) => { const E = Math.max(1, Math.min(256, v0 + Math.round(upOf(d) / 3) * (byPage ? 16 : 1))); if (E !== lenSaid) { lenSaid = E; clipEnd(t, c, E); } },
-      end: () => { if (lenSaid > 0) words(lenSaid); lenSaid = 0; } });
-    button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => { if (len + 16 > 256) return say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); words(clipEnd(t, c, len + 16)); } });
-  }
-  button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
-    click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
-  if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
-  }
-  if (isx) return drawClipLanes(t, c, y0, y1, IW, col);  // a return's or the master's: its lanes of locks where the notes would be
-  if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own
-  // the grid
   // The scale in the roll (docs/mockups/29-seq-scale-roll.png): a bar over it says whose scale the track follows, which
   // scale, and which rows are shown. The scale is the track's one value (core: ssrc, sroot, sscale), the one the Move's
   // track settings change; ROWS is the page's, a track at a time. A kit has pads, not a scale.
@@ -21274,10 +21693,63 @@ function drawClip() {
   const sivs = ssrc === 1 ? null : SCALE_IV[ssc] || SCALE_IV[0], scName = sivs ? NOTEN[sroot] + " " + (SCALEN[ssc] || "") : "";
   let smask = 0xfff;
   if (sivs) { smask = 0; for (const iv of sivs) smask |= 1 << (sroot + iv) % 12; }
-  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0, yg = isKit ? y0 : y0 + 19;
+  const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0;
+  // what stands over the roll: SCALE, its three choices and the scale; NOTES and BEND; ROWS and its two. Where that is too wide the word ROWS goes first, then the word SCALE;
+  // where it still is (a phone held upright), NOTES, BEND and ROWS have a row of their own under it, with the words back (809)
+  const SL = ["GLOBAL", "TRACK", "OFF"], NL = ["NOTES", "BEND"], RL = ["ALL", "SCALE"], ofW = (l) => l.map((q) => tw(q) + 9), all = (l) => l.reduce((a, b) => a + b, 0), sw = ofW(SL), nw = ofW(NL), rws = ofW(RL), wS = tw("SCALE") + 5, wR = tw("ROWS") + 5;
+  const can = nbCan(t), wSc = all(sw) + 4 + (ssrc === 2 ? tw(NOTEN[sroot]) + 9 + 1 + tw(SCALEN[ssc] || "") + 9 + 4 : ssrc === 0 ? tw(scName) + 6 : 0), wTop = wSc + all(nw) + 12 + all(rws), rTop = W - 2 - IW - 3;
+  const two2 = can && wTop > rTop, scaleW = !can || (two2 ? wSc : wTop) + wS <= rTop, rowsW = !can || (two2 ? all(nw) + 6 + all(rws) : wTop + wS) + wR <= rTop, nbUp = bend && PHONE ? NBPHONE : 0, yg = isKit ? y0 : y0 + 19 + (two2 ? 14 : 0) + nbUp;
+  // the lanes under it. In BEND the first one, the PRESSURE, is NBTALL dots high where the roll keeps ten rows, so a drag reaches every 5 %; the user's own height is not changed (809)
+  const RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = (l) => Math.min(y1 - yg - RUL - 40, l.reduce((a, b) => a + b, 0));
+  const lane0 = bend && Math.floor((y1 - VH([NBTALL, ...LHs.slice(1)]) - yg - RUL - 1) / RH) >= 10 ? NBTALL : LH; LHs[0] = Math.max(lane0, LHs[0]);
+  // what the clip is, on the left
+  rect(IW - 1, y0, 1, y1 - y0, LINE);
+  rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, cnm + " " + name, PAPER, IW - 13);
+  hit(3, y0 + 4, IW - 8, 11, isx ? { tip: cnm + " of " + name.toLowerCase() + ": locks only, no notes. Double-click to name it", dbl: () => rename(0, 0, y0 + 3, { save: "sclip", def: sclipOf(strip, c).name, ask: (n2) => send("w_sclip", strip, 11, 0, -1, n2) }) }
+    : { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
+  // one bar of two parts under its name (docs/mockups/session/NOTES.md 2): CLIP, what the column shows, or LAUNCH,
+  // how the clip launches. The lanes' lists under it stay in both
+  const nlc = Math.max(1, Math.min(3, Math.floor((y1 - y0 - 65) / 22))), cside = ui.cside === 1 ? 1 : 0, room = y1 - Math.min(y1 - y0 - 60, Array.from({ length: nlc }, (_, i) => (i ? laneH(i) : LHs[0])).reduce((a, b) => a + b, 0)) - y0;      // (room: what the lanes leave of this column)
+  segBar(3, y0 + 18, [41, 41], ["CLIP", "LAUNCH"], cside, ["The clip: play it, its rate, its direction, its length, its tools and functions", "How the clip launches: its mode, when it starts, and what follows it"],
+    (i) => { ui.cside = i; keep(); say(i ? "HOW " + clipName(t, c) + " LAUNCHES: ITS MODE, LAUNCH AT AND FOLLOW." : "THE CLIP: PLAY, RATE, DIRECTION, LENGTH, TOOLS AND FUNCTIONS."); }, col);
+  if (cside === 1) drawLaunch(t, c, y0, y0 + room - 2, col, ox, name);
+  else {
+  const nbAt = bend && !PHONE ? [95, 65, 49, 34].find((q) => room - 2 - q >= nbTall(2, 16)) || 34 : 999;      // (BEND's numbers stand where FUNCTIONS is, all eight; where the column is too low for them what is over them gives way, from the bottom, and then their own last rows: 809)
+  if (nbAt > 34) button(3, y0 + 34, 44, 13, (cc) => { if (on) rect(8, y0 + 38, 5, 5, cc); else tri(8, y0 + 38, cc); text(17, y0 + 37, on ? "STOP" : "PLAY", cc); }, on,
+    { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
+  if (nbAt > 34) {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
+    const sp = isx ? (sclipOf(strip, c).speed ?? 5) & 7 : S.steps[2] & 7, nm = SPEEDS[sp];
+    button(49, y0 + 34, 36, 13, nm, sp !== 5, { tip: "Rate " + nm.toLowerCase() + ": a step of this clip lasts " + STEPLEN[sp] + ". Sixteen steps are still a page. Click to choose",
+      click: () => openMenu(ox + 49, y0 + 48, "RATE", SPEEDS.map((w, k) => ({ label: w, on: k === sp, tip: "A step lasts " + STEPLEN[k], pick: () => { send("w_set", t, 1, 8, k); say(cnm + " OF " + name + " PLAYS AT " + w + ": A STEP LASTS " + STEPLEN[k].toUpperCase() + "."); } }))) }, col);
+    const gr = Math.max(0, Math.min(2, ui.grid | 0));
+    if (!isx && nbAt > 65) button(71, y0 + 77, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
+      click: () => { ui.grid = (gr + 1) % 3; keep(); say("GRID: " + ["SIXTEENTHS", "THIRTY-SECONDS", "OFF"][ui.grid] + "."); } }, col);
+  }
+  if (nbAt > 49) {   // which way its steps run (docs/M0-AUDIT.md 96): here beside its rate, as well as on the sequencer device's head
+    const dir = (clipOf(model, t, c).dir | 0) % 4;
+    button(3, y0 + 49, 82, 13, DIRN[dir], dir !== 0, { tip: "Direction: this clip's steps play " + DIRWORD[dir] + ". Click to choose",
+      click: () => openMenu(ox + 3, y0 + 63, "DIRECTION", DIRN.map((w, k) => ({ label: w, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(cnm + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) }, col);
+  }
+  if (nbAt > 65) text(3, y0 + 67, "LENGTH");
+  if (nbAt > 65) {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
+    const Q = clipOf(model, t, c), byPage = !clipLoopsToEnd(Q, len), words = (E) => say(cnm + " OF " + name + ": " + (E % 16 ? E + " STEPS." : E / 16 + (E === 16 ? " PAGE." : " PAGES.")));
+    button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it", click: () => { if (len <= 16) return say(cnm + " OF " + name + " IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."); words(clipEnd(t, c, len - 16)); } });
+    button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps: the clip's end. Drag up or right for more, down or left for less" + (byPage ? ", a page at a time: its loop does not reach its end" : ""), start: () => len,
+      drag: (d, v0) => { const E = Math.max(1, Math.min(256, v0 + Math.round(upOf(d) / 3) * (byPage ? 16 : 1))); if (E !== lenSaid) { lenSaid = E; clipEnd(t, c, E); } },
+      end: () => { if (lenSaid > 0) words(lenSaid); lenSaid = 0; } });
+    button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => { if (len + 16 > 256) return say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); words(clipEnd(t, c, len + 16)); } });
+  }
+  if (nbAt > 65) button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
+    click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
+  if (nbAt < 999) { const h = room - 2 - nbAt - 9, n = Math.min(4, Math.floor(h / 14)); nbNumbers(t, c, col, 3, y0 + nbAt, 80, 2, Math.min(18, Math.floor(h / Math.max(1, n))), n); }
+  else if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
+  }
+  if (isx) return drawClipLanes(t, c, y0, y1, IW, col);  // a return's or the master's: its lanes of locks where the notes would be
+  if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own
+  // the grid
   let rowList = null;                                   // ROWS: SCALE. The scale's notes, and a row of its own for each pitch a note outside it already has
   if (only) { const out = new Set(); for (const n of notes) if (!(smask >> n.p % 12 & 1)) out.add(n.p); rowList = []; for (let p = 127; p >= 0; p--) if (smask >> p % 12 & 1 || out.has(p)) rowList.push(p); }
-  const KW = isKit ? 58 : isBrackish(t) ? 46 : 30, RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = Math.min(y1 - yg - RUL - 40, LHs.reduce((a, b) => a + b, 0)), gx = IW + KW, gy = yg + RUL, vy = y1 - VH;
+  const KW = isKit ? 58 : isBrackish(t) || isRadio(t) ? 46 : 30, gx = IW + KW, gy = yg + RUL, vy = y1 - VH(LHs);
   // an item chosen on the timeline (answer 6): the notes over its whole length, the clip's first round as ever and
   // its later rounds dim, so they line up bar for bar with the timeline's lanes under them
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
@@ -21391,11 +21863,11 @@ function drawClip() {
     }
   }
   if (!isKit) {                                         // the bar over the roll
-    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), sl = ["GLOBAL", "TRACK", "OFF"], sw = sl.map((l) => tw(l) + 9), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
-    const corners = (x, w) => { for (const [cx, cy] of [[x, by], [x, by + 10], [x + w - 1, by], [x + w - 1, by + 10]]) rect(cx, cy, 1, 1, PAPER); };
+    const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
+    const corners = (x, w, y = by) => { for (const [cx, cy] of [[x, y], [x, y + 10], [x + w - 1, y], [x + w - 1, y + 10]]) rect(cx, cy, 1, 1, PAPER); };
     let bx = IW + 3;
-    text(bx, by + 2, "SCALE"); bx += tw("SCALE") + 5;
-    segBar(bx, by, sw, sl, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
+    if (scaleW) { text(bx, by + 2, "SCALE"); bx += wS; }
+    segBar(bx, by, sw, SL, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
       (i) => { if (i === cur) return; send("w_set", t, 0, 4, SRC[i]); proj.rollKey = -1; say(i === 0 ? name + " FOLLOWS THE PROJECT'S SCALE: " + pj + "." : i === 1 ? name + " HAS A SCALE OF ITS OWN: " + (ssrc === 2 ? scName : pj) + "." : name + " HAS NO SCALE: EVERY ROW IS A LANE."); }, col);
     corners(bx, sw[0] + sw[1] + sw[2]); bx += sw[0] + sw[1] + sw[2] + 4;
     if (ssrc === 2) {                                   // its own: the root and the scale are buttons, with the lists the top of the page has
@@ -21406,13 +21878,15 @@ function drawClip() {
         click: () => openMenu(ox + sx0, by + 13, "THE TRACK'S SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === ssc, pick: () => { send("w_set", t, 0, 2, i); say(name + "'S SCALE: " + rn + " " + nm + "."); } }))) }, col);
       bx = sx0 + snw + 4;
     } else if (ssrc === 0) { text(bx + 2, by + 2, scName, DIM); bx += tw(scName) + 6; }
-    const rl = ["ALL", "SCALE"], rws = rl.map((l) => tw(l) + 9), rwid = rws[0] + rws[1], lw = tw("ROWS") + 5;
-    const rx = Math.max(bx + lw, Math.min(gx + gwid + 1, W - 8) - rwid);
+    const rwid = all(rws), nwid = can ? all(nw) + 6 : 0, lw = rowsW ? wR : 0, b2 = two2 ? by + 14 : by, nx0 = two2 ? IW + 3 : bx + (can ? 6 : 0);
+    const rx = Math.max(nx0 + nwid + lw, Math.min(gx + gwid + 1, W - 8) - rwid), nx = two2 ? nx0 : rx - lw - nwid;
+    if (can) { segBar(nx, b2, nw, NL, bend ? 1 : 0, ["Notes: a drag moves a note, its ends change its length, and a click on an empty place puts one there", "BEND\n" + helpText("roll:bend") + (nbDoes().bends ? "" : "\n# HERE\n- This instrument does not bend")], (i) => { if (!!i !== bend) nbMode(t, !!i); }, col); corners(nx, all(nw), b2); }
+    if (nbUp) nbNumbers(t, c, col, IW + 3, yg - nbUp, W - IW - 8, 4, 17);      // (a phone: the numbers over the roll, four a row)
     if (rx + rwid <= W - 2) {
-      text(rx - lw, by + 2, "ROWS");
-      segBar(rx, by, rws, rl, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
+      if (lw) text(rx - lw, b2 + 2, "ROWS");
+      segBar(rx, b2, rws, RL, only, ["All: every semitone has a row", sivs ? "Scale: only the notes of " + scName + " have rows, each named. More range in the same height, and a note drawn or moved lands on the scale. A note already outside it keeps a red row of its own until it is moved or taken out" : "Scale: with no scale, every row is shown. Choose GLOBAL or TRACK first"],
         (i) => { if (i && !sivs) return say("WITH NO SCALE, EVERY ROW IS SHOWN."); if (i === only) return; ui.scRows = ui.scRows || []; ui.scRows[t] = i; keep(); say(i ? "ROWS: ONLY THE NOTES OF " + scName + "." : "ROWS: EVERY SEMITONE."); }, col);
-      corners(rx, rwid);
+      corners(rx, rwid, b2);
     }
   }
   // The notes, each where it starts and as long as it is, to a twenty-fourth of a step (docs/M0-AUDIT.md 56). A note
@@ -21426,11 +21900,14 @@ function drawClip() {
   if (handAll && handAll.copy) for (const n of notes) if (isMany(n)) {      // (several being copied: they stay, dimmer, and their copies are drawn where they would land)
     const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (r >= 0 && r < vis) rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.5));
   }
+  const drawn = [];                                     // (each note where its bar is, for the lines of its shape: 809)
   for (const n of notes) {
     const all = handAll && isMany(n), held = all || (hand && !hand.many && hand.s === n.s && hand.p === n.p), u = all ? posOf(n) + hand.du : held ? hand.u : posOf(n), lu = held && !all ? hand.lu : n.lu, r = rowOf(all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p) - top;
     const xa = Math.round(xOf(u)), xb = Math.max(xa + 3, Math.round(xOf(u + lu)));
+    drawn.push({ n, u, p: all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p });
     if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid) continue;
     const y = gy + r * RH, w = xb - xa;
+    if (bend) { rect(xa + 1, y, w - 1, RH - 1, fade(col, 0.36)); continue; }      // (dim: the lines over them carry the colour)
     rect(xa + 1, y, w - 1, RH - 1, held ? INK : play >= n.s && play < n.s + n.l ? INK : col);
     if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
     if ((isMany(n) || (chosen && chosen.s === n.s && chosen.p === n.p)) && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
@@ -21449,6 +21926,9 @@ function drawClip() {
     }
   }
   { const dim = (s0, s1) => { const u0 = Math.max(s0, sx), u1 = Math.min(s1, sx + cols); if (u1 > u0) dith(sxOf(u0) + 1, gy, (u1 - u0) * cw - 1, ghei, "d50", WELL); }; dim(0, lpA); dim(lpB, len); }     // outside the loop: dimmer, as hollow pages in the page strip
+  const dur = 15000 / Math.max(1, S.state[1]) * stepLen16(S.steps[2] & 7), Gb = { t, c, q: Ql, col, notes, len, lpB, gx, gy, gwid, ghei, RH, top, rowList, ox, xOf, posOf, bend, bends, lane0, dur: S.state[0] > 0 && play >= 0 ? dur : 0,
+    on: (n) => isMany(n) || (!many && !!chosen && chosen.s === n.s && chosen.p === n.p) };
+  nbClock(Gb, S.state[0] > 0 ? play : -1, dur); nbDraw(Gb, drawn);      // the notes' lines, and in BEND what is taken hold of (24-note-bends.js)
   g.restore();
   const noteAt = (px, py) => {                          // the note under a point, and its ends
     const lx = px - ox, pitch = pitchOf(top + Math.floor((py - gy) / RH));
@@ -21490,7 +21970,8 @@ function drawClip() {
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteSaid(qp, t)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
   const parts = (v) => (v % 24 ? (v / 24).toFixed(2).replace(/0$/, "") : String(v / 24)) + (v === 24 ? " step" : " steps");
-  hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
+  if (bend) nbRollHit(Object.assign(Gb, { inG, noteAt, box: (p, more) => ({ u0: noteU(p.x), r0: noteR(p.y), base: more ? nbChosen(t, c).map((n) => nKey(n[0], n[2])) : [] }), boxTo: noteBoxTake, boxNone: () => { noteHand = null; proj.noteBox = null; }, menu: () => notesMenu(mouse) }));
+  else hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
     tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
         + (hz === 2 ? ". Drag its end to make it longer or shorter" : hz === 1 ? ". Drag its start: its end stays" : ". Drag it to another step or pitch; drag an end for its length; double-click or Delete takes it out")
       : qn + ", step " + (qs + 1) + ", empty. Click to put a note here; drag to draw a box and choose the notes it covers",
@@ -21540,11 +22021,11 @@ function drawClip() {
     const xa = Math.round(xOf(Math.min(proj.noteBox.u0, proj.noteBox.u1))), xb = Math.round(xOf(Math.max(proj.noteBox.u0, proj.noteBox.u1))), ya = gy + Math.round((Math.min(proj.noteBox.r0, proj.noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(proj.noteBox.r0, proj.noteBox.r1) - top) * RH);
     const x0 = Math.max(gx, xa), x1 = Math.min(gx + gwid, xb), y1 = Math.max(gy, ya), y2 = Math.min(gy + ghei, yb); if (x1 > x0 && y2 > y1) { dith(x0, y1, x1 - x0, y2 - y1, "d12", INK); box(x0, y1, x1 - x0, y2 - y1, INK); }
   }
-  if (inG && !hov && !drag && !many && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
+  if (inG && !hov && !drag && !many && !bend && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
   const has = new Array(cols).fill(0), hv0 = new Array(len).fill(0);
   for (const n of notes) if (n.s < len) hv0[n.s] = Math.max(hv0[n.s], n.v);
   for (let i = 0; i < cols; i++) has[i] = hv0[(sx + i) % len];
-  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1 });
+  drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1, press: bend ? Gb : null });
   // where the view is, and moving it
   if (vis < rows) scrollBar(W - BARW(), gy, ghei, true, rollTop, vis, rows, (v) => { rollTop = v; }, GREY, "Scroll the notes up and down");
   if (bigBars) { if (cols < vlen) scrollBar(gx, y1, gwid, false, rollX, cols, vlen, (v) => { rollX = v; }, col, "Scroll the notes along: steps " + (sx + 1) + " to " + (sx + cols) + " of " + vlen + " show"); }
@@ -21580,15 +22061,18 @@ function drawStepLanes(G) {
   for (let li = 0, ly = vy; li < nl; ly += LHs[li], li++) {
     const LH = LHs[li], raw0 = ui.lanes[li] | 0, raw = KS ? kOf[li] : raw0, tl = !KS && raw >= LANES.length && item ? raw - LANES.length : -1, kind = tl >= 0 ? 0 : raw % LANES.length, lb = ly + LH - 2, lh = LH - 5, name2 = tl >= 0 ? TLN[tl] : LANES[kind];
     if (li) rect(IW, ly, W - IW, 1, GREY);
-    const ob = hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
+    const press = !li && G.press;                        // BEND: the first lane is the notes' pressure, whatever it shows with NOTES (809)
+    if (press) { hit(3, ly + 5, IW - 8, 13, { tip: "The first lane is the notes' pressure while BEND is chosen. With NOTES it shows " + name2 + " again" }); box(3, ly + 5, IW - 8, 13, INK); text(6, ly + 8, "PRESSURE", INK); }
+    const ob = !press && hit(3, ly + 5, IW - 8, 13, { tip: "Lane " + (li + 1) + " shows " + name2 + ". Click to choose what it shows" + (item ? ": the clip's own, or the timeline's under this item" : ""),
       click: () => openMenu(ox + 3, ly - 60, "LANE " + (li + 1) + " SHOWS", [...LANES, ...(item && !KS ? TLN : [])].map((nm, k) => ({ label: nm, k, on: k === (tl >= 0 ? raw : kind), pick: () => { ui.lanes[li] = k; keep(); say("LANE " + (li + 1) + " SHOWS " + nm + "."); } })).filter((r) => !KS || KS.includes(r.k))) });
-    box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
-    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK);
+    if (!press) { box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
+    rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK); }
     {                                                   // its upper edge: the lane's height. The lanes stand on the panel's foot and grow upward, so the edge dragged is the edge that moves (the owner, audit 183)
-      const hy = ly, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its upper edge up for more height, down for less, 22 to 72; double-click for 22", cursor: "ns-resize",
-        start: () => LH, drag: (d, h0) => { ui.llh = ui.llh || []; ui.llh[li] = Math.max(22, Math.min(72, Math.round(h0 - d.dy))); }, end: () => keep(), dbl: () => { ui.llh = ui.llh || []; ui.llh[li] = 22; keep(); } });
+      const hy = ly, lo = press ? press.lane0 : 22, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its upper edge up for more height, down for less, " + lo + " to 72; double-click for " + lo, cursor: "ns-resize",
+        start: () => LH, drag: (d, h0) => { const h = Math.max(lo, Math.min(72, Math.round(h0 - d.dy))); if (h !== Math.max(lo, laneH(li))) { ui.llh = ui.llh || []; ui.llh[li] = h; } }, end: () => keep(), dbl: () => { ui.llh = ui.llh || []; ui.llh[li] = 22; keep(); } });
       if (hov) rect(IW, hy, W - IW, 1, INK);
     }
+    if (press) { nbLane(press, ly, LH, left, right); continue; }
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);
@@ -21836,6 +22320,11 @@ function trackScale(t) {                                 // the scale a track fo
 }
 const KEYLAY = ["ISO KEY", "ISO CHROM", "PIANO"];
 const KEYLAYW = ["only the scale's notes, a row three of its steps above the row below, as the Move's pads in key: no wrong note to hit", "every semitone, a row a fourth above the row below", "a piano, as the Move's two and four octave layouts, in dark blocks so that white can still mean now"];
+// the layout the Move's pads really have on track t: an instrument's own (STRUM, TANKS, RADIO), on a track without that instrument, is the one in key (core/model.c, m_layout)
+function keyLayOf(t) {
+  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0);
+  return lay > 3 && !(lay === 4 ? isStrum(t) : lay === 5 ? isBrackish(t) : isRadio(t)) ? 0 : lay;
+}
 function drawKeys() {
   const KH = keysH();
   if (!KH) return;
@@ -21845,7 +22334,7 @@ function drawKeys() {
   for (const kt of keyHeld.values()) if (kt !== t) { keysLet(); break; }      // another track chosen: its held keys are let go
   text(4, y + 2, "KEYS");
   if (showMaster || T.type === 3 || !model) { text(x0, y + 2, showMaster ? "THE RETURNS AND THE MASTER HAVE NO KEYS." : "AN AUDIO TRACK HAS NO KEYS.", DIM); return; }
-  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
+  const Tm = model.tracks[t] || {}, lay = keyLayOf(t), li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
   const chosen = lockSet.size > 0 && lockStep >= 0, hold = !!ui.keyHold, tum = S.seq[t] === 2, all = clipOf(model, t, sel.c).notes, play = T.clip === sel.c && S.state[0] > 0 ? T.step : -1;
   // what is lit
   const handSet = new Set(chosen ? all.filter((n) => lockSet.has(n[0])).map((n) => n[2]) : kit ? [lastPitch] : handOf(t).map((h) => h[0])), nowSet = new Set([...keyNow, ...keyHeld.keys()]);
@@ -21855,7 +22344,7 @@ function drawKeys() {
   // its own few controls, in the steps' label column
   if (kit) button(4, y + sy[0], 54, 13, "PADS", false, { tip: "A kit's keys are its pads: the sixteen of the bank shown, named. The chosen pad is lit" }, c);
   else {
-    button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
+    button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : lay === 6 ? "RADIO" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
       click: () => openMenu(ox + 4, y - 30, "LAYOUT", [...KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + (bd.on && !bd.never && i < 2 ? ". THE LEFT COLUMN BENDS." : ".")); } })), ...pbRows(t, ox + 4, y - 60, li === 2)]) }, c);
     const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteSaid((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, t).toUpperCase() + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
@@ -22251,7 +22740,7 @@ function touchDown(e) {                                 // true: this finger is 
   if (keyTouchDown(e)) return true;                     // a finger on a phone's keys is a press of its own, however many are down
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
-  if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
+  if (bkFinger(e) || rxFinger(e)) return true;          // a second key of BRACKISH's tanks, held with the first (757), or a radio's pad (808)
   if (pbFinger(e)) return true;                       // .. or of the keys beside the bend strip, or the strip itself (797)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
@@ -22276,7 +22765,7 @@ function touchMove(e) {                                 // true: this move is th
   if (keyTouchMove(e)) return true;
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (bkFingerMove(e) || pbFingerMove(e)) return true;
+  if (bkFingerMove(e) || rxFingerMove(e) || pbFingerMove(e)) return true;
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
   if (!two) return false;
   if (fingers.size < 2) return true;
@@ -22308,7 +22797,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e) || pbFingerUp(e)) return true;
+  if (bkFingerUp(e) || rxFingerUp(e, cancelled) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -22480,11 +22969,12 @@ async function decodeSound(arrayBuffer, own = false, secs = 60) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
-  keepSamples(); keepSoon();
-  (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
+  const q = { t, slot, name, data: data.slice(), ch }, sent = sentId;      // (kept, the file it had is set aside, so an undo finds it: 429, 448)
+  if (!back) { send("w_sample", t, slot, data, name, ch); return keepWhenTaken(q, sent); }
+  keepFile(t, slot, q); keepSamples(); keepSoon();
+  sendBack("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip), or { st }: which station of the radio
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -22495,7 +22985,9 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const forProj = proj, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
+  const st = !isRadio(t) ? -1 : spot && spot.st >= 0 ? spot.st : rxTakes(t);      // a radio: the station that was chosen for it
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (forProj !== proj) return otherSaid();
@@ -22518,13 +23010,14 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
       return;
     }
+    if (st >= 0) { putSound(t, st, data, name, ch); return rxLanded(t, st, name + (buf.length > n ? " (ITS FIRST MINUTE)" : "")); }
     const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
     keepSamples(); keepSoon();
     send("w_sample", t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
-  } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
+  } catch (err) { rxMissed(); say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 // A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
 // and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
@@ -22532,6 +23025,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
 const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 function pickSound(more = false) { pickNew = more; picker.click(); }
+picker.addEventListener("cancel", rxMissed);
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)
@@ -22547,7 +23041,7 @@ addEventListener("drop", (e) => {
     const T = tr(over), nm = trackName(over);
     if (!isInstrument(files[0].name)) {
       if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over) && !isRadio(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
     }
     const spot0 = T.type === 3 ? audioSpot(over) : null;
     select(over, Math.max(0, Math.min(15, T.clip)));
@@ -22558,6 +23052,7 @@ addEventListener("drop", (e) => {
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOscTo(o);      // let go on an oscillator: its table
   const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
   if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  if (t >= 0) rxDropAt(t);                              // let go on a station of a radio: that station takes it
   loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on
@@ -22746,7 +23241,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
-  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7") || (isBrackish(sel.t) && e.key >= "0" && e.key <= "9"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
+  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7") || (bkDoes(0, sel.t) && e.key >= "0" && e.key <= "9"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
     if (!e.repeat) say(sxWho() + " PLAYS NO NOTES: THE KEYS PLAY A TRACK. CHOOSE ONE TO PLAY IT.");
     return;
   }
@@ -22761,7 +23256,7 @@ addEventListener("keydown", (e) => {
     setInt(2, par.get(16), v); say("CHORD " + stChordName(v) + ".");
     return;
   }
-  if (bkKey(e)) return;                                 // BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE (757)
+  if (bkKey(e) || rxKey(e)) return;                     // BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE (757); BAD RECEPTION: its stations, and the same (808)
   const i = KEYS.indexOf(e.key.toLowerCase());
   const code = e.code || e.key;
   if (i < 0 || e.repeat || held.has(code)) return;
@@ -22774,7 +23269,7 @@ addEventListener("keydown", (e) => {
   noteFlash();
   send("w_pad", sel.t, pitch, 100);
 });
-addEventListener("keyup", (e) => { bkUp(e.code || e.key); const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
+addEventListener("keyup", (e) => { bkUp(e.code || e.key); rxUp(e.code || e.key); const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
 addEventListener("resize", fit);
 if (document.documentElement.classList.contains("home")) new ResizeObserver(() => fit()).observe(document.body);      // (the safe area may change a moment after the window has: the iPad turned, 701)
 fit();
@@ -23154,7 +23649,7 @@ function phoneStepsPage(y, room) {
 // The fourth, the piano's keys with only the scale's notes, is the page's (ui.phKey)
 const PKIN = "IN KEY", PKALL = "CHROM";
 function phoneKeyLay(t) {
-  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0), piano = lay >= 2, scale = trackScale(t).ivs;
+  const lay = keyLayOf(t), piano = lay >= 2, scale = trackScale(t).ivs;
   return { piano, key: !!scale && (piano ? !!ui.phKey : lay === 0), can: !!scale };
 }
 function phoneKeyLaySet(t, piano, key) {
@@ -23168,9 +23663,10 @@ const pads2 = (x, y, w, a, b, isB, pickA, pickB, tips, c) => {      // a pick-on
   [[x, a, !isB, pickA, tips[0]], [x + hw, b, isB, pickB, tips[1]]].forEach(([bx, l, on, f, tip], i) => { const o = hit(bx, y - 2, hw, 17, { tip, click: f }); if (on) { fillr(bx, y, hw, 13, c); rect(i ? bx : bx + hw - 1, y, 1, 13, c); } if (o) box(bx, y, hw, 13, INK); text(bx + ((hw - tw(l)) >> 1), y + 3, l, on ? PAPER : c); });
 };
 function phoneKeysPage(y, y1) {
-  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit ? "PADS" : "KEYS";
+  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit || isRadio(t) ? "PADS" : "KEYS";
   foldHead(y, "keys", name, 48);
   if (T.type === 3 || T.type === 4) { text(60, y + 6, T.type === 3 ? "AN AUDIO TRACK HAS NO KEYS" : "NO INSTRUMENT YET", DIM); return; }
+  if (isRadio(t)) { if (open) radioPads(0, y + FHH + 2, W, Math.min(4 * 44, y1 - y - FHH - 2)); else text(60, y + 6, "TUNE IN, BEAT, BITS, KEPT", DIM); return; }      // (a radio's keys play no notes: its four rows are here instead, 808)
   const L = phoneKeyLay(t), sc = trackScale(t);
   if (!open) { text(60, y + 6, kit ? "FOR " + (names[t] || "") : (L.piano ? "PIANO" : "ISO") + ", " + (L.key ? sc.name : "EVERY NOTE"), GREY === DIM ? INK : DIM); return; }
   const top = y + FHH + 2; let h = y1 - top;
@@ -23279,10 +23775,10 @@ const BK_LISTS = new Set([1, 9, 16, 20, 23, 27, 28, 32]);
 const bk = { V: null, t: -1, at: -1e9, old: null, since: 0, did: 0, count: 0, act: null, wait: null, hand: null, turned: null, part: 0, reach: 0, tip: "", fresh: false, dev: "", down: new Map(), fingers: new Map(), pressed: false };
 const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "brackish"; };
 // a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
-const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
-const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
-const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
-const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
+const bkDoes = (p, t = sel.t) => p >= 0 && (p < 24 ? isBrackish(t) || (p < 16 && isRadio(t)) : isRadio(t));      // (a BAD RECEPTION's are all of them what is done with a station: 808)
+const noteOf = (p, t = sel.t) => (!bkDoes(p, t) ? noteName(p) : isRadio(t) ? rxNote(p) : ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1));
+const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? (isRadio(sel.t) ? rxNote(p).replace(/^(..)\S*\s/, "$1") : ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1)) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
+const noteSaid = (p, t = sel.t) => (!bkDoes(p, t) ? noteName(p) : isRadio(t) ? rxNote(p, true) : ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1));
 const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
 // tear and the weather stands still. The tank, the water and what lives there still move: they are the sound
@@ -23327,7 +23823,8 @@ function bkName(t) {
 const bkWord = (t, id) => { const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type), q = y.par.get(id); return wordsOf(CAT, q, d.p && d.p[id] !== undefined ? d.p[id] : q.def); };
 
 // ---- DICE, NUDGE, UNDO and KEEP
-const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === BKP.ONHIT); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
+const onHitOf = (t) => (isRadio(t) ? RXP.ONHIT : BKP.ONHIT);      // ON HIT, which the two instruments have
+const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === onHitOf(sel.t)); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
 const bkCan = (k) => { const V = bk.V; return k === "undo" ? lockStep >= 0 || !!(V && V.undo > 0) : k === "keep" ? lockStep < 0 && !!(V && V.thrown) : true; };
 function bkDo(k) {
   const [, w, , n] = BK_ACTS.find((q) => q[0] === k), t = sel.t;
@@ -23634,15 +24131,15 @@ function bkPart([title, col, beside, rows, knobs, step = 36], X, Y, w, h) {
 
 // ---- what a step does, on its button: a die, two arrows, an arrow back (the phone's steps can ask the same)
 const bkLocks = { at: -1, key: "", m: new Map() };
-function bkStepOf(t, c, s) {                            // step s of clip c on track t: { hit, more } what it does when it plays, and what else it locks. null: neither, or no BRACKISH
-  if (!isBrackish(t)) return null;
+function bkStepOf(t, c, s) {                            // step s of clip c on track t: { hit, more } what it does when it plays, and what else it locks. null: neither, or an instrument with no ON HIT
+  if (!isBrackish(t) && !isRadio(t)) return null;
   const key = t + ":" + c;
   if (bkLocks.at !== now || bkLocks.key !== key) {
     const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type);
     bkLocks.at = now; bkLocks.key = key; bkLocks.m = new Map();
     for (const [st, inst, pa, v] of clipOf(model, t, c).locks || []) if (inst === d.id) {
       const q = bkLocks.m.get(st) || bkLocks.m.set(st, { hit: 0, more: [] }).get(st);
-      if (pa === BKP.ONHIT) q.hit = Math.max(0, Math.min(3, Math.round(v))); else if (y.par.get(pa)) q.more.push(y.par.get(pa).name);
+      if (pa === onHitOf(t)) q.hit = Math.max(0, Math.min(3, Math.round(v))); else if (y.par.get(pa)) q.more.push(y.par.get(pa).name);
     }
   }
   return bkLocks.m.get(s) || null;
@@ -23666,7 +24163,7 @@ const srcType = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && 
 // a track's two values, and why it has none: the Move's words (core/ctl_bend.c, c_bend_idle)
 function pbOf(t) {
   const T = (t >= 0 && model && model.tracks[t]) || {}, lay = T.layout | 0, y = srcType(t), june = isJune(t), q = june && y.params.find((p) => p.label === "BEND"), d = june && find(T.devices, "src");
-  const never = T.type === 2 ? "Not on a kit" : T.type === 3 ? "Not on audio" : T.type !== 0 && T.type !== 1 ? "Empty track" : T.type === 0 && (!y || y.uid) ? "This device does not bend" : "";
+  const never = T.type === 2 ? "Not on a kit" : T.type === 3 ? "Not on audio" : T.type !== 0 && T.type !== 1 ? "Empty track" : T.type === 0 && (!y || y.uid || isRadio(t)) ? "This device does not bend" : "";
   const own = never ? "" : lay === 4 && isStrum(t) ? "Not on STRUM" : lay === 5 && isBrackish(t) ? "Not on TANKS" : "";
   return { on: !!(T.bend | 0), range: june ? Math.round(d.p[q.id] === undefined ? q.def : d.p[q.id]) : T.brange === undefined ? 2 : T.brange | 0, june, never, own, why: never || own, strip: !!(T.bend | 0) && !never && !own };
 }
@@ -23755,3 +24252,681 @@ function pbLane(dev) {
   return { id: MXBEND, name: "Bend", label: "BEND", kind: 0, min: -b.range, max: b.range, def: 0.5, curve: 0, unit: 5, lock: 1, bend: true };
 }
 const pbWords = (q, v) => { const n = Math.round((2 * v - 1) * q.max * 100) / 100; return (n > 0 ? "+" : "") + (n || 0).toFixed(n % 1 ? 2 : 0) + " ST"; };      // (to the hundredth: a bend is seldom a whole semitone)
+// ---------------------------------------------------------------- BAD RECEPTION: a radio whose stations are the song's tracks (docs/M0-AUDIT.md 808)
+// Its art is js/badrec.js, ported dot for dot from the approved mockup: here is what the page does with it. The picture is the engine's
+// (core/badrec.c rx_view, slot 66), asked for only while the panel is drawn. The hand has the dial, the pads (tune in, beat, bits, and the
+// kept moments) and DICE, NUDGE, UNDO and KEEP, which with a step chosen are locked on that step, as BRACKISH's are (21-brackish.js:
+// what the two share is there).
+const RXP = { TUNE: 0, RECEP: 1, REACH: 2, LOCK: 3, DRIFT: 4, FADE: 5, PACE: 6, SLIP: 7, BORROW: 8, HOW: 9, GRID: 10, PAT: 11, LENGTH: 12, BLEED: 13, FAR: 14, ONHIT: 15, STATIC: 16, PULSE: 17, WHISTLE: 18, RANGE: 19, GLIDE: 20, DIRT: 21, SET: 22, LEVEL: 23 };      // the values' ids (core/badrec.h)
+const RXHUE = ["#1edcbe", "#ffaa00", "#8282ff"], RXPAGE = ["DIAL", "CROSS", "AIR"], RXDARK = "#5b6379";      // its three pages; the ink of what is not there
+const RX_UNI = { 1: 212, 3: 77, 6: 530 };               // the presets that stand in a universe of their own (core/badrec_tab.h)
+const RX_ROWS = [["TUNE IN", "in", 60], ["BEAT", "beat", 8], ["BITS", "bits", 0], ["KEPT", "kept", -1]];      // the pads' rows from the top, and the note of the first in each (core/badrec.h)
+const RXB = { MOM: 10, VMOM: 26 };                      // where the kept moments are among the numbers beside its values (core/badrec.h, RXB_*)
+// what the page keeps of it. V: the picture, read this frame, of track t; at: when; old: the last track's, still there for a moment; since: from when
+// this one is looked at; A: what its skies are doing; did, count, act: what was last thrown or nudged, for the blocks' movement; wait: a press whose
+// answer is still to come; part: which of its three pages a narrow large view shows; tip: what a screen reader is told of it; dev: the device that was
+// chosen; down: the pads held, by what holds them; keep: the KEPT pad held; press: the pressure last sent; fingers: the second finger's and the third's; tune: the hand on
+// the picture or the dial (rxGrab)
+const rx = { V: null, t: -1, at: -1e9, old: null, since: 0, A: {}, did: 0, count: 0, act: null, wait: null, part: 0, tip: "", dev: "", down: new Map(), keep: null, press: 0, sent: 0, fingers: new Map(), tune: null };
+const isRadio = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "badrec"; };
+const rxMhz = (v) => wordsOf(CAT, par.get(RXP.TUNE).q, v);      // a place on the dial, 0 to 1, in the radio's own numbers
+// the sound station k of the radio on track t keeps: { n: how long (core/badrec.h, RXB_KEPT), path, name }; null: it plays its track
+function rxKept(t, k) {
+  const T = model && model.tracks[t], d = radioT(T) && find(T.devices, "src"), n = d ? (d.blob || [])[2 + k] | 0 : 0, path = n > 0 ? (T.sounds || [])[k] || "" : "";
+  return n > 0 ? { n, path, name: path && path !== "builtin:16" ? soundName(CAT, path) : "NO SOUND" } : null;
+}
+const rxLong = (t, k) => { const q = rxKept(t, k); return q ? q.n : 0; };
+const rxLongW = (t, k) => { const n = rxLong(t, k); return n > 128 ? "THE FIRST 8 BARS OF IT" : n % 16 ? n + (n === 1 ? " SIXTEENTH" : " SIXTEENTHS") : n / 16 + (n === 16 ? " BAR" : " BARS"); };
+const rxStation = (k, t = sel.t) => { const q = rxKept(t, k); return q ? q.name : names[k] || "TRACK " + (k + 1); };      // a station is called what its track is, or the sound it keeps
+// its notes are no pitches but what is done with a station: "TUNE 3", said "Tune in 3". ("": none of its own)
+const rxNote = (p, said) => (p >= 24 ? (said ? "Tune in " : "TUNE ") + (((p - 60) % 8 + 8) % 8 + 1) : p >= 0 && p < 16 ? (said ? ["Bits of ", "Beat of "] : ["BITS ", "BEAT "])[p >> 3] + ((p & 7) + 1) : "");
+
+function rxLook() {                                     // the picture, read once a frame. Another track: what is still there of the last one is not shown as its own
+  if (rx.at === now) { if (!fxSeen.some((q) => q[0] === RX_SLOT)) bkWatch(RX_SLOT); return rx.V; }      // (a phone's small map of the rack is drawn first, and asks for nothing: 20-phone-layout.js)
+  const v = bkWatch(RX_SLOT);
+  if (rx.t !== sel.t) Object.assign(rx, { t: sel.t, V: null, old: v, since: now, did: -1, act: null, A: {} });
+  if (v && v !== rx.old) { rx.old = null; rx.V = rxRead(v); }
+  rx.at = now;
+  const V = rx.V;
+  if (V) {
+    rxFollow(rx.A, V, now / 1000);
+    if (rx.did >= 0 && V.did !== rx.did && now - rx.since > 400 && BK_KIND[V.what]) { rx.act = { k: BK_KIND[V.what], at: now }; rx.count++; }      // a step has thrown, nudged or taken one back: its block moves
+    rx.did = V.did;
+    if (V.thrown && lockStep < 0) for (let i = 0; i < 24; i++) {      // what is heard is what steps threw: the knobs show that. (A value in the hand stands where the hand has it)
+      const p = i !== RXP.ONHIT && par.get(i);
+      if (!p || inHand.has("2:" + i) || clickHand.has("2:" + i)) continue;
+      p.v = p.kind === 0 ? V.val[i] : (V.val[i] - p.min) / (p.max - p.min || 1); p.text = wordsOf(CAT, p.q, V.val[i]);
+    }
+    // what a screen reader is told of it. While the song plays it changes at every sixteenth: with the pointer on it, it stays what it was
+    if (!rx.tip || V.step < 0 || !(rx.pic && mouse.x >= rx.pic[0] && mouse.x < rx.pic[0] + rx.pic[2] && mouse.y >= rx.pic[1] && mouse.y < rx.pic[1] + rx.pic[3]))
+      rx.tip = rxMhz(V.u / 8) + ". " + (V.lost ? "Lost" : "Tune of " + (V.m + 1) + ", beat of " + ((V.r < 0 ? V.m : V.r) + 1));
+  }
+  return V;
+}
+const rxSeen = (t) => (rx.t === t && now - rx.at < 500 ? rx.V : null);
+// what the sound is called: the name the player gave it, or the dice's number, or the preset; and how many nudges since. While something thrown is heard, that (core/badrec.c, rx_title)
+function rxName(t) {
+  const d = model && find(model.tracks[t].devices, "src"), B = (d && d.blob) || [], V = rxSeen(t), dice = !!V && V.thrown === 2, uni = dice ? V.uni : B[0] | 0, n = V && V.thrown ? V.nudges : B[1] | 0, at = d ? d.preset || 0 : 0;
+  const nm = !dice && devName(t) ? devName(t) : dice || uni !== (RX_UNI[at] || 0) ? "DICE " + uni : (d && (CAT.presets[CAT.byType.get(d.type).kind] || [])[at]) || "";
+  return nm + (n > 0 ? " +" + n : "");
+}
+const rxOwnHelp = () => rxHelp(lastPtr === "mouse" ? "STATION" : "STATION BY TOUCH");      // (how a station gets a sound of its own: with a finger a held pad is a pad, and its number on the dial has its list)
+const rxHelp = (w) => { const q = HELP.controls && HELP.controls["BAD RECEPTION/" + w]; return q ? "\n" + q : ""; };
+// why a value does nothing now, in the engine's own words (rx_idle in core/badrec.c); "": it does something. The rack, the large view and the Move grey the same
+function rxIdle(id) {
+  const v = (k) => par.get(k).v, off = (k) => v(k) < 0.02, full = v(RXP.RECEP) >= 0.995;
+  return id === RXP.PACE && off(RXP.DRIFT) && off(RXP.FADE) ? "Drift and Fade are off" : id === RXP.FAR && off(RXP.BLEED) ? "Bleed is off" : full && (id === RXP.BORROW || (id >= RXP.STATIC && id <= RXP.GLIDE)) ? "Reception is full"
+    : id === RXP.PULSE && off(RXP.STATIC) ? "Static is off" : (id === RXP.RANGE || id === RXP.GLIDE) && off(RXP.WHISTLE) ? "Whistle is off" : "";
+}
+// why a station is only a gap in the air, and why its notes cannot be moved, so that OPEN is at work (core/badrec.h, RXS_* and RXW_*; the engine's words)
+const RX_GAP = ["", "", "That is this radio", "This radio plays into that track", "That is a radio too", "That track is empty", "Its sound is missing"];
+const RX_WHY = [() => "", (n) => "NOTES needs track " + n + " muted", (n) => "Track " + n + "'s notes go elsewhere", (n) => "Track " + n + " plays no clip", (n) => "Track " + n + " is audio: its hits have no pitch", (n) => "Track " + n + " has a device that plays by itself", (n) => "Another radio moves track " + n + "'s notes", (n) => "Track " + n + "'s sequencer is off"];
+const rxGap = (V, k) => !!V && V.st[k] >= RXS.SELF;
+const rxGapWhy = (V, k) => (V.st[k] === RXS.EMPTY && model.tracks[k].clips && model.tracks[k].clips.some((c) => c && ((c.notes && c.notes.length) || c.audio)) ? "That track is not playing" : RX_GAP[V.st[k]] + (V.st[k] === RXS.MISSING ? ": " + rxStation(k) : ""));
+
+// ---- DICE, NUDGE, UNDO and KEEP, and the kept moments (BK_ACTS: the two instruments' blocks are the same four)
+const rxCan = (k) => (k === "undo" ? lockStep >= 0 || !!(rx.V && rx.V.undo > 0) : k === "keep" ? lockStep < 0 : true);
+function rxDo(k, pad = -1) {                            // k: one of the four, or "recall". pad: the KEPT pad it is for; -1: KEEP takes the next that is free
+  const q = BK_ACTS.find((a) => a[0] === k), t = sel.t;
+  if (!rxCan(k)) return;
+  if (q) { rx.act = { k, at: now }; rx.count++; }
+  if (lockStep >= 0 && q) {                             // a step chosen: it does this when it plays; the same again takes it off
+    const p = par.get(RXP.ONHIT);
+    if (!p) return;
+    if (bkStepAct() === q[3]) { send("w_unlock", t, RXP.ONHIT, instOf(t, 2)); say(bkLow(q[1]) + " taken off " + bkSteps()); }
+    else { setInt(2, p, q[3]); say(bkLow(bkSteps()) + (lockSet.size > 1 ? " now do " : " now does ") + k); }
+    return;
+  }
+  const side = k === "dice" ? 1 + Math.floor(Math.random() * 1023) : k === "nudge" ? Math.floor(Math.random() * 1e6) : pad, was = sentId;
+  send("w_instact", t, q ? q[3] : 5, side);
+  if (sentId !== was) rx.wait = { id: sentId, k, t, ans: null };
+}
+function rxAnswer(a) { if (rx.wait && rx.wait.id === a.id) { if (a.ok) rx.wait.ans = a; else rx.wait = null; } }
+const rxMoment = (t, k) => { const d = model && find(model.tracks[t].devices, "src"), B = (d && d.blob) || [], o = RXB.MOM + k * RXB.VMOM; return B[o] > 0 ? { uni: B[o] - 1, nudges: B[o + 1] | 0, tune: (B[o + 2] | 0) / 9999 } : null; };      // kept moment k of track t's, or null
+const rxFull = (V, k) => (rxMoment(sel.t, k) ? true : false);
+const rxMhzOf = (t, v) => { const d = find(model.tracks[t].devices, "src"); return wordsOf(CAT, CAT.byType.get(d.type).par.get(RXP.TUNE), v); };
+// Once a frame, whatever is on the screen: what was done is said once the page's copy has it (what a step throws is never said: it would not stop);
+// a held TUNE IN pad leans in; a held KEPT pad keeps
+function rxTick() {
+  const q = rx.wait, t0 = performance.now();
+  if (q && q.ans && revAt(q.ans.rev)) {
+    rx.wait = null;
+    if (isRadio(q.t)) {
+      const n = q.ans.result, m = n > 0 && (q.k === "keep" || q.k === "recall") ? rxMoment(q.t, n - 1) : null;
+      if (q.k === "dice") say("Dice " + n);
+      else if (q.k === "nudge") say(n + (n === 1 ? " value moved a little" : " values moved a little"));
+      else if (q.k === "undo") { if (n > 0) say("Undone"); }
+      else if (m) say((q.k === "keep" ? "Kept on pad " : "Kept ") + n + ", " + rxMhzOf(q.t, m.tune));
+    }
+  }
+  if (proj.rxPlace && (proj.rxPlace.t !== sel.t || !isRadio(sel.t) || (!proj.rxPlace.drop && !PHONE && !ui.bopen))) proj.rxPlace = null;      // (another track chosen, or the browser closed: the station waits for a sound no longer)
+  if (rx.keep && !rx.keep.done && !rx.keep.off && t0 - rx.keep.t0 >= (rx.keep.full ? 1500 : 300)) { rx.keep.done = true; if (sel.t === rx.keep.t) rxDo("keep", rx.keep.k); }
+  let press = 0, t = -1;
+  for (const h of rx.down.values()) if (h.kind === "in") { if (!h.slid) h.lean = Math.min(0.78, 0.45 + 0.165 * (t0 - h.t0) / 1000); press = Math.max(press, h.lean); t = h.t; }      // (a hand that stays leans in: two seconds from 0.45 to 0.78)
+  if (t >= 0 && Math.abs(press - rx.press) > 0.008 && t0 - rx.sent > 40) { rx.press = press; rx.sent = t0; send("w_expr", t, 3, press); }
+}
+// block: one of the four, x y w h; its icon and its word where the mockup has them at 38 high (UNDO and KEEP: 28), and closer together in less
+function rxBlock(k, x, y, w, h) {
+  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !rxCan(k), age = !bkCalm && rx.act && rx.act.k === k ? (now - rx.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? RXDARK : null, low = h < (small ? 17 : 22);      // (low: no room for its icon, the word alone)
+  hit(x, y, w, h, { tip: word + rxHelp(word), click: () => rxDo(k) });
+  fillr(x, y, w, h, no ? OFF : age < 0.12 ? INK : col);
+  if (!low) {                                           // (a die that hops stays inside its block)
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    bkIcon(g, k, x + ((w - 16) >> 1), y + (small ? 1 + Math.round((h - 28) * 0.45) : Math.max(0, 6 + Math.round((h - 38) / 2))), age, small ? 0 : rx.count, dim);
+    g.restore();
+  }
+  text(x + ((w - tw(word)) >> 1), low ? y + ((h - 8) >> 1) : y + h - 10 + (small ? (h < 28 ? 1 : 0) : h < 24 ? 3 : h < 30 ? 2 : 0), word, dim || PAPER);
+  if (n <= 3 && bkStepAct() === n) box(x, y, w, h, "#ffffff");
+}
+
+// ---- a hand on it
+// a pad held, by whatever holds it (id: the mouse or the first finger, another finger, a key of the computer's), and let go. The same path as the keys A
+// to K have: a step chosen takes the note, TUMBLE's polygon gets a ball
+function rxDown(id, kind, k) {
+  const t = sel.t, t0 = performance.now();
+  if (kind === "kept") { rx.keep = { id, k, t, t0, full: !!rxMoment(t, k), done: false, off: false }; return; }
+  const p = RX_ROWS.find((q) => q[1] === kind)[2] + k, vel = kind === "in" ? 57 : 100;      // (57: a reception of 0.45, from where it leans in)
+  if (rx.down.has(id)) rxUp(id);
+  rx.down.set(id, { kind, k, t, p, t0, lean: 0.45, slid: false });
+  noteIs(p); handDown(t, p, vel);
+  if (S.seq[t] === 2) { dropNote(t, p); return; }
+  noteFlash(); send("w_pad", t, p, vel, 0);
+}
+function rxSlide(id, up) { const h = rx.down.get(id); if (h && h.kind === "in" && (h.slid || Math.abs(up) > 3)) { h.slid = true; h.lean = clamp(0.45 + up / 45, 0.05, 1); } }      // up is harder, and the reception clears
+// where the hand that holds a KEPT pad is: off the pad it keeps nothing, and let go there nothing happens (a finger: as near as a press on it may be)
+function rxOver(id, p) { const q = rx.keep, on = (h) => h.rxPad && h.rxPad[0] === "kept" && h.rxPad[1] === q.k; if (q && q.id === id) q.off = !(lastPtr === "mouse" ? under(p, on) : nearby(p, on)); }
+function rxUp(id, gone = false) {                       // gone: broken off, by the system or by a second finger
+  if (rx.keep && rx.keep.id === id) {                   // a KEPT pad: a tap goes back to it; one held long enough has kept already
+    const q = rx.keep;
+    rx.keep = null;
+    if (!gone && !q.off && !q.done && q.t === sel.t && performance.now() - q.t0 < 300) { if (q.full) rxDo("recall", q.k); else say("Kept pad " + (q.k + 1) + " is empty. Hold it to keep what you hear"); }
+    return;
+  }
+  const h = rx.down.get(id);
+  if (!h) return;
+  rx.down.delete(id); handUp(h.t, h.p);
+  if (h.kind === "in" && rx.press && ![...rx.down.values()].some((q) => q.kind === "in")) { rx.press = 0; send("w_expr", h.t, 3, 0); }
+  if (S.seq[h.t] !== 2) send("w_pad", h.t, h.p, 0);
+}
+addEventListener("blur", () => { for (const id of [...rx.down.keys()]) rxUp(id); rx.keep = null; });      // (the window left with a key of the computer's down: 159)
+// Two pads held by two fingers: the first gives the tune, the second the beat (18-phone-frame-fingers.js asks at each finger's down, move and up, as for BRACKISH's keys)
+function rxFinger(e) {
+  if (!rx.fingers.size && !(drag && drag.r && drag.r.rxPad)) return false;
+  const p = at(e), r = two ? null : under(p, (q) => q.rxPad || q.click || q.drag);
+  rx.keep = null;                                       // (a KEPT pad under the first is let be: that was no press by itself)
+  if (!r || !r.rxPad) return false;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  rx.fingers.set(e.pointerId, p.y); rxDown("f" + e.pointerId, ...r.rxPad);
+  return true;
+}
+function rxFingerMove(e) { if (!rx.fingers.has(e.pointerId)) return false; rxSlide("f" + e.pointerId, rx.fingers.get(e.pointerId) - at(e).y); rxOver("f" + e.pointerId, at(e)); return true; }
+function rxFingerUp(e, gone) { if (!rx.fingers.has(e.pointerId)) return false; rx.fingers.delete(e.pointerId); rxUp("f" + e.pointerId, gone); return true; }
+// The computer's keys on a radio: 1 to 8 tune in to its stations, 9 NUDGE, 0 DICE. True: taken
+function rxKey(e) {
+  if (!(e.key >= "0" && e.key <= "9") || e.repeat || !isRadio(sel.t)) return false;
+  if (e.key === "9" || e.key === "0") rxDo(e.key === "9" ? "nudge" : "dice");
+  else if (!rx.down.has(e.code || e.key)) rxDown(e.code || e.key, "in", +e.key - 1);
+  return true;
+}
+const RX_PADW = { in: "Tune in ", beat: "Beat of ", bits: "Bits of ", kept: "Kept " }, RX_PADH = { in: "TUNE IN", beat: "BEAT", bits: "BITS", kept: "KEPT" };
+function rxPadHit(kind, k, x, y, w, h, V) {             // a press on a pad, wherever it is drawn
+  const m = kind === "kept" ? rxMoment(sel.t, k) : null, gap = kind !== "kept" && rxGap(V, k) ? "\n- Only static there: " + rxGapWhy(V, k) : "";
+  const own = kind !== "kept" && rxKept(sel.t, k), words = RX_PADW[kind] + (k + 1) + (kind !== "kept" ? ", " + rxStation(k) + (own ? ", a kept sound, " + rxLongW(sel.t, k).toLowerCase() : "") : m ? ", " + rxMhz(m.tune) + (m.uni ? ", dice " + m.uni : "") : ", empty");
+  return hit(x, y, w, h, { tip: words + rxHelp(kind === "kept" && !m ? "KEPT EMPTY" : RX_PADH[kind]) + (kind !== "kept" ? rxOwnHelp() : "") + gap, rxPad: [kind, k], ...(kind !== "kept" ? { menu: (q) => rxStationMenu(q, k) } : {}), hold: () => {}, start: () => { rxDown("pad", kind, k); return 0; }, drag: (d) => { rxSlide("pad", -d.dy); rxOver("pad", mouse); }, end: (gone) => rxUp("pad", gone) });
+}
+
+// ---- the picture and the dial
+// A hand on TUNE, by the picture or the dial (rx.tune, from its press to its end): on which track, where TUNE was, the value it goes on from. A press of the
+// mouse on the dial sets it at once. A finger's may still be a scroll or a hold for the station's list: it is set when the finger is lifted, or drawn along.
+// Broken off, TUNE is where it was. Another track chosen meanwhile, by the Move or another page: the hand turns nothing there
+function rxGrab(v, now1) { const p = par.get(RXP.TUNE); rx.tune = { t: sel.t, was: p.v, had: p.lock === 2, v, set: false }; if (now1) rxTuneTo(v); return rx.tune; }
+function rxTuneTo(v) { const s = rx.tune; if (s && s.t === sel.t && isRadio(s.t)) { s.set = true; setPar(2, par.get(RXP.TUNE), clamp(v)); } }
+function rxTuneEnd(gone) {
+  const s = rx.tune;
+  if (gone && s && s.set) { if (lockStep >= 0 && !s.had && s.t === sel.t) send("w_unlock", s.t, RXP.TUNE, instOf(s.t, 2)); else rxTuneTo(s.was); }
+  rx.tune = null;
+}
+const rxCanvas = () => { const c = document.createElement("canvas"); c.width = c.height = 1; return c; };
+const rxRackAt = { pic: rxCanvas(), dial: rxCanvas() }, rxBigAt = { pic: rxCanvas(), dial: rxCanvas() };      // each view's own: rows of the picture are pulled aside on it, before it is put on the page whole
+function rxOn(c, w, h, draw) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const q = c.getContext("2d"); q.imageSmoothingEnabled = false; draw(q); return c; }
+function rxPic(x, y, w, h, V, at) {                     // drag it across, and the needle moves a little
+  const p = par.get(RXP.TUNE);
+  if (V) g.drawImage(rxOn(at.pic, w, h, (q) => rxPicture(q, w, h, V, rx.A, now / 1000, rxCols(), { calm: bkCalm, still: V.step < 0 && !V.held })), x, y); else rect(x, y, w, h, WELL);
+  rx.pic = [x + OX, y, w, h];
+  hit(x, y, w, h, { tip: rx.tip + rxHelp("PICTURE"), rxPic: true, start: () => rxGrab(p.v, false), drag: (d, s) => rxTuneTo(s.v + d.dx / w * 0.6), end: rxTuneEnd, menu: pmenu(2, p), par: p, pdv: 2 });
+}
+const rxCols = () => [0, 1, 2, 3, 4, 5, 6, 7].map(tcol);
+function rxTuner(x, y, w, h, V, at) {                   // the dial itself: the needle goes where it is pressed, and follows
+  const p = par.get(RXP.TUNE), ox = OX, own = pmenu(2, p), label = (q) => rxLabel(w, h, V, q.x - ox - x, q.y - y);
+  if (V) g.drawImage(rxOn(at.dial, w, h, (q) => rxDial(q, w, h, V, par.get(RXP.REACH).v, p.v, rxCols())), x, y); else rect(x, y, w, h, WELL);
+  const at0 = label(mouse), near = at0 >= 0 && mouse.x >= ox + x && mouse.x < ox + x + w && mouse.y < y + h;      // (on a station's number: what that station is)
+  hit(x, y, w, h, { tip: "TUNE  " + p.text + rxHelp("TUNE") + (near ? "\n- Station " + (at0 + 1) + ": " + rxStation(at0) + (rxKept(shownT(), at0) ? ", a kept sound" : "") + rxOwnHelp() : ""), rxDial: label, cursor: "ew-resize", start: (q) => rxGrab(clamp((q.x - ox - x) / w), lastPtr === "mouse"), drag: (d, s) => rxTuneTo(s.v + d.dx / w), click: () => { if (rx.tune && !rx.tune.set) rxTuneTo(rx.tune.v); }, end: rxTuneEnd, menu: (q) => { const k = label(q); if (k >= 0) rxStationMenu(q, k); else own(q); }, par: p, pdv: 2 });
+}
+
+// ---- kept sounds: a station plays a sound of its own in place of its track (docs/M0-AUDIT.md 808)
+const rxPlaced = (t) => (proj.rxPlace && proj.rxPlace.t === t && isRadio(t) ? proj.rxPlace.k : -1);      // the station the next sound goes to; -1: none is chosen
+function rxTakes(t) {                                   // .. asked for by a sound on its way: with none chosen it is not guessed, and what to do is said
+  const k = rxPlaced(t);
+  if (k < 0) say(trackName(t) + " IS A RADIO: WHICH STATION? LET THE SOUND GO ON A STATION'S PAD, OR " + (lastPtr === "mouse" ? "RIGHT-CLICK THE PAD" : "HOLD ITS NUMBER ON THE DIAL") + ", CHOOSE A SOUND, AND LOAD IT THEN.");
+  return k;
+}
+function rxMissed() { if (proj.rxPlace && (proj.rxPlace.drop || PHONE)) proj.rxPlace = null; }      // the sound did not come: it could not be read or fetched, or none was picked on the phone
+function rxDropAt(t) {                                  // something let go over a pad, or a station's number on the dial: that station takes it
+  if (t !== sel.t || showMaster || !isRadio(t)) return;
+  const r = under(mouse, (q) => q.rxPad || q.rxDial), k = !r ? -1 : r.rxPad ? (r.rxPad[0] === "kept" ? -1 : r.rxPad[1]) : r.rxDial(mouse);
+  if (k >= 0) proj.rxPlace = { t, k, drop: true };
+}
+// a sound sent to station k: once it has landed the station chosen for it waits for no other; one let go on a station was for that sound alone, landed or refused
+function rxLanded(t, k, label) { const p = proj.rxPlace, q = p && p.t === t && p.k === k ? p : null; if (q && q.drop) proj.rxPlace = null; whenDone(() => { if (q && proj.rxPlace === q) proj.rxPlace = null; if (rxKept(t, k)) say("STATION " + (k + 1) + " OF " + trackName(t) + " KEEPS " + label + ": " + rxLongW(t, k) + "."); }); }      // (refused, the engine's own words say why)
+function rxStationMenu(pt, k) {                         // a station's list: what it plays
+  const t = sel.t, kept = rxKept(t, k), st = "STATION " + (k + 1), undo = ". Undo brings back what the station had", own = names[k] || "TRACK " + (k + 1);
+  openMenu(pt.x, pt.y, st + ": " + rxStation(k) + (kept ? ", " + rxLongW(t, k) : ""), [
+    ...[1, 2, 4, 8].map((b) => ({ label: "KEEP THE LAST " + b + (b === 1 ? " BAR" : " BARS"), tip: "What was just heard, " + b + (b === 1 ? " bar" : " bars") + " of it, becomes this station's own sound. While it plays the bars end on the bar line last passed. About thirty-five seconds are kept: fewer bars are taken below 64 beats a minute, or when less has played" + undo,
+      pick: () => grabSend(t, k, -1, b) })),
+    { sep: true },
+    { label: "A SOUND...", tip: "A sound file for this station: " + (PHONE ? "choose one on this device" : "load one from the browser's samples, or let one go on its pad") + ". It plays eight bars of it at most" + undo,
+      pick: () => { proj.rxPlace = { t, k }; if (PHONE) return pickSound(); ui.bopen = true; browseTo("SAMPLES"); keep(); say("THE NEXT SOUND YOU LOAD GOES TO " + st + ": DOUBLE-CLICK ONE IN THE BROWSER."); } },
+    { label: "A SCENE...", tip: "A scene is played through out of hearing, without this radio, and its sound becomes this station's. A list asks which" + undo, pick: () => setTimeout(() => rxSceneMenu(pt, t, k), 0) },
+    { sep: true },
+    { label: "THE TRACK ITSELF", on: !kept, tip: "This station plays track " + (k + 1) + ", " + own + ", as it plays now" + (kept ? undo : ""),
+      pick: () => { if (!kept) return say(st + " PLAYS " + own + " ALREADY."); send("w_builtin", t, k, 16); whenDone(() => say(st + " PLAYS " + own + " AGAIN. UNDO BRINGS ITS SOUND BACK.")); } }]);
+}
+// how long scene k is, in bars, as the engine counts it (core/badrec_kept.c, rx_scene_bars): its longest clip with something in it, at its rate and
+// feel, to the bar line after it, eight at most. 0: no clip in it but track t's own
+const RX_STEP = [16, 8, 4, 2, 4 / 3, 1, 2 / 3, 0.5];    // how many sixteenths a step lasts at each RATE (17-routes-lower.js, SPEEDS)
+const rxSceneBars = (t, k) => clamp(Math.ceil(Math.max(0, ...model.tracks.map((T, i) => {
+  const q = i !== t && tr(i).used >> k & 1 ? clipOf(model, i, k) : null;
+  return q ? q.len * RX_STEP[(q.speed ?? 5) & 7] * (q.feel ? 4 / 3 : 1) : 0;
+})) / 16 - 0.01), 0, 8);
+function rxSceneMenu(pt, t, k) {
+  const rows = Array.from({ length: 16 }, (_, i) => ({ i, n: rxSceneBars(t, i) })).filter((q) => q.n > 0);
+  if (!rows.length) return say("NO SCENE HOLDS A CLIP OF ANOTHER TRACK YET.");
+  openMenu(pt.x, pt.y, "A SCENE FOR STATION " + (k + 1), rows.map(({ i, n }) => ({ label: (i + 1) + (snames[i] ? " " + snames[i] : ""), tip: "Scene " + (i + 1) + (snames[i] ? ", " + snames[i] : "") + ": " + n + (n === 1 ? " bar" : " bars") + ", as every track but this radio plays it. A muted track is not in it",
+    pick: () => renderAsk({ to: "station", t, st: k, k: i, a: 0, n: n * 16, name: (snames[i] || "SCENE " + (i + 1)).toUpperCase() }) })));
+}
+// The scene, played by the second engine that has the project in it (04-library.js, renderLoop): twice round, and the second time is kept, so that what
+// rings on over its end is there at its beginning. What every track and return gives the master, before the master's effects: the radio's own track passes those
+async function rxScene({ x, run, song, lost }, q, words) {
+  const n = Math.round(q.n * 15 / (song.bpm || 120) * 44100), no = " NOTHING WAS KEPT.", most = sndSecs(model.tracks[q.t]), noMem = () => say("THERE WAS NO MEMORY FOR " + q.name + "." + no);
+  if (n > most * 44100) return say(q.name + " IS " + Math.ceil(n / 44100) + " SECONDS LONG AT THIS TEMPO, AND A STATION KEEPS " + most + " AT MOST." + no);
+  let D, peak = 0;
+  try { D = new Float32Array(n * 2); } catch { return noMem(); }
+  const stems = x.w_stems(1);
+  run("w_metro", 0); run("w_arrmode", 0); run("w_solo", q.t, 0); run("w_mute", q.t, 1); run("w_scene", q.k);
+  for (let i = 0, at = 0; at < 2 * n; i++, at += 128) {
+    if (renderStop) return say("THE RENDER IS CALLED OFF." + no);
+    x.w_render(128);
+    if (at + 128 > n) {
+      const f = new Float32Array(x.memory.buffer, stems, 2560);
+      for (let j = Math.max(0, n - at), m = Math.min(128, 2 * n - at); j < m; j++) { let l = 0, r = 0; for (let c = 0; c < 2560; c += 256) l += f[c + j], r += f[c + 128 + j]; D[at + j - n] = l; D[at + j] = r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
+    }
+    if (i % 500 === 499) { say(words + " " + Math.round(at / n * 50) + " PERCENT"); await new Promise((d) => setTimeout(d, 0)); }
+  }
+  if (peak < 1e-4) return say("NOTHING SOUNDS IN " + q.name + ": ITS TRACKS ARE MUTED, OR EMPTY." + no + lackWords(lost));
+  await new Promise((d) => setTimeout(d, 250));         // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
+  if (q.proj !== proj) return otherSaid("NOTHING WAS KEPT IN IT");
+  if (!isRadio(q.t)) return say(trackName(q.t) + " IS NO RADIO ANY MORE." + no);
+  if (Math.abs(S.state[1] - (song.bpm || 120)) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + " WAS RENDERED: THE SOUND NO LONGER FITS." + no);
+  try { putSound(q.t, q.st, D, q.name.slice(0, 23), 2); } catch { return noMem(); }
+  whenDone(() => { if (rxKept(q.t, q.st)) say("STATION " + (q.st + 1) + " OF " + trackName(q.t) + " KEEPS " + q.name + ": " + rxLongW(q.t, q.st) + "." + lackWords(lost)); },
+    (a) => (!a.words || /^That sound could not be taken in/.test(a.words) ? noMem() : say(String(a.words).toUpperCase() + "." + no)));      // (its length is right: what is left is memory, which the engine refuses without a word)
+}
+
+// ---- values
+// a value's words as short as the rack has room for (the mockup's own shortenings)
+const rxShort = (s) => s.replace(" %", "%").replace(" BARS", "B").replace(" BAR", "B").replace(" BEATS", " BT").replace("AT ONCE", "0").replace("ANYWHERE", "ALL").replace(" OCT", " OC").replace(" DB", "");
+function rxKnob(id, x, y, cw = 38) {                    // the page's knob, 19 across; on it the short word, in its help the whole one
+  const p = par.get(id), was = p.text, idle = rxIdle(id);
+  inkTo(RXHUE[id >> 3]);
+  p.text = rxShort(was);
+  try { knobCell(2, p, x, y, p.label, cw, idle, 19, "", true); } finally { p.text = was; }
+  const h = hits[hits.length - 1];
+  if (h && h.par === p && typeof h.tip === "string") h.tip = h.tip.replace("  " + rxShort(was), "  " + was);
+  inkTo(INK);
+}
+// a choice as a bar of its words, round at its outer ends only: x, y, how wide with its label, the label's room, how high
+function rxPick(id, x, y, w, lab, V, h = 11) {
+  const p = par.get(id), hue = RXHUE[id >> 3], L = p.q.choices || [], n = L.length, cur = val(p) - p.min, X = x + lab, W0 = w - lab, wide = L.map((s) => tw(rxShort(s)) + 4), sum = wide.reduce((a, b) => a + b, 0), ty = y + ((h - 7) >> 1);
+  const work = id === RXP.HOW && V && V.way >= 0 && V.way !== cur ? V.way : -1, why = work >= 0 && V.m >= 0 ? (RX_WHY[V.why] || RX_WHY[0])(V.m + 1) : "", deal = id === RXP.HOW && V && !V.st.some((k) => k === RXS.KEPT);
+  let sx = X, mark = null;
+  if (lab) text(x, ty, p.label, DIM);
+  L.forEach((s, i) => {
+    const w1 = i === n - 1 ? X + W0 - sx : Math.round(wide[i] / sum * W0), on = cur === i, idle = deal && i === 1 ? "No station is a kept sound" : "";
+    const over = hit(sx, y - 1, w1, h + 2, { tip: p.label + ": " + s + (on ? ", chosen" : "") + helpOf(p) + (id === RXP.HOW ? rxHelp(s) : "") + (idle ? "\n- It does nothing now: " + idle : "") + (work >= 0 && (on || i === work) ? "\n- At work now: " + L[work] + (why ? ". " + why : "") : "") + lockTipOf(p, "Set it"), click: () => { setInt(2, p, p.min + i); say(p.label + " " + s + "."); }, menu: pmenu(2, p) });
+    rect(sx, y, w1 - 1, h, on ? hue : OFF);
+    if (over && !on) box(sx, y, w1 - 1, h, INK);
+    text(sx + ((w1 - 1 - tw(rxShort(s))) >> 1), ty, rxShort(s), on ? PAPER : idle ? RXDARK : DIM);
+    if (i === work) rect(sx + 1, y + h - 2, w1 - 3, 1, hue);      // (the one at work, where that is not the one chosen)
+    for (const cx of [i ? -1 : sx, i === n - 1 ? sx + w1 - 2 : -1]) if (cx >= 0) { rect(cx, y, 1, 1, PANEL); rect(cx, y + h - 1, 1, 1, PANEL); }
+    if (on) mark = sx + w1 - 6;
+    sx += w1;
+  });
+  if (lab) lockSign(p, x + lab - 6, y + ((h - 4) >> 1)); else if (mark !== null) lockSign(p, mark, y, true);
+}
+const rxLit = (c, u) => { const n = (s, q) => parseInt(s.slice(1 + 2 * q, 3 + 2 * q), 16); return "#" + [0, 1, 2].map((q) => Math.round(n(PANEL, q) * (1 - u) + n(c, q) * u).toString(16).padStart(2, "0")).join(""); };      // so much of a colour over the panel's
+
+// ---- the rack's panel. Its places are the mockup's, 4 to the left and 16 up
+const RX_KNOBS = [[0, 1, 2, 3, 4, 5, 6, 7], [8, 12, 13, 14], [16, 17, 18, 19, 20, 21, 23]], RX_PICKS = [9, 10, 11, 15];
+function rxOnAir(x, y, w, V, spread) {                  // where the needle stands, whose tune and whose beat, and the reception. spread: across the large view, and the reception in numbers
+  if (!V) return;
+  const r = V.r < 0 ? V.m : V.r, part = (X, k, word, room) => { const nm = fitw(rxStation(k), room - tw(word) - 4); text(X, y, nm, tcol(k)); text(X + tw(nm) + 4, y, word, DIM); return X + tw(nm) + 4 + tw(word); }, half = (w - 38 - 24) >> 1;
+  text(x, y, rxMhz(V.u / 8), INK);
+  if (V.lost) text(x + ((w - tw("LOST")) >> 1), y, "LOST", DIM); else { part(x + 37, V.m, "TUNE", half - 2); part(spread ? x + (w >> 1) + 4 : x + 115, r, "BEAT", half - 2); }
+  if (spread) { const s = Math.round(clamp(V.q) * 100) + "%"; return void text(x + w - tw(s), y, s, DIM); }      // (as a number where there is room, as the mockup has it)
+  const q = Math.round(V.q * 5), bx = x + w - 15;
+  for (let i = 0; i < 5; i++) rect(bx + i * 3, y + 5 - i, 2, i + 2, i < q ? INK : OFF);
+}
+function drawRadio(x, y) {
+  if (x + 748 <= 0 || x - 4 >= W || !par.get(RXP.LEVEL)) return;      // scrolled out of sight: nothing is drawn and nothing is asked of the engine
+  const V = rxLook(), X = (n) => x + n - 4, Y = (n) => y + n - 16, BX = [268, 430, 592], BW = 154;
+  rxPic(X(6), Y(15), 208, 90, V, rxRackAt);
+  if (rx.dev !== seldev) { if (seldev === "src" && V && !drag) say("Bad Reception. " + rx.tip); rx.dev = seldev; }      // the instrument chosen: where it stands
+  rxOnAir(X(7), Y(107), 208, V, false);
+  rxTuner(X(6), Y(116), 208, 35, V, rxRackAt);
+  let ay = Y(15);
+  for (const [k] of BK_ACTS) { const h = k === "undo" || k === "keep" ? 28 : 38; rxBlock(k, X(218), ay, 44, h); ay += h + 1; }
+  RXPAGE.forEach((w, p) => section(X(BX[p]), Y(18), BW, w, RXHUE[p], 133)); inkTo(INK);
+  RX_KNOBS.forEach((ids, p) => ids.forEach((id, i) => rxKnob(id, X(BX[p] + (i % 4) * 38), Y(30 + (i >> 2) * 43))));
+  RX_PICKS.forEach((id, i) => rxPick(id, X(BX[1]), Y(78 + i * 18), BW - 1, 40, V));
+  text(X(BX[2]) + ((BW - tw("SET")) >> 1), Y(121), "SET", DIM); rxPick(RXP.SET, X(BX[2]), Y(132), BW - 1, 0, V);
+  if (V) {                                              // the stations as they stand on the dial: each a button, how strong it is on it
+    const near = V.a < 0 || rxGap(V, V.a) ? RXDARK : tcol(V.a);
+    if (V.a >= 0) { text(X(BX[0]), Y(118), "STATION " + (V.a + 1), DIM); text(X(BX[0] + 62), Y(118), fitw(rxStation(V.a), 90), near); } else text(X(BX[0]), Y(118), "NO STATION", DIM);
+    rxOrder(V).forEach((k, i) => {
+      const sx = X(BX[0] + i * 19), sy = Y(118), on = V.a === k && !rxGap(V, k), c = rxGap(V, k) ? RXDARK : tcol(k), num = String(k + 1), over = rxPadHit("in", k, sx, sy + 9, 19, 22, V), down = V.held >> k & 1;
+      rect(sx, sy + 11, 18, 18, on ? c : OFF); if (over || down) box(sx, sy + 11, 18, 18, INK);
+      text(sx + ((18 - tw(num)) >> 1), sy + 13, num, on ? PAPER : c);
+      for (let j = 0; j < 3; j++) { const n = Math.round(4 * V.pow[k] * (j + 1) / 3); rect(sx + 4 + j * 4, sy + 26 - n, 2, n, on ? PAPER : rxGap(V, k) ? GREY : DIM); }
+    });
+  }
+}
+
+// ---- the large view: over the session, the rack still under it. The picture with the four blocks at its right, the dial, the four rows of pads, and the
+// three pages side by side; narrower than 540: one page at a time
+const RX_PADT = 20, RX_PARTT = 106, rxTall = () => (W - 16 < 540 ? 344 : 329);
+function drawRadioBig(x, top, Wd, h) { if (par.get(RXP.LEVEL)) inFace(SILKF, () => rxBig(x, top, Wd, h)); }
+function rxBig(x, top, Wd, h) {
+  const V = rxLook(), narrow = Wd < 540, ph = clamp(h - 2 - 11 - 36 - 3 - (4 * RX_PADT + 6) - 3 - RX_PARTT - (narrow ? 15 : 0), 60, 140);
+  rxPic(x, top, Wd - 46, ph, V, rxBigAt);
+  { const u = (ph - 3) / 4.6, a = Math.round(1.3 * u), b = Math.round(u), hs = [a, a, b, ph - 3 - 2 * a - b]; let y = top; BK_ACTS.forEach(([k], i) => { rxBlock(k, x + Wd - 44, y, 44, hs[i]); y += hs[i] + 1; }); }
+  let y = top + ph + 2;
+  rect(x, y, Wd, 11, WELL); rxOnAir(x + 4, y + 2, Wd - 8, V, true);
+  rxTuner(x, y + 11, Wd, 36, V, rxBigAt);
+  y += 11 + 36 + 3;
+  rxPads(x, y, Wd, RX_PADT, V);
+  y += 4 * (RX_PADT + 2) + 1;
+  if (narrow) {
+    RXPAGE.forEach((w, i) => { const bx = x + Math.round(i * Wd / 3), bw = x + Math.round((i + 1) * Wd / 3) - bx; bkSeg(bx, y, bw, 13, w, rx.part === i, i === 0, i === 2, { tip: w + (rx.part === i ? ": shown" : ": click to show it"), click: () => { rx.part = i; } }, RXHUE[i]); });
+    rxPart(rx.part, x, y + 15, Wd, V);
+  } else for (let i = 0; i < 3; i++) { const a = Math.round(i * (Wd + 4) / 3), b = Math.round((i + 1) * (Wd + 4) / 3); rxPart(i, x + a, y, b - a - 4, V); }
+}
+function rxPads(x, y, Wd, h, V) {                       // the four rows of eight, h high each; those that are on the step chosen are framed
+  const lab = 42, at8 = (i) => x + lab + Math.round(i * (Wd - lab + 2) / 8), onStep = lockStep >= 0 ? (seqData(sel.t, sel.c).get(lockStep) || []).map((n) => n[2]) : [];
+  RX_ROWS.forEach(([word, kind, n0]) => {
+    text(x, y + ((h - 7) >> 1), word, DIM);
+    for (let k = 0; k < 8; k++) rxPad(kind, k, at8(k), y, at8(k + 1) - at8(k) - 2, h, V, n0 >= 0 && onStep.some((p) => p === n0 + k || (kind === "in" && p >= 24 && (p - 60 - k) % 8 === 0)));
+    y += h + 2;
+  });
+}
+function radioPads(x, y, Wd, h) { if (par.get(RXP.LEVEL) && h >= 40) inFace(SILKF, () => rxPads(x + 2, y, Wd - 4, Math.floor(h / 4) - 2, rxLook())); }      // .. on an upright phone, in the place of the keys (20-phone-layout.js)
+function rxPad(kind, k, x, y, w, h, V, onStep) {        // one of the thirty-two
+  const kept = kind === "kept", m = kept ? rxMoment(sel.t, k) : null, gap = !kept && rxGap(V, k), c = kept ? "#4bd26b" : tcol(k), held = [...rx.down.values()].find((q) => q.kind === kind && q.k === k && q.t === sel.t), hold = kept && rx.keep && rx.keep.k === k && rx.keep.t === sel.t ? rx.keep : null;
+  const down = !!held || (!!V && !V.lost && kind !== "kept" && (kind === "in" ? V.held >> k & 1 : kind === "beat" ? V.beat === k : V.bits === k)), lit = !down && !gap && !!V && !V.lost && (kind === "in" ? V.m === k : kind === "beat" ? V.r === k : kind === "bits" && V.c === k);
+  const over = rxPadHit(kind, k, x, y, w, h, V), off = kept ? !m : gap, building = hold && !hold.done && performance.now() - hold.t0 > 300;
+  fillr(x, y, w, h, down ? c : lit ? rxLit(c, 0.4) : PANEL);
+  if (kind === "in" && V && !gap && !down && V.a === k) { const n = Math.round(clamp(V.q) * (h - 2)); rect(x + 1, y + h - 2 - n, w - 2, n, rxLit(c, 0.55)); }      // how well it is heard
+  if (building) rect(x + 1, y + h - 4, Math.round((w - 2) * clamp((performance.now() - hold.t0 - 300) / 1200)), 2, INK);
+  rect(x + 1, y + h - 2, w - 2, 1, building || (kind === "beat" && V && V.hits[k] > 0.35) ? "#ffffff" : off ? OFF : c); rect(x + 2, y + h - 1, w - 4, 1, off ? OFF : c);
+  const word = kind === "in" ? fitw(rxStation(k), w - 3) : kept ? (m ? rxMhz(m.tune) : "-") : String(k + 1);
+  text(x + ((w - tw(word)) >> 1), y + ((h - 9) >> 1), word, down ? PAPER : off ? RXDARK : lit ? "#ffffff" : c);
+  if (onStep) box(x, y, w, h, "#ffffff"); else if (over && !down) box(x, y, w, h, INK);
+}
+function rxPart(p, X, Y, w, V) {                        // one page: its choices, and its knobs in fours
+  const x = X + 3, wd = w - 6, step = Math.floor(wd / 4), cx = (i) => x + (i % 4) * step + ((step - 38) >> 1);
+  section(x, Y + 3, wd, "", RXHUE[p], RX_PARTT - 4); inkTo(INK);
+  text(x, Y + 6, RXPAGE[p], RXHUE[p]);
+  if (p === 0) RX_KNOBS[0].forEach((id, i) => rxKnob(id, cx(i), Y + 20 + (i >> 2) * 42));
+  if (p === 1) { rxPick(RXP.HOW, x + tw("CROSS") + 8, Y + 3, wd - tw("CROSS") - 8, tw("HOW") + 7, V, 13); RX_PICKS.slice(1).forEach((id, i) => rxPick(id, x, Y + 19 + i * 15, wd, 42, V, 13)); RX_KNOBS[1].forEach((id, i) => rxKnob(id, cx(i), Y + 66)); }
+  if (p === 2) { text(x + ((wd - tw("SET")) >> 1), Y + 6, "SET", DIM); rxPick(RXP.SET, x, Y + 15, wd, 0, V); RX_KNOBS[2].forEach((id, i) => rxKnob(id, cx(i), Y + 28 + (i >> 2) * 38)); }
+}
+// ---------------------------------------------------------------- note bends (docs/M0-AUDIT.md 809): each note of a clip has a bend and a pressure of its own
+// The clip editor's roll has two ways to work, NOTES and BEND, one bar of two parts over it (17-routes-lower.js, drawClip, which calls what is here).
+// In BEND the notes stay where they are, dim, and each has its line: its two ends are dragged, the right one on to the next chord to glide there;
+// the green dots of a chosen note are IN and OUT; the first lane is the pressure; and the chosen notes' eight values stand at the left (on a phone over
+// the roll), or with none chosen the track's for new notes. Which notes are chosen is the roll's own, the same in both. The picture is the approved
+// mock-up's (docs/mockups/note-bends/browser.js), the sums are js/shape.js. Nothing is kept here of what is dragged: that is the press's own (drag.v0),
+// gone with it, and every value sent in one press is one step of undo (js/cmds.js, gesture)
+const NBN = 8, NBPHONE = 44, NBTALL = 34, NBSHORT = 6, NBGREEN = "#4bd26b", NBBLUE = "#3caaff";      // the values; the room they take over a phone's roll; the PRESSURE lane's height where there is room; a line less wide than this has its ends on its edges; IN and OUT, and an end that glides on
+const NBLO = [-24, 5, 5, -24, 0, -100, 0, 0], NBHI = [24, 100, 100, 24, 1, 100, 100, 100], NBBY = [1, 5, 5, 1, 1, 10, 5, 5];      // (core/shape.c; the last: a step of a drag)
+const NBNAME = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "PRESS START", "PRESS END"], NBLAB = ["START", "IN", "OUT", "END", "TO NEXT", "CURVE", "P START", "P END"];
+const NBTIP = ["Start: how far off its pitch a note begins, in semitones", "In: how much of the note it takes to come to its pitch", "Out: how much of the note the way to its end takes", "End: how far off its pitch a note ends, in semitones",
+  "To next: the note glides on to a note of the next chord", "Curve: over 0 the bend is fast first, under 0 slow first", "Press start: how hard a note is pressed as it begins", "Press end: how hard a note is pressed as it ends"];
+const nbSemi = (d) => d === SHAPE.START || d === SHAPE.END, nbPress = (d) => d === SHAPE.PRESS0 || d === SHAPE.PRESS1;
+// key: the clip its steps' times are of; at: when each step last began; step: the one that plays; drawn: the frame the roll was last drawn in BEND;
+// told: words owed when the hand lets go; last: the note last clicked, for a double click; old: the host is from before 809
+const nbend = { key: "", at: new Map(), step: -1, drawn: -1, told: "", last: "", old: false };
+
+// ---- what the track shown does with its notes' shapes, as the engine says it with what moves (js/model.js, shapeHere; core/shape.c). bends: its notes bend; next: why
+// TO NEXT strikes the next chord all the same, a place in NBWHY, 0 where it carries on; heard: pressure 0 by nothing, 1 by the instrument itself, 2 by a mapping, 3 by none yet
+let NBWHY = [];                                        // [as shown, as said], the engine's own with its first message (w_trignames, the third line)
+function nbWhyIs(line) { nbend.old = !line; NBWHY = (line || "").split("|").map((q) => [q.split(":")[0], q.split(":").slice(1).join(":")]); }      // (a host from before 809 has no such line and does not know the commands: it gets no BEND)
+const nbDoes = () => { const h = shapeHere(S); return { bends: h.has === 2, next: h.why, heard: h.press }; };
+const nbHeard = (v, bends) => (bends ? v : [...SHAPE_PLAIN.slice(0, SHAPE.PRESS0), v[SHAPE.PRESS0], v[SHAPE.PRESS1]]);      // what is heard of a shape is what is drawn: where nothing bends, its pressure on a level line (as on the Move)
+
+// ---- the two ways, and the notes chosen
+const nbCan = (t) => { const y = t >= 0 && !nbend.old ? tr(t).type : 3; return y < 2 || (y === 4 && shapeHere(S).has > 0); };      // a kit's notes do not bend, an audio track has none, and a return's or the master's steps (t below 0) play none; an empty track has them only where MIDI OUT as MPE plays them
+const nbOn = (t) => nbCan(t) && ui.rbend === 1;
+function nbMode(t, on) {
+  ui.rbend = on ? 1 : 0; keep();
+  say(!on ? "NOTES: A DRAG MOVES A NOTE." : nbDoes().bends ? "BEND: DRAG A NOTE'S ENDS UP OR DOWN. PULL ITS RIGHT END ONTO THE NEXT CHORD TO GLIDE THERE." : "BEND: THIS INSTRUMENT DOES NOT BEND.");
+}
+// (an item of the timeline just made its own: until the page has that clip, its notes are those of the clip it was copied from)
+const nbFrom = (t, c) => { const o = proj.ownTo; return o && o.t === t && o.to === c && !o.seen && !clipOf(model, t, c).notes.length ? o.from : c; };
+const nbNotes = (t, c) => clipOf(model, t, nbFrom(t, c)).notes, nbIn = (l, s, p) => l.find((n) => n[0] === s && n[2] === p);
+function nbChosen(t, c) {                               // the chosen notes as the project has them: several, one, or none
+  const many = manyNotes(t, c), q = proj.selNote;
+  if (many.length) return many;
+  const one = q && q.t === t && q.c === c ? nbIn(nbNotes(t, c), q.s, q.p) : null;
+  return one ? [one] : [];
+}
+const nbName = (s, p, t) => noteOf(p, t) + " OF STEP " + (s + 1);
+const nbWho = (k) => (k.def ? ", FOR NEW NOTES." : k.l.length === 1 ? ", " + nbName(k.l[0].s, k.l[0].p, k.t) + "." : ", " + k.l.length + " NOTES.");
+const nbTxt = (d, v) => { v = v || 0; const plus = v > 0 ? "+" : ""; return nbSemi(d) ? plus + (v % 1 ? v.toFixed(1) : v) : d === SHAPE.NEXT ? (v ? "ON" : "OFF") : d === SHAPE.CURVE ? plus + Math.round(v) : Math.round(v) + "%"; };
+
+// ---- where a note's line runs. n: a note of the roll as drawClip has it, sh its shape; u, p: where it is drawn (a note being moved: where it would land)
+function nbGeo(G, n, u = G.posOf(n), p = n.p) {
+  const gl = n.sh[SHAPE.NEXT] ? glideOf(G.q, n.s) : null, L = gl ? Math.max(1, gl.span * 24 - n.m + gl.late.get(n.p)) : n.lu, x0 = Math.round(G.xOf(u)) + 1;
+  const lim = Math.round(G.xOf((n.s < G.lpB ? G.lpB : G.len) * 24));      // (what plays ends at the loop's end: a glide round the loop is drawn to there)
+  return { x0, p, w: Math.max(2, Math.round(G.xOf(u + L)) - x0), own: Math.round(G.xOf(u + n.lu)) - x0, lim, end: gl ? gl.map.get(n.p) - n.p : n.sh[SHAPE.NEXT] ? 0 : n.sh[SHAPE.END], gl, L };
+}
+const nbRow = (G, p) => {                              // the row a pitch lies in, parts of one too; with only the scale's rows shown, between the two it lies between
+  const R = G.rowList; if (!R) return 127 - p;
+  let i = 0; while (i < R.length - 2 && R[i + 1] > p) i++;
+  return R.length < 2 ? 0 : i + (R[i] - p) / (R[i] - R[i + 1]);
+};
+const nbPitch = (G, r) => { const R = G.rowList; if (!R) return 127 - r; const i = Math.max(0, Math.min(R.length - 2, Math.floor(r))); return R.length < 2 ? R[0] : R[i] - (r - i) * (R[i] - R[i + 1]); };      // .. and back
+const nbY = (G, p) => G.gy + (nbRow(G, p) - G.top) * G.RH + G.RH / 2 - 0.5;
+// when each step began, so that a note's dot goes as smoothly as the clock: a step comes a step after the one before it, whenever the page is told of it
+function nbClock(G, play, dur) {
+  const key = G.t + ":" + G.c, t0 = nbend.at.get(nbend.step);
+  if (play < 0 || nbend.key !== key) { nbend.at.clear(); nbend.step = -1; nbend.key = key; if (play < 0) return; }
+  if (play === nbend.step) return;
+  const due = t0 === undefined ? now : t0 + dur;
+  nbend.at.set(play, Math.abs(now - due) < dur * 0.75 ? due : now); nbend.step = play;
+}
+const nbInto = (n, L, dur) => { const t0 = nbend.at.get(n.s); if (t0 === undefined) return -1; const x = ((now - t0) / dur * 24 - n.m) / L; return x >= 0 && x < 1 ? x : -1; };      // how far along a note is, 0 to 1; -1: it does not sound
+const nbDot = (x, y, z, c) => { x = Math.round(x); y = Math.floor(y); rect(x - z - 1, y - z - 1, 2 * z + 3, 2 * z + 3, PAPER); rect(x - z, y - z, 2 * z + 1, 2 * z + 1, c); };
+function nbLine(G, o, c, over) {                        // the line: two dots thick, or up to six where it is pressed; dashed past the note's own length. over: its colour off its own bar
+  const { n, geo } = o, y0 = nbY(G, geo.p), i0 = Math.max(0, G.gx - geo.x0), i1 = Math.min(geo.w, geo.lim - geo.x0, G.gx + G.gwid - geo.x0);
+  let last = null;
+  for (let i = i0; i <= i1; i++) {
+    const u = i / geo.w, y = nbY(G, geo.p + shapeBend(n.sh, u, geo.end)), th = 2 + Math.round(4 * shapePress(n.sh, u)), a = last === null ? y : Math.min(y, last), b = last === null ? y : Math.max(y, last);
+    if (i <= geo.own || i % 3 < 2) rect(geo.x0 + i, Math.round(a - (th - 1) / 2), 1, Math.round(b - a) + th, over && Math.abs(y - y0) >= 3 ? over : c);
+    last = y;
+  }
+  const f = G.dur ? nbInto(n, geo.L, G.dur) : -1, fx = geo.x0 + f * geo.w;
+  if (f >= 0 && fx < geo.lim) nbDot(fx, nbY(G, geo.p + shapeBend(n.sh, f, geo.end)), 2, NBGREEN);      // where it is now
+}
+function nbEnds(G, n, on) {                             // a note's places to take hold of, none where nothing bends: both ends, and on a chosen one IN and OUT. z: how much nearer another has to be to be taken first; show: it is drawn
+  if (!G.bends) return [];
+  const o = nbGeo(G, n), v = n.sh, xe = Math.min(o.x0 + o.w, o.lim - 1), xOut = o.x0 + (1 - v[SHAPE.OUT] / 100) * o.w, c = on ? INK : G.col, z = on ? 0 : 3, out = [], by = xe - o.x0 < NBSHORT ? 0 : 2;      // (by: how far in from the line's edges its ends stand; none on a short one, so the half that is pressed is the end that is meant)
+  out.push({ d: SHAPE.START, n, o, x: o.x0 + by, y: nbY(G, n.p + v[SHAPE.START]), z, r: 2, c, show: on || !!v[SHAPE.START] }, { d: SHAPE.END, n, o, x: xe - by, by, y: nbY(G, n.p + o.end), z, r: 2, c: v[SHAPE.NEXT] ? NBBLUE : c, show: on || !!v[SHAPE.END] || !!v[SHAPE.NEXT] });
+  if (on && v[SHAPE.START]) out.push({ d: SHAPE.IN, n, o, x: o.x0 + v[SHAPE.IN] / 100 * o.w, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
+  if (on && o.end && xOut < o.lim) out.push({ d: SHAPE.OUT, n, o, x: xOut, y: nbY(G, n.p), z: 1, r: 1, c: NBGREEN, show: true });
+  return out;
+}
+const nbOrder = (G) => [...G.notes].sort((a, b) => G.on(a) - G.on(b));      // the chosen ones over the others
+function nbDraw(G, drawn) {                             // over the roll's bars, inside its frame. drawn: each note where its bar is (NOTES: one being moved too)
+  if (!G.bend) { for (const o of drawn) if (heardShape(o.n.sh)) nbLine(G, { n: o.n, geo: nbGeo(G, o.n, o.u, o.p) }, PAPER, G.col); return; }
+  const l = nbOrder(G);
+  for (const n of l) nbLine(G, { n, geo: nbGeo(G, n) }, G.on(n) ? INK : G.col);
+  for (const n of l) for (const e of nbEnds(G, n, G.on(n))) if (e.show && e.x > G.gx - 4 && e.x < G.gx + G.gwid + 4) nbDot(e.x, e.y, e.r, e.c);
+}
+const nbReach = () => 22 * FW / cv.getBoundingClientRect().width;      // how near a handle is caught: 22 of the window's points, in dots
+function nbNear(G, p) {                                 // the handle meant at p: the nearest, but a note under the pointer goes before one that is not close
+  const R = nbReach(), x = p.x - G.ox;
+  let best = null, bd = R;
+  for (const n of G.notes) for (const e of nbEnds(G, n, G.on(n))) {
+    if (e.x < G.gx - 2 || e.x > G.gx + G.gwid + 2 || e.y < G.gy - 2 || e.y > G.gy + G.ghei + 2) continue;
+    const d = Math.hypot(e.x - x, e.y - p.y) + e.z * R / 11;
+    if (d < bd) { bd = d; best = e; }
+  }
+  return best && !(G.noteAt(p.x, p.y) && bd > 7 * R / 11) ? best : null;
+}
+
+// ---- what a press holds: the notes it changes with their values as it began, and what was sent last. It is over when its clip or its view is
+// not the one shown any more, or its note is gone (an undo, another page): then it sends nothing more. (Another project drops every drag by itself: projectGone.) An item of the timeline becomes its own clip as it is
+// first changed: the press goes with it, and what the hand does before the page has that clip is sent on to it, after the command that makes it
+const nbTake = (t, c, l) => (nbend.told = "", { nb: true, t, c, dead: false, asked: false, none: false, last: new Map(), l: l.map((n) => ({ s: n[0], p: n[2], v: shapeOf(n), g: null })) });
+const nbTakeDef = (t, c) => ({ ...nbTake(t, c, []), def: true, l: [{ s: -1, p: -1, v: defShapeOf(model.tracks[t]) }] });
+function nbLives(k, s = -1, p = -1) {
+  const own = proj.ownTo;
+  if (!k.dead && sel.t === k.t && sel.c !== k.c && own && own.t === k.t && own.from === k.c && own.to === sel.c) k.c = sel.c;
+  if (k.dead || sel.t !== k.t || sel.c !== k.c || !nbOn(k.t) || nbend.drawn < drawnN - 1) { k.dead = true; return false; }
+  const l = k.def ? null : nbNotes(k.t, k.c);
+  if (l && !(s >= 0 ? nbIn(l, s, p) : k.l.some((q) => nbIn(l, q.s, q.p)))) { k.dead = true; return false; }
+  return true;
+}
+function nbSend(k, d, vals) {                           // vals: [[a note held, its new value]]. What it has already is not sent; a whole chord to one value is one command
+  const go = new Map(), of = d === SHAPE.NEXT || d === SHAPE.END ? "e" : d, first = nbPress(d) && !k.asked && nbDoes().heard === 3 && vals.some(([, v]) => v > 0);
+  for (const [q, v] of vals) {
+    const key = of + ":" + q.s + ":" + q.p, was = k.last.has(key) ? k.last.get(key) : of === "e" ? (q.v[SHAPE.NEXT] ? "N" : q.v[SHAPE.END]) : q.v[d], to = d !== SHAPE.NEXT ? v : v ? "N" : q.v[SHAPE.END];
+    if (was === to) continue;
+    if (!go.has(q.s)) go.set(q.s, []);
+    go.get(q.s).push([q, v, key, to]);
+  }
+  for (const [s, l] of go) {
+    const all = k.def ? null : nbNotes(k.t, k.c).filter((n) => n[0] === s), one = !k.def && l.length > 1 && l.length === all.length && l.every((q) => q[1] === l[0][1]);
+    for (const [q, v, key, to] of l) {
+      if (!k.def && !nbIn(all, s, q.p)) continue;        // (gone since: another page's doing)
+      if ((k.def ? send("w_shapedef", k.t, d, v) : !one || q === l[0][0] ? send("w_noteshape", k.t, k.c, s, one ? -1 : q.p, d, v) : true) === false) { k.dead = true; return false; }      // (its clip is being recorded into: the page has said so)
+      k.last.set(key, to);
+      if (first && !k.asked) { k.asked = true; whenDone((a) => nbMapped(k, a.result | 0)); }
+    }
+  }
+  return true;
+}
+// A pressure set where nothing hears it is given a value to move, by the engine, as an ordinary mapping: which one it is, is the command's answer; 0: none, as where a hand took it away
+function nbMapped(k, r) {
+  k.none = r <= 0;
+  const y = srcType(k.t), q = r > 0 && y ? y.params.find((x) => x.id === r - 1) : null, w = q ? "PRESSURE NOW MOVES " + q.label + ": AN ORDINARY MAPPING, UNDER EXPRESSION." : "NOTHING IS MAPPED TO PRESSURE.";
+  if (drag && drag.v0 && drag.v0.nb) nbend.told = w; else if (w) say(w);      // (still in the hand: its own words go on, and these are said as it lets go)
+}
+const nbLetGo = () => { const w = nbend.told; nbend.told = ""; if (w) say(w); };
+function nbAfter(k, d, next) {                          // what else is said of a value set: that it is not heard here, and why
+  const w = nbDoes();
+  if (nbPress(d)) return w.heard === 0 ? " THIS INSTRUMENT HEARS NO PRESSURE." : w.heard === 3 && k.none ? " NOTHING IS MAPPED TO PRESSURE." : "";
+  if (!w.bends) return " THIS INSTRUMENT DOES NOT BEND.";
+  const why = next ? nbStrikes(k.t, k.c, k.def ? [] : k.l) : ""; return why ? " STRIKES THE NEXT CHORD: " + why.toUpperCase() + "." : "";
+}
+function nbStrikes(t, c, l) {                           // why the notes l, which glide on, strike the next chord all the same: the first one's reason that does; "": they carry on
+  const h = shapeHere(S), q = clipOf(model, t, nbFrom(t, c)), of = (n) => { const g2 = glideOf(q, n.s), to = g2 ? g2.map.get(n.p) : undefined; return to === undefined ? 0 : noteWhy(h, n.p, to); };
+  return (NBWHY[h.why || l.map(of).find((w) => w) || 0] || ["", ""])[1];
+}
+
+// ---- the roll in BEND
+const nbTenths = () => mods.shift || shiftHeld;
+const nbHold = (v, d) => { const a = Math.max(NBLO[d], Math.min(NBHI[d], v)); return nbSemi(d) ? Math.round(a * 10) / 10 || 0 : Math.round(a) || 0; };      // a value within its range, as the engine keeps it
+function nbGrab(G, e) {                                 // a handle's first move: its note is chosen if it was not, and every chosen one goes with it
+  const at = nbChosen(G.t, G.c), n = e.n;
+  let l = at; if (!nbIn(at, n.s, n.p)) { notesSet(G.t, G.c, [nKey(n.s, n.p)]); l = [nbIn(nbNotes(G.t, G.c), n.s, n.p)]; }
+  if (!l[0]) return null;
+  const k = nbTake(G.t, G.c, l);
+  for (const q of k.l) { const g2 = q.v[SHAPE.NEXT] ? glideOf(G.q, q.s) : null; q.end = g2 ? g2.map.get(q.p) - q.p : q.v[SHAPE.NEXT] ? 0 : q.v[SHAPE.END]; }      // (where each ends now, for a glide pulled back)
+  k.me = k.l.find((q) => q.s === n.s && q.p === n.p);
+  const go = e.d === SHAPE.END ? nextChord(G.q, n.s) : null;      // where the right end catches: past the note's own end and on the next chord, or at the edge of what is seen
+  k.catch = go ? Math.min(Math.max(e.o.x0 + e.o.own, Math.round(G.xOf(G.posOf(n) + go.span * 24 - n.m))), e.o.lim, G.gx + G.gwid) + 4 - e.by : Infinity;      // (as far to pull on a short note, whose end stands on its edge)
+  return k;
+}
+function nbPull(G, e, k, d) {                           // the handle e, d dots from where it stood (from there, not from the finger, which may have caught it 22 points away)
+  const me = k.me, D = e.d, px = e.x + d.dx, put = (v0, v) => nbSend(k, D, k.l.map((q) => [q, nbHold((D === SHAPE.END ? q.end : q.v[D]) + v - v0, D)]));
+  if (D === SHAPE.IN || D === SHAPE.OUT) {
+    const u = (px - e.o.x0) / e.o.w, v = nbHold(Math.round((D === SHAPE.IN ? u : 1 - u) * 20) * 5, D);
+    if (put(me.v[D], v)) say(NBNAME[D] + " " + v + "% OF THE NOTE" + nbWho(k) + nbAfter(k, D));
+    return;
+  }
+  if (D === SHAPE.END && px > k.catch) {
+    if (!nbSend(k, SHAPE.NEXT, k.l.map((q) => [q, 1]))) return;
+    const go = glideOf(G.q, me.s), to = go && go.map.get(me.p);
+    say("END: GLIDES TO " + (to == null ? "THE NEXT CHORD" : noteOf(to, k.t)) + nbWho(k) + nbAfter(k, SHAPE.NEXT, true)); return;
+  }
+  const v0 = D === SHAPE.END ? me.end : me.v[D], raw = nbPitch(G, nbRow(G, me.p + v0) + d.dy / G.RH) - me.p, v = nbHold(nbTenths() ? raw : Math.round(raw), D);
+  if (put(v0, v)) say(NBNAME[D] + " " + nbTxt(D, v) + nbWho(k) + nbAfter(k, D));
+}
+const nbSaid = (t, c) => { const l = nbChosen(t, c); say(!l.length ? "NO NOTE IS CHOSEN." : l.length === 1 ? nbName(l[0][0], l[0][2], t) + " IS CHOSEN." : l.length + " NOTES ARE CHOSEN."); };
+function nbClick(G, p, twice) {                         // a click chooses a note, the same again lets it go; a double click chooses its whole chord
+  const { t, c } = G, h = G.noteAt(p.x, p.y), key = h ? nKey(h.n.s, h.n.p) : "", again = twice && key && key === nbend.last, l = nbChosen(t, c);
+  nbend.last = key;
+  if (nbTenths()) { if (!h) return; const had = l.map((n) => nKey(n[0], n[2])); notesSet(t, c, had.includes(key) ? had.filter((q) => q !== key) : [...had, key]); return nbSaid(t, c); }
+  if (!h) { if (nbNear(G, p)) return; notesSet(t, c, []); return nbSaid(t, c); }
+  if (again) { nbend.last = ""; notesSet(t, c, nbNotes(t, c).filter((n) => n[0] === h.n.s).map((n) => nKey(n[0], n[2]))); return nbSaid(t, c); }
+  notesSet(t, c, l.length === 1 && nbIn(l, h.n.s, h.n.p) ? [] : [key]);
+  noteIs(h.n.p); nbSaid(t, c);
+}
+function nbRollHit(G) {                                 // the roll takes the pointer: a handle, a note, or a box over empty roll
+  const { t, c } = G, seen = G.inG && !drag, e = seen ? nbNear(G, mouse) : null, h = seen && !e ? G.noteAt(mouse.x, mouse.y) : null, w = nbDoes(), no = ". This instrument does not bend";
+  const name = (n) => noteSaid(n.p, t) + ", step " + (n.s + 1), n = e ? e.n : h ? h.n : null, st = (v) => nbTxt(SHAPE.START, v) + (Math.abs(v) === 1 ? " semitone" : " semitones");
+  const strikes = n && n.sh[SHAPE.NEXT] ? nbStrikes(t, c, [n]) : "", glides = n && n.sh[SHAPE.NEXT] ? "glides to " + (e && e.o.gl ? noteSaid(e.o.gl.map.get(n.p), t) : "the next chord") + (strikes ? ", but strikes it: " + strikes : "") : "";
+  const tip = !G.inG ? "" : e ? (e.d === SHAPE.START ? "The start of " + name(n) + ": " + st(n.sh[SHAPE.START]) + " off its pitch. Drag it up or down, with Shift by tenths" : e.d === SHAPE.END ? "The end of " + name(n) + ": " + (glides || st(n.sh[SHAPE.END]) + " off its pitch") + ". Drag it up or down, with Shift by tenths; pull it onto the next chord to glide there"
+    : e.d === SHAPE.IN ? "In: " + name(n) + " comes to its pitch in " + n.sh[SHAPE.IN] + "% of the note. Drag it along" : "Out: the way to the end of " + name(n) + " takes " + n.sh[SHAPE.OUT] + "% of the note. Drag it along")
+    : h ? name(n) + (n.sh[SHAPE.NEXT] ? ": it " + glides : "") + ". Click to choose it, double-click for its chord" + (w.bends ? "; drag an end to bend it" : no) : "Click a note to choose it, double-click for its chord; drag over empty rows to choose the notes a box covers";
+  hit(G.gx, G.gy, G.gwid, G.ghei, { nbRoll: G, tip, cursor: e ? "grab" : h ? "pointer" : "default",
+    start: (p) => {
+      const e2 = nbNear(G, p), more = nbTenths();
+      pickIs("notes");
+      if (e2) return { e: e2, k: null, nb: true };
+      return more || !G.noteAt(p.x, p.y) ? { box: G.box(p, more) } : {};
+    },
+    drag: (d, v) => {
+      if (v.box) return G.boxTo(v.box);
+      if (!v.e || (v.k && v.k.dead) || !nbDoes().bends) return;
+      if (!v.k) v.k = nbGrab(G, v.e) || { dead: true };
+      if (!v.k.dead && nbLives(v.k, v.e.n.s, v.e.n.p)) nbPull(G, v.e, v.k, d);
+    },
+    drop: () => { if (proj.noteBox) nbSaid(t, c); }, end: () => { G.boxNone(); nbLetGo(); },
+    menu: () => G.menu(), click: (p) => nbClick(G, p, false), dbl: (p) => nbClick(G, p, true) });
+}
+
+// ---- the lane under it: how hard each note is pressed, from its start to its end
+function nbLane(G, ly, LH, left, right0) {
+  const { t, c, col } = G, right = Math.min(right0, G.gx + G.gwid), lb = ly + LH - 2, lh = LH - 6, by = new Map(), at = [];
+  for (const n of nbOrder(G)) { if (!by.has(n.s)) by.set(n.s, []); by.get(n.s).push(n); }
+  rect(G.gx, lb, G.gwid, 1, OFF);
+  clipTo({ x: left, y: ly, w: right - left, h: LH });
+  g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
+  for (const [s, l] of [...by].sort((a, b) => a[0] - b[0])) {
+    let wide = 0, x = 1e9;
+    for (const n of l) {
+      const o = nbGeo(G, n), w = Math.min(o.w, o.lim - o.x0) - 1, on = G.on(n), c2 = on ? INK : col;
+      x = Math.min(x, o.x0); wide = Math.max(wide, o.x0 + w);
+      for (let i = Math.max(0, left - o.x0); i < w && o.x0 + i < right; i++) { const h = Math.round((lh - 1) * shapePress(n.sh, i / o.w)); if (on || l.length === 1) rect(o.x0 + i, lb - h, 1, h, fade(col, 0.36)); rect(o.x0 + i, lb - h - 1, 1, 2, c2); }
+    }
+    at.push({ s, x, w: wide - x, l });
+  }
+  const of = (px) => at.filter((q) => px >= q.x && px < q.x + q.w).pop(), sides = (q, px) => (px < q.x + q.w / 2 ? SHAPE.PRESS0 : SHAPE.PRESS1), mine = (q) => { const on = q.l.filter(G.on); return on.length ? on : q.l; };
+  const mx = mouse.x - G.ox, q = mouse.y >= ly && mouse.y < ly + LH && mx >= left && mx < right ? of(mx) : null, m = q && mine(q);
+  const says = (d) => { const v = m.map((n) => n.sh[d]); return v.every((a) => a === v[0]) ? v[0] + "%" : "the notes differ"; }, hd = nbDoes().heard;
+  hit(left, ly + 1, right - left, LH - 1, { nbLane: at, cursor: q ? "ns-resize" : "default",
+    tip: !q ? "Pressure: how hard each note is pressed, from its start to its end" : "Pressure of " + (m.length === 1 ? noteSaid(m[0].p, t) : m.length + " notes") + ", step " + (q.s + 1) + ": " + says(SHAPE.PRESS0) + " to " + says(SHAPE.PRESS1) + ". Drag its left half for its start, its right half for its end"
+      + (hd === 0 ? ". This instrument hears no pressure" : hd === 3 ? ". Nothing is mapped to pressure yet" : ""),
+    start: (p) => { const px = p.x - G.ox, a = of(px); pickIs("notes"); return a ? { p, d: sides(a, px), l: mine(a), k: null, nb: true } : {}; },
+    drag: (d, v) => {
+      if (!v.l || (v.k && v.k.dead)) return;
+      if (!v.k) { const have = nbNotes(t, c), l = v.l.map((n) => nbIn(have, n.s, n.p)).filter(Boolean); v.k = l.length ? nbTake(t, c, l) : { dead: true }; }
+      if (v.k.dead || !nbLives(v.k)) return;
+      const a = nbHold(Math.round((lb - v.p.y - d.dy) / (lh - 1) * 20) * 5, v.d);
+      if (nbSend(v.k, v.d, v.k.l.map((n) => [n, a]))) say(NBNAME[v.d] + " " + a + "%" + nbWho(v.k) + nbAfter(v.k, v.d));
+    }, end: nbLetGo });
+  g.restore(); clipTo(null);
+}
+
+// ---- the eight numbers: the chosen notes', or the track's for new notes. cols: two a row at the left, four over a phone's roll; rh: a row's height; rows: as many as there is room for
+const nbTall = (cols, rh) => 9 + NBN / cols * rh;
+function nbNumbers(t, c, col, x, y, w, cols, rh, rows = NBN) {
+  if (rows < 1) return;
+  const l = nbChosen(t, c), v = l.length ? l.map(shapeOf) : [defShapeOf(model.tracks[t])], w1 = Math.floor((w - (cols - 1) * 2) / cols), does = nbDoes(), same = l.every((n) => n[0] === l[0][0]);
+  const long = !l.length ? "NEW NOTES" : (l.length === 1 ? noteOf(l[0][2], t) : l.length + " NOTES") + (same ? ", STEP " + (l[0][0] + 1) : "");
+  text(x, y, tw(long) < w ? long : fitw(l.length === 1 ? long : l.length + " NOTES", w), l.length ? INK : DIM);
+  const take = () => (l.length ? nbTake(t, c, nbChosen(t, c)) : nbTakeDef(t, c)), who = !l.length ? "new notes" : l.length === 1 ? noteSaid(l[0][2], t) + ", step " + (l[0][0] + 1) : l.length + " notes";
+  const set = (k, d, vals) => { if (!nbLives(k) || !nbSend(k, d, vals)) return; const n = vals.map((q) => q[1]), one = n.every((a) => a === n[0]); say(NBNAME[d] + " " + (one ? nbTxt(d, n[0]) : "VARIES") + nbWho(k) + nbAfter(k, d, d === SHAPE.NEXT && n[0] > 0)); };
+  for (let d = 0; d < Math.min(NBN, rows * cols); d++) {
+    const cx = x + (d % cols) * (w1 + 2), cy = y + 9 + Math.floor(d / cols) * rh, ch = rh - 1, next = v.map((q) => q[SHAPE.NEXT]), at = d === SHAPE.END && next.every((q) => q) ? "NEXT" : v.every((q) => q[d] === v[0][d]) && !(d === SHAPE.END && next.some((q) => q)) ? nbTxt(d, v[0][d]) : "VARIES";
+    const none = nbPress(d) ? does.heard === 0 : !does.bends, strikes = d === SHAPE.NEXT && next[0] && does.bends ? nbStrikes(t, c, l.map((n) => ({ s: n[0], p: n[2] }))) : "";
+    const step = (k, by) => { const f = nbSemi(d) && nbTenths() ? 0.1 : NBBY[d]; return k.l.map((q) => { const was = q.now !== undefined ? q.now : d === SHAPE.END && q.v[SHAPE.NEXT] ? 0 : q.v[d]; q.now = nbHold(was + by * f, d); return [q, q.now]; }); };
+    const over = hit(cx, cy, w1, ch, { nbNum: d, cursor: "ns-resize", tip: NBTIP[d] + ". " + (l.length ? "Of " : "For ") + who + ": " + at + (strikes ? ", but it strikes the next chord: " + strikes : "") + (d === SHAPE.NEXT ? ". Click for on or off" : ". Drag up or down" + (nbSemi(d) ? ", with Shift by tenths" : "") + "; double-click for plain")
+        + (none ? (nbPress(d) ? ". This instrument hears no pressure" : ". This instrument does not bend") : nbPress(d) && does.heard === 3 ? ". Nothing is mapped to pressure yet" : ""),
+      start: () => ({ nb: true, k: null, n: 0 }),
+      drag: (q, h) => {
+        const n = Math.trunc(upOf(q) / (9 * FW / cv.getBoundingClientRect().width)), by = n - h.n;      // (nine of the window's points a step)
+        if (!by || (h.k && h.k.dead)) return;
+        if (!h.k) h.k = take();
+        h.n = n; set(h.k, d, step(h.k, by));
+      },
+      click: d === SHAPE.NEXT ? () => { const k = take(), to = k.l[0].v[SHAPE.NEXT] ? 0 : 1; set(k, d, k.l.map((q) => [q, to])); } : null,
+      dbl: () => { const k = take(); set(k, d, k.l.map((q) => [q, SHAPE_PLAIN[d]])); }, end: nbLetGo });
+    fillr(cx, cy, w1, ch, over ? OFF : PANEL);
+    const pad = Math.max(0, (ch - 13) >> 1), mid = (s) => cx + Math.max(0, (w1 - tw(s) + 1) >> 1);
+    inFace(SILKF, () => { const s = tw(NBNAME[d]) <= w1 - 2 ? NBNAME[d] : NBLAB[d]; text(mid(s), cy + pad - 1, s, DIM); });      // (that face stands one lower: its five dots, one free, then the value's seven)
+    text(mid(at), cy + pad + 6, at, none ? GREY : col);
+  }
+}

@@ -31,6 +31,7 @@ const float *w_tumble(int t);           /* 2 + 12 * 4 numbers */
 const float *w_multi(int t);            /* 24 numbers: MULTI's picture */
 const int32_t *w_zones(int t);          /* 5 numbers: ZONES' picture, and how many times a zone has begun */
 const uint8_t *w_zview(int t);
+const uint8_t *w_shapehere(int t);     /* what a note's shape does on the track: three bytes (809) */
 const uint8_t *w_modview(int t);       /* what each of its modulators is doing: FD_MOVIEW bytes a slot (core.h, mods_view) */         /* what each of its MIDI effects that plays by itself is doing: FD_ZVIEW bytes a place */
 const uint8_t *w_monitor(int t);       /* the MONITORs of a track's MIDI effects: a byte of places, then FD_ZMON bytes each */
 const uint32_t *w_now(int t);           /* FD_NOWV words: what is played on its devices (core.h, d_now_view) */

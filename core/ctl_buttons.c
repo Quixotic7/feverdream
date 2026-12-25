@@ -381,6 +381,10 @@ static void on_cc(int cc, int v)
             arrn_back();
             break;
         }
+        if (rx_busy()) {                                /* a scene for a station: the same (808) */
+            rx_scene_back();
+            break;
+        }
         if (C.del.down) {                               /* Delete held + Play: the selected clip cleared */
             keep("CLEAR CLIP");
             clip(FC_CLIP_OP, 3, 0, 0, 0);               /* emptied, and still the track's clip (the lane owner's: a strip's, 259) */
@@ -755,6 +759,8 @@ static void on_note(int n, int vel)
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && c_arr() && (!C.ov || !vel))        /* the arranger's knobs: its cards (M0-AUDIT 620) */
             arr_knob_touch(n, vel);
+        else if (n < 8 && c_nb())                       /* BEND (809) */
+            nb_touch(n, vel > 0);
         else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP && C.ov != OV_LAYOUT) {
             if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */
                 if (n < 3 && n != C.strk) {
@@ -822,7 +828,7 @@ static void on_note(int n, int vel)
                     say("%s, held by %s%s%s", u, c_mac_said(g_owner(&g), c_mac_held(&g), w, sizeof w), c_idle(&g, &why) ? ". " : "", c_idle(&g, &why) ? why : "");
                 }
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
-                else say("%s", sp);
+                else if (!rx_how_say(&g, sp)) say("%s", sp);
             } else if (C.pop == POP_ENC)                /* a knob with no job here: the last knob's card does not stand in for it */
                 C.pop = POP_NONE;
         } else if (n == N_VOL_TOUCH && vel)
@@ -867,6 +873,7 @@ static void c_midi_in(const uint8_t p[4])
     const int st = p[1] & 0xF0;
     g_keep = 0;                                         /* a step for undo that was to begin and did not is not owed by the next thing pressed */
     chain_fix();
+    nb_look();
     if (p[0] >> 4 == 2) {                               /* cable 2 is the USB port: a keyboard plugged into the Move plays the tracks that listen (docs/M0-AUDIT.md 31) */
         cmd(FC_MIDI_IN, C.trk, -1, p[1], p[2], p[3], 0);
         return;
@@ -878,7 +885,7 @@ static void c_midi_in(const uint8_t p[4])
         return;
     }
     /* a render plays (805): Back and Play call it off and the volume is the hand's; every other press, turn and touch waits. What is let go is let go */
-    if (arrn_busy() && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
+    if ((arrn_busy() || rx_busy()) && !(st == 0x80 || (p[3] == 0 && (st == 0x90 || st == 0xB0)) || (st == 0xB0 && (p[2] == CC_BACK || p[2] == CC_PLAY || p[2] == CC_VOLUME)) || (st == 0x90 && p[2] == N_VOL_TOUCH)))
         return;
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
@@ -981,6 +988,7 @@ void c_tick(uint32_t now)
     if (C.mode != MODE_SESSION)
         C.stopm = 0;
     chain_fix();
+    nb_look();
     sel_sync();
     fad_tick();
     bc_tick();
@@ -1054,6 +1062,8 @@ void c_tick(uint32_t now)
                 say_view();
         }
     }
+    if (!any)                                           /* no step down, however it was let go (a list or Loop Mode may be there by then): BEND's notes are all chosen again (809) */
+        nb_all();
     for (i = 0; i < 4; i++) {
         btn *b = &C.trkb[i];
         if (b->down && !b->held && now - b->t >= FD_HOLD_MS) {
@@ -1066,11 +1076,12 @@ void c_tick(uint32_t now)
                 say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
         }
     }
-    bk_tick();
+    bk_tick(), rx_tick();
     pl_tick();
     if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
         C.back.held = 1;
-        home();
+        if (rx_busy()) rx_scene_back();
+        else home();
     }
     if (C.shift.down && !C.shift.held && !C.shift.used && now - C.shift.t >= FD_HOLD_MS) {
         C.shift.held = 1;

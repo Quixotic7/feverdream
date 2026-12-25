@@ -637,7 +637,7 @@ function drawStrip() {
     fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
     text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
-    const sg = !isx && bkStepSign(sel.t, sel.c, s, sx + Math.min(cw - 10, Math.max((cw - 9) >> 1, tw(String(k + 1)) + 5)), y + 7, on || s === play);      // what a BRACKISH's step does to its sound (757)
+    const sg = !isx && bkStepSign(sel.t, sel.c, s, sx + Math.min(cw - 10, Math.max((cw - 9) >> 1, tw(String(k + 1)) + 5)), y + 7, on || s === play);      // what a BRACKISH's step does to its sound, or a BAD RECEPTION's (757, 808)
     if (!kit && sn.length > 1 && !(sg && cw < 36)) for (let i = 0; i < sn.length; i++) rect(sx + cw - 6, y + (sn.length > 4 ? 17 - i * 2 : 12 - i * 3), 2, sn.length > 4 ? 1 : 2, PAPER);     // a chord: a mark a note
     fillr(sx, y + 20, cw - 2, 7, me ? INK : overTab ? GREY : WELL);      // under it, the tab that chooses the step for locking
     if (locks > gone) { const dx = sx + ((cw - 2) >> 1) - 2; rect(dx + 2, y + 21, 1, 5, me ? PAPER : INK); rect(dx + 1, y + 22, 3, 3, me ? PAPER : INK); rect(dx, y + 23, 5, 1, me ? PAPER : INK); }     // a lock: a white diamond
@@ -739,9 +739,9 @@ function padsResync() {
   resyncAt = 0;
   if (engine) return;
   model.tracks.forEach((T, t) => {
-    if ((T.type !== 2 && T.type !== 3 && !smpLike(T)) || !T.devices) return;
+    if ((T.type !== 2 && T.type !== 3 && !smpLike(T) && !radioT(T)) || !T.devices) return;
     const src = smpLike(T) ? find(T.devices, "src") : null;
-    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen
+    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen, a radio's kept sounds
       : T.type === 3 ? new Set((T.sounds || []).map((r, k) => /^page:/.test(r || "") ? k : -1).filter((k) => k >= 0))    // an audio track's sixteen (docs/M0-AUDIT.md 132)
       : smpLike(T) ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
       : new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
@@ -770,7 +770,11 @@ function grabSig(t, place) {                            // what the place holds,
   if (!T) return "";
   if (T.type === 2) return padSig(t, place);
   if (T.type === 1) { const d = T.devices && find(T.devices, "src"); return JSON.stringify(d ? [d.id, d.type, d.path] : 0); }
-  return String((T.sounds || [])[place] || "");
+  return String((T.sounds || [])[place] || "") + (radioT(T) ? rxLong(t, place) : "");
+}
+function grabSend(t, place, c, b) {                     // the last b bars go into a place of track t; c: the clip that plays it, -1 none
+  grabWait = { t, place, c, bars: grabFits(b), was: grabSig(t, place), at: performance.now() };
+  send("w_grab", t, place, b);
 }
 function grabMenu(pt, t, place, c = -1) {
   const T = tr(t), where = T.type === 2 ? "PAD " + (place + 1) : T.type === 1 ? "THE SAMPLER" : "CLIP " + (c + 1), what = T.type === 2 ? "this pad's sound" : T.type === 1 ? "the sampler's sound" : "this clip's sound";
@@ -779,8 +783,7 @@ function grabMenu(pt, t, place, c = -1) {
     pick: () => {
       const at = T.type === 3 ? grabPlace(t) : T.type === 1 ? 0 : place;
       if (at < 0) return say(trackName(t) + " HOLDS SIXTEEN SOUNDS, AND A CLIP PLAYS EACH. EMPTY A CLIP FIRST.");
-      grabWait = { t, place: at, c, bars: grabFits(b), was: grabSig(t, at), at: performance.now() };
-      send("w_grab", t, at, b);
+      grabSend(t, at, c, b);
     } })));
 }
 function grabWatch() {                                  // the grabbed sound has arrived, or never came (a refusal is said in the engine's own words)
@@ -794,6 +797,7 @@ function grabWatch() {                                  // the grabbed sound has
     send("w_audioclip", q.t, q.c, 0, q.place, 0); select(q.t, q.c); fitWhenKnown(q.t, q.c);
     return say(bars + (q.bars === 1 ? " IS" : " ARE") + " IN CLIP " + (q.c + 1) + " OF " + trackName(q.t) + "." + kept + " ONE UNDO GIVES THE CLIP BACK WHAT IT PLAYED AND THE PLACE WHAT IT HELD.");
   }
+  if (isRadio(q.t)) return say("STATION " + (q.place + 1) + " OF " + trackName(q.t) + " KEEPS WHAT WAS JUST HEARD: " + rxLongW(q.t, q.place) + "." + kept + " UNDO BRINGS BACK WHAT IT HAD.");
   say("GRABBED " + bars + " ONTO " + (tr(q.t).type === 2 ? "PAD " + (q.place + 1) : "THE SAMPLER") + " OF " + trackName(q.t) + "." + kept + (tr(q.t).type === 2 ? " UNDO BRINGS BACK WHAT THE PAD HELD." : " UNDO BRINGS BACK THE SOUND IT HAD."));
 }
 // Sampling into a kit's pad (docs/M0-AUDIT.md 128), as the Move's Sampling Mode does: the input, one side of it, the
@@ -1073,9 +1077,9 @@ function drawBarIn() {
         hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
         hbtn(xr - 76, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
-      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (isBrackish(t) ? bkName(t) : devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (isBrackish(t) ? bkName(t) : isRadio(t) ? rxName(t) : devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
       fits(Math.max(sp.w, tw(stitle) + (tools0 || isQuartet(t) ? 146 : 68)) + sideW());
-      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isBrackish(t) ? { open: bigKey === "src", what: BIGS.brackish.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
+      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isBrackish(t) || isRadio(t) ? { open: bigKey === "src", what: BIGS[isRadio(t) ? "badrec" : "brackish"].what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
         toggle: () => { bigShut(); if (elBig) elClose(); else elOpen(); say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
       const tools = isQuartet(t) ? (xr, ty) => {          // QUARTET: FRONT / FLIP in the header beside EXPAND (11.10), its sounds' < > before it
         const fl = qtFlip.has(t);

@@ -346,11 +346,11 @@ EXPORT float *w_render(int frames)
 /* The notes that go out as MIDI (core/seq.c): after a block, w_midioutn says how many there are and w_midiout where
  * they lie, five numbers each: the frame of that block, the three bytes, and the track (255: the clock), whose MIDI
  * To says which of the page's devices it goes to. Asking takes them */
-static fd_mev g_mo[64];
-static uint16_t g_mow[64 * 5];
+static fd_mev g_mo[FD_NMO];
+static uint16_t g_mow[FD_NMO * 5];
 EXPORT int w_midioutn(void)
 {
-    const int n = q_midi_out_take(g_mo, 64);
+    const int n = q_midi_out_take(g_mo, FD_NMO);
     int i;
     for (i = 0; i < n; i++)
         g_mow[i * 5] = g_mo[i].frame, g_mow[i * 5 + 1] = g_mo[i].st, g_mow[i * 5 + 2] = g_mo[i].d1, g_mow[i * 5 + 3] = g_mo[i].d2, g_mow[i * 5 + 4] = (uint16_t)(g_mo[i].t < 0 ? 255 : g_mo[i].t);

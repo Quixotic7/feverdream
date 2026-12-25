@@ -94,7 +94,7 @@ tap 3
 cc 49 127
 step 7
 cc 49 0
-cc 14 5
+cc 14 2
 said BRACKISH
 tap 3
 expect eng=12

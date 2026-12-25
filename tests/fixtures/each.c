@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
  * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-/* Two devices for the checks alone (docs/M0-AUDIT.md 807), a library like any made outside the engine: a MIDI effect that
- * gives each note a bend and a pressure of its own, and an instrument that reads them. tools/miditest.c loads it as a
+/* Three devices for the checks alone (docs/M0-AUDIT.md 807), a library like any made outside the engine: a MIDI effect that
+ * gives each note a bend and a pressure of its own, an instrument that reads them, and the same one saying that it takes a
+ * shaped note too (809). tools/miditest.c loads it as a
  * native library and web/test.mjs as WebAssembly; both are held to tests/fixtures/each.txt. */
 #include <math.h>
 #include <string.h>
@@ -87,8 +88,9 @@ static int sine_render(void *state, const fd_inctx *x, float *l, float *r, int n
 }
 static const fd_inclass SINE = { 0, sizeof(sine_t), sine_on, sine_off, sine_all_off, sine_render, 0, 0, 0 };
 
-static const fd_devdesc DEVICE[2] = {
+static const fd_devdesc DEVICE[3] = {
     { FD_DEVICE_API, "test.eachnote", "EACH NOTE", "Each note", 1, 1, AMOUNT, 0, 0, 1, FD_DEV_MIDI | FD_DEV_EACH, &EACH },
     { FD_DEVICE_API, "test.eachsine", "EACH SINE", "Each sine", 1, 0, 0, 0, &SINE, 1, FD_DEV_EACH, 0 },
+    { FD_DEVICE_API, "test.shapesine", "SHAPE SINE", "Shape sine", 1, 0, 0, 0, &SINE, 1, FD_DEV_EACH | FD_DEV_SHAPE, 0 },
 };
-const fd_devdesc *fd_device(int i) { return i >= 0 && i < 2 ? &DEVICE[i] : 0; }
+const fd_devdesc *fd_device(int i) { return i >= 0 && i < 3 ? &DEVICE[i] : 0; }

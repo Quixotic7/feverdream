@@ -389,6 +389,25 @@ static void session(void)
     C(FC_INST_ACT, 3, -1, 1, 88, 0, 0);
     C(FC_INST_ACT, 3, -1, 3, 0, 0, 0);
     C(FC_INST_ACT, 3, -1, 4, 0, 0, 0);
+    /* a BAD RECEPTION, the same, and a kept pad brought back (docs/M0-AUDIT.md 808) */
+    C(FC_ENGINE, 4, -1, EN_BADREC, 1, 0, 0);
+    C(FC_INST_ACT, 4, -1, 2, 417, 0, 0);
+    C(FC_INST_ACT, 4, -1, 4, 2, 0, 0);
+    C(FC_INST_ACT, 4, -1, 1, 88, 0, 0);
+    C(FC_INST_ACT, 4, -1, 3, 0, 0, 0);
+    C(FC_INST_ACT, 4, -1, 5, 2, 0, 0);
+    /* notes with shapes (docs/M0-AUDIT.md 809): the track's for new ones, a note put in with it, its values, a first pressure and its mapping, one put in whole */
+    C(FC_SHAPE_DEF, 1, -1, 0, 0, NB_START, -2.5f);
+    C(FC_NOTE_PUT, 1, 6, 0, 60, 100, 0);
+    C(FC_NOTE_PUT, 1, 6, 4, 64, 100, 0);
+    C(FC_NOTE_SHAPE, 1, 6, 0, 60, NB_END, 7);
+    C(FC_NOTE_SHAPE, 1, 6, 0, -1, NB_CURVE, -40);
+    C(FC_NOTE_SHAPE, 1, 6, 0, -1, NB_PRESS1, 80);
+    C(FC_NOTE_SHAPE, 1, 6, 4, 64, NB_NEXT, 1);
+    {
+        const uint8_t b[18] = { 8, 0, 67, 90, 24, 0, 0, 0, 0, 241, 255, 128 + 30, 60, 12, 0, 226, 5, 50 };
+        cmd(FC_NOTE_GROUP, 1, 6, -1, -1, 4, 0, 0, 0, b, 18, 0);
+    }
     /* a clip held and pasted, as the page's copy and paste by the keys (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
     C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
     C(FC_CLIP_PUT, 2, 13, 0, 0, 0, 0);

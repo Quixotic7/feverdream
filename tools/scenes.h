@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "brackish.h"
+#include "badrec.h"
 #include "cmd.h"
 #include "core.h"
 
@@ -222,6 +223,33 @@ static void scene_brackish(void)
     w_scene(0);
 }
 
+/* A BAD RECEPTION among seven tracks (docs/M0-AUDIT.md 808): chords, a bass, a lead, a kit, plucks and a glass, eight bars of
+ * the needle wandering over them with NOTES at work; a held note, a step that throws and one that nudges, BLEED and a whistle up */
+static void scene_badrec(void)
+{
+    static const int8_t BASS[7][3] = { { 0, 38, 2 }, { 3, 38, 1 }, { 6, 41, 2 }, { 8, 38, 1 }, { 11, 45, 1 }, { 13, 43, 2 }, { 15, 36, 1 } },
+                        LEAD[6][3] = { { 0, 74, 1 }, { 3, 77, 1 }, { 5, 79, 2 }, { 9, 81, 1 }, { 12, 77, 2 }, { 14, 74, 1 } },
+                        PICK[5][3] = { { 2, 62, 1 }, { 5, 65, 1 }, { 7, 69, 1 }, { 10, 72, 1 }, { 13, 65, 1 } };
+    static const int BD[16] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0 }, HH[16] = { 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0 };
+    int i;
+    w_new();
+    w_bpm(118);
+    w_engine(1, EN_SUB, 1), w_engine(2, EN_FM, 2), w_engine(3, EN_JUNE, 0), w_engine(4, EN_PLUCK, 0), w_engine(6, EN_WAVES, 1), w_engine(7, EN_BADREC, 0);
+    for (i = 0; i < 16; i++) {
+        if (BD[i]) K(FC_NOTE_PUT, 0, 0, -1, i, 0, 112, 24.0f);
+        if (HH[i]) K(FC_NOTE_PUT, 0, 0, -1, i, 6, 70 + 2 * i, 12.0f);
+    }
+    for (i = 0; i < 7; i++) K(FC_NOTE_PUT, 1, 0, -1, BASS[i][0], BASS[i][1], 90 + 4 * i, (float)(BASS[i][2] * 24));
+    for (i = 0; i < 6; i++) K(FC_NOTE_PUT, 2, 0, -1, LEAD[i][0], LEAD[i][1], 110 - 6 * i, (float)(LEAD[i][2] * 24));
+    for (i = 0; i < 5; i++) K(FC_NOTE_PUT, 4, 0, -1, PICK[i][0], PICK[i][1], 80 + 8 * i, 24.0f);
+    K(FC_NOTE_PUT, 3, 0, -1, 0, 50, 80, 7 * 24.0f), K(FC_NOTE_PUT, 3, 0, -1, 0, 57, 80, 7 * 24.0f), K(FC_NOTE_PUT, 3, 0, -1, 8, 53, 88, 7 * 24.0f), K(FC_NOTE_PUT, 6, 0, -1, 4, 69, 76, 9 * 24.0f);
+    K(FC_NOTE_PUT, 7, 0, -1, 4, 65, 90, 3 * 24.0f), K(FC_NOTE_PUT, 7, 0, -1, 12, 69, 120, 2 * 24.0f);
+    w_lock(7, 0, 8, RX_ONHIT, RXA_DICE), w_lock(7, 0, 14, RX_ONHIT, RXA_NUDGE);
+    w_set(7, DV_SOUND, RX_RECEP, 0.35f), w_set(7, DV_SOUND, RX_BLEED, 0.6f), w_set(7, DV_SOUND, RX_DRIFT, 0.5f), w_set(7, DV_SOUND, RX_WHISTLE, 0.5f);
+    w_play(1);
+    w_scene(0);
+}
+
 static void scene_stop(void)
 {
     w_stopall();
@@ -246,6 +274,7 @@ static const fd_scene FD_SCENES[] = {
     { "v1reverb", scene_v1reverb, 12.0, 0, 0 },         /* the REVERB from before its rooms */
     { "audio", scene_audio, 12.0, 0, 0 },               /* audio tracks: a bar's wait, then four bars at 100 */
     { "brackish", scene_brackish, 14.0, 0, 0 },         /* a bar's wait, then five bars at 104 */
+    { "badrec", scene_badrec, 18.0, 0, 0 },             /* a bar's wait, then eight bars at 118 */
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 

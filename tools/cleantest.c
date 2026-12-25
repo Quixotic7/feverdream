@@ -31,7 +31,7 @@ static int C(int op, int t, int a, int b, float v)
 static const struct { int en; const char *name; } EN[] = {
     { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_PLUCK, "PLUCK" }, { EN_TONE, "FM TONE" }, { EN_ELASTI, "ELASTICAT" },
     { EN_JUNE, "JUNE" }, { EN_QUARTET, "QUARTET" }, { EN_WAVES, "WAVES" }, { EN_STRUM, "STRUM" }, { EN_EVIL, "EVIL GENIUS" },
-    { EN_BRACKISH, "BRACKISH" },
+    { EN_BRACKISH, "BRACKISH" }, { EN_BADREC, "BAD RECEPTION" },
 };
 #define NEN ((int)(sizeof EN / sizeof EN[0]))
 
@@ -111,7 +111,7 @@ int main(void)
         d[0] = 0;
         for (e = 0; e < NEN; e++) {
             float p;
-            if (EN[e].en == EN_ELASTI)                  /* (it plays a sound file, and none is loaded: its level is the file's) */
+            if (EN[e].en == EN_ELASTI || EN[e].en == EN_BADREC)     /* (it plays a sound file, and none is loaded: its level is the file's. A radio's is its stations', and there is none here: tools/badrectest.c) */
                 continue;
             fresh(EN[e].en);
             for (i = 0; i < 6; i++)

@@ -149,7 +149,7 @@ function tagMenu(it) {
 }
 function sampleMenu(it) {
   const r = markOf(it.mk).r;
-  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
+  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + (rxPlaced(shownT()) >= 0 ? "STATION " + (rxPlaced(shownT()) + 1) : loName()), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
     ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
     { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) },
     ...(it.ref && it.ref.place === 0 ? libMenu(it.ref.rel, false, it.label) : [])]);
@@ -173,6 +173,7 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
     return void audioInto(t, takeSpot(t), label, (at) => send("w_builtin", t, at, i), "builtin:" + i);
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
+  if (isRadio(t)) { const k = rxTakes(t); if (k >= 0) { send("w_builtin", t, k, i); rxLanded(t, k, label); } return; }
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   send("w_builtin", t, T.type === 2 ? pad : poolSlot(t), i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
 }
@@ -286,8 +287,10 @@ async function loadMoveKit(rel, label, t) {
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-  if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  const spot = tr(t).type === 3 ? takeSpot(t) : st >= 0 ? { st } : null;     // (where it was let go, before the wait: 565)
   const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
@@ -297,7 +300,7 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
     if (forProj !== proj) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
-  } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
+  } catch { rxMissed(); say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
   const key = place + ":" + rel;
@@ -311,11 +314,14 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   const T = tr(t), nm = names[t] || "TRACK " + (t + 1);
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (isZones(t)) return zonesAdd(t, [{ path, name: path.slice(path.lastIndexOf("/") + 1) }]);
-  if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
+  const st = isRadio(t) ? rxTakes(t) : -1;
+  if (isRadio(t)) { if (st < 0) return; }
+  else if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  if (path.length >= 160) return rxMissed(), say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
     return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
+  if (st >= 0) { send("w_padfile", t, st, path); return rxLanded(t, st, label); }
   const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
   say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, slot) + " OF " : " ON ") + nm);
@@ -439,7 +445,8 @@ function browserItems(cat) {
   } else if (cat === "SAMPLES") {
     list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", pin: true, load: (t) => {
       if (tr(t).type === 4) return say(nm(t) + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
-      if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+      if (isRadio(t)) { if (rxTakes(t) < 0) return; }
+      else if (tr(t).type === 0 && !smpLike(tr(t))) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
       picker.click();
     } });
     PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
@@ -606,6 +613,7 @@ function browserDrop(it, t, s) {
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
     atSpot(q, () => loadOn(it, t, at)); return;
   }
+  if (it.kind === "sample") rxDropAt(t);                 // let go on a station of a radio: that station takes it
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A

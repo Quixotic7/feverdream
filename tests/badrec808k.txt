@@ -1,0 +1,492 @@
+# BAD RECEPTION on the Move, a station that keeps a sound (docs/M0-AUDIT.md 808): Grab onto a station's column, the radio's list and its
+# STATIONS, the sounds for a station, tried as the wheel rests on them and given back by Back, a scene in words, and the track itself again.
+speech 1
+tap 43                  # stations: track 1 a kit, 3 a synth; the radio on 2
+step 1
+step 5
+step 9
+step 13
+tap 41
+step 1
+step 4
+step 7
+tap 42
+cc 49 127
+step 7
+cc 49 0
+cc 14 13
+tap 3
+expect eng=13
+wait 1300
+
+# ---- Grab: the last bars, for the pad pressed or, with the wheel, for the station that was played last
+tap 85
+wait 9000
+tap 85
+wait 200
+cc 49 127
+tap 118
+cc 49 0
+said Grab, the last 4 bars. Turn the wheel for how many. Press a station's pad to put them on it, or the wheel for station 1, KIT
+rgb note 68 FFFFFF      # every pad its column's station; the one the wheel is for, white
+rgb note 92 FFFFFF
+rgb note 70 6D620C
+shot rk-grab
+cc 14 127
+said Grab takes the last 2 bars
+wait 300
+pad 7 100
+pad 7 0
+wait 600
+said Station 7 keeps what was just heard, 2 bars
+expect toast=GRABBED/2 BARS
+wait 1200
+cc 49 127               # Shift + a pad: what it is
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+pad 31 100              # held: its name has the screen
+wait 300
+drewbig GRAB 1
+shot rk-held
+pad 31 0
+wait 300
+
+# ---- the radio's list, STATIONS: for the station played last; a pad chooses another
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+said Keep this moment
+cc 14 1
+said Stations: what one of its eight plays, its track or a sound that is kept
+wait 200
+shot rk-sheet
+cc 3 127
+wait 20
+cc 3 0
+said The last bars: what was just heard, kept by this station
+rgb note 74 FFFFFF
+rgb note 68 6D2F08
+wait 200
+shot rk-list
+cc 14 3                 # the wheel to its end: the track itself, not in use
+said The track itself
+pad 6 100               # the pads are the stations, whichever row: 6, a gap
+pad 6 0
+said Station 6, BASS
+pad 7 100
+pad 7 0
+said Station 7, GRAB 1, a kept sound, 2 bars
+cc 14 127
+said A scene, kept by this station
+page scene 3 3 2 BRIDGE # (two scenes: the first, and one of two bars on track 3)
+cc 3 127
+wait 20
+cc 3 0
+said Scene 1, 1 bar. It plays once, 2 seconds. Press to start
+wait 200
+drewbig SCENE 1
+drewbig 3 BRIDGE
+pad 6 100               # a pad still chooses the station
+pad 6 0
+said Station 6, BASS
+pad 7 100
+pad 7 0
+cc 14 1
+said Scene 3, BRIDGE, 2 bars. It plays once, 4 seconds. Press to start
+wait 200
+shot rk-scenes
+tap 51                  # Back: the station's own list again
+said A scene, kept by this station
+tap 86                  # Record on: refused, in words, and nothing plays
+wait 50
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Record is on. Switch it off first
+expect toast=RECORD/IS ON
+expect play=0
+tap 86
+wait 1200
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+said Scene 3, BRIDGE plays once, for station 7
+wait 300
+expect play=1
+expect rst=2
+drewbig BAR 1/2
+rgb note 74 FF0000      # its column red, the others dark
+rgb note 98 FF0000
+rgb note 73 000000
+shot rk-scene
+said
+pad 6 100               # everything else waits
+pad 6 0
+cc 14 3
+cc 71 5
+tap 86
+tap 43
+expect trk=2
+expect rec=0
+said                    # .. in silence
+wait 2100
+drewbig BAR 2/2
+wait 1900
+said Station 7 keeps Scene 3, BRIDGE, 2 bars
+expect toast=STATION 7/BRIDGE
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, BRIDGE, a kept sound, 2 bars
+tap 56                  # undone: the bars it had
+wait 200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+
+# .. called off by Back, by Play, by a tempo set on a page: nothing is kept
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Scene 1 plays once, for station 7
+wait 300
+expect play=1
+tap 51
+wait 100
+said Not kept. Nothing changed
+expect toast=NOT KEPT/
+expect play=0
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+expect play=1
+tap 85
+wait 100
+nosaid Stopped
+expect toast=NOT KEPT/
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+page tempo 110
+wait 100
+said Not kept. Nothing changed
+expect play=0
+page tempo 120
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+
+# .. while the song plays: it runs on afterwards
+tap 85
+wait 300
+expect play=1
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+wait 2300
+# (the recorder's own words for a clip are not said)
+nosaid RECORDED
+expect toast=STATION 7/SCENE 1
+expect play=1
+expect rst=0
+tap 85
+wait 200
+expect play=0
+tap 56
+wait 1200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+
+# .. played to its end, and no memory for it: that is said, and the station has what it had
+cc 3 127
+wait 20
+cc 3 0
+cc 3 127
+wait 20
+cc 3 0
+said Scene 1 plays once, for station 7
+wait 300
+expect play=1
+page nomem
+said Not kept. There was no memory for it. Nothing changed
+expect toast=NOT KEPT/NO MEMORY
+expect play=0
+expect rst=0
+wait 1200
+cc 49 127
+pad 31 100
+pad 31 0
+cc 49 0
+said Tune in 7, GRAB 1, a kept sound, 2 bars
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 2
+
+# ---- a sound: tried as the wheel rests on it, struck on its station with the clock stopped; Back gives the station what it had
+cc 14 127
+said A sound: one from the library, kept by this station
+cc 3 127
+wait 20
+cc 3 0
+said Sounds for the station
+expect ov=3
+wait 300
+cc 14 1
+wait 400
+said SNARE
+expect prev=1
+wait 500
+shot rk-sounds
+wait 1500
+peak 1                  # (what has sounded until here)
+pad 6 100               # another station while the sounds are open: this one keeps what it was given, and they are for that one
+pad 6 0
+wait 100
+said Station 6, BASS
+rgb note 73 FFFFFF
+cc 14 2
+wait 400
+peak 6000               # .. heard, struck on that very station: on another there is only static, a quarter as loud
+expect prev=2
+tap 51                  # Back, out of the top: that station plays its track again, as it did
+tap 51
+wait 200
+expect ov=0
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, BASS. Only static there: That track is empty
+
+# ---- pressed, it is kept; and a file of the person's own, with its own name
+cc 49 127               # (the list opens on the station played last)
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+said Station 6, BASS
+said
+cc 14 127
+cc 14 127
+said A sound: one from the library, kept by this station
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+cc 14 1                 # the user library, and the one sound in it
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+said Loose One
+wait 500
+expect prev=3
+cc 3 127
+wait 20
+cc 3 0
+expect ov=0
+expect toast=LOADED/Loose One
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, Loose One, a kept sound,
+
+# .. the sounds walked through once more, and Back: it has the one it had
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+cc 14 127
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+wait 400
+said Thump
+expect prev=4
+tap 51
+tap 51
+tap 51
+wait 200
+expect ov=0
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, Loose One, a kept sound,
+
+# ---- HOW at DEAL, on a station that plays its track: OPEN is at work
+tap 3
+wait 300
+cc 14 1
+note 1 127
+said How a beat is borrowed: notes. At work now: OPEN. NOTES needs track 3 muted
+cc 72 122               # a choice in six clicks
+said How a beat is borrowed: deal. At work now: OPEN
+note 1 0
+wait 100
+
+# ---- the track again, and undo
+tap 51
+wait 300
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+said Station 6, Loose One
+cc 14 3
+said The track itself
+nosaid in use
+cc 3 127
+wait 20
+cc 3 0
+said Station 6 plays track 6, BASS, again
+expect toast=STATION 6/BASS
+wait 200
+cc 49 127
+cc 3 127
+wait 20
+cc 3 0
+cc 49 0
+cc 14 1
+cc 3 127
+wait 20
+cc 3 0
+cc 14 127
+cc 14 127
+cc 3 127
+wait 20
+cc 3 0
+wait 300
+cc 3 127
+wait 20
+cc 3 0
+cc 14 1
+wait 400
+said SNARE
+tap 51
+tap 51
+wait 200
+expect ov=0
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, BASS. Only static there: That track is empty
+tap 56
+wait 200
+cc 49 127
+pad 30 100
+pad 30 0
+cc 49 0
+said Tune in 6, Loose One, a kept sound,

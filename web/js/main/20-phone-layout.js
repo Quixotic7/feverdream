@@ -210,7 +210,7 @@ function phoneStepsPage(y, room) {
 // The fourth, the piano's keys with only the scale's notes, is the page's (ui.phKey)
 const PKIN = "IN KEY", PKALL = "CHROM";
 function phoneKeyLay(t) {
-  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0), piano = lay >= 2, scale = trackScale(t).ivs;
+  const lay = keyLayOf(t), piano = lay >= 2, scale = trackScale(t).ivs;
   return { piano, key: !!scale && (piano ? !!ui.phKey : lay === 0), can: !!scale };
 }
 function phoneKeyLaySet(t, piano, key) {
@@ -224,9 +224,10 @@ const pads2 = (x, y, w, a, b, isB, pickA, pickB, tips, c) => {      // a pick-on
   [[x, a, !isB, pickA, tips[0]], [x + hw, b, isB, pickB, tips[1]]].forEach(([bx, l, on, f, tip], i) => { const o = hit(bx, y - 2, hw, 17, { tip, click: f }); if (on) { fillr(bx, y, hw, 13, c); rect(i ? bx : bx + hw - 1, y, 1, 13, c); } if (o) box(bx, y, hw, 13, INK); text(bx + ((hw - tw(l)) >> 1), y + 3, l, on ? PAPER : c); });
 };
 function phoneKeysPage(y, y1) {
-  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit ? "PADS" : "KEYS";
+  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit || isRadio(t) ? "PADS" : "KEYS";
   foldHead(y, "keys", name, 48);
   if (T.type === 3 || T.type === 4) { text(60, y + 6, T.type === 3 ? "AN AUDIO TRACK HAS NO KEYS" : "NO INSTRUMENT YET", DIM); return; }
+  if (isRadio(t)) { if (open) radioPads(0, y + FHH + 2, W, Math.min(4 * 44, y1 - y - FHH - 2)); else text(60, y + 6, "TUNE IN, BEAT, BITS, KEPT", DIM); return; }      // (a radio's keys play no notes: its four rows are here instead, 808)
   const L = phoneKeyLay(t), sc = trackScale(t);
   if (!open) { text(60, y + 6, kit ? "FOR " + (names[t] || "") : (L.piano ? "PIANO" : "ISO") + ", " + (L.key ? sc.name : "EVERY NOTE"), GREY === DIM ? INK : DIM); return; }
   const top = y + FHH + 2; let h = y1 - top;

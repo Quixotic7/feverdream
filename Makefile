@@ -37,7 +37,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test bend-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -229,6 +229,16 @@ brackish-test: build/tools/fd-brackishtest build/tools/fd-brackishtest-plain
 	@build/tools/fd-brackishtest --cases build/brackish/cases
 	@build/tools/fd-brackishtest --export build/brackish/one.wav & build/tools/fd-brackishtest --export build/brackish/two.wav; wait; cmp build/brackish/one.wav build/brackish/two.wav && echo "ok   an export made twice is the same file"
 	@node tests/brackish-check.mjs build/brackish/cases & a=$$!; build/tools/fd-brackishtest-plain --same build/brackish/cases & b=$$!; build/tools/fd-brackishtest build/brackish; c=$$?; wait $$a && wait $$b && exit $$c
+build/tools/fd-badrectest: tools/badrectest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/badrectest.c $(ENGINE_SRC) -lm
+# BAD RECEPTION (docs/M0-AUDIT.md 808): the approved mockup's choices one for one, its sound at most a hundredth off, any block size; its stations, their hits, NOTES and the project's file
+badrec-test: build/tools/fd-badrectest
+	@node tests/badrec-tables.mjs --check
+	@mkdir -p build/badrec && node tests/badrec-words.mjs > build/badrec/words.txt && node tests/badrec/ref.mjs choices build/badrec && node tests/badrec/ref.mjs cases build/badrec
+	@build/tools/fd-badrectest --cases build/badrec && node tests/badrec/ref.mjs compare build/badrec
+	@build/tools/fd-badrectest --export build/badrec/one.wav & build/tools/fd-badrectest --export build/badrec/two.wav; wait; cmp build/badrec/one.wav build/badrec/two.wav && echo "ok   an export made twice is the same file"
+	@build/tools/fd-badrectest build/badrec
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/eviltest.c $(ENGINE_SRC) -lm
@@ -257,6 +267,15 @@ build/tools/fd-bendtest: tools/bendtest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 	$(TOOL_CC) -o $@ tools/bendtest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/bend-multi-fs.o -lm
 bend-test: build/tools/fd-bendtest
 	@d=$(CURDIR)/build/bendtest-$$$$; mkdir -p $$d && build/tools/fd-bendtest $$d
+# The notes that bend and glide (docs/M0-AUDIT.md 809): the mock-up's own sums, every instrument, glides round and round, everything that can happen in the middle of one
+build/tools/fd-shapetest: tools/shapetest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/shape-multi-fs.o
+	$(TOOL_CC) -o $@ tools/shapetest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/shape-multi-fs.o -lm
+shape-test: build/tools/fd-shapetest
+	@d=$(CURDIR)/build/shapetest-$$$$; mkdir -p $$d && node tools/shapemodel.mjs 2000 > $$d/model.txt || exit 1; \
+	for p in "model loop" lands chance airs airchance dies1 dies2 dies3 dies4 rest; do (build/tools/fd-shapetest $$d $$p < $$d/model.txt > "$$d/$$p.out" 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
+	cat $$d/*.out; [ ! -e $$d/failed ]
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
@@ -519,4 +538,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test bend-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test

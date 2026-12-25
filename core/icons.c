@@ -692,7 +692,7 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
                 const int xx = x + c * cw, yy = y + (3 - r) * rh, p = c_pad_pitch(track, r * 8 + c);
                 if (p < 0)
                     continue;
-                if (r && c_tanks(track)) g_rect(s, xx, yy, cw - 1, rh - 1, 1);     /* (BRACKISH's rows of shaking, feeding and dropping: no notes of a scale, 760) */
+                if ((r && c_tanks(track)) || c_radio_pads(track)) g_rect(s, xx, yy, cw - 1, rh - 1, 1);     /* (BRACKISH's rows of shaking, feeding and dropping: no notes of a scale, 760; and BAD RECEPTION's, 808) */
                 else if (((p - m_t_root(&P.t[track & (FD_NT - 1)])) % 12 + 12) % 12 == 0) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
                 else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p) && cw > 4 && rh > 4) g_rect(s, xx, yy, cw - 1, rh - 1, 1);
                 else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p)) g_fill(s, xx, yy + (rh - 1) / 2, cw - 1, 1, 1);

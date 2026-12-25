@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
  * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-/* The control layer (core/ctl_core.c), its part: BRACKISH (docs/BRACKISH-SPEC.md 7, docs/M0-AUDIT.md 760). Inside its
- * pages the wheel's press is the dice: let go before the hold window, NUDGE; held, DICE, at once; the wheel turned while
+/* The control layer (core/ctl_core.c), its part: BRACKISH (docs/BRACKISH-SPEC.md 7, docs/M0-AUDIT.md 760). Inside its pages, and
+ * inside BAD RECEPTION's (ctl_badrec.c, 808), the wheel's press is the dice: let go before the hold window, NUDGE; held, DICE, at once; the wheel turned while
  * it is down, neither. KEEP is a row of its list. Which tank its pictures show, and what is said of it.
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
 #include "brackish.h"
+#include "badrec.h"
 
 int c_brackish(int t) { return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BRACKISH; }
 int c_tanks(int t) { return c_brackish(t) && P.t[t].layout == LY_TANKS; }      /* its own pads: a column a tank */
-static int inside(int t) { return C.mode == MODE_NOTE && !C.ov && !C.mixer && !C.sampling && !C.trig_view && !C.pads_view && !C.tset && c_brackish(t) && C.indev[t] && C.dev[t] == DV_SOUND; }
+static int inside(int t) { return C.mode == MODE_NOTE && !C.ov && !C.mixer && !C.sampling && !C.trig_view && !C.pads_view && !C.tset && (c_brackish(t) || c_radio(t)) && C.indev[t] && C.dev[t] == DV_SOUND; }
 const float *c_bk_view(int t)                           /* its numbers (brackish.h, BKV_*), of the tank brought to the front, or the one struck last. 0: it holds none */
 {
     const float *v = c_brackish(t) ? x_fx_view(t, BK_SLOT, C.bk_front[t]) : 0;
@@ -54,6 +55,8 @@ const char *c_note_name(int t, int pitch, int said, char *out, int cap)       /*
 {
     static const char *const DO[2][3] = { { "SHAKE", "FEED", "DROP" }, { "Shake tank", "Feed tank", "Drop tank" } };
     char nm[8];
+    if (c_radio(t) && c_rx_note(pitch, said, out, cap))
+        return out;
     if (pitch >= 0 && pitch < BK_NOTE_TOP && c_brackish(t))
         snprintf(out, (size_t)cap, "%s %d", DO[said != 0][pitch / BK_NT], pitch % BK_NT + 1);
     else
@@ -75,8 +78,10 @@ int bk_touch_say(void)                                  /* the wheel touched, on
     const int t = C.trk;
     const float *v = c_bk_view(t);
     char a[48], b[56];
-    if (!v || C.mode != MODE_NOTE || C.ov || C.mixer || C.sampling || C.trig_view || C.pads_view || C.tset || C.mapv || c_loop_mode() || c_held_steps(0) || C.dev[t] != DV_SOUND)
+    if ((!v && !c_radio(t)) || C.mode != MODE_NOTE || C.ov || C.mixer || C.sampling || C.trig_view || C.pads_view || C.tset || C.mapv || c_loop_mode() || c_held_steps(0) || C.dev[t] != DV_SOUND)
         return 0;
+    if (!v)
+        return rx_touch_say();
     say("%s. %s", c_bk_title(t, a, sizeof a), moves(t, v + BKV_VAL, b, sizeof b));
     return 1;
 }
@@ -90,7 +95,7 @@ void c_bk_step_say(int step, int n, float v, char *out, int cap)
 }
 int c_bk_step(int t, int step)                          /* what a step of the chosen clip does as it plays, BKA_*; 0 nothing */
 {
-    const fd_lock *k = c_brackish(t) ? m_lock_get(c_clip(), step, P.t[t].id_src, BK_ONHIT) : 0;
+    const fd_lock *k = c_brackish(t) || c_radio(t) ? m_lock_get(c_clip(), step, P.t[t].id_src, c_radio(t) ? RX_ONHIT : BK_ONHIT) : 0;
     return k ? clampi((int)lroundf(k->v), 0, 3) : 0;
 }
 void bk_do(int act)                                     /* NUDGE, DICE or KEEP, by hand (docs/M0-AUDIT.md 756) */
@@ -100,6 +105,10 @@ void bk_do(int act)                                     /* NUDGE, DICE or KEEP, 
     const int t = C.trk;
     char a[56];
     int ok;
+    if (c_radio(t)) {                                   /* (the two have the same three: BKA_* and RXA_*) */
+        rx_hand(act, -1);
+        return;
+    }
     if (!c_brackish(t))
         return;
     g_keep = NAME[act];

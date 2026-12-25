@@ -694,6 +694,25 @@ static void ev_off(void *state, const fd_inctx *x, int pitch)
         if (z->v[k].on && z->v[k].gate && z->v[k].pitch == pitch)
             let_go(z, &z->v[k], x->v);
 }
+/* the note struck at that key still sounds, its key held, and some oscillator of its chip has not run out (dsp.c d_held: 809). In MONO any key on the stack is held by the one voice */
+int ev_held(const void *state, int key)
+{
+    const evil_t *z = state;
+    int k, n, mono = 0;
+    for (k = 0; k < z->nstack && z->track; k++)
+        mono |= z->stack[k] == key && ival(P.t[z->track - 1].synth, EV_VMODE, 0, 1) == EVV_MONO;
+    for (k = 0; k < EV_NV; k++) {
+        const ev_voice *v = &z->v[k];
+        if (!v->on || !v->gate || (v->pitch != key && !mono))
+            continue;
+        if (!v->gated)                                   /* (its attack is still to come: RESTART) */
+            return 1;
+        for (n = 0; n < 3; n++)
+            if ((v->chip.v[n].ctrl & SID_GATE) && !v->chip.v[n].hold_zero)
+                return 1;
+    }
+    return 0;
+}
 static void ev_all_off(void *state)
 {
     evil_t *z = state;

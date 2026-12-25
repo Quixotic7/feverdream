@@ -8,15 +8,18 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, busyClip, command, gesture, opsFrom, pack, sender } from "./js/cmds.js";
-import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { applyDelta, canon, fromSnapshot, noteWhy, SHAPE, SHAPE_PLAIN, shaped, shapeHere, shapeOf, TOO_FAR } from "./js/model.js";
+import { glideOf, heardShape, nextChord, pairsOf, shapeBend, shapePress } from "./js/shape.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
 import { chainOf, fxRackText, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
 import { hsName } from "./js/harmon.js";
+import { rxRead, RX_SLOT } from "./js/badrec.js";
 import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
 import { VALUES as BRACKISH } from "../tests/brackish/values.js";
+import { VALUES as RADIO } from "../tests/badrec/values.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -365,6 +368,15 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
       for (const v of q.key === "speed" ? [] : at) { tried++; const a = words(cat, mine, v).replace(" %", "%"), b = q.say(v); if (a !== b) wrong = wrong || q.label + " at " + v + ": the page '" + a + "', the mockup '" + b + "'"; }
     }
     ok("the page words BRACKISH's values as the approved mockup does", !wrong && tried > 19000, wrong || tried + " places");
+  }
+  {   // .. and so are BAD RECEPTION's (808)
+    const y = cat.types.find((q) => q.name === "BAD RECEPTION");
+    let wrong = "", tried = 0;
+    for (const [i, q] of y ? RADIO.entries() : []) {
+      const mine = y.params.find((p) => p.id === i), at = q.kind === "cont" ? Array.from({ length: 998 }, (_, n) => n / 997) : Array.from({ length: q.max - q.min + 1 }, (_, n) => q.min + n);
+      for (const v of at) { tried++; const a = words(cat, mine, v).replace(" %", "%"), b = q.say(v).replace("-0.0", "0.0"); if (a !== b || mine.label !== q.label) wrong = wrong || q.label + " at " + v + ": the page '" + a + "', the mockup '" + b + "'"; }
+    }
+    ok("the page words BAD RECEPTION's values as the approved mockup does", !wrong && tried > 18000, wrong || tried + " places");
   }
   const m = x.model(), ids = [];
   for (const k of m.tracks) for (const d of k.devices) ids.push(d.id);
@@ -944,7 +956,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const rec = (blocks) => { for (let b = 0; b < blocks; b++) { const p = x.w_render(128) >> 2, n = x.w_midioutn(), q = n ? new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5) : [];
     snd.push(...new Float32Array(x.memory.buffer).subarray(p, p + 128)); for (let i = 0; i < n; i++) ev.push([at + q[i * 5], q[i * 5 + 1], q[i * 5 + 2], q[i * 5 + 3]]); at += 128; } };
   const cat = catalogFrom(str(x.w_catalog())), fx = cat.types.find((q) => q.uid === "test.eachnote"), ins = cat.types.find((q) => q.uid === "test.eachsine");
-  ok("devices that take each note's own bend and pressure are loaded", ds.length === 2 && ds[0].isMidi && ds[0].takes === 16 && ds[0].flags === 12 && ds[1].isInstrument && ds[1].flags === 8 && e.loaded.length === 2 && !e.refused.length && !!fx && !!ins && old.loaded.length === 0, e.refused.join("; "));
+  ok("devices that take each note's own bend and pressure are loaded", ds.length === 3 && ds[0].isMidi && ds[0].takes === 16 && ds[0].flags === 12 && ds[1].isInstrument && ds[1].flags === 8 && ds[2].flags === 24 && e.loaded.length === 3 && !e.refused.length && !!fx && !!ins && old.loaded.length === 0, e.refused.join("; "));
   x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_route(5, 35, 1, 17);     // the second track's notes out as MPE (core.h, FD_MPE)
   [[0, 1], [3, 2], [6, 3], [10, 1], [14, 4]].forEach(([s, len], i) => { x.w_toggle(1, 0, s, 48 + 3 * i); x.w_note(1, 0, s, 48 + 3 * i, 60 + 10 * i, len); });
   x.w_mfx(1, 1, -1, fx.kind);
@@ -959,6 +971,15 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const low = hz(200, 1500), mid = hz(11025 - 700, 1400), end = hz(40000, 8000), quiet = pk(200, 1500), loud = pk(40000, 8000);
   ok("an instrument from outside bends each note by its own bend and plays it as hard as its own pressure", Math.abs(end - 220) < 0.5 && Math.abs(low / 440 - 1) < 0.06 && Math.abs(mid / 311.1 - 1) < 0.03 && loud > 5 * quiet, "begins at " + low.toFixed(1) + " Hz, halfway " + mid.toFixed(1) + ", ends at " + end.toFixed(1) + "; its peak " + quiet.toFixed(4) + ", then " + loud.toFixed(4));
   x.w_pad(1, 57, 0); rec(20); x.w_mfx(1, 0, 0, 0); x.w_engine(1, 0, 0); rec(4);
+  // a note with a shape (809): an octave above its pitch at its start, there a second later, and on to the next, a fifth up. Only the one that says it takes a shaped note
+  // (core/device.h, FD_DEV_SHAPE) hears that; the other was made for 64 places, and is given none past them
+  const line = (uid) => { const y = cat.types.find((q) => q.uid === uid); x.w_play(0); x.w_new(); x.w_bpm(120); x.w_master(0.5); x.w_engine(1, y.kind, 0); x.w_noteput(1, 0, 0, 57, 100, 192); x.w_noteput(1, 0, 8, 64, 100, 192);
+    [[SHAPE.START, 12], [SHAPE.IN, 100], [SHAPE.PRESS0, 100], [SHAPE.PRESS1, 100], [SHAPE.NEXT, 1]].forEach(([d, v]) => x.w_noteshape(1, 0, 0, 57, d, v)); x.w_launch(1, 0); rec(40);
+    x.w_play(0); x.w_play(1); snd = []; rec(600); return [hz(1000, 2000), hz(50000, 8000), pk(1000, 2000), shapeHere({ sh: new Uint8Array(x.memory.buffer, x.w_shapehere(1), 3) })]; };
+  const is = line("test.shapesine"), not = line("test.eachsine");
+  ok("a note's shape is heard on one that says it takes it; one that does not hears the pitch as it is, the pressure as the track's, and is said to have one bend", Math.abs(is[0] / 422 - 1) < 0.03 && Math.abs(is[1] - 329.63) < 0.5 && is[3].has === 2 && !is[3].why
+    && Math.abs(not[0] - 220) < 0.5 && Math.abs(not[1] - 329.63) < 0.5 && Math.abs(not[2] / is[2] - 1) < 0.05 && not[3].has === 1 && not[3].why === 5, "one begins at " + is[0].toFixed(1) + " Hz, " + is[1].toFixed(1) + " a second on; the other at " + not[0].toFixed(1) + ", then " + not[1].toFixed(1) + "; " + is[2].toFixed(3) + " and " + not[2].toFixed(3) + " loud; " + JSON.stringify([is[3], not[3]]));
+  x.w_play(0); x.w_engine(1, 0, 0); rec(4);
   ok("taken out they leave no state behind", e.live() === 0, e.live() + " states exist");
 }
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
@@ -2530,6 +2551,16 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("the audio thread answers every command once, by its id (the record's seq, given back by the engine)", one && put.ok && put.code === 0 && rc.ok && top.ok && !bad.ok && bad.code === 1 && bad.words.length > 0,
     seen.map((q) => q.what + ": " + q.answers.length + " answer(s), id " + (q.answers[0] || {}).id + " of " + q.id + ", seq " + q.seq + (q.answers[0] && !q.answers[0].ok ? ", refused " + q.answers[0].code + " \"" + q.answers[0].words + "\"" : "")).join("; "));
   ok("REC_BUSY's answer has code 2, with its words", !busy.ok && busy.code === 2 && /being recorded/.test(busy.words), "code " + busy.code + ", \"" + busy.words + "\"");
+  { // what a note's shape does on the track in view, told by the engine with what moves (809)
+    const at = (t) => { got.length = 0; w.port.onmessage({ data: { sel: { t, c: 0 } } }); for (let i = 0; i < 60; i++) w.process([], [[new Float32Array(128), new Float32Array(128)]], {}); return shapeHere(got.filter((q) => q.state).pop()); };
+    const why = w.str(w.x.w_trignames()).split("\n")[2].split("|").map((q) => q.split(":")), say = (h) => [h.has, why[h.why][0], h.press].join();
+    const seenAs = [];
+    for (const [, f, ...a] of [["SUB", "w_tracktype", 3, 0, 1], ["a MIDI effect", "w_mfx", 3, 1, -1, 2], ["none", "w_mfx", 3, 0, 0], ["PLUCK", "w_engine", 3, 2, 0], ["BAD RECEPTION", "w_engine", 3, 13, 0], ["a kit", "w_tracktype", 3, 2]]) { post(1, f, ...a); seenAs.push(say(at(3))); }
+    post(1, "w_tracktype", 4, 0, 1); post(1, "w_toggle", 4, 0, 0, 60); const before = say(at(4)); post(1, "w_noteshape", 4, 0, 0, 60, 7, 50); seenAs.push(before + ">" + say(at(4)));
+    const want = "2,,3 2,MIDI FX,3 2,,3 2,STRUCK SOUND,3 1,ONE BEND,1 0,,0 2,,3>2,,2";
+    ok("a page's own engine says what a note's shape does on the track in view: bend and pressure, why TO NEXT strikes, what hears pressure", seenAs.join(" ") === want, seenAs.join(" "));
+    ok("one note's reason: the track's, or TOO FAR past 48 semitones, in the engine's words", noteWhy({ why: 1 }, 0, 100) === 1 && noteWhy({ why: 0 }, 20, 68) === 0 && noteWhy({ why: 0 }, 69, 20) === TOO_FAR && why[TOO_FAR].join() === "TOO FAR,it is more than 48 semitones away" && why.length === TOO_FAR + 1, why.map((q) => q[0]).join());
+  }
   got.length = 0; w.port.onmessage({ data: { want: "snapshot" } });
   const snap = got.find((q) => q.snapshot);
   ok("a snapshot from the audio thread carries the project's epoch and its revision", !!snap && snap.epoch >= 1 && snap.rev === w.x.w_rev() >>> 0, snap ? "epoch " + snap.epoch + ", rev " + snap.rev : "none");
@@ -2630,6 +2661,61 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const d0 = x.text(), mv = (x.w_clipmove(T, 0, T, RC), x.last), cp = (x.w_clipcopy(T, 0, T, RC), x.last), pt = (x.w_clipput(T, RC), x.last);
   ok("a move, a copy and a paste onto the slot being recorded into are refused by the engine with code 2 and its words, nothing changed",
     [mv, cp, pt].every((r) => !r.ok && r.code === 2 && r.err.length > 0) && x.text() === d0, JSON.stringify([mv, cp, pt].map((r) => [r.ok, r.code, r.err])));
+}
+{ // a radio's needle moved by a hand in the middle of a kept sound's long hit, in a half bar that has no hit of its own: a division by zero, which stops WebAssembly for good (808)
+  const x = engine(), v = (id, q) => x.w_set(7, 2, id, q), L = new Float32Array(44100 * 3);
+  for (let i = 0; i < L.length; i++) L[i] = 0.5 * Math.sin(i * 0.06) * Math.min(1, i / 400);
+  x.w_new(); x.w_play(0); x.w_engine(7, 13, 0);         // BAD RECEPTION on the last track, one long sound on its station 2
+  for (let i = 0; i < 16; i++) x.w_toggle(0, 0, i, 50 + i);
+  x.w_mute(0, 1); x.w_sample(7, 1, L, "LONG");
+  for (const [id, q] of [[4, 0], [5, 0], [3, 0], [2, 1], [1, 0.35], [8, 1], [9, 2], [10, 1]]) v(id, q);     // no drift, fade or lock; all of it borrowed, NOTES, a cell an eighth
+  const sound = x.last.ok; let i = 0, stopped = "";
+  x.w_launch(0, 0); x.w_play(1);
+  try { for (; i < 300; i++) { v(0, ((i * 37) % 100) / 99); x.play(11 + (i % 7)); } } catch (e) { stopped = e.message; }
+  ok("a radio's needle moved in the middle of a kept sound's long hit never stops the engine", sound && !stopped, stopped ? stopped + " after " + i + " moves" : i + " moves");
+}
+{ // both together: a radio's picture takes a chord that is only glided to for no hit (808, 809). As the page reads it, the clock standing and running
+  const x = engine(), see = () => { const q = x.w_fxview(7, RX_SLOT, 0), n = new Float32Array(x.memory.buffer, q, 1)[0], V = rxRead(new Float32Array(x.memory.buffer, q + 4, n)); return V.plan.map((p, i) => (p.r === 1 && !p.lost && p.hit ? i + (p.hit < 0 ? "-" : "") : "")).filter((q2) => q2 !== "").join(); };
+  x.w_new(); x.w_play(0); x.w_engine(1, 0, 0); x.w_engine(7, 13, 0);
+  for (const [s, p] of [[0, 60], [4, 62], [8, 64], [12, 65]]) x.w_noteput(1, 0, s, p, 100, 96);
+  for (const [id, q] of [[4, 0], [5, 0], [3, 0], [2, 1], [1, 1], [0, 1 / 7]]) x.w_set(7, 2, id, q);        // no drift and no fade; the whole reach, the needle on station 2
+  x.w_launch(1, 0); const struck = see(); x.w_noteshape(1, 0, 0, 60, SHAPE.NEXT, 1); x.w_noteshape(1, 0, 8, 64, SHAPE.NEXT, 1); const stands = see();
+  x.w_play(1); x.play(400); const runs = see();
+  ok("a radio's picture shows no hit where a note only glides to the next chord, and one where it is struck", struck === "0,4,8,12" && stands === "0,8" && runs === "0,8", [struck, stands, runs].join(" | "));
+}
+{ // note bends (docs/M0-AUDIT.md 809): what the page draws of a shape, against the approved mock-up's own sums, which tools/shapetest.c holds the engine to; and the steps' clipboard
+  const win = {}; new Function("window", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../docs/mockups/note-bends/model.js"), "utf8"))(win);
+  const M = win.Clip; let seed = 809; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let line = 0, way = 0, worst = 0, count = 0;
+  for (let k = 0; k < 600; k++) {
+    // a clip of a few chords of one to five notes, on sixteen steps, the same in both
+    const steps = [...new Set(Array.from({ length: 1 + rnd(5) }, () => rnd(16)))], list = steps.flatMap((s) => [...new Set(Array.from({ length: 1 + rnd(5) }, () => 40 + rnd(30)))].map((p) => ({ s, p, v: [rnd(481) / 10 - 24, 5 + rnd(96), 5 + rnd(96), rnd(481) / 10 - 24, rnd(2), rnd(201) - 100, rnd(101), rnd(101)] })));
+    M.S.notes = list.map((n, id) => ({ id, s: n.s, pitch: n.p, len: 4, a: n.v[0], i: n.v[1] / 100, o: n.v[2] / 100, b: n.v[3], next: !!n.v[4], c: n.v[5] / 100, p: n.v[6] / 100, q: n.v[7] / 100 }));
+    const q = { la: 0, lo: 0, len: 16, dir: 0, feel: 0, notes: list.map((n) => [n.s, 0, n.p, 100, 96, 100, 0, 1, ...n.v]) };
+    for (const n of M.S.notes) {
+      const go = glideOf(q, n.s), to = M.target(n), v = shapeOf(q.notes[n.id]), end = v[SHAPE.NEXT] ? go.map.get(n.pitch) - n.pitch : v[SHAPE.END]; count++;
+      if (!go || go.map.get(n.pitch) !== to.pitch || go.gap !== M.gap(n.s) || go.span !== go.gap) way++;
+      for (let x = 0; x <= 20; x++) for (const come of [false, true]) { const d = Math.max(Math.abs(shapeBend(v, x / 20, end, come) - M.bendAt(n, x / 20, come)), Math.abs(shapePress(v, x / 20) - M.pressAt(n, x / 20))); worst = Math.max(worst, d); if (!(d < 1e-9)) line++; }
+    }
+  }
+  ok("a shape's line, its pressure and the note of the next chord it goes to are the mock-up's: 600 clips of chance", count > 3000 && !line && !way, count + " notes; lines apart: " + line + " (by " + worst + "), ways apart: " + way);
+  const nt = (s, p = 60, m = 0) => [s, m, p, 100, 24], cl = (o, ...n) => ({ la: 0, lo: 0, len: 16, dir: 0, feel: 0, notes: n, ...o }), nx = (q, s) => { const r = nextChord(q, s); return r ? r.to + "/" + r.gap + "/" + r.span : "none"; };
+  const next = [nx(cl({}, nt(2), nt(6)), 2), nx(cl({}, nt(2), nt(6)), 6), nx(cl({}, nt(5)), 5), nx(cl({ dir: 1 }, nt(2), nt(6)), 2), nx(cl({ dir: 1 }, nt(2), nt(6)), 6), nx(cl({ feel: 1 }, nt(2), nt(4)), 2), nx(cl({ feel: 1 }, nt(2), nt(3), nt(5)), 2), nx(cl({ la: 1, lo: 4, len: 8 }, nt(20), nt(26), nt(28)), 26), nx(cl({ la: 1, lo: 4, len: 8 }, nt(20), nt(28)), 28)].join(" ");
+  ok("the next chord: along the clip, round the loop, the one chord to itself, backwards in REVERSE, over the steps a triplet has not, and inside a loop alone", next === "6/4/4 2/12/12 5/16/16 6/12/12 2/4/4 4/1/2 5/2/3 20/2/2 none", next);
+  const q3 = cl({}, nt(0, 60), nt(0, 64), nt(0, 67), nt(4, 62, -5), nt(4, 71, 7)), g3 = glideOf(q3, 0);
+  ok("three notes to a chord of two, none crossing, each with how far off its step the other starts", [...g3.map].join(" ") === "60,62 64,62 67,71" && [...g3.late].join(" ") === "60,-5 64,-5 67,7" && pairsOf([60], [55, 61, 70]).join() === "1" && pairsOf([], [60]).length === 0, [...g3.map].join(" ") + "; " + [...g3.late].join(" "));
+  ok("what a shape changes in what is heard: not IN, OUT or CURVE alone", !heardShape(SHAPE_PLAIN) && !heardShape([0, 50, 60, 0, 0, 30, 0, 0]) && [0, 3, 4, 6, 7].every((d) => heardShape(SHAPE_PLAIN.map((v, i) => (i === d ? 1 : v)))));
+  // the page's copy after a change: the way is worked out anew
+  const y = engine(); y.w_new(); y.byId = true; const Q = () => clipOf(y.model(), 1, 0), run = (l) => { for (const m of l) y[m[0]](...m.slice(1)); };
+  y.w_noteput(1, 0, 0, 60, 100, 24); y.w_noteput(1, 0, 4, 64, 100, 24); const w1 = glideOf(Q(), 0).map.get(60); y.w_notemove(1, 0, 4, 64, 4 * 24, 67); const w2 = glideOf(Q(), 0).map.get(60);
+  ok("the next chord changed: the way goes to where it is now", w1 === 64 && w2 === 67, w1 + ", then " + w2);
+  // a step copied and pasted keeps each note's own shape; a note without one stays plain, also where new notes of the track have a shape
+  y.w_noteput(1, 0, 0, 63, 90, 48); y.w_noteedit(1, 0, 0, 63, 3, 7); y.w_noteshape(1, 0, 0, 63, SHAPE.START, -2.5); y.w_noteshape(1, 0, 0, 63, SHAPE.PRESS1, 80); y.w_shapedef(1, SHAPE.END, 5);
+  const of = (s, p) => Q().notes.find((n) => n[0] === s && n[2] === p) || [], cb = stepsTake(Q(), [0]); run(stepsPut(cb, 1, 0, 8, 16, true));
+  ok("a step copied and pasted: each note with its own shape, its offset, its length and its velocity, a plain one plain", of(8, 63).slice(1).join() === of(0, 63).slice(1).join() && shapeOf(of(8, 63)).join() === "-2.5,25,40,0,0,0,0,80" && !shaped(of(8, 60)) && of(8, 60)[3] === 100, JSON.stringify(of(8, 63)) + " " + JSON.stringify(of(8, 60)));
+  ok("for a host from before 809 no command it does not know", stepsPut(cb, 1, 0, 8, 16, true, null, -1, false).map((m) => m[0]).join() === "w_stepclear,w_noteput,w_noteput,w_noteedit," + "w_trig,".repeat(7).slice(0, -1), stepsPut(cb, 1, 0, 8, 16, true, null, -1, false).map((m) => m[0]).join());
+  const kit = stepsPut(cb, 0, 1, 8, 16, true); run(kit); const kn = clipOf(y.model(), 0, 1).notes.filter((n) => n[0] === 8);
+  ok("onto a kit's step they are plain", kn.length === 2 && kn.every((n) => !shaped(n)), JSON.stringify(kn));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

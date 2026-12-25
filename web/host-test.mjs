@@ -9,10 +9,11 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, opsFrom } from "./js/cmds.js";
-import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { applyDelta, canon, fromSnapshot, shapeHere } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
 import { catalogFrom, find, params } from "./js/devices.js";
 import { BK_SLOT, BK_SLOT_ALL, bkRead, bkReadAll } from "./js/brackish.js";
+import { RX_SLOT, RXS, rxRead } from "./js/badrec.js";
 // Every reply is read whole as it comes (docs/M0-AUDIT.md 487). The host ends each reply by closing its connection, and
 // Node 24's own fetch fails an assertion inside it ("assert(!this.paused)") when a connection closes under a reply left
 // unread; a check that wants only the status, or only a header, would leave one. Node 26 does not; GitHub's does
@@ -100,6 +101,15 @@ try {
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
 
+  { // what a note's shape does on the track each page has in view, over the socket as from a page's own engine (docs/M0-AUDIT.md 809)
+    const t = 2, was = { ...A.port.focus }, bwas = { ...B.port.focus }, say = (c) => { const h = shapeHere(c.tele); return [h.has, h.why, h.press].join(); }, seen = [];
+    const step = async (want, f, ...a) => { A.send(f, ...a); await until(() => say(A) === want); seen.push(say(A)); };
+    A.port.postMessage({ sel: { t, c: 0 } }); B.port.postMessage({ sel: { t: 5, c: 0 } });
+    await step("2,0,3", "w_engine", t, 0, 0); await step("2,1,3", "w_mfx", t, 1, -1, 2); await step("2,0,3", "w_mfx", t, 0, 0); await step("2,0,2", "w_shapedef", t, 7, 50); const b0 = say(B); await step("1,5,1", "w_engine", t, 13, 0);
+    ok("each page is told what a note's shape does on the track it has in view", seen.join(" ") === "2,0,3 2,1,3 2,0,3 2,0,2 1,5,1" && say(B) === b0, seen.join(" ") + "; the other page's track: " + say(B));
+    for (let i = 0; i < 5; i++) A.send("w_undo"); A.send("w_shapedef", t, -1);
+    A.port.postMessage({ sel: was }); B.port.postMessage({ sel: bwas }); await sleep(100);
+  }
   { // the effects' pictures reach a page linked to the host: WIDTH and SCOPE stood still on the Move's page (the owner, 7 December 2026)
     A.send("w_insadd", 5, -1, 30); A.send("w_insadd", 5, -1, 31);      // WIDTH, then SCOPE (core.h IN_WIDTH, IN_SCOPE), on a track with room
     const at = (ty) => A.model.tracks[5].devices.filter((d) => d.role === "ins").findIndex((d) => d.type === ty);
@@ -126,6 +136,21 @@ try {
     const dice = await step(2, 417, (d) => side(d) === 418 && JSON.stringify(d.p) !== p0), p1 = JSON.stringify(src(B.model).p), nudge = await step(1, 5, (d) => n(d) === 1 && JSON.stringify(d.p) !== p1), undo = await step(3, -1, (d) => n(d) === 0 && JSON.stringify(d.p) === p1), undo2 = await step(3, -1, (d) => side(d) === 0 && JSON.stringify(d.p) === p0);
     ok("DICE, NUDGE and UNDO pressed on one page are on the other, by changes alone", dice && nudge && undo && undo2 && B.snaps === snaps, [dice, nudge, undo, undo2].join() + ", whole projects sent since: " + (B.snaps - snaps));
     A.send("w_undo"); A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was }); for (let i = 0; i < 12 && src(A.model).type !== eng.type; i++) { A.send("w_undo"); await sleep(120); }
+    await until(() => canon(A.model) === canon(B.model)); if (src(A.model).type !== eng.type || JSON.stringify(src(A.model).p || {}) !== eng.p) ok("and the track is taken back to what it was", false, JSON.stringify(src(A.model)).slice(0, 200));
+  }
+  { // BAD RECEPTION from a page far from its engine (docs/M0-AUDIT.md 808): its picture by its slot, a station tuned in to, and what a hand does to it by changes alone
+    const t = 6, src = (m) => find(m.tracks[t].devices, "src"), was = { ...A.port.focus }, eng = { type: src(A.model).type, p: JSON.stringify(src(A.model).p || {}) }, view = () => A.tele.fxv && rxRead(A.tele.fxv[RX_SLOT]);
+    A.send("w_engine", t, 13, 0); await until(() => src(B.model).type !== eng.type && src(A.model).type === src(B.model).type);
+    A.port.postMessage({ sel: { t, c: 0 } }); A.port.postMessage({ fxw: [[RX_SLOT, 0]] }); await until(view);
+    A.send("w_pad", t, 60, 110, 0);
+    const held = await until(() => { const V = view(); return V && V.held === 1 && (V.st[0] !== RXS.LIVE || V.a === 0); }), V = view();
+    ok("BAD RECEPTION is drawn from what the socket brings: its stations, the bar's sixteen cells, the pad that is held", held && !!V && V.st[t] === RXS.SELF && V.plan.length === 16 && V.place.length === 8 && V.note.length === 8 && [...V.note].every((q) => q >= 0 && q <= 1), "station 1 held; " + (A.tele.fxv[RX_SLOT] || []).length + " numbers");
+    A.send("w_pad", t, 60, 0, 0);
+    const snaps = B.snaps, p0 = JSON.stringify(src(B.model).p), step = async (act, b, f) => { A.send("w_instact", t, act, b); return until(() => f(src(B.model)) && canon(A.model) === canon(B.model)); }, at = (d, i) => (d.blob || [])[i] | 0;
+    const dice = await step(2, 417, (d) => at(d, 0) === 417 && JSON.stringify(d.p) !== p0), p1 = JSON.stringify(src(B.model).p), nudge = await step(1, 5, (d) => at(d, 1) === 1 && JSON.stringify(d.p) !== p1), keep = await step(4, -1, (d) => at(d, 10) === 418 && at(d, 11) === 1);
+    const undo = await step(3, -1, (d) => at(d, 1) === 0 && JSON.stringify(d.p) === p1), undo2 = await step(3, -1, (d) => at(d, 0) === 0 && JSON.stringify(d.p) === p0), back = await step(5, 0, (d) => at(d, 0) === 417 && at(d, 1) === 1);
+    ok("its DICE, NUDGE, KEEP, UNDO and a kept moment gone back to are on the other page, by changes alone", dice && nudge && keep && undo && undo2 && back && B.snaps === snaps, [dice, nudge, keep, undo, undo2, back].join() + ", whole projects sent since: " + (B.snaps - snaps));
+    A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was }); for (let i = 0; i < 14 && src(A.model).type !== eng.type; i++) { const n0 = A.snaps; A.send("w_undo"); await until(() => A.snaps !== n0); }      // (each comes back as a whole project)
     await until(() => canon(A.model) === canon(B.model)); if (src(A.model).type !== eng.type || JSON.stringify(src(A.model).p || {}) !== eng.p) ok("and the track is taken back to what it was", false, JSON.stringify(src(A.model)).slice(0, 200));
   }
   { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall

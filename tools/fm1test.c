@@ -301,6 +301,27 @@ int main(void)
         ok("SELECT past the last page: the next device, page 1", C.dev[C.trk] != dv0 && said("Page 1"));
         turn(FM1_E_SELECT, -1);
         ok("..and back: the last page of the one before", C.dev[C.trk] == dv0);
+        {   /* SEQ on a track whose notes bend: the Move has BEND between TRIG and CLIP, the FM-1 goes over it (809) */
+            const int t = C.trk, d1 = C.dev[t], in1 = C.indev[t], pg1 = C.page[t][DV_SEQ];
+            C.dev[t] = DV_SEQ, C.indev[t] = 1, C.page[t][DV_SEQ] = 0, step(40);
+            turn(FM1_E_SELECT, -1);                     /* (the second half of the page before it may still be chosen: TRIG's first) */
+            turn(FM1_E_SELECT, 1), said(""), turn(FM1_E_SELECT, 1);
+            ok("SEQ where notes bend: TRIG's two pages, then CLIP, page 3 of 3: no BEND here", c_nb_has(t) && c_dev(t)->npage == 3 && C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 2 && said("Page 3 of 3, CLIP"));
+            turn(FM1_E_SELECT, -1);
+            ok("..and back over it", C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 0 && said("Page 2 of 3, TRIG"));
+            const int seq1 = P.t[t].seq;
+            P.t[t].seq = SQ_TUMBLE, step(40), turn(FM1_E_SELECT, -1), said("");
+            for (int i = 0; i < 3; i++)
+                turn(FM1_E_SELECT, 1);
+            ok("TUMBLE where notes bend: the Move has BEND after its page, the FM-1 stays on that page", c_dev(t)->npage == 2 && C.dev[t] == DV_SEQ && C.page[t][DV_SEQ] == 0);
+            C.page[t][DV_SEQ] = 1, step(40), said("");
+            turn(FM1_E_SELECT, 1);
+            const int there = C.page[t][DV_SEQ];
+            turn(FM1_E_SELECT, -1);
+            ok("..and the Move on BEND: SELECT back is TUMBLE's page, its last four", there == 1 && C.page[t][DV_SEQ] == 0 && said("Page 2 of 2, SHAPE"));
+            P.t[t].seq = (uint8_t)seq1, step(40);
+            C.dev[t] = d1, C.indev[t] = in1, C.page[t][DV_SEQ] = pg1, step(40);
+        }
         for (int i = 0; i < 20; i++)
             turn(FM1_E_SELECT, -1);
         ok("SELECT before the first device's first page: it stays", C.dev[C.trk] == dv0);

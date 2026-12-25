@@ -5,6 +5,8 @@ core/cmd_clip.c
 core/view.c
 core/demo.c
 core/model.c
+core/shape.c
+core/glide.c
 core/mod.c
 core/devices.c
 core/registry.c
@@ -20,6 +22,9 @@ core/waves.c
 core/strum.c
 core/evil.c
 core/brackish.c
+core/badrec.c
+core/badrec_kept.c
+core/badrec_notes.c
 core/tone.c
 core/tone_voice.c
 core/tone_pool.c

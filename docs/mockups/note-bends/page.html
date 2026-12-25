@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note bends</title>
+<meta name="claude:search" content="A playable mock-up of note bends for a step sequencer: every note in a step can start off its pitch, fall away, swell, or glide into the next chord. The person holds a step and turns knobs on a small groovebox, or drags the ends of notes in a piano roll, and hears four chords play. Dark page with coloured pads, a chunky pixel screen and a yellow note grid. Also known as MPE or per-note pitch bend editing.">
+<style>
+@font-face{font-family:"FD Silk";src:url(data:font/woff;base64,@SILK@) format("woff")}
+:root{color-scheme:dark;--ink:#eae6d4;--dim:#9aa1b5;--paper:#0f1219;--panel:#1a1e2a;--off:#2c3242;--acc:#ffe61e;--go:#4bd26b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow-x:clip}
+main{max-width:1060px;margin:0 auto;padding:10px 12px 56px}
+h1,h2,h3,button,#vwho{font-family:"FD Silk",monospace;font-weight:400;text-transform:uppercase}
+h1{font-size:24px;line-height:1.1;margin:0;flex:1 1 auto}
+h2{font-size:20px;line-height:1.1;margin:30px 0 10px}
+h3{font-size:16px;line-height:1.15;margin:0 0 6px;color:var(--acc)}
+p{margin:0 0 10px;max-width:66ch}
+button{border:0;color:var(--ink);background:var(--off);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;font-size:14px;min-height:44px;border-radius:5px;padding:0 12px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+#play{background:var(--go);color:var(--paper);min-width:86px}#play[aria-pressed=true]{background:var(--ink)}
+#go{color:var(--acc)}#go[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.bar{display:flex;gap:2px}.bar button{flex:1 1 0;padding:0 4px;border-radius:0}
+.bar button:first-child{border-radius:5px 0 0 5px}.bar button:last-child{border-radius:0 5px 5px 0}
+.bar [aria-pressed=true],.bar [aria-selected=true]{background:var(--acc);color:var(--paper)}
+#tabs{margin-bottom:8px}#go{align-self:start;justify-self:start}
+#text{margin:0;line-height:1.35}
+.top{display:grid;gap:8px}
+.well{background:#060608;border-radius:5px;overflow:hidden}
+#scr{display:block;image-rendering:pixelated;margin:0 auto}
+#says,#info{font-size:14px;line-height:1.35;color:var(--dim);min-height:38px;margin:4px 0 6px;max-width:none}
+#unit{position:relative;width:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#unit button{position:absolute;padding:0;min-height:0;touch-action:none;font-size:12px;line-height:1;border-radius:4px;color:var(--dim);background:#1a1c21}
+#unit button.dn{background:#eae6d4;color:#0f1219}
+#unit .light{color:transparent;border:1px solid #2b2e35}
+#unit #wheel{border-radius:50%;background:#3a3d44;border:2px solid #555a63}
+#unit i{position:absolute;inset:0;pointer-events:none}
+#unit #wheel i::after,#unit .kn i::after{content:"";position:absolute;left:50%;top:6%;width:4px;height:16%;margin-left:-2px;background:#b4bac2}
+#unit .kn i::after{top:10%;height:28%;width:3px;margin-left:-1.5px}
+#unit .kn{border-radius:50%;background:#2f3239!important;border:3px solid #555}
+#unit #press{border-radius:50%;background:#24272d;border:2px solid #4b4f57}
+#unit button.ring{outline:4px solid #beff3c;outline-offset:1px;z-index:2}
+#unit button.ring::before{content:attr(data-h);position:absolute;right:-7px;top:-13px;z-index:3;width:20px;height:20px;border-radius:50%;background:#beff3c;color:#14181d;font:700 13px/20px system-ui,sans-serif;text-align:center}
+#unit.wide{background:#25272b;border:2px solid #43464d;border-radius:16px}
+#unit .rd{border-radius:50%!important}
+.ed{display:grid;gap:8px}
+#rollbox{touch-action:none}#roll{display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#vals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#vals button{padding:4px 2px;min-height:46px;background:var(--panel);touch-action:none;display:grid;align-content:center;gap:2px;font-size:11px;line-height:1.1}
+#vals span{color:var(--dim)}#vals b{font-weight:400;font-size:16px;color:var(--acc)}#vals .dim b{color:var(--dim)}
+#vwho{font-size:14px;color:var(--ink);margin:0 0 6px}
+.cols{display:grid;gap:8px}
+.panel{background:var(--panel);border-radius:6px;padding:12px}.panel p:last-child{margin-bottom:0}.panel .bar{margin:10px 0 0}.panel .bar button:not([aria-pressed=true]){background:var(--off)}
+b{font-weight:600;color:#fff}
+.hint{font-size:14px;margin-top:12px;color:var(--dim)}
+@media (max-width:759px){h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}header{flex-wrap:nowrap;gap:6px}#views{flex:1 1 auto}#views button{padding:0 6px}#pagepart h2{display:none}.top{grid-template-columns:auto minmax(0,1fr);gap:8px 6px}#text{grid-column:1/-1}#go{grid-column:2;grid-row:2;padding:0 4px;width:100%;min-height:52px}#says{min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 4px}#info{margin-top:0}body[data-view=move] #pagepart,body[data-view=page] #movepart{display:none}#play{min-width:62px}header button{padding:0 8px;font-size:13px}}
+@media (min-width:760px){#views{display:none}.top{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr;gap:12px 20px;align-items:start}.well{grid-column:2;grid-row:1/3}.cols{grid-template-columns:repeat(3,minmax(0,1fr))}h1{font-size:28px}#says,#info{min-height:22px}
+.ed{grid-template-columns:172px minmax(0,1fr);gap:12px}#vals{grid-template-columns:1fr}#vals button{grid-template-columns:1fr auto;padding:0 10px;min-height:44px;align-items:center;text-align:left;font-size:12px}}
+</style>
+</head>
+<body data-view="move">
+<main>
+<header><h1>Note bends</h1><div class="bar" role="group" aria-label="What to show" id="views"><button type="button" id="w-move" aria-pressed="true">Move</button><button type="button" id="w-page" aria-pressed="false">Browser</button></div><button type="button" id="play" aria-pressed="false">Play</button><button type="button" id="flat" aria-pressed="false">No bends</button><button type="button" id="undo">Undo</button></header>
+<div class="bar" role="tablist" aria-label="Examples" id="tabs"></div>
+
+<section id="movepart" aria-label="On the Move">
+<div class="top">
+  <p id="text"></p>
+  <button type="button" id="go" aria-pressed="false">Show me</button>
+  <div class="well"><canvas id="scr" role="img" aria-label="The Move's screen. Its words are under it."></canvas></div>
+</div>
+<p id="says" aria-live="polite"></p>
+<div id="unit" role="group" aria-label="The Move"></div>
+<p class="hint">Hold a step with one finger and turn a knob with another. With a mouse, hold a step for a moment and it stays held until you click it again; drag a knob up or down.</p>
+</section>
+
+<section id="pagepart" aria-label="In the browser">
+<h2>The same clip in the browser</h2>
+<p id="info" aria-live="polite">Drag a note's ends up or down. Pull its right end onto the next chord to glide there.</p>
+<div class="ed">
+  <div><p id="vwho">Choose a note</p><div id="vals"></div></div>
+  <div id="rollbox"><canvas id="roll" aria-label="The clip's notes. BEND shows each note's line and its ends to drag."></canvas></div>
+</div>
+</section>
+
+<h2>Three choices for you</h2>
+<div class="cols">
+  <div class="panel"><h3>When a glide lands</h3><p>The next chord can carry on in the same voices, or be struck again. Listen to both. I'd pick carry on: today's SLIDE does the same.</p><div class="bar" role="group" aria-label="When a glide lands"><button type="button" id="c-on" aria-pressed="true">Carry on</button><button type="button" id="c-off" aria-pressed="false">Strike</button></div></div>
+  <div class="panel"><h3>Way in</h3><p>Hold a step and press the wheel: TRIG, as today. Press again: BEND. A third press goes back; today the second one does. The page stays when you let go, so you can go from step to step.</p></div>
+  <div class="panel"><h3>Lit pads choose</h3><p>On BEND, a tap on a lit pad picks that note; tap it again for all of them. On every other page it still takes the note out. A dark pad still adds its note.</p></div>
+</div>
+
+<h2>What a note carries</h2>
+<div class="cols">
+  <div class="panel"><h3>Start, in, out, end</h3><p>How far off pitch it begins, how long it takes to arrive, when it leaves, and where to. Up to 24 semitones each way; Shift turns by tenths.</p></div>
+  <div class="panel"><h3>To next</h3><p>Every note glides to a note of the next chord, by the shortest way with none crossing. Change the next chord and the glide follows. The note lasts until it lands.</p></div>
+  <div class="panel"><h3>Pressure</h3><p>How hard it is pressed at its start and at its end. The line on both screens gets thicker with it. Here it opens the filter.</p></div>
+</div>
+<p class="hint">The sound is a stand-in synth, not Fever Dream's engine.</p>
+</main>
+<script>@FONT5@</script>
+<script>@MODEL@</script>
+<script>@MOVE@</script>
+<script>@BROWSER@</script>
+<script>@PAGE@</script>
+</body>
+</html>

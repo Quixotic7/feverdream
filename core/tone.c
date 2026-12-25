@@ -243,6 +243,7 @@ typedef struct {
     float gl[QD_POOL_MAX], gr[QD_POOL_MAX];     /* each voice's side gains at the last block */
     uint32_t lk[(TN_NP + 31) / 32];     /* the newest note's locks, for its picture (docs/DEVICES-PLAN.md 7.2) */
     float lv[TN_NP];
+    tn_comb comb;                       /* its voices' comb lines (qd_config.h) */
     uint8_t of[128];                    /* the place each pitch's newest note's own bend is at (core.h, md_ch: 807); 0 none */
 } tn_state;
 
@@ -260,8 +261,10 @@ static void uni_follow(qd_uni_t *u, uint32_t *udet, const tn_place *pl, const in
         *udet = u->det;
 }
 
-static void ready(tn_state *s, const fd_inctx *x)
+tn_comb *tn_comb_now;
+static void ready(tn_state *s, const fd_inctx *x)      /* (first in every call that starts a voice or runs one) */
 {
+    tn_comb_now = &s->comb;
     if (s->ready)
         return;
     tn_setup();
@@ -325,6 +328,18 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
         qd_pool_glide_note(&s->pool, slot, &s->owner, 0, 0, held);
 }
 static void tn_off(void *state, const fd_inctx *x, int pitch) { tn_state *s = state; (void)x; if (s->ready) qd_pool_note_off(&s->pool, 0, pitch & 127); }
+/* the note struck at that key still sounds, its key held, and has not fallen 60 dB under full (dsp.c d_held: 809). One that has not made its first block has no level yet */
+int tn_held(const void *state, int key)
+{
+    const tn_state *s = state;
+    int i;
+    for (i = 0; i < s->pool.nvoice && s->ready; i++) {
+        const qd_pool_voice_t *v = &s->pool.v[i];
+        if ((qd_pool_sounding(&s->pool, i) && v->q.gate && v->q.note == key && (!v->q.env_out || qd_quad_voice_level(&v->q) > 32)) || (v->pend && !v->pend_off && v->pend_note == key))
+            return 1;
+    }
+    return 0;
+}
 static void tn_all_off(void *state) { tn_state *s = state; if (s->ready) qd_pool_release_all(&s->pool, 0); }
 
 /* a step with locks and no note: the sounding notes take the values as their own */

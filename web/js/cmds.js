@@ -10,6 +10,8 @@
 
 const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
 const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
+// a note's shape as NOTE_GROUP a 4 takes it, nine bytes (core/shape.c m_sh_bytes, 809). v: its eight values, as js/model.js shapeOf gives them; none: a plain note's
+const shapeBytes = (v) => { const [a = 0, i = 25, o = 40, b = 0, n = 0, c = 0, p = 0, q = 0] = v || [], s = Math.round(a * 10), e = Math.round(b * 10); return [s & 255, s >> 8 & 255, i | (n ? 128 : 0), o, e & 255, e >> 8 & 255, c & 255, p, q]; };
 const DV_SEQ = 1, DV_SOUND = 2, DV_MIX = 3, LOCKABLE = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]);   // the sound, the four effects, a kit pad's routing (how its layers share a hit) and the four MIDI effects: what a step can lock
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
@@ -193,7 +195,7 @@ export const CALLS = {
   w_midictl: ["MIDI_CTL", (ch) => F(-1, -1, ch)],         // the control channel, 1..16
   // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
   w_elcut: ["EL_CUT", (t, i, v, how = 0) => F(t, -1, i, how, 0, v)],      // how 1: a new line at v, one more slice; 2: line i taken out      // an ELASTICAT's slice line i put at v along the loop; v 0: back where the count puts it; i -1: all of them
-  w_instact: ["INST_ACT", (t, act, b = -1) => F(t, -1, act, b)],         // a BRACKISH changed as a whole: act 1 NUDGE (b its seed), 2 DICE (b its side), 3 UNDO, 4 KEEP; b under 0: the engine picks
+  w_instact: ["INST_ACT", (t, act, b = -1) => F(t, -1, act, b)],         // a BRACKISH or a BAD RECEPTION changed as a whole: act 1 NUDGE (b its seed), 2 DICE (b its side, or its universe), 3 UNDO, 4 KEEP (a radio's on kept pad b), 5 RECALL (a radio's kept pad b); b under 0: the engine picks
   w_expr: ["EXPR", (t, src, v, ms = 0) => F(t, -1, src, ms, 0, v)],      // ms: the pitch wheel's: 0 it goes to v as a keyboard's does, -1 it is let go and springs back (794)
   // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
   // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one
@@ -220,8 +222,12 @@ export const CALLS = {
   // a ramp in lane number lane of track or strip t (612): from value from at sixteenth at (null: what the lane holds there) to value end at sixteenth to, bent by bend (-100 late .. 100 early). One gesture is one step of undo
   w_arrramp: ["ARR_RAMP", (t, lane, at, to, from, end, bend = 0) => F(t, -1, at, bend, to, end, { pad: lane, ...(from === null || from === undefined ? {} : { blob: new Uint8Array(new Float32Array([from]).buffer) }) })],
   w_timeshow: ["TIME_SHOW", (on) => F(-1, -1, on ? 1 : 0)],     // places in the song read in minutes and seconds (1) or bars and beats (0): the project's (610)
-  // several notes at once (585): op 0 moved, 1 copied, 2 taken out, by b parts of a step: list [step, pitch, to pitch]; op 3 put in whole: list [step, nudge, pitch, velocity, length, and a kit's three]
-  w_notegroup: ["NOTE_GROUP", (t, c, op, b, list) => F(t, c, op, b, 0, 0, { blob: op === 3 ? Uint8Array.from(list.flatMap((n) => [n[0], n[1] & 255, n[2], n[3], n[4] & 255, n[4] >> 8, n[5] | 0, n[6] | 0, n[7] | 0])) : Uint8Array.from(list.flat()) })],
+  // several notes at once (585): op 0 moved, 1 copied, 2 taken out, by b parts of a step: list [step, pitch, to pitch]; op 3 put in whole: list [step, nudge, pitch, velocity, length, and a kit's three];
+  // op 4 as 3, with each note's shape (809): the eight values of shapeOf (js/model.js) after those eight, as the file has them
+  w_notegroup: ["NOTE_GROUP", (t, c, op, b, list) => F(t, c, op, b, 0, 0, { blob: op === 3 || op === 4 ? Uint8Array.from(list.flatMap((n) => [n[0], n[1] & 255, n[2], n[3], n[4] & 255, n[4] >> 8, n[5] | 0, n[6] | 0, n[7] | 0, ...(op === 4 ? shapeBytes(n.slice(8, 16)) : [])])) : Uint8Array.from(list.flat()) })],
+  // a note's shape (809): value d of the notes on a step (pitch -1: all of them): 0 START, 1 IN, 2 OUT, 3 END, 4 TO NEXT, 5 CURVE, 6 PRESS START, 7 PRESS END, as shapeOf gives them; d -1: all back to plain
+  w_noteshape: ["NOTE_SHAPE", (t, c, step, pitch, d, v = 0) => F(t, c, step, pitch, d, v)],
+  w_shapedef: ["SHAPE_DEF", (t, d, v = 0) => F(t, -1, 0, 0, d, v)],     // the track's shape for new notes, the same way
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
   w_alane: ["ARR_ALANE", (t, a, inst = 0, id = 0, lane = -1) => F(t, -1, a, id, inst, 0, { pad: lane })],     // a 0: the lane of device inst's value id (inst 0: the mixer's), shown, made if none; a 1: lane number lane taken out (516)
   w_arrback: ["ARR_BACK", () => F(-1, -1)],             // BACK TO ARRANGEMENT: every track and strip follows its arrangement again (517)
@@ -236,7 +242,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "ARR_RAMP", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_GROUP", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "ARR_RAMP", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_GROUP", "NOTE_SHAPE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
@@ -251,7 +257,7 @@ export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && nam
 // the page's copy of the clip the record names, its index in q.i; for a clip's own SPEED .. DIRECTION with no session clip named, the track's
 // chosen clip. With it a shape or a value as the clip has it already is told apart: the engine takes it and does nothing (RR_NOTHING), so it is
 // sent. A move, a copy and a paste are left to the engine's answer (code 2, its words). The clips of returns and the master are never recorded into
-const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "NOTE_GROUP", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK"]);
+const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "NOTE_GROUP", "NOTE_SHAPE", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK"]);
 const CL_SPEED = 8, CL_FEEL = 9, CL_LEN = 10, CL_DIR = 11, NS = 256, NPAGE = 16;     // (core/core.h: a clip's own values on the sequencer; FD_NS steps, FD_NPAGE pages)
 const SEQ_RANGE = { [CL_SPEED]: [0, 7], [CL_FEEL]: [0, 1], [CL_LEN]: [1, NS], [CL_DIR]: [0, 3] };     // (core/devices.c: FD_NSPEED, the two feels, FD_NS, DIR_N)
 // would CLIP_SPAN, CLIP_LOOP or CLIP_LEN leave the clip's shape as it is? By the engine's arithmetic (core/cmd.c span_do, loop_do and len_do, core/model.c

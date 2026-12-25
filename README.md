@@ -3,9 +3,9 @@
 A standalone groovebox for Ableton Move: eight tracks of synths, samplers, kits, MIDI, effect buses and audio loops,
 played the way Move is played. It runs in place of Move's own software.
 
-**Status: beta 30**, released in December 2026 as a pre-release on GitHub. It plays on the Move and in a browser,
+**Status: beta 31**, released in December 2026 as a pre-release on GitHub. It plays on the Move and in a browser,
 with its own instruments, effects, MIDI effects and sequencers, devices from outside, projects, presets and kits,
-and an optional FM-1 as a second control surface. What each beta brought is in its tag (`git tag -n99 beta-30`)
+and an optional FM-1 as a second control surface. What each beta brought is in its tag (`git tag -n99 beta-31`)
 and on the site's install page.
 
 **It also runs in a browser**, as a workstation laid out like Ableton Live, on the same core: `make serve`, then
@@ -82,7 +82,7 @@ engine.
 | Model, undo | `core/model.c` |
 | Devices and their parameter tables | `core/devices.c`, `core/registry.c` |
 | Sampler, kit, loops, track mixer; effects, returns, master | `core/dsp.c`, `core/fx.c` |
-| Instruments | `core/synths.c`, `core/tone.c`, `core/june.c`, `core/quartet.c`, `core/waves.c`, `core/strum.c`, `core/evil.c`, `core/brackish.c`, `core/elasti.c`, `core/multi.c` |
+| Instruments | `core/synths.c`, `core/tone.c`, `core/june.c`, `core/quartet.c`, `core/waves.c`, `core/strum.c`, `core/evil.c`, `core/brackish.c`, `core/badrec.c`, `core/badrec_notes.c`, `core/badrec_kept.c`, `core/elasti.c`, `core/multi.c` |
 | Clock, launcher, sequencers, MIDI effects | `core/seq.c`, `core/tumble.c`, `core/midifx.c` |
 | Gestures, modes on the Move | `core/ctl.c` |
 | Screen, lights, words | `core/ui.c`, `core/leds.c`, `core/say.c`; the FM-1's screens in `core/fm1.c` |

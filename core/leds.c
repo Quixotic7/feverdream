@@ -10,6 +10,7 @@
 #include "strum.h"
 #include "evil.h"
 #include "brackish.h"
+#include "badrec.h"
 
 static uint8_t white(int on) { return (uint8_t)(on ? 124 : 16); }
 
@@ -86,6 +87,48 @@ static int tank_rgb(int pad, int rgb[3])
         return 0;
     for (i = 0; i < 3; i++)
         rgb[i] = ROW[pad / 8 - 1][i];
+    return 1;
+}
+/* BAD RECEPTION's pads (docs/M0-AUDIT.md 808), a column a station, in its track's colour; one that is only a gap in the air is dark. From the top: tuned to, bright on
+ * the station whose tune is heard; its beat, brighter on the one heard, and each lit up as it is struck; its bits, bright while they are let in; and the
+ * kept moments, green, dark where there is none. White while it is held, and where a step held has it. While a station is chosen for a sound, its columns alone */
+static int radio_rgb(int pad, int rgb[3])
+{
+    static const uint8_t GREEN[3] = { 75, 210, 107 };
+    static float st[RX_NS], hit[RX_NS], who[3], lost;
+    static uint32_t at;
+    const int t = C.trk, r = pad / 8, k = pad % 8;
+    const uint8_t *c = r ? m_track_rgb(k) : GREEN;
+    int i, f;
+    if (c_rx_scene(&i, &f)) {                           /* a scene plays for a station: its column red, as what is recorded into is */
+        rgb[0] = k == (C.rx_stn & 7) ? 255 : 0, rgb[1] = rgb[2] = 0;
+        return 1;
+    }
+    if (c_rx_columns() && !C.sampling) {                /* a station's list, the sounds for it, Grab: every pad is its column's station, the one they are about white */
+        c = m_track_rgb(k);
+        for (i = 0; i < 3; i++)
+            rgb[i] = k == (C.rx_stn & 7) ? 255 : c[i] * 110 / 256;
+        return 1;
+    }
+    if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.grab || C.mode != MODE_NOTE || c_loop_mode() || !c_radio_pads(t))
+        return 0;
+    if (at != C.now) {                                  /* (its numbers read once a pass over the pads) */
+        const float *v = c_rx_view(t);
+        for (i = 0; i < RX_NS; i++)
+            st[i] = v ? v[RXV_ST + i] : 0, hit[i] = v ? v[RXV_HITS + i] : 0;
+        lost = v ? v[RXV_LOST] : 1, who[2] = v ? v[RXV_M] : -1, who[1] = v ? v[RXV_R] : -1, who[0] = v ? v[RXV_C] : -1;
+        at = C.now;
+    }
+    if (r ? tank_white(t, pad) : C.rx_pad == pad + 1) {
+        rgb[0] = rgb[1] = rgb[2] = 255;
+        return 1;
+    }
+    if (!r) f = c_rx_kept(t, k, 0, 0) ? 90 : 0;         /* (of 256) */
+    else if ((int)st[k] >= RXS_SELF) f = 0;
+    else f = lost > 0 || (int)who[r - 1] != k ? 40 : r == 2 ? 110 : 256;
+    if (r == 2 && f && hit[k] > 0.35f) f = 256;
+    for (i = 0; i < 3; i++)
+        rgb[i] = c[i] * f / 256;
     return 1;
 }
 /* the page list (docs/mockups/move-screen 24): the mark white; a device there dim grey, a page in the track's colour, dim */
@@ -236,6 +279,8 @@ static uint8_t pad_led(int pad, int blink)
         return strum_led(t, pad);
     if (c_tanks(t))
         return tank_led(t, pad);
+    if (c_radio_pads(t))                                /* (its true colours: radio_rgb) */
+        return C_OFF;
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return C_OFF;
@@ -820,8 +865,12 @@ void leds_update(uint32_t now)
             led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? m_track_col(C.trk) : m_track_dim(C.trk));
             continue;
         }
-        if (kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb) || c_bend_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
-        else lo_send(N_PAD0 + i, pad_led(i, blink));
+        if (c_nb_pad(i, rgb) || kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb) || radio_rgb(i, rgb) || c_bend_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);     /* (BEND's first: 809) */
+        else {
+            const int v = pad_led(i, blink);
+            if (c_nb_dim(v, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
+            else lo_send(N_PAD0 + i, v);
+        }
     }
     for (i = 0; i < 16; i++) {
         if (c_arr() && !shift && (!C.ov || arri_song_list())) arr_step_led(i);     /* the arranger: the ruler (620) */
@@ -856,6 +905,12 @@ void leds_update(uint32_t now)
             arr_knob_led(i);
             continue;
         }
+        if (c_nb()) {                                   /* BEND: in the track's colour (809) */
+            int rgb[3];
+            c_nb_knob(i, rgb);
+            led_rgb(1, CC_KNOB1 + i, rgb[0], rgb[1], rgb[2]);
+            continue;
+        }
         if (!c_target(i, &g)) {
             led_send(1, CC_KNOB1 + i, C_OFF);
             continue;
@@ -875,7 +930,7 @@ void leds_update(uint32_t now)
             else led_send(1, CC_KNOB1 + i, LV[0]);
             continue;
         }
-        if (!menu && g.dv == DV_SOUND && !g.trig && c_brackish(g.track) && g.p->id == BK_ONHIT) {     /* BRACKISH's ON HIT: dark, or the colour of what it does: NUDGE, DICE, UNDO (760) */
+        if (!menu && g.dv == DV_SOUND && !g.trig && ((c_brackish(g.track) && g.p->id == BK_ONHIT) || (c_radio(g.track) && g.p->id == RX_ONHIT))) {     /* BRACKISH's ON HIT, and BAD RECEPTION's: dark, or the colour of what it does: NUDGE, DICE, UNDO (760) */
             static const uint8_t HIT[4][3] = { { 0, 0, 0 }, { 242, 210, 46 }, { 240, 122, 40 }, { 42, 127, 255 } };
             const uint8_t *q = HIT[(int)lroundf(c_target_get(&g)) & 3];
             led_rgb(1, CC_KNOB1 + i, q[0], q[1], q[2]);

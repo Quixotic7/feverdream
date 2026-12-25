@@ -9,18 +9,26 @@
  * notes, their ends, and the rules no sequencer can break (q_emit, fire, q_hush). Then two sequencers of its own,
  * STEP and LANES, which play a clip's steps. A third, TUMBLE, is in tumble.c. */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core.h"
 #include "strum.h"
+#include "badrec.h"
+#include "glide.h"
 
 #define CHUNK 32                /* frames between looks at the clock: three quarters of a millisecond */
 #define NEV 1024
 
 fd_seq Q;
 void (*q_tap)(int t, int pitch, int vel, int64_t tick);
+void (*q_tap_land)(int t, int pitch, int64_t tick);
 
-typedef struct { int64_t tick; int32_t len; int16_t step; int8_t type, track, clip; uint8_t pitch, vel, slide; } ev_t;
+/* fl: 1 the note has a shape, 2 the first of a step's hits (one that can be landed on), 4 it goes to the next chord's note tw on step ts, which sounds at
+ * `to`, and lands there at tick land; 8 the track's shape for new notes. wp: its pitch in the clip; grid: when its step began, and of one struck again (q_again)
+ * when it did (docs/M0-AUDIT.md 809) */
+enum { EF_SHAPE = 1, EF_HEAD = 2, EF_NEXT = 4, EF_OWN = 8 };
+typedef struct { int64_t tick; int32_t len; int16_t step; int8_t type, track, clip; uint8_t pitch, vel, slide, fl, wp, tw, to; int16_t ts; int64_t land, grid; } ev_t;
 static ev_t E[NEV];
 static int ne;
 static int64_t g_origin, g_anext;          /* .. and when the arrangement comes to its next sixteenth */
@@ -42,8 +50,10 @@ static int g_cyc = -1;                                  /* a lane set free: the 
 static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
 static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
 /* a bake in hand (q_bake): that track's notes are caught here instead of started, and nothing of its sound is touched */
-static struct { int on, t, n, cap; fd_bk *out; } g_bake;
+static struct { int on, t, n, cap; fd_bk *out; ev_t *far; } g_bake;      /* (far: a look ahead's, q_ahead) */
 #define BAKING(t) (g_bake.on && g_bake.t == (t))
+#define FARING(t) (BAKING(t) && g_bake.far)
+static unsigned g_fires = ~0u;                          /* whose notes fire() starts, a bit a track: a radio's come before the others' (BAD RECEPTION, 808) */
 static const fd_seqops *seq_of(int t)
 {
     const fd_seqops *o = OPS[P.t[t].seq % SQ_N];
@@ -97,6 +107,7 @@ static void push(int type, int64_t tick, int t, int clip, int step, int pitch, i
     if (ne >= NEV)
         return;
     e = &E[ne++];
+    e->fl = e->wp = e->tw = e->to = 0, e->ts = 0, e->land = e->grid = 0;
     e->type = (int8_t)type, e->tick = tick, e->track = (int8_t)t, e->clip = (int8_t)clip, e->step = (int16_t)step;
     e->pitch = (uint8_t)pitch, e->vel = (uint8_t)vel, e->len = len, e->slide = (uint8_t)slide;
 }
@@ -126,7 +137,7 @@ static int open_out(int t)                              /* some way of t's sound
         for (u = 0; !(todo >> u & 1); u++)
             ;
         todo &= ~(1u << u), seen |= 1u << u;
-        if (P.t[u].mute)
+        if (P.t[u].mute || rc_scene_out(u))
             continue;
         if (!P.t[u].nomst || !outs_of(u))
             return 1;
@@ -152,6 +163,7 @@ static unsigned carriers(int t)                         /* the tracks t's sound 
     }
     return seen & ~(1u << t);
 }
+static int solo_on(int t) { return P.t[t].solo && !rc_scene_out(t); }
 static int gate(int t, int carry)
 {
     const unsigned mine = below(t) | 1u << t;
@@ -159,11 +171,11 @@ static int gate(int t, int carry)
     if (!open_out(t))
         return 0;
     for (i = 0; i < FD_NT; i++)
-        solo |= P.t[i].solo, own |= (mine >> i & 1) && P.t[i].solo;
+        solo |= solo_on(i), own |= (mine >> i & 1) && solo_on(i);
     if (!solo || own)
         return 1;
     for (i = 0; carry && i < FD_NT; i++)                /* a soloed track's sound comes through this one */
-        if (P.t[i].solo && (carriers(i) >> t & 1))
+        if (solo_on(i) && (carriers(i) >> t & 1))
             return 1;
     return 0;
 }
@@ -175,9 +187,13 @@ int q_heard(int t) { return !(P.t[t].off & OFF_SOUND) && gate(t, 0); }
 int q_plays(int t) { return !(P.t[t].off & OFF_SOUND); }
 /* Notes out of the engine as MIDI (docs/M0-AUDIT.md 31): a queue the host empties after every block. A note that
  * begins is refused when the queue is three quarters full; a note that ends is taken until it is quite full, so
- * that under a flood a note is dropped whole rather than left sounding on someone's synth. */
-#define NMO 192
-static fd_mev MO[NMO], MP[NMO];
+ * that under a flood a note is dropped whole rather than left sounding on someone's synth. What moves while a note sounds
+ * waits while there are MO_MOVE before it, and goes as it is then: the Move's port takes twenty a block, and a chord that
+ * bends would fill the queue, and put every note behind it (809). */
+#define MO_MOVE 64
+enum { MO_MOVES = -1, MO_NEW, MO_MUST };
+static const int MOROOM[3] = { MO_MOVE, FD_NMO * 3 / 4, FD_NMO };
+static fd_mev MO[FD_NMO], MP[FD_NMO];
 static int nmo, nmp, g_at;              /* how many wait; the frame of the block the stretch being made begins at */
 static uint8_t MOC[16][128];             /* each channel's notes out that have begun and not ended */
 /* MPE out (docs/M0-AUDIT.md 807), a track's channel FD_MPE: each note on a channel of its own, 2 to 16, whichever is free (all tracks that go out so share
@@ -198,13 +214,14 @@ void q_midi_pages(int on) { g_pages = on; if (!on) nmp = 0; }
 /* A message goes to the host's queue, and on a host with pages beside it, to theirs, by the track's MIDI To: every
  * output (both), the Move's own socket (the host's), or a device of a page's computer (the pages'). A host without
  * pages beside it (the browser's own engine) takes all of it, and its page picks the device. t: the track, or -1
- * (the clock): the host's alone */
+ * (the clock): the host's alone. must: MO_MUST an end, MO_NEW a beginning, MO_MOVES what moves in between */
 static int mo_put(int t, int st, int d1, int d2, int must)
 {
     const char *to = t >= 0 ? P.t[t].mto : FD_MIDI_MOVE;
     const int host = !g_split || !to[0] || !strcmp(to, FD_MIDI_MOVE), page = g_split && g_pages && t >= 0 && strcmp(to, FD_MIDI_MOVE);
-    if ((host && nmo >= (must ? NMO : NMO * 3 / 4)) || (page && nmp >= (must ? NMO : NMO * 3 / 4))) {
-        Q.dropped++;
+    const int room = MOROOM[must < 0 ? 0 : must ? 2 : 1];
+    if ((host && nmo >= room) || (page && nmp >= room)) {
+        Q.dropped += must >= 0;                         /* (a move is not lost, only later) */
         return 0;
     }
     if (host)
@@ -214,15 +231,15 @@ static int mo_put(int t, int st, int d1, int d2, int must)
     return 1;
 }
 void q_mpe_new(int t) { g_mpsaid[t & (FD_NT - 1)] = g_mprng[t & (FD_NT - 1)] = 0; }          /* (track t goes to another output, or out another way) */
-/* what a channel's note has now, where it was not sent: at rest, if its track goes out so no more, or rest says so */
-static void mpe_tell(int m, int rest)
+/* what a channel's note has now, where it was not sent: at rest, if its track goes out so no more, or rest says so. how: MO_NEW as a note begins, MO_MOVES while it sounds */
+static void mpe_tell(int m, int rest, int how)
 {
     int b = 8192, p = 0;
     if (!rest && P.t[MP1[m].t].mo == FD_MPE)
         z_each_at(MP1[m].t, MP1[m].ch, &b, &p);
-    if (b - 8192 != MP1[m].bend && mo_put(MP1[m].t, 0xE0 | m, b & 127, b >> 7, b == 8192))
+    if (b - 8192 != MP1[m].bend && mo_put(MP1[m].t, 0xE0 | m, b & 127, b >> 7, b == 8192 ? MO_MUST : how))
         MP1[m].bend = (int16_t)(b - 8192);
-    if (p != MP1[m].press && mo_put(MP1[m].t, 0xD0 | m, p, 0, p == 0))
+    if (p != MP1[m].press && mo_put(MP1[m].t, 0xD0 | m, p, 0, p == 0 ? MO_MUST : how))
         MP1[m].press = (int16_t)p;
 }
 static int mpe_with(int t, int u) { return P.t[u].mo == FD_MPE && !strcmp(P.t[t].mto, P.t[u].mto); }          /* both go out so, to the same output */
@@ -242,7 +259,7 @@ static int mpe_hello(int t)
         return 1;
     for (m = 1; m < 16; m++)                            /* (it puts every channel's bend and pressure to rest there: so are they here, and told again where they are not) */
         if (MP1[m].at && !MP1[m].n && mpe_with(t, MP1[m].t))
-            mpe_tell(m, 1);
+            mpe_tell(m, 1, MO_NEW);
     if (!mo_put(t, 0xB0, 101, 0, 0) || !mo_put(t, 0xB0, 100, 6, 1) || !mo_put(t, 0xB0, 6, 15, 1))
         return 0;
     for (u = 0; u < FD_NT; u++)
@@ -289,12 +306,12 @@ static void mpe_note(int t, int pitch, int vel)
             m = i;
 #undef RANK
     if (MP1[m].at && MP1[m].t != t)                     /* (another's, which may go to another device: left at rest there) */
-        mpe_tell(m, 1);
+        mpe_tell(m, 1, MO_NEW);
     MP1[m].t = (int8_t)t, MP1[m].ch = (uint8_t)md_each_of(t, pitch), MP1[m].at = ++g_mpat, MP1[m].cut = 0;
     for (i = 1; i < 16; i++)
         if (i != m && MP1[i].at && !MP1[i].n && MP1[i].t == t && MP1[i].ch == MP1[m].ch)
             MP1[i].cut = 1;
-    mpe_tell(m, 0);
+    mpe_tell(m, 0, MO_NEW);
     if (mo_put(t, 0x90 | m, pitch, vel, 0))
         MPN[t][pitch] = (uint8_t)m, MP1[m].n++;
 }
@@ -311,7 +328,7 @@ static void each_out(void)
                     mpe_end(t, p);
     for (m = 1; m < 16; m++)
         if (MP1[m].at && (!MP1[m].cut || P.t[MP1[m].t].mo != FD_MPE))
-            mpe_tell(m, 0);
+            mpe_tell(m, 0, MO_MOVES);
     for (t = 0; t < FD_NT; t++) {
         const int ch = P.t[t].mo;
         if (ch < 1 || ch > 16)
@@ -322,7 +339,7 @@ static void each_out(void)
                 continue;
             if (MOC[ch - 1][p])
                 z_each_at(t, md_each_of(t, p), &b, &v);
-            if (v != MPA[t][p] && mo_put(t, 0xA0 | (ch - 1), p, v, v == 0))
+            if (v != MPA[t][p] && mo_put(t, 0xA0 | (ch - 1), p, v, v == 0 ? MO_MUST : MO_MOVES))
                 MPA[t][p] = (uint8_t)v;
         }
     }
@@ -361,7 +378,7 @@ static void mo_hush(int t)
     }
     for (m = 1; m < 16 && ch == FD_MPE; m++)
         if (MP1[m].at && MP1[m].t == t)
-            MP1[m].cut = 0, mpe_tell(m, 1);
+            MP1[m].cut = 0, mpe_tell(m, 1, MO_NEW);
     if (ch >= 1 && ch <= 16 && mo_put(t, 0xB0 | (ch - 1), 123, 0, 1))
         memset(MOC[ch - 1], 0, sizeof MOC[ch - 1]);
 }
@@ -396,13 +413,14 @@ int q_midi_page_take(fd_mev *out, int max)
  * instrument (own), the tracks its notes also play (fars: through their own MIDI effects), out as MIDI (out). An end
  * goes to all of them */
 /* A bake after the MIDI effects (docs/mockups/midifx/NOTES.md 1): what leaves the track's MIDI effects, caught where it
- * would go to its instrument, the other tracks and out, with the tick it left at */
+ * would go to its instrument, the other tracks and out, with the tick it left at. key: what the track's own instrument and
+ * the synth out there are struck at, another than the pitch where a note that glided away still holds that (core/glide.c) */
 static struct { int on, t, n, cap; fd_bk *out; int64_t at, on_at[128]; int on_i[128]; } g_fx;
 static int rec_ok(int t);
 static void bend_rec(int t, int64_t t1);
 static void rec_take(int t, int pitch, int vel);
 static void rec_let(int t, int pitch);
-void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out)
+void q_deliver(int t, int pitch, int key, int vel, int clip, int step, int slide, int own, unsigned fars, int out)
 {
     int u;
     if (g_fx.on && t == g_fx.t) {
@@ -424,7 +442,11 @@ void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own
     }
     if (vel) {
         if (own)
-            d_note_on(t, pitch, vel, clip >= 0 ? &P.t[t].clip[clip] : 0, step, slide);
+            d_note_on(t, key, vel, clip >= 0 ? &P.t[t].clip[clip] : 0, step, slide);
+        if (own && key != pitch)
+            d_note_went(t, key, pitch);
+        if (own && rx_all)                              /* a BAD RECEPTION hears it: a station's hit (808) */
+            rx_struck(t, pitch, vel);
         for (u = 0; u < FD_NT; u++)
             if ((fars >> u & 1) && q_plays(u)) {
                 z_on(u, pitch, vel, -1, 0, 0, ZF_TRACK + t, 1, 0, 0);
@@ -432,17 +454,17 @@ void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own
                     rec_take(u, pitch, vel);
             }
         if (out)
-            mo_note(t, pitch, vel);
+            mo_note(t, key, vel);
         return;
     }
-    d_note_off(t, pitch);
+    d_note_off(t, key);
     for (u = 0; u < FD_NT; u++)
         if (fars >> u & 1) {
             z_off_far(u, pitch);
             rec_let(u, pitch);
         }
     if (out)                                            /* (only a note that went out ends out there) */
-        mo_note(t, pitch, 0);
+        mo_note(t, key, 0);
 }
 /* where a note a MIDI effect plays by itself goes (core/midifx.c, z_tick), as fire gives a clip's */
 void q_route(int t, int *own, unsigned *fars, int *out)
@@ -458,12 +480,15 @@ double q_beats(void) { return (double)(Q.tick - g_origin) / (FD_STEP * 4.0); }
 static void note_off(int t, int pitch) { z_off(t, pitch, evs_of(t)); }
 /* A sequencer starts a note. The host takes it only while the track's sequencer is on, under the block's cap and
  * with room in the queue: past either, the note is dropped whole (it never starts, so it never hangs) and counted. */
-void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
+static void emit(ev_t e)
 {
+    const int t = e.track;
     if (BAKING(t)) {
-        if (g_bake.n < g_bake.cap) {
-            fd_bk *e = &g_bake.out[g_bake.n++];
-            e->tick = tick, e->len = len, e->pitch = (uint8_t)pitch, e->vel = (uint8_t)vel;
+        if (g_bake.far && g_bake.n < g_bake.cap)
+            g_bake.far[g_bake.n++] = e;
+        else if (!g_bake.far && g_bake.n < g_bake.cap) {
+            fd_bk *o = &g_bake.out[g_bake.n++];
+            o->tick = e.tick, o->len = e.len, o->pitch = e.pitch, o->vel = e.vel;
         }
         return;
     }
@@ -476,8 +501,34 @@ void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len
     if (++g_emit[t] > Q.peak_ev)
         Q.peak_ev = g_emit[t];
     if (P.t[t].nmap)                                    /* its timing thrown late by a random source (docs/M0-AUDIT.md 80): the whole note, its end with it */
-        tick += md_late(t, pitch);
-    push(1, tick, t, clip, step, pitch, vel, len, slide);
+        e.tick += md_late(t, e.pitch);
+    E[ne++] = e;
+}
+/* (a sequencer of another kind: its notes are no clip's, and have the track's shape for new notes: TUMBLE, 809) */
+void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
+{
+    ev_t e = { .tick = tick, .len = len, .step = (int16_t)step, .type = 1, .track = (int8_t)t, .clip = (int8_t)clip, .pitch = (uint8_t)pitch, .vel = (uint8_t)vel, .slide = (uint8_t)slide, .wp = (uint8_t)pitch };
+    if (m_sh_heard(&P.t[t].defshape) && m_shape_has(&P.t[t]) != SHH_NONE)
+        e.fl = EF_SHAPE | EF_OWN;
+    emit(e);
+}
+static void ended(int t, int pitch, int whole) { note_off(t, pitch); if (gl_on[t]) gl_end(t, pitch, whole); }      /* .. a clip's */
+void q_cut(int t, int pitch)
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 0 && E[i].track == t && E[i].pitch == pitch) {
+            E[i--] = E[--ne];
+            ended(t, pitch, 0);
+        }
+}
+int q_comes(int t, int clip, int step, int wp)
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 1 && E[i].track == t && E[i].clip == clip && E[i].step == step && E[i].wp == wp && (E[i].fl & EF_HEAD))
+            return 1;
+    return 0;
 }
 /* the track falls silent now: its sounding notes end and nothing of its waits to start or to end */
 void q_hush(int t)
@@ -588,6 +639,8 @@ static void silence(void)
         mo_hush(t);
     ne = 0;
     memset(R, 0, sizeof R);
+    if (rx_all)
+        rx_notes_stop();
 }
 
 /* ------------------------------------------------------------------ the arrangement
@@ -680,7 +733,7 @@ static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
         }
     return n;
 }
-static int fol(int h) { return P.afol >> h & 1; }       /* track (or strip) h follows its arrangement (517) */
+static int fol(int h) { return P.afol >> h & 1 && !rc_scene_on(); }       /* track (or strip) h follows its arrangement (517) */
 static int arr_ix(int h) { return rc_tl(h) ? -1 : m_arr_at(m_tl(&P, h), Q.apos); }      /* the item under the playhead; none while the track is recorded onto (593) */
 static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515; those that follow it, 517) */
 {
@@ -1206,7 +1259,7 @@ static int passes(int t, const fd_trig *g)
                     break;
                 }
     }
-    if (ok && g->chance < 100)
+    if (ok && g->chance < 100 && !FARING(t))            /* (a look ahead: as if it fell well) */
         ok = (int)(rnd() % 100u) < g->chance;
     return ok;
 }
@@ -1243,6 +1296,7 @@ static void move(fd_play *p, const fd_clip *c, int by)
 /* A note on its way to being played, as the clip's live functions leave it: how far from its step's start it sounds
  * (in ticks; under 0 only by its own micro timing, since nothing can be moved back before now), and what it sounds as.
  * rank is the note's place in its chord from the lowest, of n. */
+static int g_look;                                      /* (looking at a note still to come: without HUMAN, whose luck is not drawn yet) */
 static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, fd_out *o)
 {
     int i;
@@ -1255,6 +1309,8 @@ static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, f
         case LF_QUANT: o->off = o->off * (100 - a) / 100; break;
         case LF_STRUM: o->off += (int64_t)(a < 0 ? n - 1 - rank : rank) * (a < 0 ? -a : a) * dur / 200; break;
         case LF_HUMAN:
+            if (g_look)
+                break;
             o->off += (int64_t)(rnd() % 1000u) * a * dur / 400000;
             o->vel += ((int)(rnd() % 201u) - 100) * a * 30 / 10000;
             break;
@@ -1329,13 +1385,56 @@ static int in_share(int t, int s, int i)
     return 0;
 }
 
+/* TO NEXT (docs/M0-AUDIT.md 809): where the chord of the step at hand goes, worked out as it is played, by the clip as it is then. The next step with
+ * notes, the way the playhead runs now; RANDOM's as if it ran forward; round the loop, itself where there is no other. i: a note's place in the
+ * clip's list. 0: it is not among them */
+typedef struct { int n, m, step, at[FD_CHORD]; uint8_t wp[FD_CHORD], pitch[FD_CHORD], w[FD_CHORD]; int64_t land[FD_CHORD]; } goes;
+static void goes_look(int t, const fd_clip *c, int s, int64_t at, int dur, goes *g)
+{
+    const int a = m_clip_start(c), n = c->len;
+    uint8_t has[256 / 8] = { 0 }, from[FD_CHORD];
+    int i, k, ib[FD_CHORD];
+    fd_play q = Q.tr[t];
+    memset(g, 0, sizeof *g);
+    for (i = 0; i < c->nn; i++)
+        has[(c->n[i].step & 255) >> 3] |= (uint8_t)(1u << (c->n[i].step & 7));
+    q.pos = s - a, q.dir = c->dir == DIR_RND || !q.dir ? 1 : q.dir;
+    for (k = 1; k <= 2 * n; k++) {
+        int guard = 4;
+        do {
+            q.pos += q.dir;
+            wrap(&q, n, c->dir == DIR_PEND);
+        } while (guard-- && m_dead(c, a + q.pos));
+        if (has[(a + q.pos) >> 3] >> ((a + q.pos) & 7) & 1)
+            break;
+    }
+    if (k > 2 * n)
+        return;
+    g->step = a + q.pos;
+    g->n = m_step_chord(c, s, g->at), g->m = m_step_chord(c, g->step, ib);
+    g_look = 1;
+    for (i = 0; i < g->n; i++) {
+        fd_out o = { 0, c->n[g->at[i]].pitch, 100, 24 };
+        fn_apply(t, c, s, i, g->n, dur, &o);
+        from[i] = (uint8_t)o.pitch;
+    }
+    for (i = 0; i < g->m; i++) {
+        fd_out o = { (int64_t)c->n[ib[i]].micro * FD_MICRO, c->n[ib[i]].pitch, 100, 24 };
+        fn_apply(t, c, g->step, i, g->m, dur, &o);
+        g->wp[i] = c->n[ib[i]].pitch, g->pitch[i] = (uint8_t)o.pitch, g->land[i] = at + (int64_t)k * dur + o.off;
+    }
+    g_look = 0;
+    m_sh_pairs(from, g->n, g->pitch, g->m, g->w);
+}
+
 /* the notes of step s that belong to this visit: early ones (micro < 0) when early, the rest when not */
 static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early, int both)
 {
     const fd_trig *g = &c->t[s];
     const int dur = q_step_ticks(c, s), unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB, own = m_lanes_own(&P.t[t]);
     const int sratch = g->ratch < 1 ? 1 : g->ratch;
-    int i, r, ratch;
+    int i, r, ratch, shapes = -1;
+    goes go;
     if (((P.t[t].off & OFF_SEQ) && !BAKING(t)) || g_ff)        /* the track's sequencer is switched off: its clips run on, unheard (and a clip wound on to where the song is) */
         return;
     for (i = 0; i < c->nn; i++) {
@@ -1383,7 +1482,24 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
         len = o.len;
         for (r = 0; r < ratch; r++) {
             const int rl = ratch > 1 && len > dur / ratch * 3 / 4 ? dur / ratch * 3 / 4 : len;
-            q_emit(t, on + (int64_t)r * dur / ratch, ci, s, o.pitch, o.vel, rl < 12 ? 12 : rl, (g->flags & TF_SLIDE) != 0);
+            ev_t e = { .tick = on + (int64_t)r * dur / ratch, .len = rl < 12 ? 12 : rl, .step = (int16_t)s, .type = 1, .track = (int8_t)t, .clip = (int8_t)ci, .pitch = (uint8_t)o.pitch, .vel = (uint8_t)o.vel,
+                       .slide = (g->flags & TF_SLIDE) != 0, .fl = r ? 0 : EF_HEAD, .wp = n->pitch, .grid = at };
+            if (m_shaped(n)) {
+                const fd_shape h = m_shape_of(n);
+                if (shapes < 0)
+                    shapes = (!BAKING(t) || FARING(t)) && !g_fx.on && m_shape_has(&P.t[t]) != SHH_NONE, go.n = -1;
+                if (shapes && m_sh_heard(&h))
+                    e.fl |= EF_SHAPE;
+                if (shapes && h.n && r == ratch - 1) {  /* (its last hit's) */
+                    int k;
+                    if (go.n < 0)
+                        goes_look(t, c, s, at, dur, &go);
+                    for (k = 0; k < go.n && go.m; k++)
+                        if (go.at[k] == i && go.land[go.w[k]] >= e.tick + 12)
+                            e.fl |= EF_NEXT, e.ts = (int16_t)go.step, e.tw = go.wp[go.w[k]], e.to = go.pitch[go.w[k]], e.land = go.land[go.w[k]];
+                }
+            }
+            emit(e);
         }
     }
 }
@@ -1470,7 +1586,7 @@ static void do_step(int t)
         p->pos = 0, X[t].pre_valid = 0;
     while (guard-- && m_dead(c, a + p->pos))
         p->pos = (p->pos + 1) % n, X[t].pre_valid = 0;
-    if (tk && !p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
+    if (tk && !p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM && !FARING(t))
         st_top(t);                                      /* STRUM: a step's chord held to here ends with the pass (strum.c) */
     s = a + p->pos;
     g = &c->t[s];
@@ -1605,6 +1721,29 @@ const fd_seqops Q_AUDIO = { audio_launch, audio_advance, step_now };
 const fd_seqops Q_STEP = { 0, step_advance, step_now };
 const fd_seqops Q_LANES = { 0, lanes_advance, step_now };
 
+/* a step that was landed on (809): when it began, and how many of its notes came so. With all of them it is a step that strikes nothing, and its locks
+ * on the instrument come as such a step gives them */
+static struct { int64_t grid; int16_t step; int8_t clip; uint8_t n; } LD[FD_NT];
+static gl_note gl_of(const ev_t *e)
+{
+    const int64_t at = e->type == 2 && e->fl ? e->grid : e->tick;       /* (one struck again is as far in its length as it was) */
+    return (gl_note){ at, e->land, (int32_t)(e->tick - at) + e->len, e->step, e->ts, e->clip, e->pitch, e->wp, e->tw, e->to, (uint8_t)((e->fl & EF_NEXT) && e->land >= e->tick + 12), (e->fl & EF_OWN) != 0, e->vel };
+}
+static rx_note rx_of(const ev_t *e, const gl_note *n)
+{
+    return (rx_note){ n->tick, n->next ? (int32_t)(n->land - n->tick) : n->len, e->step, e->clip, e->pitch, e->vel ? e->vel : 1, 0, e->fl, e->wp, e->tw, e->to, e->ts, e->land };
+}
+static int landed_on(const ev_t *e) { return LD[e->track].n && LD[e->track].grid == e->grid && LD[e->track].step == e->step && LD[e->track].clip == e->clip; }
+static void landed(const ev_t *e)
+{
+    const int t = e->track;
+    const fd_clip *c = &P.t[t].clip[e->clip];
+    if (!landed_on(e))
+        LD[t].grid = e->grid, LD[t].step = e->step, LD[t].clip = e->clip, LD[t].n = 0;
+    if (++LD[t].n == m_step_notes(c, e->step, 0) && m_step_locks(c, e->step))
+        d_trigless(t, c, e->step);
+}
+
 static void fire(int64_t until)
 {
     int i, again = 1, guard = 8, nslid;
@@ -1614,24 +1753,40 @@ static void fire(int64_t until)
         for (i = 0; i < ne; i++) {
             ev_t e = E[i];
             int j;
-            if (e.tick >= until)
+            if (e.tick >= until || !(g_fires >> e.track & 1))
                 continue;
             g_fx.at = e.tick;                           /* (a bake after the MIDI effects: when it left) */
             E[i] = E[--ne];
             i--;
             if (e.type == 0) {
-                note_off(e.track, e.pitch);
+                ended(e.track, e.pitch, 1);
                 continue;
             }
+            const int glides = gl_on[e.track] && !g_fx.on;      /* (809: some place of the track's holds a note) */
+            const gl_note gn = gl_of(&e);
+            if (rx_all && !g_fx.on) {
+                const rx_note rn = rx_of(&e, &gn);
+                if (rx_takes(e.type, e.track, &rn, e.slide)) {
+                    again = 1;                          /* a BAD RECEPTION deals this track's notes: its own do not start (808), and what glides to one ends there, as nobody comes (809) */
+                    continue;
+                }
+            }
+            if (glides) {
+                gl_again(e.track, &gn);
+                if (e.type == 1 && e.clip >= 0 && (landed_on(&e) || gl_due(e.track, e.clip, e.step)))
+                    e.slide = 0;                        /* (a step that is landed on needs none) */
+            }
+            if (e.slide && (e.fl & EF_SHAPE) && z_key(e.track, e.pitch) >= 0)
+                e.slide = 0;                            /* (a shaped note that slides onto its own pitch is struck: what sounds there has no line of its own to go by, 809) */
             nslid = 0;
             for (j = 0; j < ne; j++)                    /* the same note again: its old end is now (a slide's, after it, below) */
                 if (E[j].type == 0 && E[j].track == e.track && E[j].pitch == e.pitch) {
                     if (!e.slide)
-                        note_off(e.track, e.pitch);
+                        ended(e.track, e.pitch, 0);
                     else if (nslid < FD_NSLID)
                         slid[nslid++] = e.pitch;
                     else
-                        note_off(e.track, e.pitch);
+                        ended(e.track, e.pitch, 0);
                     E[j] = E[--ne];
                     j--;
                 }
@@ -1641,7 +1796,7 @@ static void fire(int64_t until)
                         if (nslid < FD_NSLID)
                             slid[nslid++] = E[j].pitch;
                         else
-                            note_off(e.track, E[j].pitch);      /* (more than there is room for: ended now) */
+                            ended(e.track, E[j].pitch, 0);      /* (more than there is room for: ended now) */
                         E[j] = E[--ne];
                         j--;
                     }
@@ -1652,16 +1807,47 @@ static void fire(int64_t until)
                 const unsigned fars = gate(e.track, 0) ? evs_of(e.track) : 0;     /* the tracks its notes go to as well (docs/M0-AUDIT.md 136) */
                 const int own = q_plays(e.track), far = fars != 0;
                 const int out = P.t[e.track].mo && gate(e.track, 0);      /* and out as MIDI, whether or not its own instrument is on */
-                if (!own && !far && !out)
+                for (j = 0; j < nslid && glides; j++)   /* (the voice they give up goes by the new note's line) */
+                    gl_end(e.track, slid[j], 0);
+                const int came = glides && e.type == 1 && e.clip >= 0 && (e.fl & EF_HEAD);
+                int ch = 0;
+                if (!own && !far && !out) {
+                    if (came)
+                        gl_lose(e.track, &gn);
+                    if (rx_all)
+                        rx_given(0);                    /* (it is not: what is played by hand next is a hit of its own, 808) */
                     continue;
+                }
+                if (came && gl_land(e.track, &gn, own, fars, out)) {     /* a note glided here and goes on as this one: it is not struck (809) */
+                    if (q_tap_land)
+                        q_tap_land(e.track, e.pitch, e.tick);
+                    if (own)
+                        x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
+                    landed(&e);
+                    if (rx_all)
+                        rx_given(1);
+                    if (!gn.next)
+                        push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
+                    again = 1;
+                    continue;
+                }
+                if ((e.fl & EF_SHAPE) && !g_fx.on)      /* its place first, so that it begins where its line does */
+                    ch = gl_begin(e.track, &gn, e.tick);
                 if (q_tap)
                     q_tap(e.track, e.pitch, e.vel, e.tick);
                 if (own && e.clip >= 0)                 /* a trig: its locks on the track's effects hold from here */
                     x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
                 /* through its MIDI effects (docs/DEVICES-PLAN.md 1.1), to its instrument, the other tracks and out */
-                z_on(e.track, e.pitch, e.vel ? e.vel : 1, e.clip, e.step, e.slide, ZF_CLIP, own, fars, out);
+                z_on_at(e.track, e.pitch, e.vel ? e.vel : 1, e.clip, e.step, e.slide, own, fars, out, ch);
+                if (rx_all)
+                    rx_given(0);
                 for (j = 0; j < nslid; j++)             /* the notes slid from end now, after the new one has the voice */
                     z_slid(e.track, slid[j], evs_of(e.track));
+                if (ch && gn.next) {                    /* (its place ends it, where it lands) */
+                    gl_begun(e.track, ch, &gn, fars != 0);
+                    again = 1;
+                    continue;
+                }
             }
             push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
             again = 1;
@@ -1669,10 +1855,93 @@ static void fire(int64_t until)
     }
 }
 
+/* What BAD RECEPTION asks of the queue (badrec.h, 808). A look ahead is a bake (q_bake) from where the track is now, with
+ * what waits in the queue before it */
+#define FD_NEAR 128
+static int glides_to(const rx_note *a, const rx_note *b) { return (a->fl & EF_NEXT) && (b->fl & EF_HEAD) && a->ts == b->step && a->tw == b->wp && llabs(a->land - b->tick) < FD_STEP / 4; }
+int q_glides(int t, const rx_note *a, const rx_note *b) { return glides_to(a, b) && !m_way_why(&P.t[t], a->pitch, b->pitch); }
+/* which of those notes a voice glides on to, one in the air now or of a note before it, so that they are not struck (809): as gl_land will have it, if nothing changes */
+static void came(int t, const ev_t *e, rx_note *out, int n)
+{
+    int i, j, k, key[FD_NEAR], at[FD_NEAR];
+    for (i = 0; i < n; i++) {                           /* by when: a voice may glide on over several */
+        for (j = i; j > 0 && out[at[j - 1]].tick > out[i].tick; j--)
+            at[j] = at[j - 1];
+        at[j] = i;
+    }
+    for (i = 0; i < n; i++) {
+        rx_note *q = &out[at[i]];
+        const gl_note gn = gl_of(&e[at[i]]);
+        k = gl_air[t] && (q->fl & EF_HEAD) ? gl_comes(t, &gn) : -1;
+        for (j = 0; j < i && k < 0; j++)
+            k = glides_to(&out[at[j]], q) ? key[at[j]] : -1;
+        q->came = k >= 0 && !m_way_why(&P.t[t], k, q->pitch);
+        key[at[i]] = q->came ? k : q->pitch;
+    }
+}
+int q_ahead(int t, int64_t until, rx_note *out, int cap)
+{
+    static ev_t far[FD_NEAR];
+    const fd_play p0 = Q.tr[t];
+    const uint32_t rng0 = Q.rng;
+    const uint16_t emit0 = g_emit[t];
+    const __typeof__(X[0]) x0 = X[t];
+    __typeof__(LN[0][0]) ln0[FD_NLANE];
+    int i, n = 0, nexts = gl_air[t];
+    cap = cap < FD_NEAR ? cap : FD_NEAR;
+    for (i = 0; i < ne && n < cap; i++)
+        if (E[i].type == 1 && E[i].track == t && E[i].tick < until)
+            far[n++] = E[i];
+    if (!(P.t[t].type == TY_AUDIO || P.t[t].seq == SQ_TUMBLE || p0.clip < 0 || (P.t[t].off & OFF_SEQ) || g_bake.on)) {
+        memcpy(ln0, LN[t], sizeof ln0);
+        g_bake.on = 1, g_bake.t = t, g_bake.n = 0, g_bake.cap = cap - n, g_bake.far = far + n;
+        seq_of(t)->advance(t, until, 0);
+        n += g_bake.n;
+        g_bake.on = 0, g_bake.far = 0;
+        Q.tr[t] = p0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
+        memcpy(LN[t], ln0, sizeof ln0);
+    }
+    for (i = 0; i < n; i++) {
+        const gl_note gn = gl_of(&far[i]);
+        out[i] = rx_of(&far[i], &gn), nexts += gn.next;
+    }
+    if (nexts)
+        came(t, far, out, n);
+    return n;
+}
+int q_waits(int t, int pitch, int64_t until)
+{
+    int i, n = 0;
+    for (i = 0; i < ne; i++)
+        n += E[i].type == 1 && E[i].track == t && E[i].pitch == pitch && E[i].tick < until;
+    return n;
+}
+void q_let_go(int t, int (*stays)(int t, int pitch, int64_t end))
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 0 && E[i].track == t && !(stays && stays(t, E[i].pitch, E[i].tick))) {
+            const int pitch = E[i].pitch;
+            E[i--] = E[--ne];
+            ended(t, pitch, 0);
+        }
+    if (gl_on[t])                                       /* (those with TO NEXT have no end in the queue: 809) */
+        gl_drop(t, stays);
+}
+void q_again(int t, int64_t tick, const rx_note *e, int len)
+{
+    const int n0 = ne;
+    push(2, tick, t, e->clip, e->step, e->pitch, e->vel, len, 0);
+    if (ne > n0)
+        E[n0].fl = e->fl & (EF_SHAPE | EF_NEXT), E[n0].wp = e->wp, E[n0].tw = e->tw, E[n0].to = e->to, E[n0].ts = e->ts, E[n0].land = e->land, E[n0].grid = e->tick;
+}
+void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len) { push(2, tick, t, clip, step, pitch, vel, len, 0); }
+
 void q_process(float *l, float *r, int frames)
 {
     int done = 0;
     memset(g_emit, 0, sizeof g_emit);
+    rx_look();
     d_block();
     while (done < frames) {
         const int n = frames - done < CHUNK ? frames - done : CHUNK;
@@ -1769,7 +2038,12 @@ void q_process(float *l, float *r, int frames)
                 touch_all();
             }
         }
+        if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
+            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
+            rx_before(Q.tick, t1);
+        }
         fire(t1);
+        gl_run(t1, (double)t1 + Q.frac, n);             /* where each shaped note's bend and pressure are, before the MIDI effects that take each note (809) */
         {                                               /* the timeline's lanes of devices' values, while the arrangement plays: under the clips' own lanes (516) */
             float ap = 0;
             const int on = q_arr_pos(&ap);
@@ -2073,6 +2347,7 @@ int q_capture_write(int t, int ci, const uint8_t *in, int n)
         }
         if ((at = m_note_add(c, s, pitch, vel, FD_SUB, micro)) >= 0) {
             int j;
+            m_shape_set(&c->n[at], -1, 0);
             for (j = 0; j < c->nn; j++)
                 if (c->n[j].step == s && c->n[j].pitch == pitch)
                     c->n[j].len = (uint16_t)len;
@@ -2592,12 +2867,14 @@ static void rec_take(int t, int pitch, int vel)
                 if (g_semis) m_lock_set(c, s, sid, PS_PITCH, (float)g_semis);
                 else m_lock_del(c, s, sid, PS_PITCH);
             }
-            if (m_note_add(c, s, pitch, vel, FD_SUB, micro) >= 0)
+            if ((k = m_note_add(c, s, pitch, vel, FD_SUB, micro)) >= 0) {
+                m_shape_set(&c->n[k], -1, 0);           /* (one that is played is plain, where a shaped one was too: 809) */
                 for (k = 0; k < 8; k++)
                     if (!R[k].on) {
                         R[k].on = 1, R[k].t = t, R[k].c = p->clip, R[k].step = s, R[k].pitch = (uint8_t)pitch, R[k].tick = Q.tick;
                         break;
                     }
+            }
             st_mark();
     }
 }

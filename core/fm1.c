@@ -545,10 +545,13 @@ static int fm1_pages(int *at)
     const int cur = C.page[t][dv] < 0 ? 0 : C.page[t][dv];
     int n = 0;
     *at = 0;
+    if (c_nb_page(dev, cur))                            /* (the Move went on to BEND, which has no second four) */
+        F.half = 0;
     for (int p = 0; p < dev->npage; p++) {
         if (p == cur)
             *at = n + F.half;
-        n += dev->page[p].n > 4 ? 2 : 1;
+        if (!c_nb_page(dev, p))                         /* (BEND is the Move's alone: 809) */
+            n += dev->page[p].n > 4 ? 2 : 1;
     }
     *at = view && on_view() ? 0 : *at + view;           /* the VIEW first, then the pages with knobs */
     return n + view;
@@ -582,7 +585,7 @@ static void algo_turn(int d)            /* ALGORITHM: the FM-1's pages of four (
         } else if (h >= 0 && h < half_count())
             F.half = h;
         else if (dev && dev->npage > 1 && dv >= 0 && dv < DV_NBELT) {
-            const int pg = C.page[t][dv] < 0 ? 0 : C.page[t][dv], to = pg + step;
+            const int pg = C.page[t][dv] < 0 ? 0 : C.page[t][dv], to = pg + (c_nb_page(dev, pg + step) ? 2 * step : step);     /* (over BEND, the Move's alone: 809) */
             if (to < 0 && has_view(t, dv))              /* before the first page: the VIEW */
                 view_set(1);
             else if (to < 0 || to >= dev->npage)

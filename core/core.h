@@ -50,7 +50,9 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
 enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND, U_DBV, U_FADE, U_TIMES,
-       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT, U_WAYS };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT, U_WAYS,
+       U_RTUNE, U_ROFF, U_RPACE, U_RSLIP, U_RFAR, U_ROCT, U_RLEV };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+/* U_R..: BAD RECEPTION's (badrec.h): 91.8, OFF or a percentage, 11 BARS, 1.6 BEATS, NEXT, 2.0 OCT, OFF or decibels */
 /* U_WAYS: semitones both ways (BEND RANGE): "2 ST", with no plus */
 /* U_DBV: a value that is decibels already (ZONES' zone level), where U_DB is a gain; U_FADE: ms, IN below 0, OUT above (EVIL's FADE); U_TIMES: X1, X2.5 (SCOPE's GAIN) */
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
@@ -167,7 +169,7 @@ enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return
 #define MX_LMUTE MX_NP          /* the mixer's mute as a step locks it (1: muted). Only ever a lock: the mute itself is the track's */
 #define MX_BEND (MX_NP + 1)     /* the pitch wheel as a clip's lane BEND keeps it, 0..1, a half at rest: only ever a lock, on the track's mixer because every track has one (docs/M0-AUDIT.md 796) */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
-enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH, EN_N };
+enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH, EN_BADREC, EN_N };
 /* MULTI's values (multi.c, docs/M0-AUDIT.md 101): its level; semitones up or down; time added to every region's attack;
  * every region's release made shorter or longer (the middle leaves it); a low-pass over them all (full: none) and its
  * resonance; how much the strength of a note matters; how many voices it may sound at once */
@@ -275,7 +277,8 @@ enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_WARP, LM_N };      /* (WARP: as long as
 /* a row an octave of the scale, four octaves up the pads: LY_OCT4 (docs/M0-AUDIT.md 89) */
 /* STRUM's own (docs/DEVICES-PLAN.md 5.4): the bottom row its strings, the three above its chords: LY_STRUM */
 /* BRACKISH's own (docs/M0-AUDIT.md 751): a column a tank, from the bottom struck, shaken, fed, dropped: LY_TANKS */
-enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM, LY_TANKS, LY_N };
+/* BAD RECEPTION's own (docs/M0-AUDIT.md 808): a column a station, from the bottom the kept moments, bits, beat, tune in: LY_RADIO */
+enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM, LY_TANKS, LY_RADIO, LY_N };
 /* A kit's pads have two layouts of their own, kept in the same place (docs/M0-AUDIT.md 50): the left sixteen the shown
  * bank's pads and the right sixteen the chosen pad at sixteen strengths; or all thirty-two the kit's pads, bank 1 on
  * the left and bank 2 on the right. */
@@ -292,7 +295,15 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 #define FD_MIDI_FM1 "FM-1 MIDI IN"                      /* the FM-1 control surface's MIDI jack (core/fm1.h): heard only by a track that names it (the owner's decision 9) */
 /* nch, cond, nrt: a kit's pad's own chance (100 less it), condition and ratchet (less one) on its step, which a kit
  * under LANES plays by (docs/mockups/lanes/NOTES.md); all 0 is a plain step. A note takes its step's when put */
-typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; } fd_note;
+/* sa to sn: the note's shape, a bend and a pressure of its own over the time it sounds (docs/M0-AUDIT.md 809): START and END in
+ * tenths of a semitone, IN and OUT in per cent of the note, CURVE -100 to 100, PRESS START and PRESS END in per cent, TO NEXT.
+ * (Eighteen bytes with nothing between them, IN and TO NEXT in one: a project has room for 675,840 notes.)
+ * All zeros is a plain note; IN and OUT kept as 0 are 25 and 40. In the note, so whatever copies a note carries it. Read and
+ * set only by m_shape and m_shape_set (core/shape.c), which know what the zeros mean */
+typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt, si : 7, sn : 1; int16_t sa, sb; uint8_t so; int8_t sc; uint8_t sp, sq; } fd_note;
+typedef struct { int16_t a, b; uint8_t i, o; int8_t c; uint8_t p, q, n; } fd_shape;    /* a shape by itself, kept the same way: a track's for new notes */
+/* a shape's eight values in their one order: NOTE_SHAPE's and SHAPE_DEF's d, the file's, the knobs' */
+enum { NB_START, NB_IN, NB_OUT, NB_END, NB_NEXT, NB_CURVE, NB_PRESS0, NB_PRESS1, NB_N };
 #define NOTE_CHANCE(n) (100 - (n)->nch)
 #define NOTE_RATCH(n) (1 + (n)->nrt)
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
@@ -532,6 +543,7 @@ typedef struct {
     uint8_t lay_sel;            /* which of the chosen pad's layers is shown and edited: 0 its first */
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
+    fd_shape defshape;          /* .. and the shape a new note gets when it is put in by hand (SHAPE_DEF, 809) */
     fd_clip clip[FD_NCA];
     /* its timeline (FD_TL_FIELDS): as `tl`, the same memory, the piece a strip has too (P.stl) */
     union { fd_tline tl; struct { FD_TL_FIELDS }; };
@@ -634,10 +646,11 @@ const float *m_au_vals(const fd_track *k, int c);       /* LOOP's values as clip
 int m_preset_n(int engine);
 const char *m_preset_name(int engine, int i);
 void m_engine_set(fd_track *t, int engine, int preset);
-int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own; not a kit's, an audio track's or an outside device's (793) */
+int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own but a BAD RECEPTION's; not a kit's, an audio track's or an outside device's (793) */
 int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
 int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
 int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */
+int m_layout(const fd_track *k);                        /* the layout its pads really have (LY_*): not a kit's */
 void m_engine_layout(fd_track *t, int was);            /* STRUM brings its own pad layout, and another instrument after it leaves it */
 void m_zone_default(float *z, int lo, int hi, int root);       /* ZONES: a new zone's numbers */
 void m_zones_clear(fd_track *t);                       /* .. and a track with none */
@@ -758,13 +771,75 @@ int m_step_locks(const fd_clip *c, int step);
 int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
 void m_step_clear(fd_clip *c, int step);
 int m_inst_pad(const fd_track *k, uint32_t inst);   /* the pad of a kit that device is the own of (what it holds, its routing, a layer of it), or -1 */
-int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);      /* its place, -1: no room. A new one is plain (809) .. */
+int m_note_new(const fd_track *k, fd_clip *c, int step, int pitch, int vel, int len, int micro);     /* .. and with track k's shape for new notes, when a hand puts it in */
 int m_lanes_own(const fd_track *k);                     /* a kit under LANES: each pad's step has its own ratchet, chance and condition */
 int m_pad_note(const fd_clip *c, int s, int pad);       /* pad's note on step s, or -1 */
 const fd_trig *m_trig_eff(const fd_track *k, const fd_clip *c, int s, fd_trig *tmp);      /* a step's values as shown and edited: the chosen pad's under LANES */
 void m_trig_to_notes(fd_clip *c);                       /* STEP to LANES: every pad on a step takes the step's values */
 void m_notes_to_trig(fd_clip *c);                       /* LANES to STEP: each step takes the values of the lowest pad with a note there */   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
+
+/* ---- a note's shape (core/shape.c, docs/M0-AUDIT.md 809) ----
+ * v: the eight values as they are read, by NB_*: START and END in semitones, IN, OUT and both pressures in per cent, CURVE
+ * -100 (slow first) to 100 (fast first), TO NEXT 0 or 1. The same units as the commands' v */
+extern const float M_SHAPE_LO[NB_N], M_SHAPE_HI[NB_N], M_SHAPE_PLAIN[NB_N];       /* what each can be, and a plain note's */
+int m_shaped(const fd_note *n);                         /* 0: a plain note */
+void m_shape(const fd_note *n, float v[NB_N]);
+void m_shape_set(fd_note *n, int d, float v);           /* value d (NB_*) brought in and set; -1 all back to plain. NB_END switches TO NEXT off */
+fd_shape m_shape_of(const fd_note *n);                  /* the note's shape by itself .. */
+void m_shape_give(fd_note *n, const fd_shape *s);       /* .. and given to a note */
+int m_sh_any(const fd_shape *s);                        /* the same three of a shape by itself: a track's defshape */
+void m_sh_read(const fd_shape *s, float v[NB_N]);
+void m_sh_set(fd_shape *s, int d, float v);
+#define FD_SHBYTES 9            /* a shape in NOTE_GROUP a 4, after the note's nine bytes: START low byte first, IN (128 more: TO NEXT), OUT, END low byte first, CURVE, both pressures */
+void m_sh_bytes(const fd_shape *s, uint8_t b[FD_SHBYTES]);
+void m_sh_from(fd_shape *s, const uint8_t b[FD_SHBYTES]);           /* .. each value brought in */
+int m_sh_heard(const fd_shape *s);                      /* 0: it draws no line and presses nothing (plain, or only its IN, OUT or CURVE set) */
+/* the line, x the place in the note, 0 to 1. end: the way to its end in semitones: its END (v[NB_END]), or with TO NEXT the
+ * pitch it goes to less its own (m_pairs). come: another note glided here, so START and IN are not used */
+float m_shape_bend(const fd_note *n, float x, float end, int come);
+float m_shape_press(const fd_note *n, float x);         /* 0 to 1 */
+float m_sh_bend(const fd_shape *s, float x, float end, int come);
+float m_sh_press(const fd_shape *s, float x);
+float m_sh_curve(float u, float c);                     /* c -1 to 1 */
+/* the pairs of a step: which of its notes goes to which pitch of the next chord, the lowest first; TO NEXT or not. Result:
+ * how many (0: no next chord). *to: the step it is on, -1 none; *gap: how many steps on */
+typedef struct { uint8_t from, to; } fd_pair;
+int m_pairs(const fd_clip *c, int step, fd_pair out[FD_CHORD], int *to, int *gap);
+int m_next_chord(const fd_clip *c, int step, int *gap); /* that step alone */
+int m_step_chord(const fd_clip *c, int step, int idx[FD_CHORD]);     /* a step's notes from the lowest, as places in c->n: how many */
+void m_sh_pairs(const uint8_t *a, int n, const uint8_t *b, int m, uint8_t *to);      /* .. of two chords' pitches, each from the lowest */
+/* what a note's shape does on a track: SHH_NONE nothing (a kit, an audio track), SHH_PRESS its pressure alone (BAD RECEPTION, an
+ * instrument from outside that does not take a shaped note: device.h, FD_DEV_SHAPE), SHH_BOTH. m_shape_why: why it does not bend, in words, or 0 */
+enum { SHH_NONE, SHH_PRESS, SHH_BOTH };
+int m_shape_has(const fd_track *k);
+const char *m_shape_why(const fd_track *k);
+/* why TO NEXT strikes the next chord on that track in place of carrying on, or NX_CARRY. The player asks the same function. Shown
+ * under STRIKES: FD_NX_WORD; said after "Strikes the next chord: ": FD_NX_SAY */
+enum { NX_CARRY, NX_MIDI_FX, NX_OTHER_TRACK, NX_MIDI_OUT, NX_STRUCK, NX_ONE_BEND, NX_TOO_FAR, NX_N };
+extern const char *const FD_NX_WORD[NX_N], *const FD_NX_SAY[NX_N];
+int m_next_why(const fd_track *k);
+static inline int m_mfx_shows(int kind) { return kind == MZ_MONITOR || kind == MZ_HSCOPE; }      /* a MIDI effect that only shows what passes: no reason to strike */
+#define FD_NX_FAR 48            /* the semitones a voice can be bent from the pitch it was struck at */
+int m_way_why(const fd_track *k, int from, int to);     /* the same for a way between two pitches: the track's reason first, else NX_TOO_FAR where it is longer than that, or NX_CARRY. The player asks this one too, from
+                                                         * where the voice was struck: one that has glided on for several chords may be too far although its written way is not */
+int m_note_why(const fd_track *k, const fd_clip *c, int i);         /* .. for note i of a clip (its place in c->n), from its written pitch to the one m_pairs gives it. Whether its TO NEXT is on is not asked */
+/* what hears a note's pressure on that track: nothing can (PH_NONE), the instrument by itself, a mapping, or nothing yet */
+enum { PH_NONE, PH_OWN, PH_MAPPED, PH_NOT_MAPPED };
+int m_press_heard(const fd_track *k);
+int m_press_param(const fd_track *k);                   /* the value of its instrument a first pressure would be mapped to as it stands now, by its id: the first of CUTOFF, BRIGHTNESS,
+                                                         * TONE, the FM amount, LEVEL with room for a fifth more; -1: none has. (What it was mapped to: NOTE_SHAPE's result, or the mapping) */
+#define FD_SEQCH 64             /* the sequencer's places in the notes' row (device.h, FD_NEACH), after the MIDI effects' sixteen each: a shaped note sounds on one of these .. */
+#define FD_NSEQCH 16            /* .. sixteen a track */
+int m_press_any(const fd_track *k);                     /* a note of it, or its shape for new notes, has a pressure */
+/* What sounds now, for a picture (core/glide.c): the shaped notes of track t, up to sixteen, how many. clip, step, pitch: the note as it is
+ * written (clip -1: a TUMBLE's strike). now: the pitch the track says it plays; to: the pitch it glides to, 255 none, and tstep, the step
+ * that is on (-1). x: how far along, 0 to 1, over its length, or up to its landing. bend: semitones from `now`; press: 0 to 1. come: it glided here.
+ * place: 0 to 15, the same for as long as the voice sounds */
+typedef struct { int8_t clip; int16_t step, tstep; uint8_t pitch, now, to, come, place; float x, bend, press; } fd_shnow;
+int q_shapes(int t, fd_shnow out[FD_NSEQCH]);
+
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
 int m_lmode_get(const fd_clip *c, uint32_t inst, int param);          /* LANE_* */
 int m_lmode_set(fd_clip *c, uint32_t inst, int param, int mode);      /* 0: sixteen lanes already play by themselves */
@@ -783,7 +858,7 @@ int m_map_find(const fd_track *t, uint32_t inst, int param, int layer);     /* i
 int m_map_find_mod(const fd_track *t, uint32_t inst, int param, int src);
 int m_map_stays(const fd_track *t, uint32_t inst);   /* 1: a mapping on that device survives a kit or a chain loaded (the mix, a MIDI effect, a modulator) */   /* the same for a modulator's (ML_MOD), which is one a slot */
 const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src);     /* 0: that value may follow that source; or why not, in words */
-int m_own_steps(const fd_project *p, int t, uint32_t inst, int param);      /* a value no lane that plays by itself and no macro may hold: BRACKISH's ON HIT (751) */
+int m_own_steps(const fd_project *p, int t, uint32_t inst, int param);      /* a value no lane that plays by itself and no macro may hold: BRACKISH's ON HIT (751), BAD RECEPTION's */
 extern const char *const M_OWN_STEPS;                   /* .. and the words that say so */
 extern const char *const M_MAP_MAC_REACH;               /* m_map_why's "A macro reaches ...": the same pointer, so a caller tells it apart without its words (496) */
 int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src);       /* its place, made if it was not there; -1: no room */
@@ -916,13 +991,17 @@ void u_pads_swap(int t, int a, int b);
  * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
 void u_track_devices_gone(int t);
 void u_push_type(const char *what, int t, int ts);      /* ts: which of the tracks kept aside it is */
+void u_chain_sounds(int ts);                            /* the newest step, a chain's, is undone and redone with the places kept aside as ts (cmd.c chain_keep, 808) */
 void u_type_swap(int ts);
 void u_type_drop(int ts);
 void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
+void u_join_map(int t, int c, const fd_map *m);         /* .. and a mapping just made goes and comes back with it (809) */
+void u_push_map(const char *what, int t, const fd_map *m);      /* a mapping just made on track t is a step of its own */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
+extern unsigned u_turns;                                /* how many undos and redos there were, whoever asked for them: the Move, a page, the FM-1 (809) */
 extern const char *u_was_what;                          /* the name the last undone or redone step was kept under */
 extern char u_was_on[24];                               /* .. and, of a change to the timeline, the clip or clips it was of ("SUB 1", "3 CLIPS"); where it was, -1 where that says nothing; */
 extern int u_was_at, u_was_by, u_was_rows;              /* how far this undo or redo moved the rows of u_was_rows from there on (802) */
@@ -938,7 +1017,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_MIDI, CAT_MOD, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_BRACKISH = 45, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_BRACKISH = 45, DT_BADREC = 46, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
@@ -1106,6 +1185,7 @@ const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is 
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
 uint32_t r_ver(const fd_devtype *y);                    /* the version a project keeps beside it: one from outside says its own (device.h), else its type's */
 int r_eachin(int engine);                               /* 1: that instrument from outside bends, and reads each note's own bend and pressure (FD_DEV_EACH: 807) */
+int r_shapein(int engine);                              /* 1: .. at the sequencer's places too, so a note's shape is heard on it (FD_DEV_SHAPE: 809) */
 int r_padable(int engine);                              /* 1: that instrument from outside may be a kit pad's sound (device.h, FD_DEV_PAD) */
 const struct fd_fxclass *fx_class(int kind);            /* the engine's own kind of effect (core/fx.c), for the checks */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
@@ -1396,9 +1476,18 @@ typedef struct {
     char name[24];
     int rn, ln, was, back;      /* a render (805): 1, or 2 onto a track made for it; the loop's sixteenths; whether the clock ran before it, and where the playhead stood */
     float bpm;                  /* .. and the tempo it began at */
+    int sc;                     /* a scene for a station of a BAD RECEPTION (808): the scene and one; t is the radio, slot the station, c the scene, ln, was, back and bpm as a render's */
 } fd_rec;
 void rc_render(int rn, int n, int was, int back);       /* the recording just begun is a render of the loop */
 void rc_render_over(int laid);                          /* it has ended, laid or not: the clock and the playhead as before it */
+/* A scene for a station of a BAD RECEPTION on the Move (808), played as a render plays the loop: once from its start, out loud and at once, without the radio's own track. */
+int rc_scene(int t, int scene, int slot, int n, float *buf, int cap);   /* n sixteenths of it; 0: something is being recorded */
+void rc_scene_over(int kept);                           /* what played before is there again: it runs on where the scene was kept and the clock ran, else it stands */
+int rc_scene_on(void);                                  /* 1: it plays. No track follows its arrangement meanwhile */
+int rc_scene_out(int t);                                /* 1: it plays, and track t is the radio it is for: as if muted */
+int rc_scenes(int more);                                /* how many were kept; more: one more is */
+void rc_scene_lost(const char *brief, const char *why); /* the last one was whole and could not be kept: why, in eleven letters and in words */
+const char *rc_scene_why(const char **brief);           /* .. asked; "": it was kept, or called off */
 int rc_rendered(int *at, int *n);                       /* how many renders have been laid; the last one's place and length, in sixteenths */
 void fd_bars_name(int a, int e, char *out, int cap);    /* a stretch of the timeline, its first and last sixteenth, as a clip made of it is named: BARS 17-24 */
 void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */
@@ -1431,6 +1520,7 @@ int rc_jack(int which);            /* the input for the stretch being made: 0 wh
  * block it falls in. The host takes them after each block and sends them where it can */
 #define FD_OUT_LATE 64                  /* frames the engine's way out is late: its master limiter looks that far ahead (core/dsp.c) */
 typedef struct { uint16_t frame; uint8_t st, d1, d2; int8_t t; } fd_mev;      /* t: the track it is from; -1 the clock */
+#define FD_NMO 768                      /* the most that wait: eight tracks that each strike eight shaped notes at once as MPE are up to 430, each with an end before it and its bend and pressure (809) */
 int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
 int q_midi_page_take(fd_mev *out, int max);             /* the pages' share, on a host that splits (q_midi_split): for a device of a page's computer */
 void q_midi_split(int on);                              /* the host has a socket of its own and pages beside it: MIDI To splits between them */
@@ -1478,6 +1568,7 @@ static inline float md_b1(int ch) { return md_st[1] + md_ch[ch].st[1]; }        
 static inline float md_bat(int ch, int at, int n) { return md_b0(ch) + (md_b1(ch) - md_b0(ch)) * (float)at / (float)n; }       /* .. and between, at frame `at` of n */
 static inline float md_hard(float press, int ch) { return md_ch[ch].press > press ? md_ch[ch].press : press; }  /* the harder of the track's pressure and the note's */
 void md_each(int t, int ch, float semis, float press);  /* a place's bend and pressure from now */
+void md_each_seq(int t, unsigned which, const float semis[], const float press[]);        /* .. the sequencer's sixteen places' (FD_SEQCH on), those with their bit in which (809) */
 void md_each_on(int t, int pitch, int ch);              /* a note of that pitch is about to begin at that place */
 int pad_ch(int t, int slot);                            /* .. and the one of the pad a kit's slot belongs to (dsp.c) */
 int md_each_of(int t, int pitch);                       /* the place the track's newest note of that pitch began at; 0 none */
@@ -1488,6 +1579,7 @@ int z_each(int t);                                      /* track t has a MIDI ef
 void z_key_press(int t, int pitch, int v);              /* how hard the key of a hand's note is pressed, 0..127: for such a track, whose pads' pressure is not the track's */
 int z_each_at(int t, int ch, int *bend, int *press);    /* what place ch was last told, as MIDI has it (8192 and 0 at rest); 0: no such place */
 float z_each_top(int t);                                /* the hardest of the notes sounding, 0..1 */
+float z_shape_top(int t);                               /* .. of those with a shape */
 int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */
 void x_bend_lane(int t, int held, float v);             /* what the lane BEND holds it at instead, said each stretch by the one who records it: 1 at v, 0 nowhere, -1 as the lane has it (796) */
 float md_expr(int t, int src);
@@ -1506,6 +1598,7 @@ void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
 /* a track's sound for the effects that listen to it: after its chain, before its fader (its key: DUCK's and COMP's
  * KEY), and before its chain (SPECTRUM's COMPARE PRE; add 1: more of it, a kit's pads that come in further on) */
+const float *x_key_at(int t, int side);                 /* that sound, this stretch's, for the instrument played after it; 0: not yet played */
 void x_key_put(int t, const float *l, const float *r, int n);
 void x_pre_put(int t, const float *l, const float *r, int n, int add);
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
@@ -1525,6 +1618,7 @@ const float *d_sample_right(int t, int slot);           /* its right channel's f
 /* A sound as a place holds it, for whoever keeps one aside (a step of undo). d: its frames (the left's); r: the
  * right's, inside the same memory, or 0; own: the memory is the sampler's to let go */
 typedef struct { float *d, *r; int n, own; float rate; char name[24]; } fd_samp;
+int d_sample_read(const char *path, fd_samp *out);      /* a sound's file read, for no place yet: 0 it could not be */
 void d_sample_out(int t, int slot, fd_samp *out);       /* the place's sound taken out of it, not let go: the place holds none */
 void d_sample_in(int t, int slot, const fd_samp *in);   /* .. and put into a place, whose own is let go */
 void d_samp_free(fd_samp *s);                           /* one kept aside is wanted no more */
@@ -1691,6 +1785,7 @@ void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
 extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the checks: called as each sequenced note starts */
+extern void (*q_tap_land)(int t, int pitch, int64_t tick);       /* .. and one that a gliding note goes on as, which is not struck (809) */
 void q_stop_now(int h);                                 /* a track's play head, or a strip's at FD_NT + s, stopped now with nothing waiting (307) */
 void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
 void q_restart(int t);                                  /* its sequencer begins its clip again from now */
