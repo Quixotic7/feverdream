@@ -244,7 +244,9 @@ typedef struct {
     uint32_t lk[(TN_NP + 31) / 32];     /* the newest note's locks, for its picture (docs/DEVICES-PLAN.md 7.2) */
     float lv[TN_NP];
     tn_comb comb;                       /* its voices' comb lines (qd_config.h) */
+    uint8_t last;                       /* the newest note's pitch */
     uint8_t of[128];                    /* the place each pitch's newest note's own bend is at (core.h, md_ch: 807); 0 none */
+    uint32_t born[128];                 /* the pool's clock as each pitch was last struck: a voice no younger is a note before it on that key, dying away (811) */
 } tn_state;
 
 /* A unison note's voices each have a place across it, s = sn / sd from -1 to 1; the pool works out their detune and
@@ -287,7 +289,7 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
     patch_of(x->v, p);
     memset(&at, 0, sizeof at);
     memset(s->lk, 0, sizeof s->lk);
-    s->of[n->pitch & 127] = (uint8_t)n->chan;
+    s->of[n->pitch & 127] = (uint8_t)n->chan, s->last = (uint8_t)(n->pitch & 127);
     for (i = 0; i < TN_NP && n->lockw; i++)             /* the step's locks: this note's own values */
         if ((n->lockw[i >> 5] >> (i & 31)) & 1u)
             p[i] = (int16_t)tn_raw(i, n->lockv[i]), at.own[i >> 5] |= 1u << (i & 31), s->lk[i >> 5] |= 1u << (i & 31), s->lv[i] = n->lockv[i];
@@ -298,6 +300,9 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
             if (s->pool.v[i].q.active && s->pool.v[i].q.gate && !s->pool.v[i].pend && (best < 0 || s->pool.v[i].age > s->pool.v[best].age))
                 best = i;
         if (best >= 0 && qd_pool_legato(&s->pool, best, n->pitch & 127, n->vel)) {
+            for (uni = i = 0; i < s->pool.nvoice; i++)  /* (its unison voices with it, as old as each is) */
+                if (s->pool.v[i].q.active && s->pool.v[i].q.gate && s->pool.v[i].q.note == (n->pitch & 127) && (!uni++ || (int32_t)(s->pool.v[i].age - 1 - s->born[n->pitch & 127]) < 0))
+                    s->born[n->pitch & 127] = s->pool.v[i].age - 1;
             qd_pool_glide_tie(&s->pool, &s->owner, n->pitch & 127);
             return;
         }
@@ -308,6 +313,7 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
         wide[QD_QP_UDET] = 127, wide[QD_QP_USPR] = 127;
     }
     unis = s->pool.unis;
+    s->born[n->pitch & 127] = s->pool.clock;
     slot = qd_pool_note_on_at(&s->pool, 0, &s->owner, n->pitch & 127, n->vel < 1 ? 1 : n->vel > 127 ? 127 : n->vel, uni > 1 ? wide : p, &at);
     if (uni > 1)
         for (i = 0; i < s->pool.nvoice; i++) {         /* its voices: their places kept, then the note's own DETUNE and SPREAD */
@@ -347,19 +353,22 @@ static void tn_lockw(void *state, const uint32_t *bits, const float *lockv)
 {
     tn_state *s = state;
     int i, k;
-    if (!s->ready)
+    if (!s->ready || md_lkp == MD_BACK)
         return;
-    for (i = 0; i < TN_NP; i++)
+    for (k = 0; k < s->pool.nvoice; k++) {
+        qd_pool_voice_t *v = &s->pool.v[k];
+        const int note = v->pend ? v->pend_note : v->q.note;    /* (one that waits for this voice's fade is the note it is) */
+        if (!qd_pool_used(&s->pool, k) || (md_lkp >= 0 && !v->pend && (int32_t)(v->age - s->born[note & 127]) <= 0) || !md_lk1(note, s->of[note & 127]))
+            continue;                                   /* (told of one note: not the one before it on the same key, which keeps what it had) */
+        for (i = 0; i < TN_NP; i++)
+            if ((bits[i >> 5] >> (i & 31)) & 1u) {
+                if (md_free(lockv[i])) v->at.own[i >> 5] &= ~(1u << (i & 31)), v->pend_at.own[i >> 5] &= ~(1u << (i & 31)), qd_pool_write(&s->pool, k, i, s->patch[i], 0);
+                else qd_pool_write(&s->pool, k, i, tn_raw(i, lockv[i]), 1);
+            }
+    }
+    for (i = 0; i < TN_NP && (md_lkp < 0 || md_lkp == s->last); i++)        /* the picture's: the newest note's alone */
         if ((bits[i >> 5] >> (i & 31)) & 1u)
-            for (k = 0; k < s->pool.nvoice; k++)
-                if (qd_pool_used(&s->pool, k) && md_lk(s->pool.v[k].q.note, s->of[s->pool.v[k].q.note & 127]))
-                {
-                    if (md_free(lockv[i])) s->pool.v[k].at.own[i >> 5] &= ~(1u << (i & 31)), qd_pool_write(&s->pool, k, i, s->patch[i], 0);
-                    else qd_pool_write(&s->pool, k, i, tn_raw(i, lockv[i]), 1);
-                }
-    for (i = 0; i < TN_NP; i++)
-        if ((bits[i >> 5] >> (i & 31)) & 1u)
-            s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31), s->lv[i] = lockv[i];
+            s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31), s->lv[i] = md_free(lockv[i]) ? s->lv[i] : lockv[i];
 }
 /* for a picture (docs/DEVICES-PLAN.md 7.2): a value as the newest voice has it, a step's lock over where the track's
  * modulators have it this block (x->v); and that voice's envelopes */

@@ -37,7 +37,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test value-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -275,6 +275,15 @@ build/tools/fd-shapetest: tools/shapetest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 shape-test: build/tools/fd-shapetest
 	@d=$(CURDIR)/build/shapetest-$$$$; mkdir -p $$d && node tools/shapemodel.mjs 2000 > $$d/model.txt || exit 1; \
 	for p in "model loop" lands chance airs airchance dies1 dies2 dies3 dies4 rest; do (build/tools/fd-shapetest $$d $$p < $$d/model.txt > "$$d/$$p.out" 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
+	cat $$d/*.out; [ ! -e $$d/failed ]
+# What moves a value under a sounding note (docs/M0-AUDIT.md 811): lanes, the hand, pressure, modulators, on every value of every instrument, against its knob turned
+build/tools/fd-valuetest: tools/valuetest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/value-multi-fs.o
+	$(TOOL_CC) -o $@ tools/valuetest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/value-multi-fs.o -lm
+value-test: build/tools/fd-valuetest
+	@d=$(CURDIR)/build/valuetest-$$$$; mkdir -p $$d; \
+	for p in lanes press over notes pads places storm; do mkdir -p $$d/$$p; (build/tools/fd-valuetest $$d/$$p $$p > $$d/$$p.out 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
 	cat $$d/*.out; [ ! -e $$d/failed ]
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
@@ -538,4 +547,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test value-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test

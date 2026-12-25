@@ -1857,10 +1857,10 @@ static void test_follow(void)
     C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 0, 0.2f);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
     play(0.05);
-    a = x_mix_held(1, &hv) >> MX_LEVEL & 1;
+    a = x_mix_tl(1, &hv) >> MX_LEVEL & 1;
     C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
     play(0.05);
-    b = x_mix_held(1, &hv) >> MX_LEVEL & 1;
+    b = x_mix_tl(1, &hv) >> MX_LEVEL & 1;
     snprintf(why, sizeof why, "following, its level lane holds %d; on its session %d", a, b);
     ok("a track's lanes play while it follows its arrangement, and not while it plays its session", a && !b, why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);

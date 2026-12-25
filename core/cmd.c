@@ -5329,7 +5329,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     return refuse(r, "No such value on that device");
                 if (!(v == v))
                     return refuse(r, "That is not a number");
-                v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
+                v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : floorf((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);     /* (below nothing too: a pad's PITCH of -12 was kept as -11, 811) */
                 if (lc >= 0 && lc < FD_NCA && ls >= 0 && ls < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {       /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
                     if (!live && rec_rule(k) == RR_REFUSE) {    /* a lock put by hand on a step of the clip being recorded into: refused (461), where a lock would really be written
                                                                    (466); by the rule (497) */
@@ -6869,7 +6869,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (lane >= 0 && tr->al[lane].inst) {       /* a device's value: kept within what it can be, as PARAM_SET keeps it */
                 const fd_param *q = lane_param(t, tr->al[lane].inst, tr->al[lane].param);
                 if (q)
-                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : (float)(int)(pv + 0.5f);
+                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : floorf(pv + 0.5f);
             }
         }
         if (!(k->flags & FD_CF_CONT))                   /* a gesture's first change: a step of undo (docs/mockups/arranger/NOTES.md 5) */
@@ -6969,7 +6969,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (tr->al[lane].inst) {                    /* a device's value: kept within what it can be, as ARR_LANE keeps it */
                 const fd_param *q = lane_param(t, tr->al[lane].inst, tr->al[lane].param);
                 if (q)
-                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : (float)(int)(pv + 0.5f);
+                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : floorf(pv + 0.5f);
             } else if (tr->al[lane].param == MX_LMUTE)
                 pv = pv > 0.5f ? 1.0f : 0.0f;
             m_apt_set(tr, x, lane, pv);

@@ -127,6 +127,11 @@ static float mix_at(int t, int id)
     const float *hv;
     return x_mix_held(t, &hv) >> id & 1 ? hv[id] : -1;
 }
+static float tl_at(int t, int id)                       /* .. and where its timeline's lane has it, as a fader moved (811) */
+{
+    const float *hv;
+    return x_mix_tl(t, &hv) >> id & 1 ? hv[id] : -1;
+}
 static void again(void)                                 /* from the top */
 {
     w_play(0);
@@ -224,13 +229,13 @@ static void test_timeline(void)
     C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
     C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
     w_play(1);
-    play(0.5, 0), lv[0] = mix_at(1, MX_LEVEL), mu[0] = mix_at(1, MX_LMUTE);
-    play(0.625, 0), mu[1] = mix_at(1, MX_LMUTE);
-    play(0.5, 0), mu[2] = mix_at(1, MX_LMUTE);
-    play(1.5, 0), lv[1] = mix_at(1, MX_LEVEL);
+    play(0.5, 0), lv[0] = tl_at(1, MX_LEVEL), mu[0] = tl_at(1, MX_LMUTE);
+    play(0.625, 0), mu[1] = tl_at(1, MX_LMUTE);
+    play(0.5, 0), mu[2] = tl_at(1, MX_LMUTE);
+    play(1.5, 0), lv[1] = tl_at(1, MX_LEVEL);
     w_play(0);
     C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
-    w_play(1), play(0.3, 0), sess = mix_at(1, MX_LEVEL) < 0;
+    w_play(1), play(0.3, 0), sess = tl_at(1, MX_LEVEL) < 0 && mix_at(1, MX_LEVEL) < 0;
     w_play(0);
     snprintf(why, sizeof why, "%d points; level at a quarter of bar 1: %.2f, in bar 2: %.2f; mute before its first point %.0f, on it %.0f, after its second %.0f; the session holds nothing: %d",
              n, (double)lv[0], (double)lv[1], (double)mu[0], (double)mu[1], (double)mu[2], sess);

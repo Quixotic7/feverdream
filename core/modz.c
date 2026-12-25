@@ -321,6 +321,7 @@ float mods_out(int t, int s) { return t >= 0 && t < NX && s >= 0 && s < FD_NMOD 
 int md_mod(int t, uint32_t inst, float *v, int np)
 {
     const fd_mm *k;
+    float press = -1;
     int i, any = 0, base;
     if (t < 0 || t >= NX || !inst)
         return 0;
@@ -337,8 +338,10 @@ int md_mod(int t, uint32_t inst, float *v, int np)
         else if (g_far[t] && t >= FD_NT && m->layer == ML_RND) {     /* a strip's random source on its own device (248) */
             v[m->param] += m->a * (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src)), any = 1;
         } else if (g_far[t] && t < FD_NT && (m->layer == ML_EXP || m->layer == ML_RND) && m_map_far(&P.t[t], inst)) {   /* the hand and the random sources on a device no note carries (review B6) */
+            if (m->src == XS_PRESS && m->layer == ML_EXP && press < 0)
+                press = fmaxf(md_expr(t, XS_PRESS), z_each_top(t));
             const float s = m->layer == ML_RND ? (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src))
-                          : m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? fmaxf(md_expr(t, XS_PRESS), z_each_top(t)) : md_expr(t, m->src);
+                          : m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? press : md_expr(t, m->src);
             v[m->param] += m->a * s, any = 1;
         }
     }

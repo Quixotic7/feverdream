@@ -28,6 +28,9 @@ typedef struct {
     float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
     float dl[2], dlc[2], dlf[2];                        /* the string: each line's length, and the damping and pitch it was worked out for */
     int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
+    uint32_t hid;                                       /* its note's number (core.h, md_nid); 0 once it has gone on to another key */
+    float mo[DR_NP];                                    /* the drum: what this hit's own sources add to its values, how hard and the random ones (a bit each in mm): 811 */
+    uint32_t mm;
 } e_voice;
 
 typedef struct { e_voice v[NEV]; float lfo, lfo_ph; e_voice gh; int ghn; } ev_t;     /* (gh: an FM voice taken for a new note, fading out over ghn frames more: DEVICES-PLAN 7.5) */
@@ -80,7 +83,7 @@ static e_voice *voice_on(ev_t *z, int kind, const fd_noteon *q)
 {
     e_voice *v = take(z, kind, 0);
     int i;
-    v->pitch = q->pitch, v->vel = (float)q->vel / 127.0f, v->ch = q->chan;
+    v->pitch = q->pitch, v->vel = (float)q->vel / 127.0f, v->ch = q->chan, v->hid = md_nid;
     v->freq = 440.0f * powf(2.0f, (float)(q->pitch - 69) / 12.0f);
     v->ienv = 1;
     v->mask = q->lockmask;
@@ -128,6 +131,15 @@ void e_lane(int t, uint32_t inst, int param, float v, int rel)
         }
     }
 }
+static void drum_by(e_voice *v, const float *base, const float *add, uint32_t m)     /* its values from where they stand and what is added to those of m, but for the ones a lock holds */
+{
+    int i;
+    for (i = 0; i < DR_NP; i++)
+        if (!((v->mask >> i) & 1u)) {
+            const float x = (m >> i) & 1u ? base[i] + add[i] : base[i];
+            v->dp[i] = !((m >> i) & 1u) ? x : x < 0 ? 0 : x > 1 ? 1 : x;
+        }
+}
 void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
 {
     e_voice *v;
@@ -156,13 +168,11 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
                 v->dp[ek[i].param] = ek[i].v, v->mask |= 1u << ek[i].param;
     }
     {                                                   /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80) */
-        float add[DR_NP];
-        const uint32_t mm = (md_offs(add, DR_NP), d_now_note(t, P.t[t].slot[slot].id, c, step, add, DR_NP, 0), md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP, pad_ch(t, slot))) & ~v->mask;
-        for (i = 0; i < DR_NP && mm; i++)
-            if ((mm >> i) & 1u) {
-                const float x = v->dp[i] + add[i];
-                v->dp[i] = x < 0 ? 0 : x > 1 ? 1 : x, v->mask |= 1u << i;
-            }
+        float add[DR_NP];                               /* .. the hit's own part kept with the voice, the hand's asked again each stretch, as a sample's is (811) */
+        v->mm = md_offs(v->mo, DR_NP);
+        d_now_note(t, P.t[t].slot[slot].id, c, step, v->mo, DR_NP, 0);
+        memcpy(add, v->mo, sizeof add);
+        drum_by(v, v->dp, add, v->mm | md_live(t, P.t[t].slot[slot].id, add, DR_NP, pad_ch(t, slot)));
     }
     if (fd_kit_semis != 0)                              /* struck off its pitch by hand: this hit's own, as a lock is */
         v->dp[DR_PITCH] += fd_kit_semis, v->mask |= 1u << DR_PITCH;
@@ -208,7 +218,7 @@ static void ev_lock(void *state, uint32_t mask, const float *lv)
     for (i = 0; i < SY_NP; i++)
         if ((mask >> i) & 1u)
             for (k = 0; k < NEV; k++)
-                if (EV[k].on && md_lk(EV[k].pitch, EV[k].ch))
+                if (EV[k].on && md_lk(EV[k].pitch, EV[k].ch, EV[k].hid))
                     EV[k].mask = md_free(lv[i]) ? EV[k].mask & ~(1u << i) : EV[k].mask | 1u << i, EV[k].lv[i] = md_free(lv[i]) ? EV[k].lv[i] : lv[i];
 }
 
@@ -494,14 +504,15 @@ int e_render(int t, float *l, float *r, int n)
         memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
         {                                               /* a value turned while it sounds is taken now, but for the ones its step locked (docs/M0-AUDIT.md 77) */
             const float *base = P.t[t].slot[slot & (FD_NSLOT - 1)].d;
-            float bm[DR_NP];
-            int j;
+            float bm[DR_NP], add[DR_NP];
+            uint32_t m = v->mm;
             memcpy(bm, base, sizeof bm);
             if (md_mod(t, P.t[t].slot[slot & (FD_NSLOT - 1)].id, bm, DR_NP))
                 base = bm;
-            for (j = 0; j < DR_NP; j++)
-                if (!((v->mask >> j) & 1u))
-                    v->dp[j] = base[j];
+            memcpy(add, v->mo, sizeof add);
+            if (P.t[t].nmap)
+                m |= md_live(t, P.t[t].slot[slot & (FD_NSLOT - 1)].id, add, DR_NP, pad_ch(t, slot & (FD_NSLOT - 1)));
+            drum_by(v, base, add, m);
             v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);
             v->gl = cosf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f;
         }

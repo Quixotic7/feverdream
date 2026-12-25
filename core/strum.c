@@ -346,13 +346,14 @@ static void queue(strum_t *z, int s, int at, float force, const float *b, const 
         x->ppos = (float)(z->npos - 1) / 99.0f, z->npos = 0;
     x->phard = (x->mask >> ST_PHARD & 1) ? x->lv[ST_PHARD] : b[ST_PHARD];
 }
-static float force_of(const float *b, int vel) { const float k = clamp01(b[ST_VEL]); return (1 - k) + k * (float)clampi(vel, 1, 127) / 127.0f; }
+static float own_of(const st_q *q, const float *b, int id) { return q && (q->mask >> id & 1) ? q->lv[id] : b[id]; }      /* a value as a note that is struck has it: its own lock, else the track's */
+static float force_of(const float *b, const st_q *q) { const float k = clamp01(own_of(q, b, ST_VEL)); return (1 - k) + k * (float)clampi(q->vel, 1, 127) / 127.0f; }
 /* all six across STRUM TIME, low string first going down, high first going up; HUMAN makes it uneven */
 static void strum(strum_t *z, const float *b, const st_q *q, float force, const int *note, const int *fret, const int *on)
 {
-    const int dir = ival(b, ST_DIR, 0, 2), up = dir == STD_UP || (dir == STD_ALT && z->alt);
-    const float hum = clamp01((q && (q->mask >> ST_HUMAN & 1)) ? q->lv[ST_HUMAN] : b[ST_HUMAN]);
-    const float gap = ((q && (q->mask >> ST_STIME & 1)) ? q->lv[ST_STIME] : b[ST_STIME]) * 0.2f * FD_SR / (float)(ST_NS - 1);
+    const int dir = clampi((int)lroundf(own_of(q, b, ST_DIR)), 0, 2), up = dir == STD_UP || (dir == STD_ALT && z->alt);
+    const float hum = clamp01(own_of(q, b, ST_HUMAN));
+    const float gap = own_of(q, b, ST_STIME) * 0.2f * FD_SR / (float)(ST_NS - 1);
     float at = hum * rnd(z) * 0.012f * FD_SR;
     int k, began = 0;
     if (dir == STD_ALT)
@@ -397,19 +398,18 @@ static void take(strum_t *z, const float *b)
             fret[s] = z->shape[s];
         }
         if (q->pitch == STP_ALL)
-            strum(z, b, q, force_of(b, q->vel), note, fret, on);
+            strum(z, b, q, force_of(b, q), note, fret, on);
         else if (q->pitch < ns) {
             s = q->pitch;
             if (!q->off)
                 z->rowheld |= 1u << s;                  /* its pad held: pressure on it damps this string */
             if (on[s] == 1)
-                queue(z, s, 0, force_of(b, q->vel), b, q, 1, note[s], fret[s], 0);
+                queue(z, s, 0, force_of(b, q), b, q, 1, note[s], fret[s], 0);
             else if (on[s] == -2)
-                queue(z, s, 0, force_of(b, q->vel) * 0.35f, b, q, 1, note[s], -1, 1);
+                queue(z, s, 0, force_of(b, q) * 0.35f, b, q, 1, note[s], -1, 1);
         }
     }
     if (nn) {                                           /* notes in, low to high, each to a string that can play it nearest the hand (or its own, locked) */
-        const int hand = ival(b, ST_HAND, 0, 12);
         int got[NQ];
         for (i = 0; i < nn; i++)                        /* (in order of pitch) */
             for (s = i + 1; s < nn; s++)
@@ -421,7 +421,7 @@ static void take(strum_t *z, const float *b)
             on[s] = -1, note[s] = -1, fret[s] = -1;
         for (i = 0; i < nn; i++) {
             const st_q *q = in[i];
-            const int want = (q->mask >> ST_STRING & 1) ? (int)lroundf(q->lv[ST_STRING]) : ival(b, ST_STRING, 0, ST_NS);
+            const int want = clampi((int)lroundf(own_of(q, b, ST_STRING)), 0, ST_NS), hand = clampi((int)lroundf(own_of(q, b, ST_HAND)), 0, 12);
             int best = -1;
             float bs = 1e9f;
             for (s = 0; s < ns; s++) {
@@ -448,15 +448,15 @@ static void take(strum_t *z, const float *b)
         if (nn == 1 || !taken) {                        /* one note: at once */
             for (i = 0; i < nn; i++)
                 if (got[i] >= 0)
-                    queue(z, got[i], 0, force_of(b, in[i]->vel), b, in[i], 0, in[i]->pitch, fret[got[i]], 0);
+                    queue(z, got[i], 0, force_of(b, in[i]), b, in[i], 0, in[i]->pitch, fret[got[i]], 0);
         } else {                                        /* a chord: strummed, its strings only, each as hard as its note */
             float f = 0;
             for (i = 0; i < nn; i++)
-                f += force_of(b, in[i]->vel);
+                f += force_of(b, in[i]);
             strum(z, b, in[0], f / (float)nn, note, fret, on);
             for (i = 0; i < nn; i++)
                 if (got[i] >= 0)
-                    z->s[got[i]].pforce *= force_of(b, in[i]->vel) / (f / (float)nn);
+                    z->s[got[i]].pforce *= force_of(b, in[i]) / (f / (float)nn);
             for (s = 0; s < ST_NS; s++)
                 if (on[s] == 0)
                     for (i = 0; i < nn; i++)
@@ -534,7 +534,7 @@ static void st_lock(void *state, uint32_t mask, const float *lv)
                 else z->gm |= 1u << i, z->glv[i] = lv[i];
             }
     for (s = 0; s < ST_NS; s++)
-        if ((z->s[s].env > 0.0005f || z->s[s].pat >= 0) && md_lk(z->s[s].key, z->s[s].ch))       /* (one still waiting for its pluck too) */
+        if ((z->s[s].env > 0.0005f || z->s[s].pat >= 0) && md_lk1(z->s[s].key, z->s[s].ch))       /* (one still waiting for its pluck too) */
             for (i = 0; i < ST_NP; i++)
                 if (mask >> i & 1) {
                     if (md_free(lv[i])) z->s[s].mask &= ~(1u << i);
@@ -601,8 +601,10 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     strum_t *z = state;
     float bb[ST_NP];
     const float *b = x->v;
+    if (ival(b, ST_CHORD, 0, ST_NCHORD - 1) != z->vchord)  /* the value itself changed (a chord pad, the knob): it is the chord again, not a step's. Before what is struck now, which may bring one */
+        z->vchord = ival(b, ST_CHORD, 0, ST_NCHORD - 1), z->lkchord = -1;
     if (z->nq)
-        take(z, b);                                     /* (first: what is struck now brings its own LEVEL) */
+        take(z, b);                                     /* (what is struck now brings its own LEVEL) */
     if (z->gm) {
         int j;
         for (j = 0; j < ST_NP; j++)
@@ -621,10 +623,6 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     const float dlvl = (lvl1 - lvl0) / (float)(n > 0 ? n : 1), dbm = (bm1 - bm0) / (float)(n > 0 ? n : 1), ddrive = (drive1 - drive0) / (float)(n > 0 ? n : 1);
     float lvl = lvl0, bm = bm0, drive = drive0, mk = 1.6f / sqrtf(drive0) + 0.25f;
     int off = 0, s, i, live = 0, awake = 0;
-    if (ival(b, ST_CHORD, 0, ST_NCHORD - 1) != z->vchord)  /* the value itself changed (a chord pad, the knob): it is the chord again, not a step's */
-        z->vchord = ival(b, ST_CHORD, 0, ST_NCHORD - 1), z->lkchord = -1;
-    if (z->nq)
-        take(z, b);
     follow(z, b);
     body_set(z, b, rate);
     for (s = 0; s < ST_NS; s++) {                       /* a string no note has fretted lies under the hand, fretted as the chord is (open strings: OPEN), so it can ring
@@ -723,7 +721,7 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             xs->dl = d;
             xs->env = pk > xs->env ? pk : xs->env * 0.92f + pk * 0.08f;
             xs->flash *= 0.85f;
-            live += xs->env > 0.0005f;
+            live += xs->env > 0.0005f || xs->pat >= 0;  /* (one still to be plucked too) */
         }
         memcpy(z->bridge, bus, sizeof(float) * (size_t)m);
         for (i = 0; i < m; i++) {                       /* the body, then the amp */
