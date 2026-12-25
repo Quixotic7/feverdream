@@ -5351,6 +5351,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     r->result = 2;
                     break;
                 }
+                if (k->b == -1 && c < 0 && in.role == RL_STRIP)     /* a pad's routing, while knob moves go into the lanes: into its own, as any other value (518, 811) */
+                    lane_take(t, inst, k->a, v, dv, k->a, in.p[q->id]);
                 in.p[q->id] = v;
                 touch_track(t);
                 break;
@@ -6904,6 +6906,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             li = DV_SMIX_S(dv) >= 0 ? 0 : DV_RET_BUS(dv) >= 0 ? P.id_fx[ss] : DV_SFX_S(dv) >= 0 ? P.xid[ss][DV_SFX_I(dv)] : 0, param = DV_SMIX_S(dv) >= 0 ? sx_lane_of(ss, param) : param;
         else if (!li && h < FD_NT)
             li = dv == DV_SOUND ? m_src_inst(&P.t[h], m_cur_slot(&P.t[h])) : DV_INS_SLOT(dv) >= 0 ? P.t[h].id_ins[DV_INS_SLOT(dv)] : 0;
+        if (!li && k->d <= 0 && (h < FD_NT ? dv != DV_MIX : DV_SMIX_S(dv) < 0))
+            break;                                      /* (a value no lane can be of, a pad's routing by its place, a MIDI effect's, a modulator's: it was taken for the mixer's of the same number, 811) */
         li = lane_inst(h, li);
         if (!k->a) {
             q_touch(h, li, param, 0, 0);
