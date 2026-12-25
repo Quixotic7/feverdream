@@ -6396,7 +6396,7 @@ does something.
 What it means for each: FM TONE takes the values for that note alone, as it takes locks. ELASTICAT's locks are
 the track's values until the next note, so a mapped value holds until the next note there too; its level and
 filter glide to a new value, so a note thrown to a far value is heard arriving. As with the other synths, the
-hand's sources (wheels, pressure) are read when a note begins, not while it sounds.
+hand's sources (wheels, pressure) are read when a note begins, not while it sounds. (Since 811: while it sounds too.)
 
 **The sampler is an instrument in the list.** The browser's INSTRUMENTS begins with SAMPLER, and an instrument's
 header lists SAMPLER with the synths as what can take its place (a sampler's header has that list now too). One
@@ -17506,9 +17506,10 @@ both.
   an instrument's or kit pad's value goes in with the clip's lanes that play by themselves (`d_lanes_tl`, `d_lanes`),
   under the clip's own lane of the same value, and is let go (the knob's value again) when it no longer holds; a lane of
   an effect's value is a layer of its own (`x_tlanes`, `TLM`, `TLV`), under a step's lock and a clip's own lane; a
-  strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them. A step's lock wins on its step,
-  then a clip's own lane, then the timeline's lane, then the knob; mappings and macros on top (answer 9). A lane whose
-  device is gone matches nothing and plays nothing; it plays again when the id comes back (undo).
+  strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them (since 811 a layer of their own,
+  `x_stlanes`). A step's lock wins on its step, then a clip's own lane, then the timeline's lane, then the knob;
+  mappings and macros on top (answer 9; a macro is not: 811). A lane whose device is gone matches nothing and plays
+  nothing; it plays again when the id comes back (undo).
 - Found, not changed (for the design session): on a track's effects a clip's own lanes that play by themselves
   (`LNM`, `x_lanes`) reach the knobs' pictures (`x_lock_held`) but not the sound: `x_insert_one` applies a step's locks
   only. They also write the step locks' values (`LKV`). The timeline's lanes do not use that path.
@@ -19656,7 +19657,7 @@ Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it
 
 The engine keeps why the last of them was (`q_rec_lost_why`: `RL_ROOM` 0, `RL_SESSION` 1, `RL_LOOP` 2), set before the count goes up. The Move reads it there; its toast and spoken words are the Move builder's.
 For the page it is on `w_state` 15, bits 12 and 13, over the twelve notes of the key, as number 8, which has the count, has one bit left that a float holds exactly. The count is written first and the reason after it, in the same
-message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. The message is as long as it was.
+message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. (Since 813 it is a row of 64 items, `RL_ITEMS`.) The message is as long as it was.
 An older page reads the number in one place, `phoneNotes`, and only the key's bits of it: it says the old words. A newer page with an older engine reads 0, and says them too. `phoneNotes` takes the low twelve bits first now, so a reason
 alone never stands for the key's notes.
 Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
@@ -20246,7 +20247,7 @@ Asked for by the author of a MIDI effect (806 has one bend and one pressure a tr
 - **In the engine:** a note carries a place, 16 a MIDI effect's slot, 64 a track; a row a track holds each place's bend and pressure (`md_ch`, `core/mod.c`), on its way there over a stretch as the track's is. A voice keeps its note's place and reads the row for as long as it sounds.
   With every place at rest a voice takes the way it took: a song without such a device is the same to the last bit.
 - **Who hears it:** SUB, FM, PLUCK, FM TONE, the sampler, MULTI, ZONES, JUNE, WAVES, EVIL GENIUS a voice; STRUM a string (those that only ring along stay); BRACKISH a tank; QUARTET an oscillator, by the key it plays (its ARP by the key a step is of, SEQ by the newest); ELASTICAT its newest key. A kit does not bend. Pressure: wherever the
-  track's is used or mapped, the harder of the two. What reads a mapping only as a note begins still does.
+  track's is used or mapped, the harder of the two. What reads a mapping only as a note begins still does. (Since 811 a sounding note hears what is mapped to it all the way through.)
 - **The engine's own MIDI effects** know nothing of it and keep it: what is made of a note has the note's place; an arpeggio's step has its key's, however far up it is played; what is played later by another has that of its pitch, or of its pitch in another octave (`who_of`); CHORALROOT's whole chord has its root's.
 - **A hand:** on a track with such a device a pad's pressure is its own note's and not the track's, from the pads (`FC_EXPR` with the note in b), and key pressure (0xA0) from outside too. So nothing mapped to the track's pressure moves by it there but through its note. It is not recorded, as no pressure is.
 - **MIDI OUT: MPE,** one more choice after 16, on the Move and in the page. Channels 2 to 16, the one let go of longest ago, shared by all the tracks that go out so; the bend and pressure before the note; the track's own on channel 1, its BEND RANGE said before it (RPN 0). The receiver is told that MPE comes (RPN 6) before anything else, once for all the tracks that
@@ -20474,3 +20475,128 @@ Found by reading the manual against the code: beta 31 counted these three as hea
 - **On the Move the card says what pressure moves,** under its number: TO CUTOFF. The first mapping was only spoken there, so nobody saw it with the screen reader off.
 - A song from beta 31 with pressure on one of the three sounds as it did. Its card says NOT MAPPED, and the next pressure set makes the mapping.
 - **Tests:** `shape-test` has the three with and without a job; `tests/shape809c.txt` looks for the card's words.
+
+## 811. Live values: what moves a value under a sounding note (24 December 2026)
+
+Found with three test songs: a lane drawn on the arrangement did nothing to a note that was already sounding, and pressure on a held note did nothing at all. Behind it was one cause. A note took its values as it was struck, and whatever was mapped to a value was frozen there with it.
+
+**The rule now**
+- What moves a value is heard as if its knob had been turned to the same places, by a note that is held and by one struck meanwhile.
+- What stands over what: a step's lock, then a clip's own lane, then the arrangement's lane, then the knob. A modulator and the hand (velocity, bend, wheel, pressure) add to the last two. Nothing adds to a lock or to a clip's own lane.
+- It is the same on a track's instrument, its effects and its mixer, and on the effects and the MIX of a return and of the master.
+
+**What was wrong, and is mended**
+- A lane of the arrangement reached a note only as it was struck. A pad struck by hand began at the knob, whatever the lane held.
+- With velocity, the wheel, pressure or a random source mapped to a value, however little, that value stood still for the whole note: no LFO, no lane, no knob moved it.
+- An LFO and the hand stopped on an effect's value, a level, a pan or a send as soon as the arrangement had a lane there. The same on a return and on the master.
+- STRUM did not hear a step's lock on LEVEL, BODY MIX, DRIVE and the others its six strings share, nor on VELOCITY, HAND and DIRECTION. ZONES did not hear one on CUTOFF, RESONANCE, LEVEL and GLIDE.
+- MULTI's held note heard none of its knobs, ZONES' neither LEVEL nor TUNE. A LEVEL turned is gone to over a stretch of sound (32 frames), with no step in it.
+- A sampler's and a kit's sounding hits heard no lane, and not the lock of a step with no note; a drum synth's pad stood still with anything of the hand mapped to it. A clip's lanes on a kit's pads, effects and mixer played nothing where the kit's pads run as lanes.
+- A kit pad's PITCH had a lane one could draw and nobody heard, on the timeline and in a clip. It goes by whole semitones, as the knob does.
+- A note's own pressure (807, 809) mapped to an effect did nothing. An effect belongs to no note: it hears the hardest pressed of the notes held.
+- After a lane let go, the note did not go back to its knob.
+- **Below nothing:** a pad's PITCH set to -12 was kept as -11, by its knob, by a step's lock or by a lane, as whole numbers were rounded towards nothing; and a point of the arrangement's lane under nothing (TUNE, OCTAVE, SEMI, PITCH) was put at nothing. A song saved with such a point has the wrong number in its file.
+- **Backwards:** a sample played in reverse went on one frame past its first and read the memory before it. Older than this entry; found by the address sanitizer.
+
+**In the engine**
+- `d_follow` (`core/dsp.c`) runs before each instrument sounds, every 32 frames. The knob, the arrangement's lanes, the modulators and the track's hand are in the values every voice reads (`ctx_of`). What is one note's own (velocity, a random source, its own pressure) is kept in `HND`, and told to that note's voices alone when it has moved.
+- **Whose note:** each has a number (`md_nid`), which its voices keep. By its key alone one note was given another's values: the same key struck again while the first died away, a slide, MONO going back to the key before. FM TONE, ELASTICAT, QUARTET and STRUM know a note by its key; FM TONE tells the older one by its age.
+- **More than sixteen notes** with something of their own: the one let go longest ago makes room.
+- **Forgotten** with the instrument, with the track's kind, and with the project. Every table is written under the engine's lock, by whichever thread holds it.
+- `md_free`: a value given back is NAN in the call that says so, and never reaches a sound. Each instrument asks for it before it takes the number.
+- The timeline's lanes have a layer of their own on the mixer (`x_mix_tl`), on a track's effects (`x_tlanes`) and on a strip's (`x_stlanes`): where the knob stands. `x_mix_held` and `x_slanes` are what a step or a clip holds, and nothing else.
+- Pressure mapped is looked up once a stretch, and only where something is mapped to it: it asks every key.
+
+**What it costs.** Instructions a block of 128 frames, before and after, for sixteen kinds of instrument:
+- eight notes with nothing mapped: 0.6 to 1.1 % more, MULTI and ZONES 2.1 %;
+- with velocity, pressure and an LFO on one value: from 0.4 % less to 5.1 % more (MULTI and FM TONE);
+- under a lane of the arrangement: 0.6 to 1.8 % more;
+- a whole song in the page's engine: 0.4 % more (213.9 and 214.1 thousand million, then 214.9 and 214.8). `fd-bench --instruments` shows no difference beyond its own from run to run.
+
+**Songs made before** sound the same to the last bit where none of this is in play. Of five, one is the same through its first four minutes. In another only one track is different: its LFO now goes on over the arrangement's lane.
+
+**bend-test** asked that a note's own pressure be the track's pressed long before, to the bit, on each value it is mapped to. It held because both were frozen as the note was struck. Now ELASTICAT, STRUM and JUNE go to a value over a few milliseconds, as they do under the hand, and a note's own begins at the strike. So:
+- a note's own must be, to the bit and to the end, the track's pressed long before or the track's pressed with the key;
+- JUNE's LFO RATE must go round as fast, as one LFO runs for all six voices and is somewhere else by then;
+- BRACKISH is told how hard the hardest of the keys held is pressed, so the track's pressure is let go with the key; its WATER must be the same to a hundred-thousandth, as the surface moves before the note.
+
+One of the four was a fault after all: STRUM's VELOCITY did not hear its own note.
+
+**Tests.** `make value-test` (new, 40 seconds; `tools/valuetest.c`): every value of every instrument, of the sampler, a sampled pad and a drum synth, against its knob turned 32 frames at a time. Lanes, pressure, LFO, wheel, velocity, held notes, notes struck by hand, two notes at once, one key struck twice, the order of what stands over what, nine places no note carries, new projects and new instruments, and random commands with every number that comes out looked at. 445 checks; the engine before this entry fails 216 of them. Four of its seven parts were run with the address and undefined-behaviour sanitizers too: nothing but shifts of numbers below nothing in FM TONE's borrowed code. `bend-test` has the hardest of the notes held on an effect; `clip-test` and `seq-test` look for a timeline's mixer lanes where they now stand.
+
+**Limits**
+- A clip's lane whose clip stops or changes leaves a note still ringing where it was, as before.
+- BRACKISH keeps what the strike gave a tank (velocity, a random source) until it is struck again, and no LFO or knob moves that value in it. A LEVEL locked there while an LFO moves the same LEVEL is up to four times too loud.
+- FM TONE: a note slid from gives its own pressure back only as it ends, and the tail of a key struck again stands at its last own values.
+- An instrument from outside is given a clip's lane as a lock and keeps its last number.
+- A pad with its own playhead takes a lane as it strikes.
+- A macro writes the knob it is mapped to, so under a lane of the arrangement it is not heard.
+
+## 812. The clock: a note struck twice, a note lost, a wait thrown away (24 December 2026)
+
+Three test songs had notes that were not theirs, all where a clip's first note is a little early. Nine faults lay under it, and a second look with a random test found more of their kind. What each was, and how it is now:
+
+**Early notes** (a nudge before the line is sent ahead of its step)
+- **A note of a step that does not come.** The early first note was struck half a sixteenth before an item's end, a stop, another clip's launch, a FOLLOW, and once more on the line where its own clip began again. Now it is sent only if the clock sees that the step will be played (`comes`: the timeline, what waits, FOLLOW and the loop, in the order the clock takes them), and it is asked again as it falls due (`fire`), since a hand may have come between.
+- **A note lost where a clip is entered part way:** Play from bar 2 of a long item, the arrangement's loop round a part of one. It is struck.
+- **Asked in the round it is struck in.** 1ST, 2:2 and PRE were asked in the round that was ending. A launch, a stop or a jump that changes the round after the note was sent, or is taken back, no longer loses or doubles it. One that would not play as things stand is held back to its line and asked there (`hold_back`).
+- **A head put on the very step whose notes went ahead** (the same clip launched again, back to the arrangement, the loop's line, in the middle of a step too) keeps them (`again_on`). Triplets played backwards struck theirs twice there.
+- **A loop made shorter** just before drops the note of the step that was to come.
+- RATCHET's hits go with their note. STRUM loses no note of two early chords on neighbouring steps. CHANCE is drawn once a step, launched again or not.
+- **The strips' holds** go by the same rules: returns A and B, the master. What they hold is not begun twice, nor is an ENVELOPE of theirs.
+
+**What waits**
+- **Play, and From the top, take what waits at once.** A waiting stop was thrown away, so the track played on; a note held under it never ended; a jump that waited landed off the grid.
+- The lit Play button clicked while the song runs is as it was.
+
+**A kit under LANES** plays the lanes set to STEP, HOLD and GLIDE on its effects and its mixer, by the clip's own steps, as it does under STEP. A pad on a length of its own goes by its own steps.
+
+**Recording**
+- **A pad hit just before its step** and let go before the line was struck again on the line. It is not, wherever the head was put meanwhile, for a synth, a kit and two pads at once. The next round plays it.
+- **While the session is written into the arrangement,** a track that follows its arrangement struck one step more at an item's end. It does not.
+- **Over an audio track** a knob turned with Record on wrote locks nobody could see and then fell back. It is just turned, and the page says RECORD IS ON BUT AN AUDIO CLIP HAS NO STEPS TO LOCK. Lanes in audio clips stay unplayed. With the lanes chosen for recording, or the session being written, it goes into the timeline as before.
+- **BAKE** keeps an early first note where it is, once a round. It came out on the line and again at the end. After the MIDI effects the first round's is on the line.
+
+**An old fault found on the way:** Play from bar 9 on of one long item struck a pad on a length of its own 64 times and more at once, for the rounds that were left over when the lane was wound on (64 steps at the most; `WINDS` now, more than a timeline has). Winding on is silent; from bar 512 of one item it takes 1.6 ms on the desk computer.
+
+**In the seven example songs** six play the very same notes. LATE SIGNAL has three more, all of one pad where a clip is entered part way: they were lost before.
+
+**Left as it is**
+- Where an item begins after another clip or silence, or the arrangement's loop begins inside a longer clip, the first step's early note is struck on the line. It is never lost and never doubled.
+- A step that falls within the last millisecond before another clip takes over is left out.
+- A pad hit just before the arrangement's loop comes round is written on the step after the loop's end, if its item goes on there.
+- From the top while the session is written into the arrangement starts the clips of following tracks at their first step.
+
+**Tests**
+- `make clock-fuzz`, new and in `make check`: two synths and a kit under LANES, 26 acts a seed (launches, stops, scenes, jumps, Play, loops, LAUNCH AT, tempo, FOLLOW, Record, looks ahead), every strike held against a simple reference: none lost, none extra, each at its time, what BAD RECEPTION was told is what is struck, nothing left hanging. A failing seed is made short and shown. `fd-clockfuzz n first` runs others. It leaves out CHANCE, RANDOM, the strips, glides and the MIDI effects.
+- `seq-test`: `early`, `far_in`, `early_strip`, `play_waits`, `arec_follow`, `lanes_ways`, and two in `bake_fx`. `rec-test`: the pad before its step, the knob over an audio track. `clip-test`: BAKE.
+
+## 813. Sixteen names, full rows, the fifth effect and the arrows (24 December 2026)
+
+Found while three test songs were made. Each was the engine or the page saying it had done what it had not, or the page counting eight where there are sixteen.
+
+**What was wrong:**
+- A session has sixteen clips a track and sixteen scenes, but the page's lists of names (`js/view.js`) stopped at eight. Slots 9 to 16 were called CLIP 9 to CLIP 16 whatever their names were. RENAME opened an empty box there, and on a timeline's own clip, and shutting it took the name off. On an empty slot it made a clip.
+- A name's box shut as it was opened still sent the name: a step of undo that undid nothing.
+- The arrow keys stopped at row 8, and going sideways from a clip below it went to row 8.
+- A row of the timeline that has its 64 items: a split cut the item and laid its second part nowhere, a clip moved there from another track was lost from both, and one laid there cut what it touched. All were answered as done.
+- An item moved, split, cut at its left edge or copied to begin past the timeline's end (bar 10000) was taken off and laid nowhere.
+- A fifth effect and a clip's seventh function: nothing was added, yet the answer was done, and undo had an empty step.
+- The session written into a full row cut what it went over and wrote nothing, without a word.
+
+**What it does now:**
+- **Refused, in words, before anything changes** and with no step of undo: ARR_LAY, ARR_PUT, ARR_EDIT (each op that lays an item again) and ARR_MOVE where the row is full or the place is past the end; INSERT_ADD and INSERT_SET with four effects or a kind that is none; FN with six functions or a function that is none ("No such function"). ARR_PUT without a clip or a length is refused as ARR_LAY is; it was an empty step of undo. What covers a whole item takes no more than there are, so on a full row it is still done. `core/cmd.def` says each.
+- **The session written into a full row** (`arr_rec`): where what a track plays, or its rest, takes one item more than 64, it is not written and what lies there stays. That holds from its launch to the track's next one, not for a sixteenth: at the last sixteenth of the item under it there was room, and the clip was written from there with its first step. So on a row of 64 nothing is written that begins inside or at the start of a longer item; on 63 what begins with an item is.
+- It is told as notes lost are (617, 691), by a reason of its own, 3 (`RL_ITEMS`): NOT RECORDED: A TRACK HAS 64 ITEMS on the page; on the Move A TRACK HAS / 64 ITEMS, a strip in the arranger, spoken "Not recorded: a track has 64 items". Once a row, from when Record or Play begins. Rows found full at the same sixteenth are one count, as the page has three bits of it. It is no Record pass's, so notes lost in the same pass are still told.
+- **The page's lists hold sixteen.** The box opens on the name in the project, a timeline's own clip's too; shut unchanged it sends nothing, and so for a return's or the master's clip. A timeline's own clip is OWN CLIP in the words, not CLIP 17.
+- **The arrow keys** go to the last row there is, sixteen where sixteen are shown, on tracks and on returns.
+- **The page says what is done once it is done.** SPLIT, DUPLICATE, DELETE, PASTE, COPIED TO, MOVED TO, MAKE IT ITS OWN, an effect added or swapped, a preset loaded into an effect or a modulator and what a scene's list does are said after the engine's answer (`sayDone`, by `whenDone`). Refused, the engine's words are all that is said, and the item that was chosen before is chosen again.
+- **On the Move** the list for a new effect says NO ROOM FOR EFFECTS where a page put the fourth in meanwhile, before it asks the engine.
+
+**Left as it is:**
+- REC_TL that waited and finds its row full says there is no room for another clip of its own (reason 0): `tests/reclost625.txt` holds that.
+- What the engine refuses in the Move's arranger is NOT DONE on the screen and its words are spoken, as every such refusal there.
+- The page still says at once what a kit, a rack or an instrument's preset loads: those are several commands, and a refusal's words come after them, as before.
+- The phone's row of clips under the notes shows slots 1 to 8.
+
+**Tests.** `cmd-test`: nine refusals, the project and the undo's depth the same. `clip-test`: a row of 64 and of 63, linked items and own ones, by five commands; the timeline's end, ten ways; the session performed into full rows (64 and 63 long items, a rest, one place free, 80 launches, eight rows at once). `web-test`: the lists, the engine's answers, the box, the arrows and the words after the answer, from the page's own text. The page's self-test `names813`, by its keys and its box. For the Move `tests/fx813.txt`, `split813.txt` and `rec813.txt`; the simulator's script has `page insadd T KIND`. Each fails on the engine and the page from before.
