@@ -1589,6 +1589,16 @@ static void test_bake_fx(void)
         d += P.t[1].clip[0].n[i].step % 2 == 0;
     snprintf(why, sizeof why, "a C major chord held a bar through ARP: %d notes baked, from %d to %d, %d of them on every other step", n, lo, hi, d);
     ok("BAKE AFTER THE MIDI EFFECTS: an ARP is fed the clip's notes as held keys", n >= 6 && lo == 60 && hi >= 67 && d == n, why);
+    /* an early first note: once a round, the first round's on the line (an effect hears it as the clip begins), and none at the end (812) */
+    for (a = 1; a <= 2; a++) {
+        const fd_clip *q = &P.t[1].clip[0];
+        fresh();
+        C(FC_NOTE_PUT, 1, 0, 0, 60, 110, 24), C(FC_NOTE_EDIT, 1, 0, 0, 60, 3, -12), C(FC_NOTE_PUT, 1, 0, 4, 64, 110, 24), mfx_add(1, MZ_TRANSPOSE);
+        C(FC_BAKE, 1, 0, a, 1, 0, 0);
+        for (i = 0, why[0] = 0; i < q->nn; i++)
+            snprintf(why + strlen(why), sizeof why - strlen(why), " %d%+d/%d", q->n[i].step, q->n[i].micro, q->n[i].pitch);
+        ok(a == 1 ? "BAKE AFTER THE MIDI EFFECTS: an early first note comes out once (812)" : ".. and once a round into two bars", !strcmp(why, a == 1 ? " 0+0/60 4+0/64" : " 0+0/60 4+0/64 16-12/60 20+0/64"), why);
+    }
 }
 static void test_route_rec(void)
 {
@@ -4210,7 +4220,312 @@ static void test_rec_reader2(void)
     ok("397 (c): a paste never writes two locks of one step, device and value: the second is not pasted, and counted", b == 1 && P.t[2].clip[6].nl == 1, why);
 }
 
-/* every test, or with names given only those (fd-seqtest rec_table clip_move: test_rec_table and test_clip_move) */
+/* ------------------------------------------------------------------ the clock, from the faults three songs uncovered (docs/M0-AUDIT.md 812)
+ * Track 2, a synth under STEP and then a kit under LANES. A clip of 16 steps: pitch 36 on step 1, half a sixteenth early, 38 on step 5; clip 2: 40 on
+ * its step 1. What the sequencer strikes, in sixteenths from Play, is told as " 36@0.00 38@4.00" */
+static int64_t g_org;
+static char *struck(int t, char *s, size_t n)
+{
+    int i;
+    for (i = 0, s[0] = 0; i < non; i++)
+        if (ON[i].t == t)
+            snprintf(s + strlen(s), n - strlen(s), " %d@%.2f", ON[i].pitch, (double)(ON[i].tick - g_org) / FD_STEP);
+    return s;
+}
+static void put(int c, int step, int pitch, int micro)
+{
+    C(FC_NOTE_PUT, 1, c, step, pitch, 110, 24);
+    if (micro)
+        C(FC_NOTE_EDIT, 1, c, step, pitch, 3, (float)micro);
+}
+static void blank(int kit)
+{
+    fresh(), w_bpm(120), C(FC_TRACK_TYPE, 1, -1, kit ? 2 : 0, kit ? 0 : 1, 0, 0), P.t[1].na = 0;
+}
+static void clips12(int kit) { blank(kit), put(0, 0, 36, -12), put(0, 4, 38, 0), put(1, 0, 40, 0); }
+static void lay(int at, int n, int c, int off) { C(FC_ARR_LAY, 1, -1, at, n, c, (float)off); }
+static void start(void) { play(0.5, 0), g_org = Q.tick, non = 0, w_play(1); }
+static void from16(int at) { C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, at, 0, 1, 0), start(); }     /* the arrangement, from that sixteenth */
+static void session(void) { C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), w_play(0), start(); }     /* clip 1 in the session */
+static void launch(int c, int once) { C(FC_LAUNCH, 1, c, once, 0, 0, 0); }
+/* the same for the synth and for the kit, and what each strikes */
+#define BOTH(name, want, ...) do { \
+        char s_[2][400], w_[900]; \
+        int k_; \
+        for (k_ = 0; k_ < 2; k_++) { clips12(k_); __VA_ARGS__; struck(1, s_[k_], sizeof s_[0]); } \
+        snprintf(w_, sizeof w_, "synth:%s; kit:%s", s_[0], s_[1]); \
+        ok(name, !strcmp(s_[0], want) && !strcmp(s_[1], want), w_); \
+    } while (0)
+#define ROUND1 " 36@0.00 38@4.00"
+#define ROUND2 ROUND1 " 36@15.50 38@20.00"
+static void test_early(void)
+{
+    static const struct { int f; const char *n; } FO[5] = { { CF_AGAIN, "AGAIN" }, { CF_NEXT, "NEXT" }, { CF_FIRST, "FIRST" }, { CF_ANY, "ANY" }, { CF_OTHER, "ANY OTHER" } };
+    char why[900], name[200];
+    int i, k;
+    BOTH("812: an early first note is not struck where its item ends", ROUND1, lay(0, 16, 0, 0), from16(0), play(3, 0));
+    BOTH(".. it is, once, where the clip comes round in its item", ROUND2, lay(0, 32, 0, 0), from16(0), play(3.9, 0));
+    BOTH(".. and where an item of the same clip follows", ROUND2, lay(0, 16, 0, 0), lay(16, 16, 0, 0), from16(0), play(3.9, 0));
+    BOTH(".. not where another clip's item follows", ROUND1 " 40@16.00", lay(0, 16, 0, 0), lay(16, 16, 1, 0), from16(0), play(3.9, 0));
+    BOTH(".. on its line where its item begins after another's", " 40@0.00 36@16.00 38@20.00", lay(0, 16, 1, 0), lay(16, 16, 0, 0), from16(0), play(4.5, 0));
+    BOTH(".. and after silence", " 36@16.00 38@20.00", lay(16, 16, 0, 0), from16(0), play(4.5, 0));
+    BOTH(".. an early note of a step an item is cut before is not struck", " 36@0.00", C(FC_NOTE_EDIT, 1, 0, 0, 36, 3, 0), C(FC_NOTE_EDIT, 1, 0, 4, 38, 3, -12), lay(0, 4, 0, 0), from16(0), play(2, 0));
+    BOTH(".. an item that begins on a step with an early note strikes it", " 38@4.00", C(FC_NOTE_EDIT, 1, 0, 4, 38, 3, -12), lay(4, 12, 0, 4), from16(0), play(1.8, 0));
+    BOTH(".. so does Play from bar 2 of a long item", ROUND2, lay(0, 64, 0, 0), from16(16), play(3.9, 0));
+    BOTH(".. the arrangement's loop round one item: once a round", ROUND2 " 36@31.50 38@36.00", lay(0, 16, 0, 0), C(FC_ARR_LOOP, -1, -1, 0, 1, 0, 0), from16(0), play(5, 0));
+    BOTH(".. round bar 2 of a long item, from there", ROUND2 " 36@31.50 38@36.00", lay(0, 64, 0, 0), C(FC_ARR_LOOP, -1, -1, 1, 1, 0, 0), from16(16), play(5, 0));
+    BOTH(".. a RATCHET's hits go with it", " 36@0.00 36@0.25 36@0.50 36@0.75 38@4.00", C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), lay(0, 16, 0, 0), from16(0), play(3, 0));
+    BOTH(".. its condition is asked in the round it is struck in: 2:2, two items end to end", " 38@4.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, 2, 0), lay(0, 16, 0, 0), lay(16, 16, 0, 0), from16(0), play(3.9, 0));
+    BOTH(".. a stop that waits for the bar", ROUND1, session(), play(1, 0), launch(-1, 0), play(2, 0));
+    BOTH(".. another clip that waits for it", ROUND1 " 40@16.00", session(), play(1, 0), launch(1, 0), play(1.7, 0));
+    BOTH(".. the same clip launched again for it", ROUND2, session(), play(1, 0), launch(0, 0), play(2.2, 0));
+    BOTH(".. another clip launched in the last sixteenth, the note sent ahead already", ROUND1 " 40@16.00", session(), play(1.9, 0), launch(1, 0), play(1, 0));
+    BOTH(".. launched AT ONCE there", ROUND1 " 40@15.19", session(), play(1.9, 0), launch(1, 1), play(1, 0));
+    BOTH(".. the same clip launched AT ONCE there: from its first step, once", ROUND1 " 36@15.19 38@19.19", session(), play(1.9, 0), launch(0, 1), play(1, 0));
+    BOTH(".. Play pressed there while it runs", ROUND1 " 36@15.19 38@19.19", session(), play(1.9, 0), w_play(1), play(1, 0));
+    BOTH(".. the playhead moved there", ROUND1 " 38@17.19", lay(0, 64, 0, 0), from16(0), play(1.9, 0), C(FC_ARR_SEEK, -1, -1, 34, 0, 1, 0), play(1, 0));
+    BOTH(".. back to an empty arrangement there", ROUND1, session(), play(1.9, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    BOTH(".. its FOLLOW is NEXT", ROUND1 " 40@16.00", C(FC_CLIP_LAUNCH, 1, 0, 2, CF_NEXT, 0, 0), session(), play(2.9, 0));
+    for (i = 0; i < 5; i++) {
+        snprintf(name, sizeof name, ".. its FOLLOW is %s and it is the track's only clip: it plays on", FO[i].n);
+        BOTH(name, ROUND2, C(FC_NOTE_TOGGLE, 1, 1, 0, 40, 0, 0), C(FC_CLIP_LAUNCH, 1, 0, 2, FO[i].f, 0, 0), session(), play(2.9, 0));
+    }
+    BOTH(".. LAUNCH AT the beat: a stop for step 9, whose note is early", " 36@0.00 38@4.00", put(0, 8, 40, -12), C(FC_LAUNCH_AT, -1, -1, LAT_BEAT, 0, 0, 0), session(), play(0.8, 0), launch(-1, 0), play(1, 0));
+    BOTH(".. a clip in quarters entered at sixteenth 2: its next step's early note", " 38@2.50", C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), put(0, 1, 38, -12), P.t[1].clip[0].speed = 2, lay(0, 32, 0, 0), from16(1), play(1.8, 0));
+    BOTH(".. backwards, two items end to end", " 38@11.00 36@15.50 38@27.00", C(FC_NOTE_TOGGLE, 1, 0, 0, 36, 0, 0), put(0, 15, 36, -12), P.t[1].clip[0].dir = DIR_REV, lay(0, 16, 0, 0), lay(16, 16, 0, 0), from16(0), play(3.9, 0), non -= non > 0, memmove(ON, ON + 1, sizeof ON[0] * (size_t)non));
+    /* a round, a launch or a loop that changes between the note's sending and its step */
+    BOTH(".. on !1ST, launched again in the last sixteenth: that is its first round, so it is not struck", " 38@4.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
+    BOTH(".. on 1ST: struck, on its line", " 36@0.00 38@4.00 36@16.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_1ST, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
+    BOTH(".. on 2:2, its FOLLOW AGAIN taken back by a stop that waits longer: its second round after all", " 38@4.00 36@8.00 38@12.00", C(FC_TRIG_SET, 1, 0, 0, 1, 2, 0), C(FC_CLIP_LEN, 1, 0, 8, 0, 0, 0), C(FC_CLIP_LAUNCH, 1, 0, 2, CF_AGAIN, 0, 0), session(), play(0.95, 0), launch(-1, 0), play(2, 0));
+    BOTH(".. on !1ST, a launch that waits taken back by the arrangement between the note's time and its step: struck after all, on its line", " 38@4.00 36@16.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), lay(0, 32, 0, 0), from16(0), play(1, 0), launch(0, 0), play(0.96, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    BOTH(".. and with a RATCHET, all its hits", " 38@4.00 36@16.00 36@16.25 36@16.50 36@16.75 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), lay(0, 32, 0, 0), from16(0), play(1, 0), launch(0, 0), play(0.96, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    BOTH(".. a RATCHET on !1ST launched again there: none of its hits", " 38@4.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
+    BOTH(".. its loop made shorter just before: the step that comes, not the one that was to come", " 36@0.00 36@8.00", C(FC_NOTE_EDIT, 1, 0, 0, 36, 3, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), put(0, 8, 38, -12), session(), play(0.9, 0), C(FC_CLIP_LEN, 1, 0, 8, 0, 0, 0), play(0.6, 0));
+    BOTH(".. an item's clip carries on where the item before it ends in the middle of a step: once, early", " 38@3.50 38@19.50", C(FC_NOTE_TOGGLE, 1, 0, 0, 36, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), C(FC_CLIP_LEN, 1, 0, 4, 0, 0, 0), put(0, 1, 38, -12), P.t[1].clip[0].speed = 2, lay(0, 3, 0, 0), lay(3, 29, 0, 3), from16(0), play(3.9, 0));
+    BOTH(".. triplets backwards, FOLLOW AGAIN: once a round", " 36@0.00 36@15.50", C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), P.t[1].clip[0].dir = DIR_REV, P.t[1].clip[0].feel = 1, C(FC_CLIP_LAUNCH, 1, 0, 2, CF_AGAIN, 0, 0), session(), play(3.5, 0));
+    /* CHANCE is drawn once a step: its early note and the one on its line come together or not at all, launched again for every bar too (a kit's: the chosen pad's alone) */
+    for (i = 0; i < 4; i++) {
+        int n[2] = { 0, 0 }, apart = 0, r;
+        blank(i & 1), put(0, 0, 36, -12), put(0, 0, 40, 0), C(FC_TRIG_SET, 1, 0, 0, 0, 50, 0), session(), play(0.5, 0);
+        for (r = 0; r < 60; r++) {
+            int a[2] = { 0, 0 };
+            non = 0;
+            if (i & 2)
+                launch(0, 0);
+            play(2, 0);
+            for (k = 0; k < non; k++)
+                a[ON[k].pitch == 40]++;
+            n[0] += a[0], n[1] += a[1], apart += a[0] > 1 || a[1] != (i & 1 ? 1 : a[0]);
+        }
+        snprintf(why, sizeof why, "of 60 rounds: the early one %d times, the one on the line %d; wrong in %d", n[0], n[1], apart);
+        snprintf(name, sizeof name, ".. CHANCE 50, %s%s: drawn once a round", i & 1 ? "on an early pad" : "on a synth's step, an early note and one on its line", i & 2 ? ", launched again for every bar" : "");
+        ok(name, !apart && n[0] > 15 && n[0] < 45, why);
+    }
+    /* STRUM as far as it goes, two early chords on steps 5 and 6: the first chord's later notes come after step 6 has begun */
+    for (i = 0; i < 2; i++) {
+        blank(0);
+        for (k = 0; k < 4; k++)
+            put(0, 4, 60 + k, i ? 0 : -2), put(0, 5, 70 + k, i ? 0 : -2);
+        k = C(FC_FN, 1, 0, 0, 0, LF_STRUM, 0), C(FC_FN, 1, 0, 3, k, 100, 0), session(), play(1.5, 0);
+        snprintf(why, sizeof why, "%d strikes:%s", non, struck(1, name, sizeof name));
+        ok(i ? ".. (and two that are not early)" : ".. STRUM loses none of two early chords on steps next to each other", non == 8, why);
+    }
+}
+
+/* an item entered far in: what lies before is wound on, heard by nobody. A pad on three steps of its own was struck at once for each round left over */
+static void test_far_in(void)
+{
+    static const int BAR[5] = { 1, 9, 17, 65, 257 };
+    char why[400] = "", s[200];
+    int i, k, bad = 0;
+    for (i = 0; i < 5; i++) {
+        blank(1);
+        for (k = 0; k < 3; k++)
+            put(0, k, 36, 0);
+        P.t[1].clip[0].lane[0].len = 3;
+        lay(0, 5000, 0, 0);
+        from16((BAR[i] - 1) * 16), play(0.7, 0);
+        snprintf(why + strlen(why), sizeof why - strlen(why), "bar %d: %d; ", BAR[i], non);
+        bad += strcmp(struck(1, s, sizeof s), " 36@0.00 36@1.00 36@2.00 36@3.00 36@4.00 36@5.00") != 0;
+    }
+    ok("812: Play from far into an item strikes a pad of its own length once a step", !bad, why);
+}
+
+/* a return's or the master's clip: its step's lock is held for the step, early if it is nudged early. When, in sixteenths */
+#define MH (FD_NT + 2)
+static void hold_fresh(void)
+{
+    fd_clip *c = &P.sclip[2][0];
+    int i;
+    blank(0);
+    C(FC_NOTE_PUT, MH, 0, 0, 60, 110, 24);
+    for (i = 0; i < c->nn; i++)
+        c->n[i].micro = -12;
+    c->len = 16, c->used = 1;
+    m_lock_set(c, 0, SX_MIX_INST(2), 0, 0.1f);
+}
+static char *holds(double secs, char *s, size_t n)
+{
+    long i = lround(secs * FD_SR / 32);
+    static int on;
+    if (!s[0])
+        on = 0;
+    while (i-- > 0) {
+        const int64_t at = Q.tick;
+        const int h = (w_render(32), fabsf(x_smix_now(2, 0) - 0.1f) < 0.02f);
+        if (h != on)
+            snprintf(s + strlen(s), n - strlen(s), h ? " %.1f" : " to %.1f", (double)(at - g_org) / FD_STEP), on = h;
+    }
+    return s;
+}
+static void test_early_strip(void)
+{
+    char s[300];
+    #define HOLDS(name, want, ...) (s[0] = 0, hold_fresh(), __VA_ARGS__, ok(name, !strcmp(s, want), s))
+    #define SESS() (C(FC_LAUNCH, MH, 0, 1, 0, 0, 0), w_play(0), start())
+    HOLDS("812: the master's early step is not held where its item ends", " 0.0 to 1.0", C(FC_ARR_LAY, MH, -1, 0, 16, 0, 0), from16(0), holds(3, s, sizeof s));
+    HOLDS(".. it is where its clip comes round", " 0.0 to 1.0 15.5 to 16.5", C(FC_ARR_LAY, MH, -1, 0, 32, 0, 0), from16(0), holds(3, s, sizeof s));
+    HOLDS(".. and where an item of the same clip follows", " 0.0 to 1.0 15.5 to 16.5", C(FC_ARR_LAY, MH, -1, 0, 16, 0, 0), C(FC_ARR_LAY, MH, -1, 16, 16, 0, 0), from16(0), holds(3, s, sizeof s));
+    HOLDS(".. Play from bar 2 of a long one holds it", " 0.0 to 1.0", C(FC_ARR_LAY, MH, -1, 0, 32, 0, 0), from16(16), holds(1.5, s, sizeof s));
+    HOLDS(".. a stop in the last sixteenth", " 0.0 to 1.0", SESS(), holds(1.9, s, sizeof s), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), holds(1, s, sizeof s));
+    HOLDS(".. its FOLLOW is AGAIN: held once, on over its line", " 0.0 to 1.0 15.5 to 16.5", C(FC_CLIP_LAUNCH, MH, 0, 2, CF_AGAIN, 0, 0), SESS(), holds(3, s, sizeof s));
+    HOLDS(".. on !1ST, a launch that waits: not held", "", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), SESS(), holds(1, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(2, s, sizeof s));
+    HOLDS(".. and that launch taken back by the arrangement between the hold's time and its step: held from there", " 15.7 to 16.7", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), C(FC_ARR_LAY, MH, -1, 0, 32, 0, 0), from16(0), holds(1, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(0.96, s, sizeof s), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), holds(1, s, sizeof s));
+    HOLDS(".. on 2:2, its FOLLOW AGAIN taken back by a stop that waits longer: held from its line", " 8.0 to 9.0", C(FC_TRIG_SET, MH, 0, 0, 1, 2, 0), C(FC_CLIP_LEN, MH, 0, 8, 0, 0, 0), C(FC_CLIP_LAUNCH, MH, 0, 2, CF_AGAIN, 0, 0), SESS(), holds(0.95, s, sizeof s), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), holds(2, s, sizeof s));
+    #undef HOLDS
+    #undef SESS
+}
+
+/* Play and From the top pressed while the clock runs and something waits: the wait is taken at once, a stop as a clip, and all on one grid */
+static double loud(double secs)
+{
+    long i = lround(secs * FD_SR / 128), k = 0;
+    double e = 0;
+    while (i-- > 0) {
+        const float *o = w_render(128);
+        int j;
+        for (j = 0; j < 256; j++)
+            e += (double)o[j] * o[j], k++;
+    }
+    return 10 * log10(e / (double)(k ? k : 1) + 1e-12);
+}
+static void long_note(void)                             /* track 2, clip 1: one note as long as its four bars */
+{
+    blank(0), put(0, 0, 60, 0), C(FC_CLIP_LEN, 1, 0, 64, 0, 0, 0), P.t[1].clip[0].n[0].len = 60 * FD_SUB;
+}
+static void test_play_waits(void)
+{
+    char why[500], s[2][300];
+    double was, now, ctl;
+    int i, c0, c1, t;
+    /* a scene whose slots on tracks 2 and 3 are empty waits: Play stops them too */
+    for (i = 0; i < 2; i++) {
+        fresh(), w_bpm(120);
+        for (t = 0; t < 3; t++)
+            C(FC_TRACK_TYPE, t, -1, 0, 1, 0, 0), C(FC_NOTE_PUT, t, 0, 0, 60, 100, 24);
+        C(FC_NOTE_PUT, 0, 1, 0, 72, 100, 24);
+        w_scene(0), play(2.5, 0), i ? C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0) : w_scene(1), w_play(1);
+        g_org = Q.tick, non = 0, play(1.9, 0);
+        snprintf(why, sizeof why, "track 1:%s; tracks 2 and 3 play %d and %d, %d notes in all", struck(0, s[0], sizeof s[0]), Q.tr[1].clip, Q.tr[2].clip, non);
+        ok(i ? ".. STOP ALL waits: every track stops" : "812: Play pressed while it runs, a scene waiting: its clip begins, the tracks it stops are stopped", Q.tr[1].clip == -1 && Q.tr[2].clip == -1 && !strcmp(s[0], i ? "" : " 72@0.00") && non == !i, why);
+    }
+    /* .. what they held is let go */
+    long_note(), launch(0, 1), play(1, 0), ctl = loud(1), launch(-1, 0), w_play(1), play(1.5, 0), now = loud(0.5);
+    snprintf(why, sizeof why, "%.0f dB while it sounds, %.0f dB two seconds after", ctl, now);
+    ok(".. a stop waiting under a long note: the note ends", ctl > -60 && now < -90 && Q.tr[1].clip == -1, why);
+    long_note(), lay(0, 64, 0, 0), C(FC_NOTE_PUT, 1, 1, 60, 60, 1, 1), lay(64, 64, 1, 0), from16(0), play(1, 0), was = loud(0.5);
+    C(FC_ARR_SEEK, -1, -1, 64, 1, 1, 0), w_play(1), play(1.5, 0), now = loud(0.5);
+    snprintf(why, sizeof why, "%.0f dB while it sounds, %.0f dB two seconds after; the playhead at %d", was, now, Q.apos);
+    ok(".. a jump waiting under one: it lands, and the note ends", was > -60 && now < -90 && Q.apos >= 64 + 15 && Q.apos < 64 + 18, why);
+    /* a jump that waits lands with the press, on its grid: not at its old line, a part of a sixteenth off the new one */
+    for (i = 1; i <= 2; i++) {
+        clips12(0), C(FC_NOTE_EDIT, 1, 0, 0, 36, 3, 0), lay(0, 32, 0, 0), lay(32, 32, 1, 0), from16(0), play(0.84, 0), C(FC_ARR_SEEK, -1, -1, 32, 1, 1, 0);
+        g_org = Q.tick, non = 0, w_play(i), play(3, 0), struck(1, s[0], sizeof s[0]);
+        ok(i == 1 ? ".. a jump that waits: from there, on the bars that begin with the press" : ".. From the top takes a jump that waits back", !strcmp(s[0], i == 1 ? " 40@0.00 40@16.00" : " 36@0.00 38@4.00 36@16.00 38@20.00"), s[0]);
+    }
+    /* From the top off the beat, a clip waiting: at once, with the others */
+    fresh(), w_bpm(120);
+    for (t = 0; t < 2; t++)
+        C(FC_TRACK_TYPE, t, -1, 0, 1, 0, 0), C(FC_NOTE_PUT, t, 0, 0, 60, 100, 24);
+    C(FC_NOTE_PUT, 0, 1, 0, 72, 100, 24), w_scene(0), play(2.54, 0), C(FC_LAUNCH, 0, 1, 0, 0, 0, 0), g_org = Q.tick, non = 0, w_play(2), play(3, 0);
+    snprintf(why, sizeof why, "track 1:%s; track 2:%s", struck(0, s[0], sizeof s[0]), struck(1, s[1], sizeof s[1]));
+    ok(".. From the top off the beat, a clip waiting: taken at once, on the others' grid", !strcmp(s[0], " 72@0.00 72@16.00") && !strcmp(s[1], " 60@0.00 60@16.00"), why);
+    /* the strips' */
+    for (i = 1; i <= 2; i++) {
+        hold_fresh(), C(FC_LAUNCH, MH, 0, 1, 0, 0, 0), play(1, 0), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), c0 = Q.sx[2].clip, w_play(i), c1 = Q.sx[2].clip, play(0.1, 0);
+        snprintf(why, sizeof why, "it played %d, then %d; the master's level %.2f", c0, c1, (double)x_smix_now(2, 0));
+        ok(i == 1 ? ".. the master's stop waiting, Play: stopped, its lock let go" : ".. and From the top", c0 == 0 && c1 == -1 && fabsf(x_smix_now(2, 0) - 0.1f) > 0.05f, why);
+    }
+}
+
+/* the session recorded into the arrangement: a track that follows its arrangement plays its items as ever, not one step more at an item's end */
+static void test_arec_follow(void)
+{
+    BOTH("812: while the session is recorded into the arrangement, a following track strikes nothing after its item", " 36@0.00 38@4.00", C(FC_NOTE_EDIT, 1, 0, 0, 36, 3, 0), lay(0, 16, 0, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), from16(0), play(3, 0));
+    BOTH(".. nor an early note", ROUND1, lay(0, 16, 0, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), from16(0), play(3, 0));
+    BOTH(".. and another clip's item begins on its line", ROUND1 " 40@16.00", lay(0, 16, 0, 0), lay(16, 16, 1, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), from16(0), play(3, 0));
+}
+
+/* a kit under LANES: a lane set to STEP, HOLD or GLIDE plays by itself on its effects and its mixer, as under STEP and as on a synth; a pad on steps of its own goes by them */
+static float peak(double secs)
+{
+    long i = lround(secs * FD_SR / 32);
+    float p = 0;
+    while (i-- > 0) {
+        const float *o = w_render(32);
+        int k;
+        for (k = 0; k < 32; k++)
+            p = fabsf(o[k]) > p ? fabsf(o[k]) : p;
+    }
+    return p;
+}
+static void test_lanes_ways(void)
+{
+    static const char *const W[4] = { "TRIG", "STEP", "HOLD", "GLIDE" };
+    static const float AT5[4] = { -1, -1, 0.2f, 0.6f }, AT13[4] = { -1, -1, 1, 0.6f }, AT9[4] = { 1, 1, 1, 1 };
+    char why[600];
+    int m, s, q;
+    for (m = LANE_STEP; m <= LANE_GLIDE; m++) {
+        int good = 1;
+        why[0] = 0;
+        for (q = 1; q >= 0; q--) {
+            float v[6];
+            uint32_t id;
+            blank(1), C(FC_SEQ_TYPE, 1, -1, q ? SQ_LANES : SQ_STEP, 0, 0, 0);
+            w_insadd(1, -1, IN_DRIVE), id = P.t[1].id_ins[0];
+            for (s = 0; s < 16; s += 4)
+                put(0, s, 36, 0);
+            lock_at(1, 0, DV_INS1, 0, 0, 0.2f), lock_at(1, 0, DV_INS1, 0, 8, 1.0f), lock_at(1, 0, DV_MIX, MX_LEVEL, 0, 0.2f), lock_at(1, 0, DV_MIX, MX_LEVEL, 8, 1.0f);
+            C(FC_LANE_MODE, 1, 0, 0, m, (int)id, 0), C(FC_LANE_MODE, 1, 0, MX_LEVEL, m, (int)P.t[1].id_mix, 0);
+            session(), play(0.54, 0), v[0] = ins_held(1, 0), v[1] = mix_at(1, MX_LEVEL), play(0.5, 0), v[2] = ins_held(1, 0), v[3] = mix_at(1, MX_LEVEL), play(0.5, 0), v[4] = ins_held(1, 0), v[5] = mix_at(1, MX_LEVEL);
+            for (s = 0; s < 2; s++)
+                good &= near(v[s], AT5[m]) && near(v[2 + s], AT9[m]) && near(v[4 + s], AT13[m]);
+            snprintf(why + strlen(why), sizeof why - strlen(why), "%s: DRIVE %.2f %.2f %.2f, LEVEL %.2f %.2f %.2f; ", q ? "LANES" : "STEP", (double)v[0], (double)v[2], (double)v[4], (double)v[1], (double)v[3], (double)v[5]);
+        }
+        snprintf(why + strlen(why), sizeof why - strlen(why), "at steps 5, 9 and 13; -1 nothing held");
+        {
+            char name[200];
+            snprintf(name, sizeof name, "%sa kit under LANES plays a lane set to %s on an effect and the mixer, as under STEP", m == LANE_STEP ? "812: " : ".. ", W[m]);
+            ok(name, good, why);
+        }
+    }
+    {                                                   /* pad 1 on three steps of its own, its LEVEL held at 1, 0.5 and 0.1 on them: strikes 4 to 9 as 1 to 3 */
+        static const float V[3] = { 1.0f, 0.5f, 0.1f };
+        float pk[9];
+        int good = 1;
+        blank(1);
+        for (s = 0; s < 3; s++) {
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 0, DV_SOUND, 0, SM_LEVEL, s, 0, V[s] };
+            put(0, s, 36, 0), fd_cmd_apply(&k, 0, 0, 0);
+        }
+        P.t[1].clip[0].lane[0].len = 3, C(FC_LANE_MODE, 1, 0, SM_LEVEL, LANE_HOLD, (int)P.t[1].slot[0].id, 0);
+        session();
+        for (s = 0, why[0] = 0; s < 9; s++)
+            pk[s] = peak(0.125), good &= s < 3 || fabsf(pk[s] - pk[s % 3]) < 0.25f * pk[s % 3], snprintf(why + strlen(why), sizeof why - strlen(why), " %.3f", (double)pk[s]);
+        ok(".. a pad on three steps of its own, its LEVEL held a step each: every round as the first", good && pk[0] > 1.5f * pk[1] && pk[1] > 2 * pk[2], why);
+    }
+}
+
 static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "arm", test_arm },
     { "hand", test_hand },
@@ -4259,6 +4574,12 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "rec_reader", test_rec_reader },
     { "audio_across", test_audio_across },
     { "rec_reader2", test_rec_reader2 },
+    { "early", test_early },
+    { "far_in", test_far_in },
+    { "early_strip", test_early_strip },
+    { "play_waits", test_play_waits },
+    { "arec_follow", test_arec_follow },
+    { "lanes_ways", test_lanes_ways },
 };
 int main(int argc, char **argv)
 {

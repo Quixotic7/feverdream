@@ -12,6 +12,7 @@
 #   make cmd-test   the command layer: replay, no hidden state, refusals
 #   make clip-test  the clip operations as they are today (docs/CLIP-OPS-INVENTORY.md)
 #   make clip-fuzz  the clip commands in random order: the rules every step keeps (docs/REFACTOR-SPEC.md 2.6)
+#   make clock-fuzz every note struck once a round, whatever is launched, looped, followed or stopped (docs/M0-AUDIT.md 812)
 #   make check      all of the checks above, one after another
 TARGET ?= sim
 B := build/$(TARGET)
@@ -37,7 +38,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test value-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test value-test cmd-test clip-test clip-fuzz clock-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -164,6 +165,12 @@ build/tools/fd-clipfuzz: tools/clipfuzz.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 # the clip commands in random order from fixed seeds: the rules every step keeps (docs/REFACTOR-SPEC.md, phase 2, 2.6)
 clip-fuzz: build/tools/fd-clipfuzz
 	@build/tools/fd-clipfuzz
+build/tools/fd-clockfuzz: tools/clockfuzz.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/clockfuzz.c $(ENGINE_SRC) -lm
+# the clock against a simple reference, from fixed seeds: every note once a round, whatever is launched, looped, followed or stopped (812). More: build/tools/fd-clockfuzz 1000 1
+clock-fuzz: build/tools/fd-clockfuzz
+	@build/tools/fd-clockfuzz
 build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/seqtest.c $(ENGINE_SRC) -lm
@@ -547,4 +554,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test value-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz clock-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test value-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
