@@ -20319,7 +20319,7 @@ An instrument with no sound of its own but the air: static, whistles, a needle o
 - `core/dsp.c`: `g_hears`, `rx_level` before `x_key_put`, `d_sounds`, `d_rx_brain`, `d_sample_read`. `core/fx.c`: `x_key_at`, and `x_mix`'s one line for a scene. `core/cmd.c`: `INST_ACT`, the places' commands. With no radio in the project `rx_all` is 0 and none of it runs.
 - `core/device.h`, `core/midifx.c` and `core/mod.c` are as they were.
 
-**An older version** (beta 30 and before) keeps the instrument as text and is silent on that track. If it saves the project, the pads' layout is the scale's afterwards and a kept sound has lost its name: a gap called NO SOUND, never another sound in its place. Its file stays in the folder.
+**An older version** (beta 30 and before) keeps the instrument as text and has a plain synth on that track: silent where there are no notes, and a clip of the radio's notes plays as pitches (tried in beta 30). If it saves the project, the pads' layout is the scale's afterwards and a kept sound has lost its name: a gap called NO SOUND, never another sound in its place. Its file stays in the folder.
 
 **No bend:** it has no note of its own to bend, and says so; `bend-test` checks that a bend leaves it as it is, and that a note's own pressure is, to the last bit, the track's. `held-test` leaves it out: its values are choices of the air, not a held note's.
 
@@ -20377,7 +20377,7 @@ A clip's note can now start off its pitch and come to it, leave it before it end
 - **What is landed on is still a note of the tune**: it is dealt like the others, and the same with TO NEXT as without. The picture has it as a note and no hit (`rx_bar`: under 0), while the clock stands too.
 - For the radio a note with TO NEXT is as long as its way to the landing.
 
-**Pressure does something on every instrument but FM TONE as it comes.** JUNE, QUARTET, STRUM, WAVES, BRACKISH and BAD RECEPTION hear it by themselves. On another, a pressure above 0 set by hand where nothing hears it also makes a mapping, PRESSURE to one value by 40 %, in the same step of undo: the first on a track, and also where the notes have some already, as in a clip copied from JUNE to SUB, or with JUNE changed for SUB. The value is the first of CUTOFF, BRIGHTNESS, TONE, the FM amount and LEVEL that has room for 20 % more as it stands at that moment (`m_press_param`): a filter that stands open has none. Where none has room, nothing is mapped, and the track says NOT MAPPED. One that the wheel or the bend moves already is passed over: it would lose that. Taken away by hand, or its value given to the wheel or the bend, it is not made again on that track until the track has another instrument or a project is opened. That is kept in memory only (`g_unpress`, `core/cmd.c`).
+**Pressure does something on every instrument but FM TONE as it comes.** JUNE, BRACKISH and BAD RECEPTION hear it by themselves, QUARTET, STRUM and WAVES once it has a job there (810). On another, a pressure above 0 set by hand where nothing hears it also makes a mapping, PRESSURE to one value by 40 %, in the same step of undo: the first on a track, and also where the notes have some already, as in a clip copied from JUNE to SUB, or with JUNE changed for SUB. The value is the first of CUTOFF, BRIGHTNESS, TONE, the FM amount and LEVEL that has room for 20 % more as it stands at that moment (`m_press_param`): a filter that stands open has none. Where none has room, nothing is mapped, and the track says NOT MAPPED. One that the wheel or the bend moves already is passed over: it would lose that. Taken away by hand, or its value given to the wheel or the bend, it is not made again on that track until the track has another instrument or a project is opened. That is kept in memory only (`g_unpress`, `core/cmd.c`).
 
 | Instrument | What pressure moves, as it comes | With its filter turned down to 80 % or less |
 |---|---|---|
@@ -20387,6 +20387,9 @@ A clip's note can now start off its pitch and come to it, leave it before it end
 | MULTI, ZONES, ELASTICAT | LEVEL | CUTOFF |
 | FM TONE | nothing: NOT MAPPED | FILTER FREQUENCY |
 | EVIL GENIUS | LEVEL | |
+| QUARTET (810) | CUTOFF | CUTOFF |
+| WAVES (810) | LEVEL | CUTOFF 1 |
+| STRUM (810) | LEVEL | |
 | SAMPLER | LEVEL | CUTOFF, where its filter is on |
 
 FM TONE's LEVEL goes in steps, and only a value that turns smoothly can be mapped. So as it comes nothing on it hears pressure.
@@ -20461,3 +20464,13 @@ FM TONE's LEVEL goes in steps, and only a value that turns smoothly can be mappe
 - **A line less than 6 dots wide** has its two ends on its edges, so the half that is pressed says which is meant.
 - **Notes made from others** keep their shapes: the roll's paste, the steps' clipboard and its paste on another clip go through `w_notegroup` 4. So a copied step now keeps each note's own chance, condition and ratchet as well. A host from before this entry is sent the commands it knows.
 - **Tests:** `shape809` in the page, in 17 parts, `shape809("ends,lane")` for those alone; `shape809look` sets up a picture. `web-test` holds `js/shape.js` to the mock-up's `model.js` over 600 clips of chance. It also reads a radio's picture as the page does: a chord that is only glided to is no hit there, the clock standing and running.
+
+## 810. Pressure on QUARTET, STRUM and WAVES (24 December 2026)
+
+Found by reading the manual against the code: beta 31 counted these three as hearing a note's pressure, so nothing was mapped for them and nothing was said. But they do nothing with it until it is given a job. One note with full pressure against the same note plain: 0 of 13 presets of QUARTET, 0 of 12 of STRUM and 0 of 16 of WAVES changed.
+
+- They count as hearing it only when set up for it (`own_press`): QUARTET with a cable FROM PRESS to something, STRUM with FORCE BY on PRESS, WAVES with a MATRIX row from PRESSURE to something. Without that, the first pressure makes a mapping, as on the others.
+- For WAVES the first of the values is its CUTOFF 1.
+- **On the Move the card says what pressure moves,** under its number: TO CUTOFF. The first mapping was only spoken there, so nobody saw it with the screen reader off.
+- A song from beta 31 with pressure on one of the three sounds as it did. Its card says NOT MAPPED, and the next pressure set makes the mapping.
+- **Tests:** `shape-test` has the three with and without a job; `tests/shape809c.txt` looks for the card's words.

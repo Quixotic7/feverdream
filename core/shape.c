@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include "core.h"
+#include "quartet.h"
+#include "strum.h"
+#include "waves.h"
 
 const float M_SHAPE_LO[NB_N] = { -24, 5, 5, -24, 0, -100, 0, 0 };
 const float M_SHAPE_HI[NB_N] = { 24, 100, 100, 24, 1, 100, 100, 100 };
@@ -252,13 +255,27 @@ int m_note_why(const fd_track *k, const fd_clip *c, int i)
     return m_next_why(k);
 }
 
-/* Pressure has to do something (NOTE-BENDS 3.4). These hear it by themselves; any other plays it by a mapping */
+/* Pressure has to do something (NOTE-BENDS 3.4). JUNE, BRACKISH and BAD RECEPTION hear it as they come. QUARTET, STRUM and WAVES
+ * have a place for it and hear it once it is given a job there: a cable FROM PRESS, FORCE BY on PRESS, a row of the MATRIX that
+ * PRESSURE moves (810). Any other, and these three without one, play it by a mapping */
 static int own_press(const fd_track *k)
 {
+    int i;
     if (k->type != TY_SYNTH)
         return 0;
     switch (k->engine) {
-    case EN_JUNE: case EN_QUARTET: case EN_STRUM: case EN_WAVES: case EN_BRACKISH: case EN_BADREC: return 1;
+    case EN_JUNE: case EN_BRACKISH: case EN_BADREC: return 1;
+    case EN_STRUM: return k->synth[ST_FORCE] >= 0.5f;                    /* (VEL, PRESS) */
+    case EN_QUARTET:
+        for (i = 0; i < QT_NCABLE; i++)
+            if ((int)(k->synth[QT_C0 + 3 * i] + 0.5f) == QO_PRESS && (int)(k->synth[QT_C0 + 3 * i + 1] + 0.5f) != QI_NONE)
+                return 1;
+        return 0;
+    case EN_WAVES:
+        for (i = 0; i < 8; i++)
+            if ((int)(k->synth[WV_M0 + 3 * i] + 0.5f) == WM_PRESS && (int)(k->synth[WV_M0 + 3 * i + 1] + 0.5f) != WT_NONE)
+                return 1;
+        return 0;
     default: return 0;
     }
 }
@@ -273,17 +290,17 @@ static int is_on(const fd_track *k, uint32_t inst)     /* the track has that dev
         on |= k->mod[i] != MO_NONE && k->id_mod[i] == inst;
     return on;
 }
-int m_press_heard(const fd_track *k)
+const fd_map *m_press_map(const fd_track *k)
 {
     int i;
-    if (m_shape_has(k) == SHH_NONE)
-        return PH_NONE;
-    if (own_press(k))
-        return PH_OWN;
     for (i = 0; i < k->nmap; i++)
         if (k->map[i].layer == ML_EXP && k->map[i].src == XS_PRESS && is_on(k, k->map[i].inst))
-            return PH_MAPPED;
-    return PH_NOT_MAPPED;
+            return &k->map[i];
+    return 0;
+}
+int m_press_heard(const fd_track *k)
+{
+    return m_shape_has(k) == SHH_NONE ? PH_NONE : own_press(k) ? PH_OWN : m_press_map(k) ? PH_MAPPED : PH_NOT_MAPPED;
 }
 /* the value a first pressure moves: the first the instrument has of CUTOFF, BRIGHTNESS, TONE, the FM amount, LEVEL. Each is
  * looked for by its label and by the name it is spoken by, among the values that turn smoothly, and counts only where it has room for
@@ -299,7 +316,7 @@ static int by_hand(const fd_track *k, int id)
 }
 int m_press_param(const fd_track *k)
 {
-    static const char *const WANT[5][4] = { { "CUTOFF", "Cutoff", "Filter Frequency", 0 }, { "BRIGHTNESS", "BRIGHT", "Brightness", 0 }, { "TONE", "Tone", 0, 0 }, { "INDEX", "Modulation Index", 0, 0 }, { "LEVEL", "Level", 0, 0 } };
+    static const char *const WANT[5][4] = { { "CUTOFF", "Cutoff", "Filter Frequency", "CUTOFF 1" }, { "BRIGHTNESS", "BRIGHT", "Brightness", 0 }, { "TONE", "Tone", 0, 0 }, { "INDEX", "Modulation Index", 0, 0 }, { "LEVEL", "Level", 0, 0 } };
     const fd_devtype *ty = k->type == TY_SAMPLER ? r_type(DT_SAMPLER) : k->type == TY_SYNTH ? r_type_engine(k->engine) : 0;
     const float *const now = k->type == TY_SAMPLER ? k->slot[0].p : k->synth;
     int w, i, j;

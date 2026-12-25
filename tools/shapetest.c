@@ -21,6 +21,7 @@
 #include "multi.h"
 #include "june.h"
 #include "quartet.h"
+#include "strum.h"
 #include "waves.h"
 #include "evil.h"
 #include "scenes.h"
@@ -1485,7 +1486,7 @@ static int turned(int t, float v)                        /* PRESS of the clip's 
 static void presses(void)
 {
     static const struct { int e, id; const char *name; } W[] = { { EN_SUB, 8, "SUB" }, { EN_FM, 2, "FM" }, { EN_PLUCK, 1, "PLUCK" }, { EN_MULTI, 0, "MULTI" }, { EN_TONE, -2, "FM TONE" }, { EN_ELASTI, 71, "ELASTICAT" }, { EN_ZONES, 0, "ZONES" }, { EN_EVIL, 71, "EVIL GENIUS" },
-        { SAMPLER, 7, "SAMPLER" }, { EN_JUNE, -1, "JUNE" }, { EN_QUARTET, -1, "QUARTET" }, { EN_WAVES, -1, "WAVES" }, { EN_STRUM, -1, "STRUM" }, { EN_BRACKISH, -1, "BRACKISH" }, { EN_BADREC, -1, "BAD RECEPTION" } };
+        { SAMPLER, 7, "SAMPLER" }, { EN_JUNE, -1, "JUNE" }, { EN_QUARTET, 19, "QUARTET" }, { EN_WAVES, 62, "WAVES" }, { EN_STRUM, 20, "STRUM" }, { EN_BRACKISH, -1, "BRACKISH" }, { EN_BADREC, -1, "BAD RECEPTION" } };
     char d[500] = "";
     int i, bad = 0;
     for (i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
@@ -1533,6 +1534,23 @@ static void presses(void)
         }
         snprintf(d + strlen(d), 40, "%d settings", i);
         ok("pressure is mapped to the first value with room for a fifth more, or to none", !bad, d);
+    }
+    {   /* QUARTET, STRUM and WAVES: by a job of their own, and only then not mapped (810) */
+        static const struct { int e, n, id[2]; float v[2]; const char *name; } J[] = {
+            { EN_QUARTET, 2, { QT_C0 + 9, QT_C0 + 10 }, { QO_PRESS, QI_CUT1 }, "QUARTET, a cable from PRESS" }, { EN_QUARTET, 2, { QT_C0 + 9, QT_C0 + 10 }, { QO_PRESS, QI_NONE }, "QUARTET, a cable that goes nowhere" },
+            { EN_STRUM, 1, { ST_FORCE, 0 }, { STF_PRESS, 0 }, "STRUM, FORCE BY on PRESS" }, { EN_WAVES, 2, { WV_M0 + 21, WV_M0 + 22 }, { WM_PRESS, WT_CUT1 }, "WAVES, a row of PRESSURE" },
+            { EN_WAVES, 2, { WV_M0 + 21, WV_M0 + 22 }, { WM_PRESS, WT_NONE }, "WAVES, a row that moves nothing" } };
+        for (i = bad = 0, d[0] = 0; i < (int)(sizeof J / sizeof J[0]); i++) {
+            const int own = J[i].e == EN_STRUM || J[i].v[1] > 0;
+            int k, h;
+            for (fresh(J[i].e), k = 0; k < J[i].n; k++)
+                w_set(0, DV_SOUND, J[i].id[k], J[i].v[k]);
+            note(0, 0, 0, 60, 4), h = one(FC_NOTE_SHAPE, 0, 0, 60, NB_PRESS1, 60);
+            if ((h == 0) != own || P.t[0].nmap != !own || m_press_heard(&P.t[0]) != (own ? PH_OWN : PH_MAPPED))
+                bad++, snprintf(d + strlen(d) % 300, 90, "%s: mapped to %d. ", J[i].name, h - 1);
+        }
+        snprintf(d + strlen(d), 40, "%d settings", i);
+        ok("QUARTET, STRUM and WAVES hear pressure by a job of their own, and without one it is mapped", !bad, d);
     }
     fresh(EN_SUB), CC(FC_NOTE_PUT, 0, 0, 0, 60, 100, 24), i = one(FC_SHAPE_DEF, 0, 0, 0, NB_PRESS1, 60);
     ok("the track's shape for new notes makes one too", i == 9 && P.t[0].nmap == 1, "");

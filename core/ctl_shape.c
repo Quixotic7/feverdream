@@ -106,6 +106,20 @@ static int unheard(int d, const nb_it *l, int n)        /* a pressure is set, an
     return (d == NB_PRESS0 || d == NB_PRESS1) && any && m_press_heard(T()) == PH_NOT_MAPPED;
 }
 
+/* under a pressure's number: what it moves, where that is by a mapping, so that the first one's is seen and not only said (810) */
+static const char *press_to(int d, const nb_it *l, int n, char o[16])
+{
+    const fd_map *m = d == NB_PRESS0 || d == NB_PRESS1 ? m_press_map(T()) : 0;
+    const fd_param *p;
+    if (unheard(d, l, n))
+        return "NOT MAPPED";
+    if (!m || m_press_heard(T()) != PH_MAPPED)
+        return "";
+    p = m->inst == T()->id_src ? dev_param(c_dev_at(C.trk, DV_SOUND), m->param) : 0;
+    snprintf(o, 16, "TO %.10s", p ? p->label : "A VALUE");
+    return o;
+}
+
 /* ------------------------------------------------------------------ a value in letters and in words */
 static const char *tenths(float v, char o[12])
 {
@@ -563,7 +577,7 @@ int c_nb_card(gfx *s)
     static nb_it l[16 * FD_CHORD];
     const fd_clip *c = c_clip();
     const int d = C.pop_enc, n = d >= 0 && d < NB_N ? items(l) : 0;
-    char b[24], nm[16];
+    char b[24], nm[16], to[16];
     const char *v, *u = "";
     float end, lo, hi, r;
     fd_note m;
@@ -585,13 +599,13 @@ int c_nb_card(gfx *s)
     w = d == NB_NEXT && !off ? strikes(l, n) : NX_CARRY;
     if (off) v = "NO BEND";
     else if (toN) {
-        const int to = n == 1 && l[0].step >= 0 ? goes_to(c, l[0].step, l[0].pitch) : -1;
+        const int key = n == 1 && l[0].step >= 0 ? goes_to(c, l[0].step, l[0].pitch) : -1;
         v = "NEXT", u = "CHORD";
-        if (to >= 0)
-            snprintf(b, sizeof b, "IS %s", c_note_name(C.trk, to, 0, nm, sizeof nm)), u = b;
-    } else if (!one) v = "VARIES", u = w != NX_CARRY ? FD_NX_WORD[w] : unheard(d, l, n) ? "NOT MAPPED" : "";      /* (what is said of one of them is shown too) */
+        if (key >= 0)
+            snprintf(b, sizeof b, "IS %s", c_note_name(C.trk, key, 0, nm, sizeof nm)), u = b;
+    } else if (!one) v = "VARIES", u = w != NX_CARRY ? FD_NX_WORD[w] : press_to(d, l, n, to);      /* (what is said of one of them is shown too) */
     else if (w != NX_CARRY) v = "STRIKES", u = FD_NX_WORD[w];
-    else v = vtxt(d, l[0].v[d], nm), u = no_next(d) ? "NO NEXT CHORD" : unheard(d, l, n) ? "NOT MAPPED" : unit(d, l[0].v[d]);
+    else v = vtxt(d, l[0].v[d], nm), u = no_next(d) ? "NO NEXT CHORD" : KN[d].kind == NK_PCT ? press_to(d, l, n, to) : unit(d, l[0].v[d]);
     g_tiny(s, 70, 17, v, 1, 2);
     if (u[0])
         g_tiny(s, 70, 30, u, 1, 1);

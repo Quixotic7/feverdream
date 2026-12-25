@@ -828,6 +828,7 @@ int m_note_why(const fd_track *k, const fd_clip *c, int i);         /* .. for no
 /* what hears a note's pressure on that track: nothing can (PH_NONE), the instrument by itself, a mapping, or nothing yet */
 enum { PH_NONE, PH_OWN, PH_MAPPED, PH_NOT_MAPPED };
 int m_press_heard(const fd_track *k);
+const fd_map *m_press_map(const fd_track *k);           /* the first mapping by which pressure moves something the track still has. 0: none */
 int m_press_param(const fd_track *k);                   /* the value of its instrument a first pressure would be mapped to as it stands now, by its id: the first of CUTOFF, BRIGHTNESS,
                                                          * TONE, the FM amount, LEVEL with room for a fifth more; -1: none has. (What it was mapped to: NOTE_SHAPE's result, or the mapping) */
 #define FD_SEQCH 64             /* the sequencer's places in the notes' row (device.h, FD_NEACH), after the MIDI effects' sixteen each: a shaped note sounds on one of these .. */
