@@ -164,7 +164,10 @@ function recWhyNone() { recWhy = ""; }                  // the next drag says ag
 function recCheck(dv, p) {
   if (!drag || lockStep >= 0 || !S || !recArmed()) return false;
   if (SQS >= 0 && sxDv(SQS, dv)) return false;          // (a strip's value: its own clip's recording, in send1, never the track's: 266)
-  const T = tr(sel.t), why = !(p.lock && LOCKDV.has(dv)) ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
+  const T = tr(sel.t);
+  if (T.type === 3 && ((model && model.rlanes && follows(sel.t) && S.state[0] > 0) || (dv === 3 && arrWriting()))) return false;      // (an audio track's: it goes into the timeline's lanes, 518)
+  const why = !(p.lock && LOCKDV.has(dv)) ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
+    : T.type === 3 ? "RECORD IS ON BUT AN AUDIO CLIP HAS NO STEPS TO LOCK: " + p.label + " IS JUST TURNED."       // (812: the engine writes no lock there)
     : !(S.state[0] > 0) ? "RECORD IS ON BUT NOTHING PLAYS: " + p.label + " IS JUST TURNED. PRESS PLAY TO RECORD IT AS LOCKS."
     : T.clip < 0 ? "RECORD IS ON BUT " + trackName(sel.t) + " PLAYS NO CLIP: " + p.label + " IS JUST TURNED. LAUNCH A CLIP TO RECORD IT AS LOCKS." : "";
   if (why) { if (recWhy !== why) say(recWhy = why); return false; }
