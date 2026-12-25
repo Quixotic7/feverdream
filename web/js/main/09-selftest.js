@@ -4164,6 +4164,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     nameClip(0, 8); nameIn.value = ""; nk("Enter"); out.cleared = await till(() => nm(8) === "") && there(8);
     // the arrows, sixteen rows
     ui.rows = 16; select(0, 11); focusOn("clip"); gridFocus = true; frame1(); key("ArrowUp"); const up = sel.c; select(0, 11); key("ArrowRight"); const right = sel.t * 100 + sel.c; select(0, 6); for (let i = 0; i < 12; i++) key("ArrowDown"); out.arrows = up === 10 && right === 111 && sel.c === 15; if (!out.arrows) out.arrowsSaw = [up, right, sel.c].join();
+    // a scene put in while scene 16 holds a clip and a name: refused, and not said to be in
+    { const n = PAGE_LOG.length; if (flash) flash.text = ""; sceneOp(2, 2, "AN EMPTY SCENE IS PUT IN"); await till(() => heard()); await wait(300); out.scene = /SCENE 16/.test(heard()) && !PAGE_LOG.slice(n).some((l) => /AN EMPTY SCENE IS PUT IN/.test(l)); if (!out.scene) out.sceneSaid = heard(); }
     // the timeline's own clip
     select(0, 0); setArrange(true); send("w_arrlay", 0, 0, 64, 0, 0); await till(() => items(0) === 1); send("w_arredit", 0, 0, 6, 0); await till(() => at(0, 0) && at(0, 0).own); const own = at(0, 0).clip; send("w_clipname", 0, own, "MINE"); await till(() => nm(own) === "MINE");
     nameClip(0, own); out.boxOwn = nameIn.value === "MINE"; nk("Enter"); await wait(300); out.keptOwn = nm(own) === "MINE"; nameClip(0, own); nameIn.value = "YOURS"; nk("Enter"); out.newOwn = await till(() => nm(own) === "YOURS") && heard() === "OWN CLIP OF " + names[0] + " IS NOW YOURS";
@@ -4175,7 +4177,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // the engine's word over the page's own count: five effects asked for at once, the fifth refused
     { const fx = effectKinds()[0]; out.fifth = await (async () => { const n = PAGE_LOG.length, it = browserItems("AUDIO FX").find((q) => q.fxk === fx[1]); if (flash) flash.text = ""; for (let i = 0; i < 5; i++) it.load(0); await till(() => /FOUR EFFECTS/.test(heard())); await wait(400); const l = PAGE_LOG.slice(n).join("\n"); return tr(0).ins.every((q) => q) && (l.match(/ADDED /g) || []).length === 4 && / THAT TRACK HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS\./.test(l) ? true : l; })(); }
     ui.rows = rows0; setArrange(false); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
+    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "scene", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.names813Result = out; console.log("SIXTEEN NAMES, AND NO WORD OF WHAT WAS REFUSED page check", JSON.stringify(out));
     return out;

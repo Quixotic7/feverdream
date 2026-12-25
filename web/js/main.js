@@ -4499,14 +4499,14 @@ function trackMenu(t) {
     { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
 }
 let sceneCopied = false;                                // a scene's row is remembered in the engine (core/cmd.def SCENE_OP)
-function sceneOp(k, op, words) { send("w_sceneop", k, op); say(words); }      // (a refusal is said after it, with why)
+function sceneOp(k, op, words) { send("w_sceneop", k, op); sayDone(words); }      // (refused, as with something in scene 16: why, and no more: 813)
 function sceneMenu(k) {
   openMenu(mouse.x, mouse.y, "SCENE " + (k + 1) + (snames[k] ? " " + snames[k] : ""), [
     { label: "RENAME", tip: "Give scene " + (k + 1) + " a name of up to eleven letters", pick: () => nameScene(k) },
     { label: "LAUNCH", tip: "Play this row of clips on every track", pick: () => send("w_scene", k) },
-    { label: "COPY", tip: "Remember scene " + (k + 1) + "'s row: its name and its clip on every track", pick: () => { send("w_sceneop", k, 0); sceneCopied = true; say("SCENE " + (k + 1) + " IS COPIED: ITS NAME AND ITS CLIP ON EVERY TRACK."); } },
+    { label: "COPY", tip: "Remember scene " + (k + 1) + "'s row: its name and its clip on every track", pick: () => { send("w_sceneop", k, 0); whenDone(() => { sceneCopied = true; say("SCENE " + (k + 1) + " IS COPIED: ITS NAME AND ITS CLIP ON EVERY TRACK."); }); } },
     { label: "PASTE OVER IT", tip: sceneCopied ? "Make scene " + (k + 1) + "'s row the copied one. A track whose copied slot was empty is emptied here. Undo brings back what it was" : "No scene is copied yet",
-      pick: () => { if (!sceneCopied) return say("NO SCENE IS COPIED YET."); send("w_sceneop", k, 1); say("THE COPIED SCENE IS PASTED OVER SCENE " + (k + 1) + "."); } },
+      pick: () => { if (!sceneCopied) return say("NO SCENE IS COPIED YET."); send("w_sceneop", k, 1); sayDone("THE COPIED SCENE IS PASTED OVER SCENE " + (k + 1) + "."); } },
     { label: "INSERT A SCENE", tip: "Put an empty row under scene " + (k + 1) + "; the rows below move down one. Not while scene 16 holds a clip or a name",
       pick: () => sceneOp(k, 2, "AN EMPTY SCENE IS PUT IN UNDER SCENE " + (k + 1) + "; THE SCENES BELOW MOVE DOWN ONE.") },
     { label: "DELETE", tip: "Take scene " + (k + 1) + "'s row out, its clips with it; the rows below move up one. A clip of it that plays is stopped first. Undo brings it back",
@@ -5356,9 +5356,8 @@ function ownSlot(t) { const used = new Set((t < 8 ? model.tracks[t].clips : (mod
 function arrMakeOwn(t, it, quiet) {
   const k = ownSlot(t);
   if (k < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return -1; }
-  send("w_arredit", t, it.at, 6, 0);
+  send("w_arredit", t, it.at, 6, 0); if (!quiet) sayDone(rowClip(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");      // (asked for here: rowSelect sends too)
   if (t < 8 ? sel.t === t && sel.c === it.clip : showMaster && strip === t - 8 && sselOf(t - 8) === it.clip) rowSelect(t, k);
-  if (!quiet) sayDone(rowClip(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
   return k;
 }
 function arrCopyItem(t, it) {                           // (and held by the engine as several are, so the shifting pastes lay it as it was copied, 734)
@@ -12361,6 +12360,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     nameClip(0, 8); nameIn.value = ""; nk("Enter"); out.cleared = await till(() => nm(8) === "") && there(8);
     // the arrows, sixteen rows
     ui.rows = 16; select(0, 11); focusOn("clip"); gridFocus = true; frame1(); key("ArrowUp"); const up = sel.c; select(0, 11); key("ArrowRight"); const right = sel.t * 100 + sel.c; select(0, 6); for (let i = 0; i < 12; i++) key("ArrowDown"); out.arrows = up === 10 && right === 111 && sel.c === 15; if (!out.arrows) out.arrowsSaw = [up, right, sel.c].join();
+    // a scene put in while scene 16 holds a clip and a name: refused, and not said to be in
+    { const n = PAGE_LOG.length; if (flash) flash.text = ""; sceneOp(2, 2, "AN EMPTY SCENE IS PUT IN"); await till(() => heard()); await wait(300); out.scene = /SCENE 16/.test(heard()) && !PAGE_LOG.slice(n).some((l) => /AN EMPTY SCENE IS PUT IN/.test(l)); if (!out.scene) out.sceneSaid = heard(); }
     // the timeline's own clip
     select(0, 0); setArrange(true); send("w_arrlay", 0, 0, 64, 0, 0); await till(() => items(0) === 1); send("w_arredit", 0, 0, 6, 0); await till(() => at(0, 0) && at(0, 0).own); const own = at(0, 0).clip; send("w_clipname", 0, own, "MINE"); await till(() => nm(own) === "MINE");
     nameClip(0, own); out.boxOwn = nameIn.value === "MINE"; nk("Enter"); await wait(300); out.keptOwn = nm(own) === "MINE"; nameClip(0, own); nameIn.value = "YOURS"; nk("Enter"); out.newOwn = await till(() => nm(own) === "YOURS") && heard() === "OWN CLIP OF " + names[0] + " IS NOW YOURS";
@@ -12372,7 +12373,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // the engine's word over the page's own count: five effects asked for at once, the fifth refused
     { const fx = effectKinds()[0]; out.fifth = await (async () => { const n = PAGE_LOG.length, it = browserItems("AUDIO FX").find((q) => q.fxk === fx[1]); if (flash) flash.text = ""; for (let i = 0; i < 5; i++) it.load(0); await till(() => /FOUR EFFECTS/.test(heard())); await wait(400); const l = PAGE_LOG.slice(n).join("\n"); return tr(0).ins.every((q) => q) && (l.match(/ADDED /g) || []).length === 4 && / THAT TRACK HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS\./.test(l) ? true : l; })(); }
     ui.rows = rows0; setArrange(false); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
+    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "scene", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.names813Result = out; console.log("SIXTEEN NAMES, AND NO WORD OF WHAT WAS REFUSED page check", JSON.stringify(out));
     return out;
