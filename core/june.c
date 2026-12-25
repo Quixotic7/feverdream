@@ -603,102 +603,178 @@ typedef struct {
     ju_voice *v[ABREAST];
 } ju_set;
 
+#if ABREAST == 1
+#define GIVE(out, row, at, y, vca) ((out)[at] += (y) * (vca))
+#else
+#define GIVE(out, row, at, y, vca) vto((out) + ABREAST * (row), y, W)
+#endif
+/* the oscillators as they stand: the phase and the sub, the noise, the 1.6 Hz high-pass; the step and the width they have now */
+typedef struct { v6 ph, sb, x0, y0, d2, per, wide, pwc, ends, o; u6 rng; } ju_wave;
+EVERY void wave_pitch(ju_wave *w, v6 dt, v6 pw) { w->pwc = pw, w->d2 = vmul(dt, V6(0.5f)), w->per = vdiv(V6(1), w->d2), w->wide = vmul(V6(2), w->d2); }
+/* they go one step on, in three parts: the phase, and what the jump at its turn leaves; the saw and the pulse; the sub, the noise, the high-pass */
+EVERY void wave_turn(ju_wave *w, int has, int W)
+{
+    u6 turn;
+    w->ph = vadd(w->ph, w->d2);
+    turn = vover(w->ph, V6(1)), w->ph = vsub(w->ph, vreal(uand(turn, vbits(V6(1))))), w->sb = vreal(uxor(vbits(w->sb), uand(turn, U6(SIGN))));
+    if (has & (H_SAW | H_PUL | H_SQ))
+        w->ends = vends(w->ph, w->wide, w->per, W);
+}
+EVERY void wave_edges(ju_wave *w, int has, v6 saw, v6 pul, int W)
+{
+    w->o = V6(0);
+    if (has & H_SAW)
+        w->o = vapart(vmul(saw, vsub(vsub(vmul(V6(2), w->ph), V6(1)), w->ends)));
+    if (has & H_PUL) {                                  /* centred at every width: no steady offset however narrow (7.6 item 2) */
+        v6 p2 = vsub(w->ph, w->pwc);
+        const u6 low = vless(p2, V6(0));
+        p2 = vadd(p2, vreal(uand(low, vbits(V6(1)))));
+        w->o = vadd(w->o, vmul(pul, vsub(vsub(vadd(vreal(uxor(vbits(V6(-1)), uand(low, U6(SIGN)))), w->ends), vends(p2, w->wide, w->per, W)), vsub(vmul(V6(2), w->pwc), V6(1)))));
+    }
+}
+EVERY void wave_rest(ju_wave *w, int has, v6 sq, v6 noi, float hpc)
+{
+    v6 o = w->o;
+    if (has & H_SQ)
+        o = vadd(o, vmul(vmul(sq, w->sb), vsub(V6(1), vsize(w->ends))));
+    o = vadd(o, vapart(vmul(noi, vnoise(&w->rng))));    /* (a breath of noise, as there always is: the filter sings with nothing else) */
+    w->y0 = vapart(vmul(V6(hpc), vsub(vadd(w->y0, o), w->x0))), w->x0 = o;     /* 1.6 Hz before the filter */
+    w->o = vmul(w->y0, V6(0.142f));                     /* the filter's own level: in at 0.142, where a full oscillator leaves it near a line */
+}
+/* the cutoff through a smoother of 0.52 ms, and what the ladder needs of it: in two parts, a division each */
+typedef struct { v6 gs, g, res, in, G; } ju_cut;
+typedef struct { v6 a0, a1, a2, a3, inv, yin, gq; } ju_rungs;
+EVERY void cut_moves(ju_cut *k, float gsc) { k->gs = vadd(k->gs, vmul(vsub(k->g, k->gs), V6(gsc))), k->G = vdiv(k->gs, vadd(V6(1), k->gs)); }
+EVERY void cut_rungs(const ju_cut *k, ju_rungs *c)
+{
+    const v6 one = V6(1), G = k->G, G2 = vmul(G, G), G3 = vmul(G2, G), G4 = vmul(G3, G);
+    c->a3 = vsub(one, G), c->a2 = vmul(G, c->a3), c->a1 = vmul(G2, c->a3), c->a0 = vmul(G3, c->a3), c->gq = vmul(G, V6(1 / 0.35f));
+    c->inv = vdiv(one, vadd(one, vmul(k->res, G4))), c->yin = vmul(vmul(G4, k->in), c->inv);
+}
+/* the envelope, and the gate. Each lane goes to its stage's end by its stage's step: 1.3, SUSTAIN, 0 */
+typedef struct { v6 env, gate, vca, kill, to, co, sus, cd, key, kc, amp; u6 rise, hold, bygate; } ju_bell;
+EVERY int bell_goes(ju_bell *b, int has, int W)         /* is a lane at the top? */
+{
+    int top = 0;
+    b->env = vadd(b->env, vmul(vsub(b->to, b->env), b->co));
+    if (has & (H_RISE | H_HOLD))                        /* arrived: held there, not crept toward for ever */
+        b->env = vpick(uand(b->hold, vless(vsize(vsub(b->env, b->sus)), V6(1e-7f))), b->sus, b->env);
+    if (has & H_RISE) {                                 /* the top: 1, and on to SUSTAIN */
+        const u6 up = uand(b->rise, vover(b->env, V6(1)));
+        if ((top = uany(up, W)) != 0)
+            b->env = vpick(up, V6(1), b->env), b->to = vpick(up, b->sus, b->to), b->co = vpick(up, b->cd, b->co), b->rise = uless(b->rise, up), b->hold = uor(b->hold, up);
+    }
+    return top;
+}
+EVERY void bell_level(ju_bell *b, int has, float vcc)   /* .. and the gain, through 0.687 ms */
+{
+    v6 lv;
+    b->gate = vadd(b->gate, vmul(vsub(b->key, b->gate), V6(0.02f)));
+    lv = vmul(b->amp, vpick(b->bygate, b->gate, b->env));
+    if (has & H_KILL)
+        b->kill = vmul(b->kill, b->kc), lv = vmul(lv, b->kill);
+    b->vca = vadd(b->vca, vmul(vsub(vapart(lv), b->vca), V6(vcc)));
+}
+/* the ladder: the feedback solved for this step, then the four in turn. What bends is the feedback and each stage's step from its
+ * input to its output, not what comes in (7.6 item 1). Each of the five in two parts: up to its division, and on from it */
+EVERY v6 back_in(const ju_rungs *c, v6 o, v6 s0, v6 s1, v6 s2, v6 s3)
+{
+    const v6 y = vadd(vmul(c->yin, o), vmul(vadd(vadd(vadd(vmul(c->a0, s0), vmul(c->a1, s1)), vmul(c->a2, s2)), vmul(c->a3, s3)), c->inv));
+    return vsat(vmul(vsub(y, vmul(V6(JU_RESIN), o)), V6(1 / 0.142f)));
+}
+EVERY v6 back_out(v6 t, v6 o, v6 res) { return vsub(o, vmul(vmul(res, t), V6(0.142f))); }
+EVERY v6 rung_in(v6 u, v6 s) { return vsat(vmul(vsub(u, s), V6(0.35f))); }
+EVERY v6 rung_out(v6 t, v6 gq, v6 *s)
+{
+    const v6 w = vapart(vmul(t, gq)), u = vadd(w, *s);
+    *s = vadd(u, w);
+    return u;
+}
+
 /* m frames at twice the rate. One voice at a time, it is added to out; side by side, out is given each frame's two and then its
- * level, a row of ABREAST each, to be added in their order (together) */
+ * level, a row of ABREAST each, to be added in their order (together).
+ *
+ * The ladder is one long line of steps, each waiting for the one before, and most of that is waiting for its five divisions. So
+ * whatever else there is to do is done meanwhile, written behind a division: a frame's envelope and second oscillators during its
+ * first go through the ladder, the next frame's pitch, cutoff and first oscillators during its second. The numbers are the same
+ * in any order */
 EVERY void lanes(ju_set *q, const ju_rate *K, int m, float *out, const int W)
 {
     const int has = q->has;
-    const v6 one = V6(1), half = V6(0.5f);
-    const v6 dt0 = vat(q->f[L_DT], W), ddt = vat(q->f[L_DDT], W), pw0 = vat(q->f[L_PW], W), dpw = vat(q->f[L_DPW], W), g = vat(q->f[L_G], W), res = vat(q->f[L_RES], W),
-             in = vat(q->f[L_IN], W), amp = vat(q->f[L_AMP], W), saw = vat(q->f[L_SAW], W), pul = vat(q->f[L_PUL], W), sq = vat(q->f[L_SQ], W), noi = vat(q->f[L_NOI], W),
-             sus = vat(q->f[L_SUS], W), cd = vat(q->f[L_CD], W), key = vat(q->f[L_KEY], W), kc = vat(q->f[L_KC], W);
-    const u6 bygate = uat(q->u[M_BYGATE], W);
-    v6 ph = vat(q->f[L_PH], W), sb = vat(q->f[L_SUB], W), s0 = vat(q->f[L_S0], W), s1 = vat(q->f[L_S1], W), s2 = vat(q->f[L_S2], W), s3 = vat(q->f[L_S3], W);
-    v6 x0 = vat(q->f[L_X0], W), y0 = vat(q->f[L_Y0], W), x1 = vat(q->f[L_X1], W), y1 = vat(q->f[L_Y1], W);
-    v6 gs = vat(q->f[L_GS], W), env = vat(q->f[L_ENV], W), gate = vat(q->f[L_GATE], W), vca = vat(q->f[L_VCA], W), kill = vat(q->f[L_KILL], W);
-    v6 to = vat(q->f[L_TO], W), co = vat(q->f[L_CO], W);
-    u6 rng = uat(q->u[M_RNG], W), rise = uat(q->u[M_RISE], W), hold = uat(q->u[M_HOLD], W);
-    v6 pwc = pw0, per = one, wide = one, d2 = one, a0 = one, a1 = one, a2 = one, a3 = one, inv = one, yin = one, gq = one;
-    int i, h, calm = 0, still = 0, moved = has & H_KILL;
-    for (i = 0; i < m; i++) {
-        if (!i || (has & H_MOVE)) {                     /* pitch and width move every frame (7.6 item 3), or not at all */
-            const v6 at = V6((float)(i + 1)), dt = vadd(dt0, vmul(ddt, at));
-            pwc = vadd(pw0, vmul(dpw, at)), d2 = vmul(dt, half), per = vdiv(one, d2), wide = vmul(V6(2), d2);
-        }
-        if (!calm) {                                    /* the cutoff through a smoother of 0.52 ms, and what the ladder needs of it. (Calm: the first frame
-                                                           moved no voice's by a bit, so none of the others would) */
-            const v6 was = gs;
-            v6 G, G2, G3, G4;
-            gs = vadd(gs, vmul(vsub(g, gs), V6(K->gsc)));
-            G = vdiv(gs, vadd(one, gs)), G2 = vmul(G, G), G3 = vmul(G2, G), G4 = vmul(G3, G);
-            a3 = vsub(one, G), a2 = vmul(G, a3), a1 = vmul(G2, a3), a0 = vmul(G3, a3), inv = vdiv(one, vadd(one, vmul(res, G4))), yin = vmul(vmul(G4, in), inv), gq = vmul(G, V6(1 / 0.35f));
-            calm = !i && !uany(uless(U6(~0u), vsame(gs, was)), W);
-        }
-        if (!still) {                                   /* the envelope, and the gate. Each lane goes to its stage's end by its stage's step: 1.3, SUSTAIN, 0 */
-            const v6 e0 = env, g0 = gate, v0 = vca;
-            env = vadd(env, vmul(vsub(to, env), co));
-            if (has & (H_RISE | H_HOLD)) {
-                const u6 there = uand(hold, vless(vsize(vsub(env, sus)), V6(1e-7f)));          /* arrived: held there, not crept toward for ever */
-                env = vpick(there, sus, env);
-            }
-            if (has & H_RISE) {                         /* the top: 1, and on to SUSTAIN */
-                const u6 up = uand(rise, vover(env, one));
-                if (uany(up, W))
-                    env = vpick(up, one, env), to = vpick(up, sus, to), co = vpick(up, cd, co), rise = uless(rise, up), hold = uor(hold, up), moved = 1;
-            }
-            gate = vadd(gate, vmul(vsub(key, gate), V6(0.02f)));
-            {
-                v6 lv = vmul(amp, vpick(bygate, gate, env));
-                if (has & H_KILL)
-                    kill = vmul(kill, kc), lv = vmul(lv, kill);
-                vca = vadd(vca, vmul(vsub(vapart(lv), vca), V6(K->vcc)));     /* the gain through 0.687 ms */
-            }
-            if (!i && !moved)                           /* (still: the same of these) */
-                still = !uany(uless(U6(~0u), uand(vsame(env, e0), uand(vsame(gate, g0), vsame(vca, v0)))), W);
-        }
-        for (h = 0; h < 2; h++) {                       /* the oscillators and the filter twice a frame (7.6 items 5 and 6) */
-            v6 o = V6(0), ends = V6(0), y, u, w;
-            u6 turn;
-            ph = vadd(ph, d2);
-            turn = vover(ph, one), ph = vsub(ph, vreal(uand(turn, vbits(one)))), sb = vreal(uxor(vbits(sb), uand(turn, U6(SIGN))));
-            if (has & (H_SAW | H_PUL | H_SQ))
-                ends = vends(ph, wide, per, W);
-            if (has & H_SAW)
-                o = vapart(vmul(saw, vsub(vsub(vmul(V6(2), ph), one), ends)));
-            if (has & H_PUL) {                          /* centred at every width: no steady offset however narrow (7.6 item 2) */
-                v6 p2 = vsub(ph, pwc);
-                const u6 low = vless(p2, V6(0));
-                p2 = vadd(p2, vreal(uand(low, vbits(one))));
-                o = vadd(o, vmul(pul, vsub(vsub(vadd(vreal(uxor(vbits(V6(-1)), uand(low, U6(SIGN)))), ends), vends(p2, wide, per, W)), vsub(vmul(V6(2), pwc), one))));
-            }
-            if (has & H_SQ)
-                o = vadd(o, vmul(vmul(sq, sb), vsub(one, vsize(ends))));
-            o = vadd(o, vapart(vmul(noi, vnoise(&rng))));       /* (a breath of noise, as there always is: the filter sings with nothing else) */
-            y0 = vapart(vmul(V6(K->hpc), vsub(vadd(y0, o), x0))), x0 = o, o = y0;     /* 1.6 Hz before the filter */
-            /* the ladder: the feedback solved for this step, then the four in turn. What bends is the feedback and
-             * each stage's step from its input to its output, not what comes in (7.6 item 1) */
-            o = vmul(o, V6(0.142f));                    /* the filter's own level: in at 0.142, where a full oscillator leaves it near a line */
-            y = vadd(vmul(yin, o), vmul(vadd(vadd(vadd(vmul(a0, s0), vmul(a1, s1)), vmul(a2, s2)), vmul(a3, s3)), inv));
-            u = vsub(o, vmul(vmul(res, vsat(vmul(vsub(y, vmul(V6(JU_RESIN), o)), V6(1 / 0.142f)))), V6(0.142f)));
-#define STAGE(s) w = vapart(vmul(vsat(vmul(vsub(u, s), V6(0.35f))), gq)), u = vadd(w, s), s = vadd(u, w)
-            STAGE(s0), STAGE(s1), STAGE(s2), STAGE(s3);
-#undef STAGE
-            u = vmul(u, V6(1 / 0.142f));
-            y1 = vapart(vmul(V6(K->hpc), vsub(vadd(y1, u), x1))), x1 = u;      /* and 1.6 Hz after it */
-#if ABREAST == 1
-            out[2 * i + h] += y1 * vca;
-#else
-            vto(out + ABREAST * (3 * i + h), y1, W);
-        }
-        vto(out + ABREAST * (3 * i + 2), vca, W);
-        {
-#endif
-        }
+    const v6 dt0 = vat(q->f[L_DT], W), ddt = vat(q->f[L_DDT], W), pw0 = vat(q->f[L_PW], W), dpw = vat(q->f[L_DPW], W), res = vat(q->f[L_RES], W),
+             saw = vat(q->f[L_SAW], W), pul = vat(q->f[L_PUL], W), sq = vat(q->f[L_SQ], W), noi = vat(q->f[L_NOI], W);
+    v6 s0 = vat(q->f[L_S0], W), s1 = vat(q->f[L_S1], W), s2 = vat(q->f[L_S2], W), s3 = vat(q->f[L_S3], W), x1 = vat(q->f[L_X1], W), y1 = vat(q->f[L_Y1], W);
+    ju_wave w;
+    ju_cut k;
+    ju_rungs c, next;
+    ju_bell b;
+    int i, calm, still = 0, moved = has & H_KILL;
+    w.ph = vat(q->f[L_PH], W), w.sb = vat(q->f[L_SUB], W), w.x0 = vat(q->f[L_X0], W), w.y0 = vat(q->f[L_Y0], W), w.rng = uat(q->u[M_RNG], W), w.ends = V6(0);
+    k.gs = vat(q->f[L_GS], W), k.g = vat(q->f[L_G], W), k.res = res, k.in = vat(q->f[L_IN], W);
+    b.env = vat(q->f[L_ENV], W), b.gate = vat(q->f[L_GATE], W), b.vca = vat(q->f[L_VCA], W), b.kill = vat(q->f[L_KILL], W), b.to = vat(q->f[L_TO], W), b.co = vat(q->f[L_CO], W);
+    b.sus = vat(q->f[L_SUS], W), b.cd = vat(q->f[L_CD], W), b.key = vat(q->f[L_KEY], W), b.kc = vat(q->f[L_KC], W), b.amp = vat(q->f[L_AMP], W);
+    b.rise = uat(q->u[M_RISE], W), b.hold = uat(q->u[M_HOLD], W), b.bygate = uat(q->u[M_BYGATE], W);
+    {                                                   /* before the first frame */
+        const v6 was = k.gs;
+        wave_pitch(&w, vadd(dt0, ddt), vadd(pw0, dpw));
+        cut_moves(&k, K->gsc), cut_rungs(&k, &c), next = c;
+        calm = !uany(uless(U6(~0u), vsame(k.gs, was)), W);      /* (calm: it moved no voice's cutoff by a bit, so none of the others would) */
+        wave_turn(&w, has, W), wave_edges(&w, has, saw, pul, W), wave_rest(&w, has, sq, noi, K->hpc);
     }
-    vto(q->f[L_PH], ph, W), vto(q->f[L_SUB], sb, W), vto(q->f[L_S0], s0, W), vto(q->f[L_S1], s1, W), vto(q->f[L_S2], s2, W), vto(q->f[L_S3], s3, W);
-    vto(q->f[L_X0], x0, W), vto(q->f[L_Y0], y0, W), vto(q->f[L_X1], x1, W), vto(q->f[L_Y1], y1, W);
-    vto(q->f[L_GS], gs, W), vto(q->f[L_ENV], env, W), vto(q->f[L_GATE], gate, W), vto(q->f[L_VCA], vca, W), vto(q->f[L_KILL], kill, W);
-    uto(q->u[M_RNG], rng, W), uto(q->u[M_RISE], rise, W);
+    for (i = 0; i < m; i++) {
+        const int more = i + 1 < m;
+        const v6 e0 = b.env, g0 = b.gate, v0 = b.vca;
+        v6 o = w.o, u, t;
+        t = back_in(&c, o, s0, s1, s2, s3);
+        wave_turn(&w, has, W);
+        u = back_out(t, o, res), t = rung_in(u, s0);
+        wave_edges(&w, has, saw, pul, W);
+        u = rung_out(t, c.gq, &s0), t = rung_in(u, s1);
+        wave_rest(&w, has, sq, noi, K->hpc);
+        u = rung_out(t, c.gq, &s1), t = rung_in(u, s2);
+        if (!still)
+            moved |= bell_goes(&b, has, W);
+        u = rung_out(t, c.gq, &s2), t = rung_in(u, s3);
+        if (!still) {
+            bell_level(&b, has, K->vcc);
+            if (!i && !moved)                           /* (still: the first frame changed none of these) */
+                still = !uany(uless(U6(~0u), uand(vsame(b.env, e0), uand(vsame(b.gate, g0), vsame(b.vca, v0)))), W);
+        }
+        u = vmul(rung_out(t, c.gq, &s3), V6(1 / 0.142f));
+        y1 = vapart(vmul(V6(K->hpc), vsub(vadd(y1, u), x1))), x1 = u;      /* and 1.6 Hz after it */
+        GIVE(out, 3 * i, 2 * i, y1, b.vca);
+
+        o = w.o, t = back_in(&c, o, s0, s1, s2, s3);
+        if (more && (has & H_MOVE)) {                   /* pitch and width move every frame (7.6 item 3) */
+            const v6 at = V6((float)(i + 2));
+            wave_pitch(&w, vadd(dt0, vmul(ddt, at)), vadd(pw0, vmul(dpw, at)));
+        }
+        if (more)
+            wave_turn(&w, has, W);
+        u = back_out(t, o, res), t = rung_in(u, s0);
+        if (more && !calm)
+            cut_moves(&k, K->gsc);
+        u = rung_out(t, c.gq, &s0), t = rung_in(u, s1);
+        if (more)
+            wave_edges(&w, has, saw, pul, W);
+        u = rung_out(t, c.gq, &s1), t = rung_in(u, s2);
+        if (more && !calm)
+            cut_rungs(&k, &next);
+        u = rung_out(t, c.gq, &s2), t = rung_in(u, s3);
+        if (more)
+            wave_rest(&w, has, sq, noi, K->hpc);
+        u = vmul(rung_out(t, c.gq, &s3), V6(1 / 0.142f));
+        y1 = vapart(vmul(V6(K->hpc), vsub(vadd(y1, u), x1))), x1 = u;
+        GIVE(out, 3 * i + 1, 2 * i + 1, y1, b.vca);
+#if ABREAST > 1
+        vto(out + ABREAST * (3 * i + 2), b.vca, W);
+#endif
+        c = next;
+    }
+    vto(q->f[L_PH], w.ph, W), vto(q->f[L_SUB], w.sb, W), vto(q->f[L_S0], s0, W), vto(q->f[L_S1], s1, W), vto(q->f[L_S2], s2, W), vto(q->f[L_S3], s3, W);
+    vto(q->f[L_X0], w.x0, W), vto(q->f[L_Y0], w.y0, W), vto(q->f[L_X1], x1, W), vto(q->f[L_Y1], y1, W);
+    vto(q->f[L_GS], k.gs, W), vto(q->f[L_ENV], b.env, W), vto(q->f[L_GATE], b.gate, W), vto(q->f[L_VCA], b.vca, W), vto(q->f[L_KILL], b.kill, W);
+    uto(q->u[M_RNG], w.rng, W), uto(q->u[M_RISE], b.rise, W);
 }
 #if ABREAST == 1
 #define together(q, K, m, out) lanes(q, K, m, out, 1)
