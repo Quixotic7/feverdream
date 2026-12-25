@@ -903,17 +903,21 @@ static void step_lock(rad *z, uint32_t bits, const float *lv)   /* a step's lock
     const fd_play *p = &Q.tr[z->track > 0 ? (z->track - 1) & (FD_NT - 1) : 0];
     const fd_track *k = &P.t[z->track > 0 ? (z->track - 1) & (FD_NT - 1) : 0];
     const int c = z->playing ? p->clip : -1, ticks = c >= 0 && c < FD_NCA ? q_step_ticks(&k->clip[c], 0) : FD_STEP;
-    int i;
+    int i, moved = 0;
     bits &= (1u << RX_NP) - 1;
     if (!bits)
         return;
     if (bits & ~by_lane(z, bits))                       /* (a lane's makes no step's last longer) */
         z->lkend = (long)floor(here(z) + 0.25) + (ticks > FD_STEP ? (ticks + FD_STEP - 1) / FD_STEP : 1);
-    z->lk |= bits;
     for (i = 0; i < RX_NP; i++)
-        if (bits >> i & 1)
-            z->lv[i] = within(i, lv[i]);
-    z->lklate = z->last >= 0 && here(z) + (double)z->off - (double)z->last < 2 * TICK / z->step;       /* (a step that begins on the last tick of a stretch is played in the next one, and the choice is made by then: 811) */
+        if (bits >> i & 1) {
+            const float v = within(i, lv[i]);
+            moved |= !(z->lk >> i & 1) || z->lv[i] != v;
+            z->lv[i] = v;
+        }
+    z->lk |= bits;
+    if (moved)                                          /* (a lane tells the same again at every step: that is no news, or its whistles were other ones than under the knob standing there: 815) */
+        z->lklate = z->last >= 0 && here(z) + (double)z->off - (double)z->last < 2 * TICK / z->step;       /* (a step that begins on the last tick of a stretch is played in the next one, and the choice is made by then: 811) */
 }
 static void rx_on(void *state, const fd_inctx *x, const fd_noteon *n)
 {

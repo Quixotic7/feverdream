@@ -2398,6 +2398,8 @@ void q_process(float *l, float *r, int frames)
                 touch_all();                            /* (the values the hand holds, written at the new sixteenth: 518) */
             }
             rn_before(t1);                              /* a new clip's recording ended on this bar line (365) */
+            if (rx_all)
+                rx_clock();                             /* (and before the clips: a lock on their first step, with no note on it, is told to a radio as they begin: 815) */
             for (t = 0; t < FD_NT; t++) {
                 fd_play *p = &Q.tr[t];
                 follow(t, t1);

@@ -802,13 +802,15 @@ static void t_heard(void)
 }
 /* ---- a lane of its own clip that plays by itself (HOLD, STEP, GLIDE): TUNE held by it is TUNE's knob standing there, from the first note to the last, and moved by it
  * the knob turned with its steps. Its choices are made as a sixteenth begins, and every one was made from where the knob stood (811) */
-static void l_run(int how, int moves, float *o, int8_t *w)      /* how: 0 the knob, else LANE_*; w: the whistles' two notes, a block */
+static void l_run(int how, int moves, int own, float *o, int8_t *w)      /* how: 0 the knob, else LANE_*; own: notes of its own too; w: the whistles' two notes, a block */
 {
-    static const float V[4] = { 0.17f, 0.62f, 0.31f, 0.86f };
+    const float V[4] = { own ? 0.56f : 0.17f, 0.62f, 0.31f, 0.86f };
     int i, s, was = -1;
     w_init(), song(), universe_to(5), C(FC_CLIP_LEN, T, 0, 16, 0, 0, 0);
     val_to(RX_RECEP, 0.45f), val_to(RX_LOCK, 0.1f), val_to(RX_DRIFT, 0), val_to(RX_FADE, 0), val_to(RX_STATIC, 0.8f), val_to(RX_PULSE, 0.9f), val_to(RX_WHISTLE, 0.8f), val_to(RX_BLEED, 0), val_to(RX_HOW, RXH_OPEN);
     val_to(RX_TUNE, how ? 0.4f : V[0]);
+    if (own)
+        put(T, 0, 0, 62, 100, 2), put(T, 0, 4, 69, 100, 2), put(T, 0, 10, 65, 100, 2);
     w_lock(T, 0, 6, RX_STATIC, 0.1f);                   /* (and a step's own lock on another value: over with its step, whatever a lane goes on telling) */
     for (s = 0; s < 16 && how; s += how == LANE_STEP ? 1 : 4)
         w_lock(T, 0, s, RX_TUNE, moves ? V[s / 4] : V[0]);
@@ -830,13 +832,13 @@ static void t_lanes(void)
     char said[400] = "";
     int moves, how, i, bad = 0, notes = 0;
     for (moves = 0; moves < 2; moves++) {
-        l_run(0, moves, a, wa);
+        l_run(0, moves, 0, a, wa);
         for (i = 2; i < HEARD * 2; i++)
             notes += wa[i] != wa[i - 2];
         for (how = LANE_STEP; how <= (moves ? LANE_HOLD : LANE_GLIDE); how++) {
             int off = 0;
             double q;
-            l_run(how, moves, b, wb), q = apart(a, b);
+            l_run(how, moves, 0, b, wb), q = apart(a, b);
             for (i = 0; i < HEARD * 2; i += 2)
                 off += wa[i] != wb[i] || wa[i + 1] != wb[i + 1];
             bad += moves ? off > HEARD / 100 : off || q > -90;      /* (moved: the knob is a block early, and its hand is heard at once) */
@@ -846,6 +848,63 @@ static void t_lanes(void)
             bad += notes < 20;
     }
     ok("811: TUNE held by a lane of its clip is its knob standing there, and moved by one its knob turned with the steps", !bad, said);
+    for (said[0] = 0, bad = 0, l_run(0, 0, 1, a, wa), how = LANE_STEP; how <= LANE_GLIDE; how++) {
+        l_run(how, 0, 1, b, wb), bad += memcmp(a, b, sizeof a) != 0;
+        snprintf(said + strlen(said), sizeof said - strlen(said), "held by %s: %.0f dB apart; ", W[how], apart(a, b));
+    }
+    ok("815: .. with notes of the radio's own too, to the bit: a lane that tells the same again is no news", !bad, said);
+}
+/* ---- LEVEL as the radio has it, its knob at 0.1, a step half a second: locks and lanes on a clip that begins, or begins again (815) */
+static float g_lev[400];
+static void level_from(int c, int step, float v, int mode)
+{
+    C(FC_CLIP_LEN, T, c, 16, 0, 0, 0), full(FC_PARAM_SET, 0, T, c, DV_SEQ, CL_SPEED, -1, 0, 2, 0, 0), w_lock(T, c, step, RX_LEVEL, v);
+    if (mode)
+        C(FC_LANE_MODE, T, c, RX_LEVEL, mode, (int)k()->id_src, 0);
+}
+static int level_is(double from, double to, float v)    /* .. in every block between those times */
+{
+    int i, n = 0, a = 0;
+    for (i = (int)(from * FD_SR / 128 + 1.5); i < (int)(to * FD_SR / 128); i++)
+        n++, a += fabsf(g_lev[i] - v) < 0.001f;
+    snprintf(d + strlen(d), sizeof d - strlen(d), "%s%.1f to %.1f s at %.1f: %d of %d blocks", d[0] ? "; " : "", from, to, v, a, n);
+    return n && a == n;
+}
+static void level_run(double sec, double at, int c)     /* at: clip c launched then, at once; -1 none */
+{
+    int i;
+    for (w_play(1), i = 0; i < (int)(sec * FD_SR / 128) && i < 400; i++) {
+        if (at >= 0 && i == (int)(at * FD_SR / 128))
+            C(FC_LAUNCH, T, c, 1, 0, 0, 0);
+        w_render(128), g_lev[i] = d_live(T, RX_LEVEL);
+    }
+    w_play(0), d[0] = 0;
+}
+static void t_begins(void)
+{
+    static const char *const W[3] = { "launched again", "three items end to end", "the timeline's loop" };
+    char n[160];
+    int i;
+#define FRESH() (song(), w_bpm(120), val_to(RX_LEVEL, 0.1f), roll(0.5))
+    for (i = 0; i < 2; i++) {                           /* the clip before had a lane of LEVEL */
+        FRESH(), level_from(0, 0, 0.8f, i ? LANE_HOLD : 0), level_from(1, 0, 0.5f, 0);
+        level_run(1.1, 0.25, 1);
+        ok(i ? "815: a lock on a clip's first step is that step's own after a clip whose lane held the value" : "a lock on the first step of a clip launched after another, no note on it", (level_is(0, 0.25, 0.8f) & level_is(0.25, 0.74, 0.5f) & level_is(0.76, 1.1, 0.1f)), d);
+    }
+    for (i = 0; i < 3; i++) {                           /* the clip's lane, its one lock on the fourth step, and the clip begun again on the step it stands on */
+        FRESH(), level_from(0, 3, 0.8f, LANE_HOLD);
+        if (i)
+            C(FC_ARR_LAY, T, -1, 0, i == 1 ? 1 : 16, 0, 0), i == 1 ? C(FC_ARR_LAY, T, -1, 1, 1, 0, 0), C(FC_ARR_LAY, T, -1, 2, 1, 0, 0) : 0, C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+        if (i == 2)
+            C(FC_ARR_LOOP, -1, -1, 0, 2, 1, 0);
+        level_run(i == 1 ? 0.37 : i ? 1.1 : 0.45, i ? -1 : 0.2, 0);
+        snprintf(n, sizeof n, "815: a clip begun again on the step it stands on keeps what its lane holds: %s", W[i]);
+        ok(n, level_is(0, i == 1 ? 0.37 : i ? 1.1 : 0.45, 0.8f), d);
+    }
+    FRESH(), level_from(0, 0, 0.5f, 0), C(FC_ARR_LAY, T, -1, 0, 16, 0, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
+    level_run(1.1, -1, 0);
+    ok("815: Play from the arrangement: a lock on the first step, no note on it, is heard", level_is(0, 0.49, 0.5f) & level_is(0.51, 1.1, 0.1f), d);
+#undef FRESH
 }
 /* ---- a station's hits: each once, at its own time, as hard and as long as it was played, with the gap to the next */
 static int told_is(int i, int k, double at, float v, float len, float gap, int pitch)
@@ -1894,7 +1953,7 @@ int main(int argc, char **argv)
     ok("its sound does not hang on the block's size", !g_bad[0], d);
     g_bad[0] = 0, i = each_case(one_again), snprintf(d, sizeof d, "%d of %d cases the same bits the second time%s", i, g_ncase, g_bad);
     ok("played, stopped and played again, it is the same", !g_bad[0], d);
-    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_lanes(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_codes(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
+    real(), t_device(), t_words(), t_idle(), t_file(), t_name(), t_layout(), t_views(), t_heights(), t_hand(), t_onhit(), t_heard(), t_lanes(), t_begins(), t_deal(), t_hits(), t_rises(), t_length(), t_change(), t_why(), t_found(), t_codes(), t_tempo(), t_dealt(), t_kept_rules(), t_scene(), t_grabbed(), t_other(), t_over(), t_two(), t_edges(), t_round(), t_hang();
     printf("%s\n", failed ? "FAILED" : "all of BAD RECEPTION is well");
     return failed != 0;
 }

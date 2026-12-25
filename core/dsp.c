@@ -2307,6 +2307,9 @@ void d_all_off(int t)
     xp_hush(t, -1);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
     memset(NOWT[t], 0, sizeof NOWT[t]);
+    for (k = 0; k < LNS[t].n && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BADREC; k++)     /* a radio forgets what its clip's lanes told it, as it forgets a step's locks: what is held next is told again, and a lock is the step's own (815) */
+        if (LNS[t].inst[k] == P.t[t].id_src && !LNS[t].tl[k])
+            LNS[t].act[k] = 0;
     if (g_non[t] && !g_noff[t])
         g_noff[t] = g_clockf + 1;
     for (k = 0; k < NMV; k++)
