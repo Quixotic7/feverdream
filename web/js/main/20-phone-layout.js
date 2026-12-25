@@ -104,7 +104,7 @@ function phoneArrStrip(y, h) {                          // the chosen row's butt
   ntext(20, y + ((h - 6) >> 1), name, INK, 54);
   const by = y + 3, bh = h - 5, b = (x, w, label, on, o, cc = c) => button(x, by, w, bh, label, on, o, cc);
   b(78, 36, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(92, by + ((bh - 7) >> 1), "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " when you drag along its row. Tap to choose another",
-    click: () => openMenu(78, y - 60, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isS && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
+    click: () => openMenu(78, y - 60, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: rowClip(t, k) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isS && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
   if (!isS || strip < 2) b(116, 28, "M", isS ? st.mute : !!T.mute, { tip: name + ((isS ? st.mute : T.mute) ? " is muted. Tap to unmute" : ". Tap to mute"), click: () => (isS ? send("w_stripfx", strip, 4, 0, st.mute ? 0 : 1) : send("w_mute", t, T.mute ? 0 : 1)) });
   if (!isS) {
     b(146, 28, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) });

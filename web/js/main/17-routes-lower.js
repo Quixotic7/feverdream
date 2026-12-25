@@ -242,7 +242,7 @@ const ORDW = ["root", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "1
 // What can be done to an audio clip's sound (docs/M0-AUDIT.md 121): the list a right-click on its picture opens, and SOUND at the left
 function audioSoundEdit(t, c, what) {
   send("w_aedit", t, c, what); resyncSoon();
-  say(what ? "MAKING CLIP " + (c + 1) + "'S SOUND AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT." : "TRIMMING CLIP " + (c + 1) + "'S SOUND TO THE STRETCH IT PLAYS. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT.");
+  say(what ? "MAKING " + clipWord(t, c) + "'S SOUND AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT." : "TRIMMING " + clipWord(t, c) + "'S SOUND TO THE STRETCH IT PLAYS. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT.");
 }
 function audioMenu(t, c) {
   const q = clipOf(model, t, c);
@@ -261,7 +261,7 @@ function audioMenu(t, c) {
 function sliceAsk(t, c) {
   const q = clipOf(model, t, c), ns = [2, 4, 8, 16, 32].filter((n) => q.len % n === 0);
   if (!q.au) return;
-  if (!ns.length) return say("CLIP " + (c + 1) + " LASTS " + q.len + " STEPS, WHICH NO COUNT OF SLICES DIVIDES EVENLY. GIVE IT A LENGTH OF WHOLE BEATS FIRST.");
+  if (!ns.length) return say(clipWord(t, c) + " LASTS " + q.len + " STEPS, WHICH NO COUNT OF SLICES DIVIDES EVENLY. GIVE IT A LENGTH OF WHOLE BEATS FIRST.");
   openMenu(mouse.x, mouse.y, "HOW MANY SLICES", ns.map((n) => ({ label: n + " SLICES", tip: n + " slices, each " + (q.len / n) + (q.len / n === 1 ? " step" : " steps") + " long", pick: () => setTimeout(() => sliceTrackAsk(t, c, n), 0) })));
 }
 function sliceTrackAsk(t, c, n) {
@@ -280,7 +280,7 @@ function sliceToKit(t, c, n, to) {
   send("w_mark", to, c2); send("w_cliplen", to, c2, q.len);
   for (let i = 0; i < n; i++) { send("w_toggle", to, c2, i * q.len / n, 36 + i); send("w_note", to, c2, i * q.len / n, 36 + i, 100, q.len / n); }      // (a note made, then given its slice's length)
   resyncSoon(400);
-  say("CLIP " + (c + 1) + " OF " + trackName(t) + " IS " + n + " SLICES ON THE FIRST " + n + " PADS OF " + trackName(to) + ", AND CLIP " + (c2 + 1) + " THERE PLAYS THEM IN ORDER.");
+  say(clipWord(t, c) + " OF " + trackName(t) + " IS " + n + " SLICES ON THE FIRST " + n + " PADS OF " + trackName(to) + ", AND CLIP " + (c2 + 1) + " THERE PLAYS THEM IN ORDER.");
 }
 function drawAudioClip() {
   const t = sel.t, c = sel.c, T = tr(t), col = tcol(t), y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
@@ -294,17 +294,17 @@ function drawAudioClip() {
   button(49, y0 + 19, 31, 13, (cc) => { rect(54, y0 + 23, 3, 5, rlit ? PAPER : REC); rect(53, y0 + 24, 5, 3, rlit ? PAPER : REC); text(61, y0 + 22, "REC", cc); }, rlit, { tip: recTip(), click: audioRec }, REC);
   const bars = len / 16, bt = (bars >= 1 ? (Number.isInteger(bars) ? bars : bars.toFixed(2)) + (bars === 1 ? " BAR" : " BARS") : len + " STEPS");
   text(3, y0 + 38, "LASTS");
-  button(3, y0 + 48, 16, 13, "/2", false, { tip: "Half as long: " + Math.max(1, len >> 1) + " steps. In REPITCH the sound plays twice as fast, and higher; in WARP twice as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.max(1, len >> 1)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.max(1, len >> 1) + " STEPS."); } });
+  button(3, y0 + 48, 16, 13, "/2", false, { tip: "Half as long: " + Math.max(1, len >> 1) + " steps. In REPITCH the sound plays twice as fast, and higher; in WARP twice as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.max(1, len >> 1)); say(clipWord(t, c) + " NOW LASTS " + Math.max(1, len >> 1) + " STEPS."); } });
   button(21, y0 + 48, 30, 13, String(len), false, { tip: "The stretch lasts " + len + " steps, " + bt.toLowerCase() + ". Drag up or right for more, down or left for less", start: () => len, drag: (d, v0) => send("w_cliplen", t, c, Math.max(1, Math.min(256, v0 + Math.round(upOf(d) / 3)))) });
-  button(53, y0 + 48, 16, 13, "X2", false, { tip: "Twice as long: " + Math.min(256, len * 2) + " steps. In REPITCH the sound plays half as fast, and lower; in WARP half as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.min(256, len * 2)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.min(256, len * 2) + " STEPS."); } });
+  button(53, y0 + 48, 16, 13, "X2", false, { tip: "Twice as long: " + Math.min(256, len * 2) + " steps. In REPITCH the sound plays half as fast, and lower; in WARP half as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.min(256, len * 2)); say(clipWord(t, c) + " NOW LASTS " + Math.min(256, len * 2) + " STEPS."); } });
   text(3, y0 + 65, bt, DIM);
   if (y1 - y0 >= 96) {
     const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (Math.min(1, q.au[2]) - q.au[1])) : 0;
     button(3, y0 + 77, 66, 13, "FIT", false, { tip: fit ? "Set the length to the whole bars nearest the stretch's own length at this tempo: " + fit + " steps" : "Nothing to fit yet: the clip holds no sound",
-      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); if (q.au[2] > 1) send("w_audioclip", t, c, 2, 0, 1); send("w_cliplen", t, c, fit);      // (the silence past the sound's end taken off: 565)
-        say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
+      click: () => { if (!fit) return say("NOTHING TO FIT: " + clipWord(t, c) + " HOLDS NO SOUND."); if (q.au[2] > 1) send("w_audioclip", t, c, 2, 0, 1); send("w_cliplen", t, c, fit);      // (the silence past the sound's end taken off: 565)
+        say(clipWord(t, c) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
   }
-  if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say("CLIP " + (c + 1) + " OF " + name + " HOLDS NO SOUND NOW."); } });
+  if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say(clipWord(t, c) + " OF " + name + " HOLDS NO SOUND NOW."); } });
   if (y1 - y0 >= 131 && q.au) button(3, y0 + 111, 66, 13, "SOUND...", false, { tip: "What can be done to this clip's sound: trim it to the stretch, normalize it, slice it onto a kit. A right-click on the picture opens the same list", click: () => audioMenu(t, c) }, col);
   const gx = IW + 8, gw = W - gx - 8, gy = y0 + 16, gh = y1 - gy - 16, sh = loopShift(), mode = par.get(0) ? val(par.get(0)) : 0;
   if (gw < 40 || gh < 20) return;
@@ -399,7 +399,7 @@ const clipMode = (t, c) => { const q = model && clipOf(model, t, c); return q ? 
 // A press of a clip's play button (its MODE decides what it does: core/cmd.def LAUNCH). A GATE's plays while held
 const pressOf = (t, c, extra) => ({ start: () => { if (clipMode(t, c) === 1) { if (extra) extra(); send("w_press", t, c); } }, end: () => send("w_press", t, c, 1),
   click: () => { if (clipMode(t, c) !== 1) { if (extra) extra(); send("w_press", t, c); } } });
-const pressTip = (t, c, on, name) => { const m = clipMode(t, c); return m === 1 ? "Hold to play clip " + (c + 1) + " of " + name + "; it stops when let go (GATE)" : on && m === 2 ? "Stop " + name + ": clip " + (c + 1) + " is playing (TOGGLE)" : on ? "Start clip " + (c + 1) + " of " + name + " again from its first step (TRIGGER)" : "Play clip " + (c + 1) + " of " + name; };
+const pressTip = (t, c, on, name) => { const m = clipMode(t, c), w = clipWord(t, c, "clip "); return m === 1 ? "Hold to play " + w + " of " + name + "; it stops when let go (GATE)" : on && m === 2 ? "Stop " + name + ": " + w + " is playing (TOGGLE)" : on ? "Start " + w + " of " + name + " again from its first step (TRIGGER)" : "Play " + w + " of " + name; };
 function drawLaunch(t, c, y0, bottom, col, ox, name) {
   const q = clipOf(model, t, c) || {}, mode = (q.mode ?? 2) | 0, lat = (q.lat | 0) % 4, fol = (q.fol | 0) % 9, after = Math.max(1, q.after | 0 || 1), plat = (S.state[8] >> 13) & 3, cn = clipName(t, c);
   const latWord = (k) => k ? LATL[k - 1] : "PROJECT: " + LATW[plat];
@@ -934,7 +934,7 @@ function laneMenu(t, c, l) {
   noteIs(36 + l); send("w_padsel", t, l);
   openMenu(mouse.x, mouse.y, "LANE " + (l + 1) + "  " + label, [
     { label: "CLEAR THE LANE", tip: n ? "Take " + label + "'s " + n + (n === 1 ? " note" : " notes") + " out of this clip. Its length, rate and direction stay" : label + " has no notes in this clip",
-      pick: () => { if (!n) return say(label + " HAS NO NOTES IN THIS CLIP."); send("w_notedel", t, c, -1, 36 + l); say("CLEARED " + label + ": " + n + (n === 1 ? " NOTE" : " NOTES") + " OUT OF CLIP " + (c + 1) + "."); } },
+      pick: () => { if (!n) return say(label + " HAS NO NOTES IN THIS CLIP."); send("w_notedel", t, c, -1, 36 + l); say("CLEARED " + label + ": " + n + (n === 1 ? " NOTE" : " NOTES") + " OUT OF " + clipWord(t, c) + "."); } },
     { label: "RESET TO DEFAULTS", tip: q ? label + "'s length, rate and direction become the clip's again. Its notes stay" : label + " already follows the clip",
       pick: () => { if (!q) return say(label + " ALREADY FOLLOWS THE CLIP."); send("w_lane", t, c, l, 0, 0); send("w_lane", t, c, l, 1, -1); send("w_lane", t, c, l, 2, -1); say(label + " FOLLOWS THE CLIP AGAIN: ITS LENGTH, RATE AND DIRECTION."); } },
     { label: "CLEAR AND RESET", tip: "Both: " + label + "'s notes out, and its length, rate and direction the clip's again",

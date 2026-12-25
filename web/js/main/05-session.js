@@ -121,7 +121,7 @@ function sclipOf(s, k) {
   const L = (model && model.sclips && model.sclips[s]) || [];
   return L.find((q) => q.i === k) || { i: k, name: "", len: 16, la: 0, speed: 5, dir: 0, pages: 1, locks: [] };
 }
-const sclipName = (s, k) => sclipOf(s, k).name || "CLIP " + (k + 1);
+const sclipName = (s, k) => sclipOf(s, k).name || (k < 16 ? "CLIP " + (k + 1) : "OWN CLIP");
 // The shown return's or the master's chosen effect: its place among its effects (stripPlaces), or -1. The one answer to that question:
 // a key the page makes is "sfx" + s + ":" + i (its title bar's click); one of another return, or none, is -1 (BETA-18-REVIEW-3 U3, 325)
 function shownFx() { const m = /^sfx(\d):(\d+)$/.exec(seldev); return m && showMaster && strip >= 0 && +m[1] === strip && stripPlaces(strip)[+m[2]] ? +m[2] : -1; }
@@ -884,7 +884,7 @@ function soundLandWatch() {
     } else {
       select(t, spot.c);
       const cq = clipOf(model, t, spot.c), len = cq.len | 0, cut = cq.au && cq.au[2] < 0.999 ? ", AS MUCH AS A CLIP HOLDS: ON THE TIMELINE THE WHOLE OF IT FITS" : "";      // (its own length and speed: 571)
-      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + cut + "." : "LOADED " + q.name + " INTO CLIP " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + cut + ".");
+      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + cut + "." : "LOADED " + q.name + " INTO " + clipWord(t, spot.c) + " OF " + nm + ": " + lenWords(len) + cut + ".");
     }
   }
 }
@@ -930,6 +930,8 @@ let edit = null;
 const clipSound = (t, c) => { const a = model && t >= 0 && t < 8 && clipOf(model, t, c).au, path = a && (model.tracks[t].sounds || [])[a[0] - 1]; return path ? soundName(CAT, path) : ""; };
 const slotName = (t, c) => (cnames[t] && cnames[t][c]) || clipSound(t, c);
 const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : slotName(t, c) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
+// .. and by its slot's number, where the slot is what is meant: CLIP n; a timeline's own clip has no slot, so it is its name or OWN CLIP there too, never CLIP 17 (813)
+const clipWord = (t, c, w = "CLIP ") => (c < 16 ? w + (c + 1) : clipName(t, c));
 // Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
 // pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
 function spotAt(key) {
@@ -963,7 +965,7 @@ function nameScene(k) { if (arrange) setArrange(false); showRow(k); rename(0, Ma
 // the shown clip: a return's or the master's by its own name, never the hidden track's (BETA-18-REVIEW-2 R1, 304); or the slot a menu was
 // opened on, named by the menu, never by what the engine has chosen by then (BETA-18-REVIEW-3 V6, 334). Off the rows shown: where it can be seen
 function nameClip(t = shownT(), c = shownC()) {
-  if (t < 0) return rename(0, ...(!arrange && rowShown(c) ? [Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1)] : spotAt()), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => send("w_clipname", t, c, n2) });
+  if (t < 0) return rename(0, ...(!arrange && rowShown(c) ? [Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1)] : spotAt()), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => { send("w_clipname", t, c, n2); say(n2 ? (c < 16 ? "CLIP " + (c + 1) : "OWN CLIP") + " OF " + trackName(t) + " IS NOW " + n2 : "THE CLIP HAS NO NAME"); } });
   if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c });
 }
 function nameLetGo() { const had = !!edit; renameEnd(false); return had; }      // the box shut, its name not given
@@ -1689,7 +1691,7 @@ function drawArrange() {
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
     put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
-      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
+      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: rowClip(t, k) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
       if (sx3 < 2) put(80, 12, "M", st3.mute, { tip: name + (st3.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_stripfx", sx3, 4, 0, st3.mute ? 0 : 1) });
     } else {
@@ -1851,7 +1853,7 @@ function drawArrange() {
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
-      const gl = ghost.fresh ? "NEW" : (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
+      const gl = ghost.fresh ? "NEW" : (ghost.copy ? "+ " : "") + rowClip(ghost.t, ghost.clip);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }

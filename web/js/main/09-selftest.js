@@ -4169,6 +4169,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // the timeline's own clip
     select(0, 0); setArrange(true); send("w_arrlay", 0, 0, 64, 0, 0); await till(() => items(0) === 1); send("w_arredit", 0, 0, 6, 0); await till(() => at(0, 0) && at(0, 0).own); const own = at(0, 0).clip; send("w_clipname", 0, own, "MINE"); await till(() => nm(own) === "MINE");
     nameClip(0, own); out.boxOwn = nameIn.value === "MINE"; nk("Enter"); await wait(300); out.keptOwn = nm(own) === "MINE"; nameClip(0, own); nameIn.value = "YOURS"; nk("Enter"); out.newOwn = await till(() => nm(own) === "YOURS") && heard() === "OWN CLIP OF " + names[0] + " IS NOW YOURS";
+    // .. and its words: its own name, or OWN CLIP, wherever a clip is said by its number, never CLIP 17; LAY DOWN's list by the clips' names; a return's clip, named, says so
+    select(0, own); frame1(); bakeMenu(10, 40); out.bakeOwn = !!menu && menu.title === "BAKE YOURS OF " + names[0] && menu.items.some((q) => /plays of YOURS over 1 bar /.test(q.tip || "")); if (!out.bakeOwn) out.bakeSaw = menu && menu.title; menu = null;
+    send("w_clipname", 0, own, ""); await till(() => nm(own) === ""); out.wordOwn = clipWord(0, own) === "OWN CLIP" && clipWord(0, 11) === "CLIP 12" && sclipName(0, 16) === "OWN CLIP"; send("w_clipname", 0, own, "YOURS");
+    { frame1(); const b = hits.find((h) => new RegExp("^" + names[0] + " lays down ").test(h.tip || "")); if (b) b.click(); const l = menu ? menu.items.map((q) => q.label) : []; out.layNames = l.includes("NAME 12") && l.includes("CLIP 9") && l.some((q) => /^CLIP 2 +EMPTY$/.test(q)); if (!out.layNames) out.laySaw = l.join("|"); menu = null; }
+    send("w_cliplen", -1, 0, 16); if (flash) flash.text = ""; nameClip(-1, 0); nameIn.value = "SWELL"; nk("Enter"); out.retNamed = heard() === "CLIP 1 OF " + SNAME[0] + " IS NOW SWELL" && await till(() => sclipName(0, 0) === "SWELL"); if (!out.retNamed) out.retSaid = heard() + " / " + sclipName(0, 0); nameClip(-1, 0); nameIn.value = ""; nk("Enter"); await wait(200);
     // a full row: 64 items, the first four bars long, then one a bar with a bar between
     for (let i = 1; i < 64; i++) send("w_arrlay", 0, 64 + i * 32, 16, 0, 0); send("w_arrlay", 1, 80, 16, 0, 0); out.full = await till(() => items(0) === 64 && items(1) === 1);
     const FULL = "NO ROOM ON THE TIMELINE: A TRACK HAS 64 ITEMS.", one = (t, p) => { proj.arrMany = []; proj.selArr = { t, at: p }; lastPick = "item"; }, sh = JSON.stringify(arrParse()), same = () => JSON.stringify(arrParse()) === sh;
@@ -4177,7 +4182,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // the engine's word over the page's own count: five effects asked for at once, the fifth refused
     { const fx = effectKinds()[0]; out.fifth = await (async () => { const n = PAGE_LOG.length, it = browserItems("AUDIO FX").find((q) => q.fxk === fx[1]); if (flash) flash.text = ""; for (let i = 0; i < 5; i++) it.load(0); await till(() => /FOUR EFFECTS/.test(heard())); await wait(400); const l = PAGE_LOG.slice(n).join("\n"); return tr(0).ins.every((q) => q) && (l.match(/ADDED /g) || []).length === 4 && / THAT TRACK HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS\./.test(l) ? true : l; })(); }
     ui.rows = rows0; setArrange(false); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "scene", "boxOwn", "keptOwn", "newOwn", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
+    const want = ["named", "box9", "kept9", "undo9", "boxEmpty", "stillEmpty", "new9", "cleared", "arrows", "scene", "boxOwn", "keptOwn", "newOwn", "bakeOwn", "wordOwn", "layNames", "retNamed", "full", "split", "dup", "still", "drag", "dragCopy", "same", "fifth"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.names813Result = out; console.log("SIXTEEN NAMES, AND NO WORD OF WHAT WAS REFUSED page check", JSON.stringify(out));
     return out;

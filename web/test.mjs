@@ -2739,6 +2739,12 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("813: the name's box opens on the clip's own name, slot 9's and a timeline's own clip's too, and shut unchanged sends nothing, a return's clip's neither", q9.had === "NINE" && q17.had === "MINE" && q5.had === "" && s12.had === "TWELVE" && st.had === "LIFT" && [q9, q17, q5, s12, st].every((q) => !q.sent && !q.said), JSON.stringify([q9, q17, q5, s12, st]));
   const c9 = box({ clip: 8 }, "NEW"), c17 = box({ clip: 16 }, "YOURS"), e9 = box({ clip: 8 }, ""), n5 = box({ clip: 4 }, "FIVE");
   ok("813: .. a name typed there is sent for its slot, and one emptied is taken off", c9.sent === "w_clipname:1:8:NEW" && c9.said === "CLIP 9 OF BASS IS NOW NEW" && c17.sent === "w_clipname:1:16:YOURS" && c17.said === "OWN CLIP OF BASS IS NOW YOURS" && e9.sent === "w_clipname:1:8:" && n5.sent === "w_clipname:1:4:FIVE", JSON.stringify([c9, c17, e9, n5]));
+  // a return's clip, renamed, is told as a track's is; and a clip said by its number is CLIP n only while it is one of the session's: a timeline's own (17 on) is its name or OWN CLIP
+  const named = (c, typed) => { const said = [], sent = []; let ask; new Function("rename", "arrange", "rowShown", "spotAt", "sclipOf", "send", "say", "trackName", "shownT", "shownC", "t", "c", fn("nameClip") + "; nameClip(t, c);")((...a) => { ask = a[a.length - 1].ask; }, true, () => false, () => [0, 0], () => ({ name: "" }), (...a) => sent.push(a.join(":")), (w) => said.push(w), () => "RETURN A", 0, 0, -1, c); ask(typed); return sent.join() + " " + said.join(); };
+  ok("813: .. a return's clip, renamed, says so, as a track's does", named(0, "SWELL") === "w_clipname:-1:0:SWELL CLIP 1 OF RETURN A IS NOW SWELL" && named(16, "SWELL") === "w_clipname:-1:16:SWELL OWN CLIP OF RETURN A IS NOW SWELL" && named(0, "") === "w_clipname:-1:0: THE CLIP HAS NO NAME", [named(0, "SWELL"), named(16, "SWELL"), named(0, "")].join(" | "));
+  const word = new Function("model", "clipOf", "sclipOf", "slotName", take(/\nconst sclipName = [^\n]*/) + take(/\nconst clipName = [^\n]*/) + take(/\nconst clipWord = [^\n]*/) + "; return (t, c, w) => clipWord(t, c, w);")({}, (m, t, c) => ({ name: c === 17 ? "MINE" : "" }), (s, c) => ({ name: c === 17 ? "SWELL" : "" }), () => "NINE");
+  const said16 = src.slice(0, src.indexOf("window.fdSelfTest = {")) + src.slice(src.indexOf("\n// ----", src.indexOf("names813:"))), byNo = said16.split("\n").filter((l) => /clip " \+ \((sel\.c|pc|T\.clip|q\.c|c) \+ 1\)/i.test(l) && !/c < 16 \?|slotName\(t, c\) \|\||NOTHING WAS PLAYED|NEVER BEGAN|"RECORDING " \+ recWords/.test(l));
+  ok("813: .. and a timeline's own clip is nowhere CLIP 17", [word(1, 8), word(1, 8, "clip "), word(1, 16), word(1, 17), word(-1, 3), word(-1, 16), word(-1, 17)].join() === "CLIP 9,clip 9,OWN CLIP,MINE,CLIP 4,OWN CLIP,SWELL" && !byNo.length, byNo.length + " by their number: " + byNo.map((l) => l.trim().slice(0, 90)).join(" | "));
   // the arrow keys in the session: to row 16 when sixteen are shown, on a track and on a return, and no farther than the rows there are
   const from = src.indexOf('if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track") && sxOn)'), to = src.indexOf('if (e.key === "Enter" && !arrange && !menu && focusKind === "clip"', from), body = src.slice(from, to);
   const arrows = (sxOn, ROWS, at, key, n) => { const o = { t: 1, c: at }; const press = new Function("o", "sxOn", "ROWS", "const arrange = false, menu = null, focusKind = 'clip', strip = 0, sel = o, SNAME = ['A', 'B', 'M'], sselOf = () => o.c, nStrips = () => 3; let gridFocus; const select = (t, c) => { o.t = t; o.c = c; }, selectStrip = (s, c) => { o.c = c; }, focusOn = () => {}, arrowSaid = () => {}, stripArrowSaid = () => {}, say = () => {}; return (e) => { " + body + " };")(o, sxOn, ROWS); for (let i = 0; i < n; i++) press({ key, preventDefault() {} }); return o.t + ":" + (o.c + 1); };
@@ -2751,6 +2757,37 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("813: SPLIT, DUPLICATE, PASTE and ADDED are said after the engine's answer, and not at all when it refuses", after === "0:IS SPLIT 0:" && !early.length, after + (early.length ? "; said before it: " + early.length + ", " + early[0].trim().slice(0, 120) : ""));
   const why = take(/\nconst REC_LOST = \[[^\n]*\];/), list = why ? new Function(why + "; return REC_LOST;")() : [];
   ok("813: the fourth reason a take was not recorded has its words", list[3] === "A TRACK HAS 64 ITEMS." && list.length === 4, list.join(" | "));
+}
+{ // what the page says of a knob turned with Record on is what the engine does with it (812): the page's own words (recCheck), beside the engine, for every kind of track and device,
+  // with knob moves going into the clips or the lanes, the track following its arrangement or not, a session being written or not
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8"), take = (re) => (re.exec(src) || [""])[0];
+  const code = take(/\nconst LOCKDV = [^\n]*/) + take(/\nlet recTurn = [^\n]*/) + take(/\nconst noLane = [^\n]*/) + take(/\nfunction recCheck\([\s\S]*?\n\}/) + "; return recCheck(dv, p);";
+  const page = (o, dv, p) => { const said = []; const got = new Function("drag", "lockStep", "S", "SQS", "sxDv", "tr", "sel", "follows", "model", "arrWriting", "trackName", "say", "ui", "clipWord", "isRadio", "isBrackish", "RXP", "BKP", "dv", "p", code)({}, -1, { state: [1, 0, 0, 0, 0, 0, 0, 0, 2] }, -1, () => false, () => ({ type: o.type, clip: 0 }), { t: 1 }, () => o.own, { rlanes: o.lanes ? 1 : 0 }, () => o.writing, () => "BASS", (w) => said.push(w), {}, (t, c) => "CLIP " + (c + 1), () => o.radio, () => false, { ONHIT: 15 }, { ONHIT: 32 }, dv, p); return { got, said: said.join(" ") }; };
+  const rows = [], all = [];
+  for (const lanes of [0, 1]) for (const own of [true, false]) for (const writing of [false, true]) for (const kind of ["synth", "radio", "kit", "audio"]) {
+    const x = engine(); x.byId = true; x.w_new(); x.w_tracktype(1, { synth: 0, radio: 0, kit: 2, audio: 3 }[kind], 0); if (kind === "radio") x.w_engine(1, 13, 0);
+    if (kind === "audio") x.w_cliplen(1, 0, 16); else x.w_noteput(1, 0, 0, kind === "kit" ? 36 : 60, 100, 24);
+    x.w_insadd(1, -1, 1); if (kind !== "audio") { x.w_mfx(1, 0, 0, 1); x.w_mod(1, 0, 0, 1); }
+    x.w_arrlay(1, 0, 64, 0, 0); x.w_reclanes(lanes); if (own) x.w_arrback(); x.w_arrrec(writing ? 1 : 0); x.w_play(1); if (!own) x.w_launch(1, 0); x.w_rec(1); x.play(BAR + 200);
+    const T0 = x.model().tracks[1], type = T0.type;
+    for (const d of T0.devices) {
+      const dv = { src: kind === "kit" ? 0 : 2, pad: 2, strip: 12, ins: 4, mix: 3, mfx: 18, mod: 23 }[d.role], cat = x.cat.byType.get(d.type); if (!dv || d.at > 0 || !cat) continue;
+      const ps = [...cat.par.values()], some = [ps.find((q) => q.lock), ps.find((q) => !q.lock), kind === "radio" && dv === 2 ? ps.find((q) => q.id === 15) : null].filter(Boolean);      // (ON HIT, each step's own)
+      for (const q of some) {
+        const m0 = x.model().tracks[1], p = { ...q, kind: q.kind }, w = page({ type, own, lanes, writing, radio: kind === "radio" }, dv, p);
+        x.w_set(1, dv, q.id, q.kind === 0 ? 0.37 : Math.min(q.max, q.min + 1)); if (!x.last.ok) { all.push([kind, d.role, q.label, "refused: " + x.last.err].join(" ")); continue; }
+        const m1 = x.model().tracks[1], locks = ((m1.clips[0] || {}).locks || []).length > ((m0.clips[0] || {}).locks || []).length, pts = (m) => JSON.stringify([m.alanes, m.apts]), lane = pts(m1) !== pts(m0), did = locks ? "lock" : lane ? "lane" : "";
+        const words = did === "lock" ? /^RECORDING .* AS LOCKS INTO CLIP 1 OF BASS/ : did === "lane" ? /^RECORDING .* INTO ITS LANE ON THE TIMELINE OF BASS\.$/ : /IS JUST TURNED/;
+        all.push(did); if (w.got !== did || !words.test(w.said)) rows.push([kind, d.role, q.label, lanes ? "lanes" : "clips", own ? "follows" : "session", writing ? "writing" : "", "the engine: " + (did || "nothing"), "the page: " + (w.got || "nothing") + ", " + w.said].join(" "));
+        x.w_lockrecend(); x.play(40);
+      }
+    }
+  }
+  const n = (k) => all.filter((q) => q === k).length;
+  ok("812: a knob turned with Record on is said to be recorded as locks, into its lane, or just turned, as the engine has it", !rows.length && n("lock") > 20 && n("lane") > 20 && n("") > 40 && !all.some((q) => /refused/.test(q)), `${n("lock")} as locks, ${n("lane")} into a lane, ${n("")} just turned` + (rows.length ? "; wrong " + rows.length + ": " + rows.slice(0, 4).join(" | ") : "") + (all.find((q) => /refused/.test(q)) || ""));
+  // on a phone the first words are what is seen: the value's name, and that it is only turned
+  const phone = page({ type: 3, own: true, lanes: 0 }, 4, { label: "SIZE", lock: true }).said, loop = page({ type: 3, own: true, lanes: 1 }, 2, { label: "LEVEL", lock: false }).said, arp = page({ type: 1, own: true, lanes: 1 }, 18, { label: "RATE", lock: true }).said;
+  ok("812: .. in words that begin with what matters", phone === "SIZE IS JUST TURNED: AN AUDIO CLIP HAS NO STEPS." && loop === "LEVEL IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED." && arp === "RATE IS JUST TURNED: THE TIMELINE HAS NO LANE FOR IT.", [phone, loop, arp].join(" | "));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

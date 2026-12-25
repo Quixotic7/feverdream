@@ -428,10 +428,10 @@ function release(cancelled) {                           // a click, a second cli
   if (r.end) r.end(cancelled);
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
-    const pc = S ? tr(sel.t).clip : -1;
+    const pc = S ? tr(sel.t).clip : -1, locks = recTurn === "lock";
     recTurnDone(); send("w_lockrecend");
-    if (pc >= 0 && pc !== sel.c) select(sel.t, pc);      // the clip that was recorded into is the one shown, so its locks are seen
-    say("RECORDED AS LOCKS IN CLIP " + (pc + 1) + " OF " + trackName(sel.t) + ", ON THE STEPS THAT PLAYED: THE DIAMONDS UNDER THE STEPS. UNDO TAKES THEM OFF.");
+    if (locks && pc >= 0 && pc !== sel.c) select(sel.t, pc);      // the clip that was recorded into is the one shown, so its locks are seen
+    if (locks) say("RECORDED AS LOCKS IN " + clipWord(sel.t, pc) + " OF " + trackName(sel.t) + ", ON THE STEPS THAT PLAYED: THE DIAMONDS UNDER THE STEPS. UNDO TAKES THEM OFF.");
   }
   recWhyNone();
   keep();

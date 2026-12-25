@@ -1282,8 +1282,8 @@ function editMenu(x) {                                 // every row on what is s
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly: in the clip's editor, where they stay at hand", pick: () => { ui.tab = 1; ui.ctab = 1; keep(); say("THE STEP TOOLS ARE IN THE CLIP TAB, AT ITS LEFT."); } },
     ...(sx ? [] : [{ label: "BAKE TO STEPS", tip: "What " + trackName(t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
       { label: "KIND OF TRACK", tip: trackName(t) + " is " + KINDS[tr(t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x, 22), 0) }]),
-    { label: "EMPTY THE CLIP", tip: sx ? "Take every step and lock out of the chosen clip" : "Take every note out of the chosen clip", pick: () => { send("w_clipop", t, c, 0); say("EMPTIED CLIP " + (c + 1) + " OF " + trackName(t)); } },
-    { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", t, c, 1); say("DOUBLED CLIP " + (c + 1) + " OF " + trackName(t)); } }]);
+    { label: "EMPTY THE CLIP", tip: sx ? "Take every step and lock out of the chosen clip" : "Take every note out of the chosen clip", pick: () => { send("w_clipop", t, c, 0); say("EMPTIED " + clipWord(t, c) + " OF " + trackName(t)); } },
+    { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", t, c, 1); say("DOUBLED " + clipWord(t, c) + " OF " + trackName(t)); } }]);
 }
 // The step tools. On a kit they work on the chosen pad's lane; on any other track rotate, shift and reverse move
 // whole steps (their notes, trigs and locks), and the tools that need one row of notes work on the last note played.
@@ -1295,7 +1295,7 @@ function editMenu(x) {                                 // every row on what is s
 const bakeNo = (t) => say("BAKE WRITES NOTES: " + (t === -3 ? "THE MASTER'S" : "A RETURN'S") + " CLIP HOLDS LOCKS ONLY.");     // (the words the design session accepted, 272)
 function drawTools(t, c, ya, yb) {
   const sx = t < 0, isKit = !sx && tr(t).type === 2, pitch = isKit ? 36 + curPad() : sx ? 60 : lastPitch, all = isKit ? pitch : -1;
-  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteSaid(pitch, t), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
+  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteSaid(pitch, t), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN " + clipWord(t, c) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
   let y = ya;
   const B = (x, w, label, tip, id, p, amt, said) => { if (y + 10 <= yb) button(x, y, w, 10, label, false, { tip, click: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } }); };
   if (S.seq[t] !== 2) {
@@ -1324,10 +1324,10 @@ function bakeMenu(x, y) {
   const rows = () => [{ seg: ["WHAT " + sq + " PLAYS", "AFTER THE MIDI EFFECTS"], cur: after() ? 1 : 0, tips: ["What " + sq + " plays of the clip, before its MIDI effects", "What leaves " + trackName(t) + "'s MIDI effects that are switched on: they are then switched off, so the notes are not played through them twice"],
       pick: (i) => { ui.bakeFx = i; keep(); menu.items = rows(); say(i ? "BAKE AFTER THE MIDI EFFECTS." : "BAKE WHAT " + sq + " PLAYS."); } },
     ...[1, 2, 4, 8, 16].map((bars) => ({ label: bars + (bars === 1 ? " BAR" : " BARS"),
-      tip: (after() ? "What leaves the MIDI effects of clip " + (c + 1) : "What " + sq + " plays of clip " + (c + 1)) + " over " + bars + (bars === 1 ? " bar" : " bars") + " at this tempo becomes the clip's own notes, " + bars * 16 + " steps long"
+      tip: (after() ? "What leaves the MIDI effects of " + clipWord(t, c, "clip ") : "What " + sq + " plays of " + clipWord(t, c, "clip ")) + " over " + bars + (bars === 1 ? " bar" : " bars") + " at this tempo becomes the clip's own notes, " + bars * 16 + " steps long"
         + (after() ? ". The MIDI effects are then switched off, kept; one undo takes back the notes and switches them on again" : S.seq[t] === 2 ? ". " + trackName(t) + "'s sequencer becomes STEP, which plays them; the polygon is kept, and undo twice takes it all back" : ". Chance, ratchets, conditions and live functions are played into the notes and taken off the clip"),
       pick: () => { const fx = after(); baked = { t, c, bars, was: S.seq[t], fx: fx ? fxOn() : null }; const q = baked, s0 = sentId; send("w_bake", t, c, bars, fx ? 1 : 0); if (baked === q) { if (sentId !== s0) q.id = sentId; else baked = null; } } }))];
-  openMenu(x, y, "BAKE CLIP " + (c + 1) + " OF " + trackName(t), rows());
+  openMenu(x, y, "BAKE " + clipWord(t, c) + " OF " + trackName(t), rows());
 }
 function bakeWatch() {                                  // the bake has arrived: its answer done and the page's copy at its revision (refused: answered drops it, the engine's words said)
   const q = baked;
@@ -1337,9 +1337,9 @@ function bakeWatch() {                                  // the bake has arrived:
   if (cl.len !== q.bars * 16) return;
   if (q.fx) {                                            // after the MIDI effects: they are switched off now (the arranger's notes 1, answer 1)
     const L = q.fx, names = L.length > 1 ? L.slice(0, -1).join(", ") + " AND " + L[L.length - 1] : L[0] || "";
-    return say("BAKED " + q.bars + (q.bars === 1 ? " BAR" : " BARS") + " AFTER THE MIDI EFFECTS INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + ": " + n + (n === 1 ? " NOTE. " : " NOTES. ") + names + (L.length > 1 ? " ARE" : " IS") + " SWITCHED OFF.");
+    return say("BAKED " + q.bars + (q.bars === 1 ? " BAR" : " BARS") + " AFTER THE MIDI EFFECTS INTO " + clipWord(q.t, q.c) + " OF " + trackName(q.t) + ": " + n + (n === 1 ? " NOTE. " : " NOTES. ") + names + (L.length > 1 ? " ARE" : " IS") + " SWITCHED OFF.");
   }
-  say("BAKED " + q.bars + (q.bars === 1 ? " BAR" : " BARS") + " OF " + (SEQ[q.was] || "STEP") + " INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + ": " + n + (n === 1 ? " NOTE" : " NOTES") + ", AS PLAIN STEPS."
+  say("BAKED " + q.bars + (q.bars === 1 ? " BAR" : " BARS") + " OF " + (SEQ[q.was] || "STEP") + " INTO " + clipWord(q.t, q.c) + " OF " + trackName(q.t) + ": " + n + (n === 1 ? " NOTE" : " NOTES") + ", AS PLAIN STEPS."
     + (q.was === 2 ? " ITS SEQUENCER IS STEP NOW. UNDO TWICE TAKES IT BACK." : ""));
 }
 function viewMenu(x) {
