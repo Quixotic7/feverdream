@@ -102,7 +102,7 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {  
   }
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, st.meter * 1.4);
-  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => send("w_set", sel.t, 52 + s, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
   rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
@@ -428,10 +428,10 @@ function release(cancelled) {                           // a click, a second cli
   if (r.end) r.end(cancelled);
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
-    const pc = S ? tr(sel.t).clip : -1, locks = recTurn === "lock";
+    const t = recAt, pc = S ? tr(t).clip : -1, locks = recTurn === "lock", here = loT() === t;
     recTurnDone(); send("w_lockrecend");
-    if (locks && pc >= 0 && pc !== sel.c) select(sel.t, pc);      // the clip that was recorded into is the one shown, so its locks are seen
-    if (locks) say("RECORDED AS LOCKS IN " + clipWord(sel.t, pc) + " OF " + trackName(sel.t) + ", ON THE STEPS THAT PLAYED: THE DIAMONDS UNDER THE STEPS. UNDO TAKES THEM OFF.");
+    if (locks && here && t >= 0 && pc >= 0 && pc !== sel.c) select(t, pc);      // the clip that was recorded into is the one shown, so its locks are seen (another track's fader: what is shown stays)
+    if (locks) say("RECORDED AS LOCKS IN " + clipWord(t, pc) + " OF " + trackName(t) + ", ON THE STEPS THAT PLAYED" + (here ? ": THE DIAMONDS UNDER THE STEPS" : "") + ". UNDO TAKES THEM OFF.");
   }
   recWhyNone();
   keep();

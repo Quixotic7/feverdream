@@ -666,6 +666,12 @@ int d_now_view(int t, uint32_t *out)
             if ((m >> k) & 1)
                 NOW_W(tr->id_ins[i], k, v[k]);
     }
+    for (k = 0; k < MX_LMUTE; k++)                      /* its mixer, where a lock or a lane has it (815): 1024 the timeline's lane, which what is mapped adds to, and that is in it */
+        if (x_mix_at(t, k) >= 0) {
+            const float *v;
+            const int held = x_mix_held(t, &v) >> k & 1;
+            NOW_W(tr->id_mix, k | (held ? 0 : 1024), d_live_at(t, DV_MIX, k));
+        }
     for (i = 0; i < tr->nmap; i++) {                    /* what the hand is doing now: the wheels and pressure, to every value mapped to them */
         const fd_map *m = &tr->map[i];
         if (m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= FD_NINSTV)

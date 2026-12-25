@@ -188,7 +188,7 @@ function drawStripCol(s, x, k0) {
     rect(x + ((CW - 6) >> 1), y + ((ROW - 5) >> 1), 5, 5, wait ? (blink ? c : GREY) : going ? (over ? INK : c) : GREY);
   }
   rect(x, MIXY, CW, 1, LINE);
-  const lvSet = (v) => send("w_set", sel.t, 52 + s, 0, Math.max(0, Math.min(1, v)));
+  const lvSet = (v) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v)));
   if (tall) {
     const fx0 = x + 16;
     mixMeter(x + 4, fy, 8, fh, "s" + s, st.meter, SNAME[s], false);
@@ -203,7 +203,7 @@ function drawStripCol(s, x, k0) {
     const rx = x + 40, rw = CW - 44;
     if (s < 2 && rw >= 22) {                            // a return's pan, beside its fader
       const bw = rw - 9, pn = Math.round((st.pan - 0.5) * 200);
-      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => st.pan, drag: (d, v0) => send("w_set", sel.t, 52 + s, 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
+      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => st.pan, drag: (d, v0) => mixTurn(sxT(s), 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
       text(rx, fy + 1, "P", ob ? c : DIM);
       rect(rx + 8, fy + 1, bw, 7, ob ? GREY : WELL);
       rect(rx + 8 + (bw >> 1), fy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(st.pan * (bw - 4)), fy + 2, 2, 5, c);
@@ -375,7 +375,7 @@ function drawSession() {
       const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16;
       mixMeter(x + 4, fy, 8, fh, t, T.meter, name, unheard(t));
       const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
-        drag: (d, v0) => send("w_set", t, 3, 0, mixSnap(0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4))))), dbl: () => mixReset(t, 0, "LEVEL") });
+        drag: (d, v0) => mixTurn(t, 0, mixSnap(0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4))))), dbl: () => mixReset(t, 0) });
       rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
       fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? c : INK);
       const rx = x + 40, rw = CW - 44;                  // beside the fader: the three sends, the pan, the level in dB
@@ -383,7 +383,7 @@ function drawSession() {
         const row = (i, label, v, tip, id, mid) => {
           const yy = fy + i * 10, bw = rw - 9;
           if (yy + 9 > fy + fh) return;
-          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => v, drag: (d, v0) => send("w_set", t, 3, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id, label) });
+          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => v, drag: (d, v0) => mixTurn(t, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id) });
           text(rx, yy + 1, label, ob ? c : DIM);
           rect(rx + 8, yy + 1, bw, 7, ob ? GREY : WELL);
           if (mid) { rect(rx + 8 + (bw >> 1), yy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(v * (bw - 4)), yy + 2, 2, 5, c); }
@@ -1252,11 +1252,13 @@ function afolWatch() {                                  // a row taken to its se
 let laneHeld = null;                                    // the value held: { t, dv, id }
 function laneTouch(r, on) {
   if (on) {
-    if (!r || !r.par || r.pdv == null || !model || !model.rlanes) return;
+    if (!r || !r.par || r.pdv == null || !model || !model.rlanes || ui.arm === false) return;      // (KNOB MOVES off: nothing is written; it drew a flat line at the value before, 815)
     laneHeld = { t: showMaster && strip >= 0 ? 8 + strip : sel.t, dv: r.pdv, id: r.par.id };
     send("w_lanetouch", laneHeld.t, 1, laneHeld.dv, laneHeld.id);
-  } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
+  } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); if (h.twice) send("w_lockrecend"); }
 }
+// a knob pressed twice for its first value, or a key of a list pressed: the press has begun its lane, so that value goes into the lane as well, and the knob's own comes back at the let-go (815)
+const laneTwice = (dv, id, t) => !!(laneHeld && laneHeld.dv === dv && laneHeld.id === id && recWhere(dv, { id, label: "", lock: 1 }, t)[0] === "lane" && (laneHeld.twice = true));
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
 function rowsSign(x, y, c, open) { for (let i = 0; i < 3; i++) { const w = open ? 2 * i + 1 : 5 - 2 * i; rect(x + 3 - (w >> 1), y + i, w, 1, c); rect(x + 3 - (w >> 1), y + 6 - i, w, 1, c); } }      // every row taller: away from each other; small again: towards each other (592)
 // Every track's row tall enough to show its notes or its sound, or every row small again (the owner, 19 December: by a finger the edges were hard to take hold of;

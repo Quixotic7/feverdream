@@ -155,27 +155,49 @@ const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv
 // comes off that step. With Record on and the clip playing, the engine writes it as a lock on each step that plays
 // while it is held (recTurn: so the release can tell the engine the hand has let go).
 const LOCKDV = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]), recArmed = () => !!S && (S.state[8] & 2) > 0;
-let recTurn = "", recStep = -1, recWhy = "";
-function recStepNow() { recStep = tr(sel.t).step; }     // the step the hand has been recorded on
-function recTurnDone() { recTurn = ""; }
-function recWhyNone() { recWhy = ""; }                  // the next drag says again why it records nothing
+let recTurn = "", recAt = 0, recStep = -1;              // .. to a step ("lock") or a lane ("lane"); whose value it is: a track, or a return or the master (-1 - s); its step then
+const recHand = new Map(), recTold = new Set();         // the values held that are locked on each step that plays; why others are only turned, said once a drag
+function recStepNow() { recStep = tr(recAt).step; }     // the step the hand has been recorded on
+function recTurnDone() { recTurn = ""; recHand.clear(); }
+function recWhyNone() { recTold.clear(); }              // the next drag says again why it records nothing
+function recWhy(why) { if (!recTold.has(why)) { recTold.add(why); say(why); } }
+const recHeld = () => !!drag && recArmed() && ui.arm !== false;      // a value turned now is recorded, if it can be. (A click, a list and a double click set a value and hold nothing: it is set, and stays; send1, 815)
 // Record is on and a value is turned: is it being recorded, and where to? "lock": on the steps of the clip that plays; "lane": into its lane on the timeline; "": neither.
 // Said each way, once a drag, so a turn that records nothing says why (docs/M0-AUDIT.md 111). Whatever kind of track it is: with knob moves going into the lanes, a track that
-// follows its arrangement writes no lock (518), and what has no lane is only turned; the mixer goes there too while a session is written into the timeline (812)
+// follows its arrangement writes no lock (518), and what has no lane is only turned; the mixer goes there too while a session is written into the timeline (812). A return and the
+// master are asked as a track is, and so is any track whose fader is moved, the chosen one or not (815)
 const noLane = (dv, p) => dv >= 18 || (dv === 2 && ((isRadio(sel.t) && p.id === RXP.ONHIT) || (isBrackish(sel.t) && p.id === BKP.ONHIT)));      // (a MIDI effect's, and ON HIT, which is each step's own)
-function recCheck(dv, p) {
-  if (!drag || lockStep >= 0 || !S || !recArmed() || ui.arm === false) return "";      // (KNOB MOVES off: nothing is written, and that was said as it was switched)
-  if (SQS >= 0 && sxDv(SQS, dv)) return "";             // (a strip's value: its own clip's recording, in send1, never the track's: 266)
-  const T = tr(sel.t), own = follows(sel.t), lanes = !!(model && model.rlanes) && own, runs = S.state[0] > 0, can = dv === 3 || (p.lock && LOCKDV.has(dv)), just = p.label + " IS JUST TURNED", to = lanes ? "IT" : "IT AS LOCKS";
-  if (runs && can && (lanes ? !noLane(dv, p) : dv === 3 && arrWriting() && !own)) { if (!recTurn) say("RECORDING " + p.label + " INTO ITS LANE ON THE TIMELINE OF " + trackName(sel.t) + "."); return "lane"; }
-  const why = !can ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
-    : lanes && noLane(dv, p) ? just + ": THE TIMELINE HAS NO LANE FOR IT."
-    : T.type === 3 && !lanes ? just + ": AN AUDIO CLIP HAS NO STEPS."      // (812: the engine writes no lock there. The value first, so a phone's one line has what matters)
-    : !runs ? "RECORD IS ON BUT NOTHING PLAYS: " + just + ". PRESS PLAY TO RECORD " + to + "."
-    : T.clip < 0 ? "RECORD IS ON BUT " + trackName(sel.t) + " PLAYS NO CLIP: " + just + ". LAUNCH A CLIP TO RECORD IT AS LOCKS." : "";
-  if (why) { if (recWhy !== why) say(recWhy = why); return ""; }
-  if (!recTurn) say("RECORDING " + p.label + " AS LOCKS INTO " + clipWord(sel.t, T.clip) + " OF " + trackName(sel.t) + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD.");
-  return "lock";
+const recRow = (dv) => { const s = [0, 1, 2].findIndex((q) => sxDv(q, dv)); return s < 0 ? sel.t : -1 - s; };      // whose value it is: the chosen track's, or a return's or the master's
+function recWhere(dv, p, t) {                           // [where to, why nowhere], of a value of t turned now
+  const T = tr(t), who = trackName(t), row = engT(t), mixer = t < 0 ? dv === 51 - t : dv === 3, own = follows(row), runs = S.state[0] > 0, just = p.label + " IS JUST TURNED";      // (dv 52 + s: a strip's own mixer)
+  const can = t < 0 || mixer || (p.lock && LOCKDV.has(dv)), lane = mixer ? t >= 0 || p.id < (t === -3 ? 1 : 2) : t < 0 ? !!p.lock : !noLane(dv, p), lanes = !!(model && model.rlanes) && own;
+  if (!can) return ["", p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."];
+  if (lanes && !lane) return ["", just + ": THE TIMELINE HAS NO LANE FOR IT."];
+  if (!lanes && T.type === 3 && !(mixer && arrWriting() && !own)) return ["", just + ": AN AUDIO CLIP HAS NO STEPS."];      // (812: the engine writes no lock there. The value first, so a phone's one line has what matters)
+  if (!runs) return ["", just + ": NOTHING PLAYS. PRESS PLAY TO RECORD IT."];
+  if (lanes || (mixer && lane && arrWriting() && !own)) {
+    const inst = mixer ? 0 : instOf(sel.t, dv) >>> 0, L = rowLanes(row);
+    return L.length < 16 || L.some((l) => l.inst === inst && l.param === p.id) ? ["lane", ""] : ["", just + ": " + who + " HAS 16 LANES. DELETE ONE FIRST."];
+  }
+  if (t >= 0 && S.seq[t] === 2) return ["", just + ": TUMBLE HAS NO STEPS TO LOCK."];
+  if (T.clip < 0) return ["", just + ": " + who + " PLAYS NO CLIP. LAUNCH ONE TO RECORD IT AS LOCKS."];
+  if (t < 0 && T.clip !== sselOf(-1 - t)) return ["", just + ": " + who + " PLAYS ANOTHER CLIP. CHOOSE THAT ONE TO RECORD IT AS LOCKS."];      // (a strip's locks go into its chosen clip, while that is the one that plays)
+  return ["lock", ""];
+}
+function recCheck(dv, p, t = recRow(dv)) {
+  if (!recHeld() || (lockStep >= 0 && loT() === t)) return "";      // (KNOB MOVES off: nothing is written, and that was said as it was switched)
+  const [at, why] = recWhere(dv, p, t);
+  if (why) recWhy(why);
+  else if (!recTurn) say("RECORDING " + p.label + (at === "lane" ? " INTO ITS LANE ON THE TIMELINE OF " + trackName(t) + "." : " AS LOCKS INTO " + clipWord(t, tr(t).clip) + " OF " + trackName(t) + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD."));
+  return at;
+}
+// .. and it is held from now on, so that the release lets it go and each step that plays meanwhile takes it (nv: as the command has it)
+function recTake(dv, p, nv, t = recRow(dv)) {
+  const at = recCheck(dv, p, t);
+  if (!at) return;
+  if (recTurn !== "lock") recTurn = at;                 // (locks and a lane in one drag, a track sent back to its session meanwhile: the locks are told of)
+  recAt = t; recStepNow();
+  if (at === "lock") recHand.set(dv + ":" + p.id, { t, dv, id: p.id, v: nv });
 }
 function snapV(p, v) {
   if (p.kind !== 0) {
@@ -223,8 +245,8 @@ function setPar(dv, p, v) {
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
   else clickHand.set(dv + ":" + p.id, { dv, id: p.id, v, until: performance.now() + 500 });
-  { const w = recCheck(dv, p); if (w) { if (recTurn !== "lock") recTurn = w; recStepNow(); } }      // (locks and a lane in one drag, a track sent back to its session meanwhile: the locks are told of)
   const nv = p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min));
+  recTake(dv, p, nv);
   if (dv === 2 && isEvil(sel.t) && p.id >= 1 && p.id < 22 && (p.id - 1) % 7 === 0 && nv === 7) {     // EVIL's OWN chosen, never drawn: the shape is drawn in and DEPTH goes to 100 % (core/cmd.c): said (review F7)
     const k = (p.id - 1) / 7, B = (find(model.tracks[sel.t].devices, "src") || {}).blob || [], d = par.get(EV.PAL(k, 3));
     if (!(B[k * EV.OWNN + EV.OLEN] | 0) && d && Math.abs(d.v - 1) > 0.001) say("PAL " + (k + 1) + ": YOUR OWN SHAPE. WHAT WAS SOUNDING IS DRAWN IN TO BEND, AND DEPTH IS SET TO 100 %.");
@@ -234,7 +256,19 @@ function setPar(dv, p, v) {
 // the mixer's faders and bars, which are not knobs of a panel: the same double click and the same snap
 const mixDef = (id) => { const d = model && find(model.tracks[sel.t].devices, "mix"), y = d && CAT && CAT.byType.get(d.type), q = y && y.par.get(id); return q ? q.def : 0; };
 const mixSnap = (id, v) => { if (!cmdHeld) return v; const e = Math.round(v * 8) / 8, d = mixDef(id); return Math.abs(v - d) < Math.abs(v - e) ? d : e; };
-function mixReset(t, id, label) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + label + " BACK TO ITS FIRST VALUE."); }
+// One of them moved, of track t or of a return or the master (-1 - s): recorded, held, let go and told of as a knob is (815: with Record on it was never let go, and wrote its lane on and on)
+function mixTurn(t, id, v) {
+  const label = ALN[id], s = -1 - t, dv = t < 0 ? 52 + s : 3, mm = t < 0 ? sxMM(s) : model.tracks[t], inst = t < 0 ? (0xFFFFFF00 + s) >>> 0 : (find(mm.devices, "mix") || {}).id;
+  const m = (mm.maps || []).find((q) => q[0] === inst && q[1] === id && q[2] === ML_MAC && !(q[4] & 1) && q[3] < (mm.nmac || 8));
+  if (m) return say(((mm.macn || [])[m[3]] || "MACRO " + (m[3] + 1)) + " HOLDS " + label + ": TURN THE MACRO, OR SWITCH ITS MAPPING OFF.");
+  recTake(dv, { id, label, lock: 1 }, v, t);
+  mixHand.set(t + ":" + id, { at: t < 0 ? SXB + s * 8 + 5 + id : 16 + t * 20 + [7, 16, 17, 18][id], v, until: laneOf(engT(t), 0, id) >= 0 ? performance.now() + 1500 : 0 });
+  send("w_set", t < 0 ? sel.t : t, dv, id, v);
+}
+// A fader stands where the value is heard, its lane's place or a lock's (core/view.c; 815); one in the hand stands where the hand has it, and with a lane a moment longer, as a knob does (113)
+const mixHand = new Map();
+function mixInHand() { for (const [k, h] of mixHand) { S.state[h.at] = h.v; if (!drag && performance.now() >= h.until) mixHand.delete(k); } }
+function mixReset(t, id) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
 function resetPar(dv, p) {                              // a double click: back to where a new device has it
   if (p.def === undefined) return;
   setPar(dv, p, p.def);
@@ -418,14 +452,20 @@ function mapTurn(dv, p, x, y, w, h, nm, delta) {        // a knob or a number, w
 }
 // A mapped value's reach, as its knob draws it: a band outside the knob from lo to hi, and a white mark where the
 // value stands now. The band shown is the layer being mapped, or the open strip's, or the macros' when they are open.
+// A macro moves a value from where its lane on the timeline has it, while that plays (811): how far that is from where the macro alone would have it, so that its
+// reach is drawn where it is heard (815). A step's lock is not moved by it
+function laneBy(dv, p, m) {
+  if ((m[4] & 1) || p.at || laneOf(engT(loT()), dv === 3 || (dv >= 52 && dv < 55) ? 0 : instOf(sel.t, dv) >>> 0, p.id) < 0) return 0;
+  return p.v - (m[5] + (m[6] - m[5]) * ((mmOf().mac || [])[m[3]] || 0));
+}
 function bandOf(dv, p) {
   if (!model || !S || !mapsOf().length) return null;
   if (p.kind !== 0) {                                   // a value that moves in steps: only a macro takes one, over a span of steps (9.8)
     if (tr(sel.t).type === 4 || !((mapping && mapping.layer === ML_MAC) || (!mapping && ui.mac && macReach(dv)))) return null;
     const m = mapFor(instOf(sel.t, dv), p.id, ML_MAC);
     if (!m) return null;
-    const off = m[4] & 1, mine = !!mapping && mapping.src === m[3], hue = srcHue(ML_MAC, m[3]), c = off ? DIM : mapping && !mine ? fade(hue, 0.5) : hue;
-    return { lo: Math.min(m[5], m[6]), hi: Math.max(m[5], m[6]), c, now: null, mine, words: spanWords(p, m) };
+    const off = m[4] & 1, mine = !!mapping && mapping.src === m[3], hue = srcHue(ML_MAC, m[3]), c = off ? DIM : mapping && !mine ? fade(hue, 0.5) : hue, by = laneBy(dv, p, m);
+    return { lo: Math.min(m[5], m[6]) + by, hi: Math.max(m[5], m[6]) + by, c, now: null, mine, words: spanWords(p, m) };
   }
   const isKit = tr(sel.t).type === 2, inst = instOf(sel.t, dv), side = ui.side === "mod" ? ML_MOD : ui.side === "rnd" ? ML_RND : ui.side === "exp" ? ML_EXP : -1;
   const order = mapping ? [mapping.layer] : [side, tr(sel.t).type !== 4 && ui.mac && macReach(dv) ? ML_MAC : -1];
@@ -433,7 +473,7 @@ function bandOf(dv, p) {
     const m = layer < 0 ? null : layer === ML_MOD ? mapFor(inst, p.id, layer, mapping ? mapping.src : modSel()) || (mapping ? null : mapFor(inst, p.id, layer)) : mapFor(inst, p.id, layer);
     if (!m) continue;
     const off = m[4] & 1, bi = biOf(m), a = m[5], mine = !!mapping && mapping.src === m[3], hue = srcHue(layer, m[3]), c = off ? DIM : mapping && !mine ? fade(hue, 0.5) : hue;
-    if (layer === ML_MAC) return { lo: Math.min(m[5], m[6]), hi: Math.max(m[5], m[6]), c, now: null, mine, words: pc(m[6] - m[5]) };
+    if (layer === ML_MAC) { const by = laneBy(dv, p, m); return { lo: Math.min(m[5], m[6]) + by, hi: Math.max(m[5], m[6]) + by, c, now: null, mine, words: pc(m[6] - m[5]) }; }
     const v = p.v;
     return { lo: bi ? v - Math.abs(a) : Math.min(v, v + a), hi: bi ? v + Math.abs(a) : Math.max(v, v + a), c, now: off ? null : clamp(v + a * srcNow(layer, m[3], bi)), mine, words: (bi ? "+-" : "") + (bi ? pc(Math.abs(a)).slice(1) : pc(a)) };
   }
@@ -769,7 +809,7 @@ function macBar(x, y, h, glue) {
   const t = sel.t, n = nmacOf(), open = !!ui.mac, live = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1)), isKit = tr(t).type === 2, own = "track";
   gluedPanel(x, y, SBW, h, seldev === "track" ? tcol(t) : GREY, glue);
   rackHit(x, y, SBW, h, t);                             // the bar itself: the track as a rack (under its tabs)
-  sideTab(x + 2, y + 2, "mac", MACC, open, live, "The track's macros. A macro is one knob that moves any number of knobs of the track, each between a MIN and a MAX of its own: the instrument's" + (isKit ? ", a pad's, its routing's and sends" : "") + ", every effect's, every MIDI effect's, the modulators' and the mix's" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
+  sideTab(x + 2, y + 2, "mac", MACC, open, live, "The track's macros. A macro is one knob that moves any number of knobs of the track, each between a MIN and a MAX of its own: the instrument's" + (isKit ? ", a pad's, its routing's and sends" : "") + ", every effect's, every MIDI effect's, the modulators' and the mix's. Over a lane on the timeline it moves the value from where the lane has it" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
     trackOpen("mac");
     say(open ? "THE TRACK'S MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE TRACK'S MACROS ARE OPEN: " + n + " OF 16.");
   }, () => rackBarMenu(t));                             // (a right-click on any tab: the bar's rack list; the tabs cover the bar, 283)
@@ -870,7 +910,7 @@ function macStrip(x, y, h, glue) {
     const num = String(Math.round(v * 100)), ky = cy + 10, kx = cx + ((w - kn) >> 1);
     let last = null;
     const over = hit(cx, cy + 9, w, ch - 9, { tip: name + " at " + num + " %" + (reach ? ". Drag up or down to turn it: every value it holds moves between its MIN and its MAX" : ". It holds nothing yet: click its name, then drag a knob of the track"), start: () => v,
-      drag: (d, v0) => { last = clamp(v0 + (d.dx - d.dy) / 110); send("w_macro", t, i, last); }, end: () => { if (last !== null) say(name + " AT " + Math.round(last * 100) + " %."); } });
+      drag: (d, v0) => { last = clamp(v0 + (d.dx - d.dy) / 110); if (recHeld()) recWhy(name + " IS JUST TURNED: A MACRO IS NOT RECORDED."); send("w_macro", t, i, last); }, end: () => { if (last !== null) say(name + " AT " + Math.round(last * 100) + " %."); } });
     knob(kx, ky, v, reach ? TOPC : over ? INK : DIM, kn);
     text(cx + ((w - tw(num)) >> 1), ky + kn + 3, num, reach ? INK : DIM);
   }

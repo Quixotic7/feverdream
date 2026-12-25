@@ -1362,6 +1362,7 @@ int fd_sc_shapes(int kind);                                     /* how many SHAP
 #define FD_PT_STRIP(s) (FD_NT + 2 + (s))     /* a strip's places, for their pictures: x_ins_now, x_scope_view, x_spectrum_view, x_eq8_view, x_fx_view, x_scope_art (232) */
 const float *x_ins_now(int t, int s);
 float x_smix_now(int s, int id);
+float x_mix_at(int h, int id);
 void x_snow(int s, uint32_t *m, int cap);               /* a strip's locked values now, for a page (239) */                        /* a strip's MIX value as it plays now (239) */
 void x_scope_next(int t, int s);                                /* a SCOPE's SHAPE has been brought to NEXT by hand: counted, as a lock's is */
 #define SC_FNEXT 18                                             /* where FEVER DREAM's picture numbers carry that count (after x_scope_art's eight) */

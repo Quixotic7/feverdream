@@ -31,6 +31,7 @@ function engine() {
   x.last = null;                                        // the reply to the newest command: { ok, result, rev, err }
   x.byId = false;                                       // true: a device is named by its instance id, as the page names it; false: by its place, as an older sender did
   x.pad = 0;                                            // the kit pad the sender has chosen
+  x.arm = true;                                         // false: a value set is not to be recorded (KNOB MOVES off, or no hand on it)
   x.fl = undefined;                                     // the flags the next commands go with: undefined, on with the step before (FLAG_CONT); 0, a step of its own, as the page's first edit of a clip; 3, a sound put back (FLAG_BACK)
   x.fl = undefined;                                     // the flags the next commands go with: undefined, on with the step before (FLAG_CONT); 0, a step of its own, as the page's first edit of a clip; 3, a sound put back (FLAG_BACK)
   x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
@@ -39,7 +40,7 @@ function engine() {
     return dv === 12 ? find(L, "strip", x.pad) : dv === 2 ? (T.type === 2 ? find(L, "pad", x.pad) : find(L, "src")) : dv === 3 ? find(L, "mix") : slot !== undefined ? find(L, "ins", slot) : dv >= 6 && dv <= 9 ? find(x.model().devices, "fx", dv - 6) : null; };
   const inst = (t, dv) => { const d = x.byId ? x.dev(t, dv) : null; return d ? d.id : 0; };
   for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
-    x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob, x.fl); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x[name] = (...a) => { const m = command(name, a, { lock, inst, arm: x.arm }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob, x.fl); return name === "w_load" ? +x.last.ok : x.last.result; };
   x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; };       // the page's own knowledge: the step rides in each command
   { const fresh = x.w_new; x.w_new = (...a) => { const r = fresh(...a); x.w_arrmode(0); return r; }; }     // a new project with every track and strip on its session: these checks press Play and hear the clips, as before the tracks followed their arrangement (answer 13, docs/M0-AUDIT.md 517)
   x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 180);
@@ -453,7 +454,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /%$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
     [...m.values()].map((p) => p.label + " " + p.text).join(", ") + "; level " + before.rms.toFixed(4) + " to " + withIt.rms.toFixed(4));
   ok("adding a device while playing takes no new memory", grew === 0, grew + " bytes");
-  const st = stateOf(new Float32Array(180), x.model(), x.cat);
+  const st = stateOf(x.state(), x.model(), x.cat);
   ok("the page reads a track's devices from its own copy", st[16 + 20 + 10] === trem.kind && st[16 + 20 + 8] === 0 && Math.abs(st[16 + 20 + 7] - 0.72) < 1e-3 && soundName(x.cat, "builtin:0") === "KICK");
 }
 { // a project as the build before instance ids saved it (format 1) opens as format 2
@@ -2758,36 +2759,103 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const why = take(/\nconst REC_LOST = \[[^\n]*\];/), list = why ? new Function(why + "; return REC_LOST;")() : [];
   ok("813: the fourth reason a take was not recorded has its words", list[3] === "A TRACK HAS 64 ITEMS." && list.length === 4, list.join(" | "));
 }
+// The page's hand on a value while Record is on, by the page's own text (js/main.js): what it says and sends as a value is taken hold of, turned, held still and let go, and
+// what the engine makes of that. o: { t the chosen track, strip a return or the master shown, arm KNOB MOVES }
+function hand(x, o = {}) {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8"), said = [], refused = [];
+  const cut = (from, to, past = false) => { const i = src.indexOf(from), j = src.indexOf(to, i); if (i < 0 || j < 0) throw new Error("the page's text has no " + from); return src.slice(i, past ? j + to.length : j) + "\n"; };
+  const one = (start) => { const i = src.indexOf("\n" + start); if (i < 0) throw new Error("the page's text has no " + start); return src.slice(i, src.indexOf("\n", i + 1)) + "\n"; };
+  const code = `let drag = null, S, model, lockStep = o.step === undefined ? -1 : o.step, laneHeld = null, now = 0; const SQS = o.strip === undefined ? -1 : o.strip, strip = SQS, showMaster = strip >= 0, sel = { t: o.t === undefined ? 1 : o.t, c: 0 }, ui = { arm: o.arm };
+const names = ["KIT", "BASS", "KEYS", "PAD", "FIVE", "SIX", "SEVEN", "EIGHT"], ML_MAC = 2, isRadio = (t) => kind(t) === 13, isBrackish = (t) => kind(t) === 14, slotName = () => "", select = (t, c) => { sel.t = t; sel.c = c; }, performance = { now: () => 0 };
+const kind = (t) => { const d = find(model.tracks[t].devices, "src"); return d ? x.cat.byType.get(d.type).kind : -1; };
+const instOf = (t, dv) => { const d = dv === 16 || dv === 17 ? find(model.devices, "fx", dv - 16) : dv >= 40 && dv < 52 ? find(model.devices, "sfx", dv - 40) : x.dev(t, dv); return d ? d.id : 0; };`
+    + ["const SCOL = ", "const sselOf = ", "const sxT = ", "const sxDv = ", "const engT = ", "const loT = ", "const rowTl = ", "const laneOf = ", "const sxMM = ", "const arrWriting = ", "const ALH = ", "const AFOL_ALL = ", "const trackName = ", "const sclipName = ", "const clipName = ", "const clipWord = ", "function rowLanes("].map(one).join("")
+    + cut("\nconst tr = ", "\n// ----") + cut("\nfunction stripSt(", "\n}\n", true) + cut("\nfunction sclipOf(", "\n}\n", true) + cut("\nconst LOCKDV = ", "\nfunction snapV(") + cut("\nfunction mixTurn(", "\nfunction mixReset(") + cut("\nfunction laneTouch(", "\n}\n", true) + one("const laneTwice = ")
+    + "function send1(f, ...a) {" + cut("\n  let noRec = false;", "\n  if (!node) return;") + "go(f, a, !noRec && ui.arm !== false); }\nconst send = send1;"
+    + "function letGo() {" + cut("\n  if (recTurn) { ", "\n  }\n  recWhyNone();", true) + "}\nfunction still() {" + cut('\n      if (drag && recTurn === "lock"', "\n      }\n", true) + "}\n"
+    + `return { seen: (m, st) => { model = m; S = st; }, down: (r) => { if (r) laneTouch(r, 1); drag = {}; }, up: () => { drag = null; laneTouch(null, 0); letGo(); }, turn: (dv, p, v) => { recTake(dv, p, v); send("w_set", sel.t, dv, p.id, v); }, click: (dv, id, v) => { drag = null; send("w_set", sel.t, dv, id, v); }, twice: (r, v) => { laneTouch(r, 1); drag = null; send("w_set", sel.t, r.pdv, r.par.id, v); laneTouch(r, 0); letGo(); }, fader: mixTurn, still, asked: (dv, p) => recCheck(dv, p), sel, ui };`;
+  const see = () => { const model = x.model(); page.seen(model, { state: stateOf(new Float32Array(x.memory.buffer, x.w_state(), 212), model, x.cat), seq: model.tracks.map((k) => { const d = find(k.devices, "seq"), y = d && x.cat.byType.get(d.type); return y ? y.kind : 0; }) }); };
+  const page = new Function("o", "x", "find", "clipOf", "RXP", "BKP", "say", "go", code)(o, x, find, clipOf, { ONHIT: 15 }, { ONHIT: 32 }, (w) => said.push(w), (f, a, arm) => { x.arm = arm; x[f](...a); x.arm = true; if (!x.last.ok) refused.push(x.last.err); });
+  const h = { said: () => said.splice(0).join(" "), refused, sel: page.sel, ui: page.ui, play: (blocks) => { for (let b = 0; b < blocks; b += 12) { x.play(Math.min(12, blocks - b)); see(); page.still(); } } };      // (the page looks thirty times a second)
+  for (const k of ["down", "up", "turn", "click", "twice", "fader", "asked"]) h[k] = (...a) => { see(); return page[k](...a); };
+  return h;
+}
 { // what the page says of a knob turned with Record on is what the engine does with it (812): the page's own words (recCheck), beside the engine, for every kind of track and device,
   // with knob moves going into the clips or the lanes, the track following its arrangement or not, a session being written or not
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8"), take = (re) => (re.exec(src) || [""])[0];
-  const code = take(/\nconst LOCKDV = [^\n]*/) + take(/\nlet recTurn = [^\n]*/) + take(/\nconst noLane = [^\n]*/) + take(/\nfunction recCheck\([\s\S]*?\n\}/) + "; return recCheck(dv, p);";
-  const page = (o, dv, p) => { const said = []; const got = new Function("drag", "lockStep", "S", "SQS", "sxDv", "tr", "sel", "follows", "model", "arrWriting", "trackName", "say", "ui", "clipWord", "isRadio", "isBrackish", "RXP", "BKP", "dv", "p", code)({}, -1, { state: [1, 0, 0, 0, 0, 0, 0, 0, 2] }, -1, () => false, () => ({ type: o.type, clip: 0 }), { t: 1 }, () => o.own, { rlanes: o.lanes ? 1 : 0 }, () => o.writing, () => "BASS", (w) => said.push(w), {}, (t, c) => "CLIP " + (c + 1), () => o.radio, () => false, { ONHIT: 15 }, { ONHIT: 32 }, dv, p); return { got, said: said.join(" ") }; };
   const rows = [], all = [];
-  for (const lanes of [0, 1]) for (const own of [true, false]) for (const writing of [false, true]) for (const kind of ["synth", "radio", "kit", "audio"]) {
-    const x = engine(); x.byId = true; x.w_new(); x.w_tracktype(1, { synth: 0, radio: 0, kit: 2, audio: 3 }[kind], 0); if (kind === "radio") x.w_engine(1, 13, 0);
+  for (const lanes of [0, 1]) for (const own of [true, false]) for (const writing of [false, true]) for (const kind of ["synth", "radio", "kit", "audio", "tumble", "full"]) {
+    const x = engine(); x.byId = true; x.w_new(); x.w_tracktype(1, { kit: 2, audio: 3 }[kind] || 0, 0); if (kind === "radio") x.w_engine(1, 13, 0); if (kind === "tumble") x.w_seqtype(1, 2);
     if (kind === "audio") x.w_cliplen(1, 0, 16); else x.w_noteput(1, 0, 0, kind === "kit" ? 36 : 60, 100, 24);
     x.w_insadd(1, -1, 1); if (kind !== "audio") { x.w_mfx(1, 0, 0, 1); x.w_mod(1, 0, 0, 1); }
+    if (kind === "full") for (const i of [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21]) x.w_alane(1, 0, x.dev(1, 2).id, i);      // (a track with its sixteen lanes: 815)
     x.w_arrlay(1, 0, 64, 0, 0); x.w_reclanes(lanes); if (own) x.w_arrback(); x.w_arrrec(writing ? 1 : 0); x.w_play(1); if (!own) x.w_launch(1, 0); x.w_rec(1); x.play(BAR + 200);
-    const T0 = x.model().tracks[1], type = T0.type;
+    const T0 = x.model().tracks[1], h = hand(x);
     for (const d of T0.devices) {
       const dv = { src: kind === "kit" ? 0 : 2, pad: 2, strip: 12, ins: 4, mix: 3, mfx: 18, mod: 23 }[d.role], cat = x.cat.byType.get(d.type); if (!dv || d.at > 0 || !cat) continue;
-      const ps = [...cat.par.values()], some = [ps.find((q) => q.lock), ps.find((q) => !q.lock), kind === "radio" && dv === 2 ? ps.find((q) => q.id === 15) : null].filter(Boolean);      // (ON HIT, each step's own)
+      const ps = [...cat.par.values()], some = [ps.find((q) => q.lock), ps.find((q) => !q.lock), kind === "radio" && dv === 2 ? ps.find((q) => q.id === 15) : null, kind === "full" && dv === 2 ? ps.find((q) => q.id === 7) : null].filter(Boolean);      // (ON HIT, each step's own; a value that has a lane already)
       for (const q of some) {
-        const m0 = x.model().tracks[1], p = { ...q, kind: q.kind }, w = page({ type, own, lanes, writing, radio: kind === "radio" }, dv, p);
+        const m0 = x.model().tracks[1]; h.said(); h.down(); const got = h.asked(dv, q), said = h.said(); h.up();
         x.w_set(1, dv, q.id, q.kind === 0 ? 0.37 : Math.min(q.max, q.min + 1)); if (!x.last.ok) { all.push([kind, d.role, q.label, "refused: " + x.last.err].join(" ")); continue; }
         const m1 = x.model().tracks[1], locks = ((m1.clips[0] || {}).locks || []).length > ((m0.clips[0] || {}).locks || []).length, pts = (m) => JSON.stringify([m.alanes, m.apts]), lane = pts(m1) !== pts(m0), did = locks ? "lock" : lane ? "lane" : "";
         const words = did === "lock" ? /^RECORDING .* AS LOCKS INTO CLIP 1 OF BASS/ : did === "lane" ? /^RECORDING .* INTO ITS LANE ON THE TIMELINE OF BASS\.$/ : /IS JUST TURNED/;
-        all.push(did); if (w.got !== did || !words.test(w.said)) rows.push([kind, d.role, q.label, lanes ? "lanes" : "clips", own ? "follows" : "session", writing ? "writing" : "", "the engine: " + (did || "nothing"), "the page: " + (w.got || "nothing") + ", " + w.said].join(" "));
+        all.push(did); if (got !== did || !words.test(said)) rows.push([kind, d.role, q.label, lanes ? "lanes" : "clips", own ? "follows" : "session", writing ? "writing" : "", "the engine: " + (did || "nothing"), "the page: " + (got || "nothing") + ", " + said].join(" "));
         x.w_lockrecend(); x.play(40);
       }
     }
   }
   const n = (k) => all.filter((q) => q === k).length;
-  ok("812: a knob turned with Record on is said to be recorded as locks, into its lane, or just turned, as the engine has it", !rows.length && n("lock") > 20 && n("lane") > 20 && n("") > 40 && !all.some((q) => /refused/.test(q)), `${n("lock")} as locks, ${n("lane")} into a lane, ${n("")} just turned` + (rows.length ? "; wrong " + rows.length + ": " + rows.slice(0, 4).join(" | ") : "") + (all.find((q) => /refused/.test(q)) || ""));
-  // on a phone the first words are what is seen: the value's name, and that it is only turned
-  const phone = page({ type: 3, own: true, lanes: 0 }, 4, { label: "SIZE", lock: true }).said, loop = page({ type: 3, own: true, lanes: 1 }, 2, { label: "LEVEL", lock: false }).said, arp = page({ type: 1, own: true, lanes: 1 }, 18, { label: "RATE", lock: true }).said;
-  ok("812: .. in words that begin with what matters", phone === "SIZE IS JUST TURNED: AN AUDIO CLIP HAS NO STEPS." && loop === "LEVEL IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED." && arp === "RATE IS JUST TURNED: THE TIMELINE HAS NO LANE FOR IT.", [phone, loop, arp].join(" | "));
+  ok("812: a knob turned with Record on is said to be recorded as locks, into its lane, or just turned, as the engine has it, under TUMBLE and on a track with its 16 lanes too", !rows.length && n("lock") > 30 && n("lane") > 30 && n("") > 60 && !all.some((q) => /refused/.test(q)), `${n("lock")} as locks, ${n("lane")} into a lane, ${n("")} just turned` + (rows.length ? "; wrong " + rows.length + ": " + rows.slice(0, 4).join(" | ") : "") + (all.find((q) => /refused/.test(q)) || ""));
+  // on a phone the first words are what is seen: the value's name, and that it is only turned; and two values of one picture say each its reason once
+  const x = engine(); x.byId = true; x.w_new(); x.w_tracktype(1, 3, 0); x.w_cliplen(1, 0, 16); x.w_insadd(1, -1, 1); x.w_tracktype(2, 0, 1); x.w_noteput(2, 0, 0, 60, 100, 24); x.w_mfx(2, 0, 0, 1); x.w_rec(1);
+  const h = hand(x), k = hand(x, { t: 2 }), told = (g, dv, ...p) => { g.said(); g.down(); for (const q of p) g.asked(dv, q); g.up(); return g.said(); }, P = (label, lock, id = 0) => ({ label, lock, id });
+  const w = [told(k, 2, P("DETUNE", 1)), told(h, 2, P("LEVEL", 0)), told(k, 2, P("FREQ", 1), P("RES", 1, 1), P("FREQ", 1), P("RES", 1, 1))]; x.w_play(1); x.play(60); w.push(told(h, 4, P("SIZE", 1)), told(k, 2, P("DETUNE", 1))); x.w_reclanes(1); x.w_arrback(); x.play(20); w.push(told(k, 18, P("RATE", 1)));
+  const NP = " IS JUST TURNED: NOTHING PLAYS. PRESS PLAY TO RECORD IT.";
+  ok("812: .. in words that begin with what matters, each once a drag", w.join("|") === ["DETUNE" + NP, "LEVEL IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED.", "FREQ" + NP + " RES" + NP, "SIZE IS JUST TURNED: AN AUDIO CLIP HAS NO STEPS.", "DETUNE IS JUST TURNED: KEYS PLAYS NO CLIP. LAUNCH ONE TO RECORD IT AS LOCKS.", "RATE IS JUST TURNED: THE TIMELINE HAS NO LANE FOR IT."].join("|"), w.join(" | "));
+}
+{ // the mixer's faders, the returns' and the master's knobs, KNOB MOVES off, and a click, with Record on (815): said, recorded while held, let go, and nothing written after
+  const song = (lanes, own, more = () => {}) => { const x = engine(); x.byId = true; x.w_new(); for (const t of [1, 2]) { x.w_tracktype(t, 0, t === 1 ? 0 : 1); x.w_noteput(t, 0, 0, 60, 100, 24); x.w_arrlay(t, 0, 512, 0, 0); } for (const s of [0, 2]) { x.w_cliplen(8 + s, 0, 16); x.w_arrlay(8 + s, 0, 512, 0, 0); }
+    x.w_reclanes(lanes); more(x); if (own) x.w_arrback(); x.w_play(1); if (!own) { x.w_launch(1, 0); x.w_launch(2, 0); for (const s of [0, 2]) x.w_sclip(s, 0, 0); } x.w_rec(1); x.play(BAR + 200); return x; };
+  const row = (x, t) => { const m = x.model(), T = t < 8 ? m.tracks[t] : m.stl[t - 8] || {}, c = t < 8 ? m.tracks[t].clips[0] : ((m.sclips || [])[t - 8] || [])[0] || {}; return { pts: (T.apts || []).length / 3, lanes: (T.alanes || []).length / 4, locks: (c.locks || []).length }; };
+  const mix = (x, t) => { const m = x.model(); return t < 8 ? find(m.tracks[t].devices, "mix").p[0] : t === 10 ? m.master : new Float32Array(x.memory.buffer, x.w_state(), 212)[188 + (t - 8) * 8 + 5]; };
+  // a fader moved, held still for half a bar, let go: of the chosen track, of another, of a return, of the master; into the lanes, and as locks. knob: the project's own value after it
+  const bad = [];
+  for (const lanes of [1, 0]) for (const t of [1, 2, -1, -3]) {
+    const x = song(lanes, !!lanes), h = hand(x), r = t < 0 ? 7 - t : t, who = { 1: "BASS", 2: "KEYS", "-1": "RETURN A", "-3": "MASTER" }[t], was = mix(x, r), at0 = row(x, r); h.said();
+    h.down(); h.fader(t, 0, 0.3); h.play(20); h.fader(t, 0, 0.35); h.play(BAR / 2 | 0); h.up(); const w = h.said(), at1 = row(x, r); x.play(2 * BAR); const at2 = row(x, r); x.w_play(0); x.play(4);
+    const begun = lanes ? "RECORDING LEVEL INTO ITS LANE ON THE TIMELINE OF " + who + "." : "RECORDING LEVEL AS LOCKS INTO CLIP 1 OF " + who + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD.", ended = lanes ? "" : " RECORDED AS LOCKS IN CLIP 1 OF " + who + ", ON THE STEPS THAT PLAYED" + (t === 1 ? ": THE DIAMONDS UNDER THE STEPS" : "") + ". UNDO TAKES THEM OFF.";
+    const got = lanes ? at1.pts - at0.pts >= 8 && at1.lanes === at0.lanes + 1 && !at1.locks : at1.locks >= 8 && !at1.lanes, stays = JSON.stringify(at1) === JSON.stringify(at2), knob = t < 8 && (t >= 0 || t === -3) ? Math.abs(mix(x, r) - was) < 1e-6 : true;
+    if (w !== begun + ended || !got || !stays || !knob || h.refused.length) bad.push([lanes ? "lanes" : "clips", who, JSON.stringify([at0, at1, at2]), "knob " + was + " then " + mix(x, r), w, h.refused.join()].join(" "));
+  }
+  ok("815: a fader of the mixer moved with Record on: said, written while it is held, let go, and not a point or a lock after that", !bad.length, bad.length + " of 8 wrong" + (bad.length ? ": " + bad.slice(0, 2).join(" | ") : ""));
+  // a return's effect and the master's level by their knobs, the strip shown: taken hold of at 0.8, turned to 0.2, held
+  const strips = [];
+  for (const lanes of [1, 0]) for (const arm of [true, false]) {
+    const x = song(lanes, !!lanes), d = find(x.model().devices, "fx", 0), y = x.cat.byType.get(d.type), q = [...y.par.values()].find((p) => p.lock && p.kind === 0), dv = y.cat === "effect" ? 16 : 6 + y.kind, h = hand(x, { strip: 0, arm }), at0 = row(x, 8); h.said();
+    h.down({ par: q, pdv: 16 }); h.turn(16, q, 0.2); h.play(BAR / 2 | 0); h.up(); const w = h.said(), at1 = row(x, 8), S0 = x.model().stl[0] || {}, vals = lanes ? (S0.apts || []).filter((_, i) => i % 3 === 2) : (((x.model().sclips || [])[0] || [])[0] || {}).locks.map((l) => l[3]); x.play(BAR);
+    const good = !arm ? !at1.pts && !at1.locks && !w : (lanes ? at1.pts >= 7 && !at1.locks : at1.locks >= 7 && !at1.pts) && vals.every((v) => Math.abs(v - 0.2) < 1e-4) && w.startsWith("RECORDING " + q.label + (lanes ? " INTO ITS LANE ON THE TIMELINE OF RETURN A." : " AS LOCKS INTO CLIP 1 OF RETURN A, ")) && row(x, 8).pts === at1.pts;
+    if (!good || h.refused.length) strips.push([lanes ? "lanes" : "clips", arm ? "" : "KNOB MOVES off", y.name, dv, q.label, JSON.stringify([at0, at1]), vals.slice(0, 4).join(), w, h.refused.join()].join(" "));
+  }
+  ok("815: a return's knob turned with Record on is written as it is turned, into its lane or as locks into its own clip, and not at all with KNOB MOVES off", !strips.length, strips.join(" | "));
+  { const x = song(0, false, (y) => y.w_cliplen(8, 1, 16)), h = hand(x, { strip: 0 }); x.w_sclip(0, 2, 1); x.play(4); h.said(); h.down(); h.fader(-1, 0, 0.3); h.up(); ok("815: .. and a return whose chosen clip is not the one that plays says so, and the fader moves", h.said() === "LEVEL IS JUST TURNED: RETURN A PLAYS ANOTHER CLIP. CHOOSE THAT ONE TO RECORD IT AS LOCKS." && Math.abs(mix(x, 8) - 0.3) < 1e-6 && !h.refused.length, mix(x, 8) + " " + h.refused.join()); }
+  // KNOB MOVES off: a track's knob under the lanes writes nothing, pressed or turned, and what the hand set stays
+  { const x = song(1, true), h = hand(x, { arm: false }), q = [...x.cat.byType.get(x.dev(1, 2).type).par.values()].find((p) => p.lock && p.kind === 0); h.down({ par: q, pdv: 2 }); h.turn(2, q, 0.21); h.play(BAR); h.up(); const r = row(x, 1), v = x.dev(1, 2).p[q.id];
+    ok("815: KNOB MOVES off: a knob held and turned draws nothing into its lane, and stays where it is put", !r.pts && !r.lanes && Math.abs(v - 0.21) < 1e-6 && h.said() === "", JSON.stringify(r) + ", the knob " + v); }
+  // a click, a list, a double click hold nothing: the value is set, is not recorded, and is still there after the next knob is let go
+  const clicks = [0, 1].map((lanes) => { const x = song(lanes, !!lanes), h = hand(x), ps = [...x.cat.byType.get(x.dev(1, 2).type).par.values()], q = ps.find((p) => p.lock && p.kind === 0), k = ps.filter((p) => p.lock && p.kind === 0)[1]; h.click(2, q.id, 0.21); const r = row(x, 1); x.play(100); h.down(); h.turn(2, k, 0.4); h.play(60); h.up(); return !r.pts && !r.locks && Math.abs(x.dev(1, 2).p[q.id] - 0.21) < 1e-6; });
+  ok("815: a value set by a click with Record on is set and stays, and nothing of it is recorded", clicks.every(Boolean), clicks.join());
+  // a knob pressed twice for its first value, with the lanes on: its press is a hold, so the first value goes into the lane too, and is what is heard; on a track that plays its session clips it is just set
+  const twice = [true, false].map((own) => { const x = song(1, own), h = hand(x), q = [...x.cat.byType.get(x.dev(1, 2).type).par.values()].find((p) => p.lock && p.kind === 0), v0 = x.dev(1, 2).p[q.id], to = v0 > 0.5 ? 0.1 : 0.9; h.twice({ par: q, pdv: 2 }, to); x.play(200); const T = x.model().tracks[1], last = (T.apts || []).slice(-1)[0], r = row(x, 1); return own ? Math.abs(last - to) < 1e-4 && Math.abs(x.dev(1, 2).p[q.id] - v0) < 1e-6 : !r.pts && !r.locks && Math.abs(x.dev(1, 2).p[q.id] - to) < 1e-6; });
+  ok("815: a knob pressed twice with the lanes on: its first value is what its lane has from there", twice.every(Boolean), twice.join());
+  // a macro holds it: the page says whose it is, as at a knob, and nothing is written
+  { const x = song(1, true, (y) => { const m = find(y.model().tracks[2].devices, "mix").id; y.w_map(2, m, 0, 2, 3, 0, 0.2); }), h = hand(x); h.down(); h.fader(2, 0, 0.3); h.play(100); h.up(); const r = row(x, 2), w = h.said(); ok("815: a fader a macro holds is the macro's to move", w === "MACRO 4 HOLDS LEVEL: TURN THE MACRO, OR SWITCH ITS MAPPING OFF." && !r.pts && !h.refused.length, w + " " + JSON.stringify([r, x.model().tracks[2].maps])); }
+}
+{ // the mixer as it is heard (815): a fader and the MIX knobs stand where a lane or a lock has them, and where the project has them when nothing does
+  const x = engine(); x.byId = true; x.w_new(); x.w_tracktype(1, 0, 0); x.w_noteput(1, 0, 0, 60, 100, 24); x.w_arrlay(1, 0, 256, 0, 0); x.w_cliplen(8, 0, 16); x.w_arrlay(8, 0, 256, 0, 0); x.w_arrlane(1, 0, 0, 0, 0.35); x.w_arrlane(8, 0, 0, 0, 0.25); x.w_arrlane(8, 0, 1, 0, 0.9);
+  const own = find(x.model().tracks[1].devices, "mix").p[0], st = () => stateOf(new Float32Array(x.memory.buffer, x.w_state(), 212), x.model(), x.cat), at = () => [st()[16 + 20 + 7], st()[16 + 20 + 16], st()[188 + 5], st()[188 + 6]].map((v) => +v.toFixed(3)).join();
+  const word = () => { const a = new Uint32Array(x.memory.buffer, x.w_now(1), 289), id = find(x.model().tracks[1].devices, "mix").id, f = new Float32Array(1), u = new Uint32Array(f.buffer); for (let i = 0; i < a[0]; i++) if (a[1 + 3 * i] === id && (a[2 + 3 * i] & 255) === 0) { u[0] = a[3 + 3 * i]; return +f[0].toFixed(3); } return "none"; };
+  const a0 = at(), w0 = word(); x.w_arrback(); x.w_play(1); x.play(60); const a1 = at(), w1 = word();
+  const id = find(x.model().tracks[1].devices, "mix").id; x.w_map(1, id, 0, 2, 0, 0, 0.1); x.w_macro(1, 0, 1); x.play(60); const a2 = at(), w2 = word();
+  ok("815: the faders and the MIX knobs stand where their lanes have them, a macro over the lane in it", a0 === [own, 0.5, 0.64, 0.5].map((v) => +v.toFixed(3)).join() && w0 === "none" && a1 === "0.35,0.5,0.25,0.9" && w1 === 0.35 && a2 === "0.45,0.5,0.25,0.9" && w2 === 0.45, [a0, w0, a1, w1, a2, w2].join(" | "));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

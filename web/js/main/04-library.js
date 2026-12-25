@@ -1356,6 +1356,7 @@ function viewMenu(x) {
     { sep: true },
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
+const KNOBLANE = "a knob turned while it plays is written into its lane on the timeline, or as locks into the clip on a track that plays its session clips";      // (knob moves into the lanes: what the record buttons say, 815)
 function drawTop() {
   const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = tcol(sel.t);
   [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, projCol() ? PROJ_RGB[projCol()] : ACC.top));     // the mark: a burst of sound
@@ -1371,7 +1372,7 @@ function drawTop() {
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: stopTip(), click: stopPress });
   const ar = tr(sel.t).type === 3, ntip = recNotesTip(), lit = recNotes() ? true : ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
-    { tip: ntip ? ntip : ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
+    { tip: ntip ? ntip : ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm === false ? ". Knob moves are not written" : model && model.rlanes ? ", and " + KNOBLANE : ", and a knob turned while its clip plays is written there too, a lock on every step it passes") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
   {   // The record buttons (docs/mockups/33-seq-record-buttons.png): beside Record, recording the session to the
       // arrangement (what the Edit menu's row does, which stays), and whether knob moves are written as well as notes
     const arw = (s[8] & 8) > 0, arm = ui.arm !== false, a1 = arw ? PAPER : REC, a2 = arw ? PAPER : INK;
@@ -1379,7 +1380,7 @@ function drawTop() {
       { tip: arw ? "Recording to the arrangement: while the session plays, what each track plays is written onto the timeline, bar by bar, from its playhead. Click to stop writing" : "Record to the arrangement: while this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is. The Edit menu's row does the same",
         click: () => { if (!arw && arrange) send("w_arrmode", 0); send("w_arrrec", arw ? 0 : 1); if (arw && arrange) send("w_arrmode", 1); say(arw ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM ITS PLAYHEAD."); } }, REC);
     button(256, 5, 22, 13, (cc) => { [9, 9, 8, 7, 6, 5, 4, 4, 5, 6, 7, 7, 7, 7].forEach((yy, i) => rect(260 + i, 5 + yy, 1, 1, cc)); rect(260, 13, 2, 2, cc); rect(266, 8, 2, 2, cc); rect(272, 11, 2, 2, cc); }, arm,
-      { tip: arm ? "Knob moves are written: with Record on, a knob turned while its clip plays is written into that clip, a lock on every step it passes. Click: off, and a knob can be turned freely while recording" : "Knob moves are not written: recording takes notes and clips only, and a knob can be turned freely. Click: with Record on, a knob turned while its clip plays is written into that clip",
+      { tip: arm ? "Knob moves are written: with Record on, " + (model && model.rlanes ? KNOBLANE : "a knob turned while its clip plays is written into that clip, a lock on every step it passes") + ". Click: off, and a knob can be turned freely while recording" : "Knob moves are not written: recording takes notes and clips only, and a knob can be turned freely. Click: with Record on, " + (model && model.rlanes ? KNOBLANE : "a knob turned while its clip plays is written into that clip"),
         click: () => { ui.arm = !arm; keep(); say(arm ? "KNOB MOVES ARE NOT WRITTEN: RECORDING TAKES NOTES ONLY." : "KNOB MOVES ARE WRITTEN WHILE RECORD IS ON."); } }, c);
     // beside it, where knob moves go (docs/ARRANGER-STRIPS-SPEC.md 7, audit 529): into the timeline's lanes (a lane's line with
     // points) or into the playing clip as locks (a step with a lock's diamond, the start). The project's ("rlanes")

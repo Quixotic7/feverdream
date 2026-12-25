@@ -72,7 +72,7 @@ function drawTone(x, y) {
     let s1 = b1, s2 = b2;
     return hit(hx, hy, hw, hh, { tip: what + ": B2 " + P(71).text + ", B1 " + P(3).text + ". One value for the pair: drag up or down and B2 steps, B1 one step each time B2 comes round",
       start: () => b1 * nb + b2, drag: (d, v0) => { const v = Math.max(0, Math.min(nb * nb - 1, v0 + Math.round(upOf(d) / 5))), n1 = Math.floor(v / nb), n2 = v % nb;
-        if (n2 !== s2) send("w_set", sel.t, 2, 71, s2 = n2); if (n1 !== s1) send("w_set", sel.t, 2, 3, s1 = n1); } });
+        if (n2 !== s2) setInt(2, P(71), s2 = n2); if (n1 !== s1) setInt(2, P(3), s1 = n1); } });
   };
   let lane = 0;
   const flow = (pts, k) => {                            // a line through those corners; a dot runs along it while the track sounds

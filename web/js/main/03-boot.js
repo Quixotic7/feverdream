@@ -249,7 +249,7 @@ async function run() {
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
       ownFollow(); samplesFollow(); pickFollow(); afolWatch();
-      S.state = stateOf(e.data.state, model, CAT);
+      S.state = stateOf(e.data.state, model, CAT); mixInHand();
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; noteIs(tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48); }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
@@ -265,9 +265,9 @@ async function run() {
         if (!q || performance.now() > h.until || Math.abs(q.v - h.v) < 1e-4) clickHand.delete(k);
         else q.v = h.v;
       }
-      if (drag && recTurn === "lock" && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
+      if (drag && recTurn === "lock" && recArmed() && tr(recAt).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111), the mixer's, a return's and the master's too (815)
         recStepNow();
-        for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q && q.lock && LOCKDV.has(h.dv)) send("w_set", sel.t, h.dv, h.id, q.kind === 0 ? h.v : Math.round(q.min + h.v * (q.max - q.min))); }
+        for (const h of recHand.values()) send("w_set", h.t < 0 ? sel.t : h.t, h.dv, h.id, h.v);
       }
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;

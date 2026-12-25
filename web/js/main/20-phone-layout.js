@@ -58,7 +58,7 @@ function phoneMixer(my, y1, cw, bank) {
     if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, 0, 0, my, mh, y1, 0, true); continue; }
     const t = col, T = tr(t), c = tcol(t), x = t * cw;
     meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));
-    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => mixTurn(t, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
     rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
     fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
     if (solo) button(x + 1, y1 - 35, cw - 2, 16, "S", !!T.solo, { tip: (names[t] || "") + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);

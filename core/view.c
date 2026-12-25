@@ -74,7 +74,8 @@ EXPORT float *w_state(void)
         for (c = 0; c < FD_NC; c++)
             used |= (P.sclip[t][c].used && !m_clip_empty(&P.sclip[t][c])) << c;
         o[0] = (float)Q.sx[t].clip, o[1] = (float)Q.sx[t].queued, o[2] = (float)Q.sxcur[t], o[3] = t < 2 ? x_ret_meter(t) : d_meter(FD_NT), o[4] = (float)used;
-        o[5] = t < 2 ? P.rlv[t] : P.master, o[6] = t < 2 ? P.rpn[t] : 0.5f, o[7] = t < 2 ? (float)(P.rmute >> t & 1) : 0;
+        o[5] = x_mix_at(FD_NT + t, 0) >= 0 ? x_mix_at(FD_NT + t, 0) : t < 2 ? P.rlv[t] : P.master;     /* (where a lock or a lane has it: 815) */
+        o[6] = t > 1 ? 0.5f : x_mix_at(FD_NT + t, 1) >= 0 ? x_mix_at(FD_NT + t, 1) : P.rpn[t], o[7] = t < 2 ? (float)(P.rmute >> t & 1) : 0;
     }
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
@@ -91,9 +92,9 @@ EXPORT float *w_state(void)
         for (c = 0; c < FD_NC; c++)
             used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
         o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
-        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1) + rec_bits(t)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
+        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1) + rec_bits(t)), o[7] = x_mix_at(t, 0), o[8] = P.t[t].engine, o[9] = P.t[t].preset,
         o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = (float)(P.t[t].solo + 2 * (int)(d_missing(t) >> 16)),
-        o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
+        o[16] = x_mix_at(t, 1), o[17] = x_mix_at(t, 2), o[18] = x_mix_at(t, 3), o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
     }
     return g_state;
 }

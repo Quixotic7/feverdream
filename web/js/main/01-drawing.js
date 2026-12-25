@@ -477,9 +477,14 @@ const send1 = (f, ...a) => {
   else if (f !== "w_sstep" && f !== "w_sclip" && f !== "w_slock" && f !== "w_sunlock" && typeof a[0] === "number" && a[0] < 0 && SXF.has(f) && sxSend(f, a)) return;     // a strip's step (244)
   if (f === "w_set" && SQS >= 0 && lockStep >= 0 && sxDv(SQS, a[1])) { send1("w_slock", SQS, lockStep, a[1], a[2], a[3]); return; }     // a strip's step chosen and its knob turned: a lock there (244)
   let noRec = false;
-  if (f === "w_set" && SQS >= 0 && sxDv(SQS, a[1])) {   // a strip's value, no step chosen: with Record on and its own clip playing, a lock on the step that plays, in the strip's clip; else never recorded, and never into the track's clip (as on the Move, 258; 266)
-    if (recArmed() && S.state[0] > 0 && stripSt(SQS).clip >= 0) { send1("w_slock", SQS, -1, a[1], a[2], a[3]); return; }
-    noRec = true;
+  if (f === "w_set" && recArmed()) {
+    const t = recRow(a[1]);
+    if (!drag) noRec = !(arrWriting() && (a[1] === 3 || a[1] === 51 - t)) && !laneTwice(a[1], a[2], t);     // a click, a list, a double click: nothing is held, so the value is set and stays (it went back at the next let-go, 815); but the mixer's is written with the session, and a knob pressed twice into its lane, which its press has begun
+    else if (t < 0 && ui.arm !== false) {               // a return's or the master's value turned, no step of it chosen: into its lane, or a lock on the step that plays, in its own clip; else not recorded, and never into the track's clip (as on the Move, 258; 266; 815)
+      const at = recWhere(a[1], { id: a[2], label: "", lock: 1 }, t)[0];
+      if (at === "lock") { send1("w_slock", -1 - t, -1, a[1], a[2], a[3]); return; }
+      noRec = at !== "lane";
+    }
   }
   if (!node) return;
   if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command

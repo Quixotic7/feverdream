@@ -2777,6 +2777,14 @@ float x_smix_now(int s, int id)                        /* a strip's MIX value as
     md_mod(FD_NT + s, SX_MIX_INST(s), mx, s < 2 ? 4 : 3);
     return mx[id];
 }
+float x_mix_at(int h, int id)                           /* where a step's lock, a clip's lane or the timeline's has a value of a mixer, a track's or (FD_NT + s) a strip's, its macro in it: what its fader shows (815); -1: its own stands */
+{
+    const float *v;
+    const int s = h >= FD_NT ? (h - FD_NT) % 3 : -1;
+    if (s >= 0)
+        return SMKM[s] >> id & 1 ? SMXV[s][id] : SMLM[s] >> id & 1 ? SMLV[s][id] : SMAM[s] >> id & 1 ? SMAV[s][id] : -1;
+    return x_mix_held(h, &v) >> id & 1 ? v[id] : x_mix_tl(h, &v) >> id & 1 ? v[id] : -1;
+}
 void x_slock_clear(int s) { memset(SLKM[s % 3], 0, sizeof SLKM[0]), SMKM[s % 3] = 0; }
 void x_slocks(int s, const fd_clip *c, int step)
 {
