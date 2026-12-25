@@ -80,7 +80,7 @@ typedef struct {
     int smset, hpm, hpold;                              /* sm begun; the HIGH PASS sounding now (and one: 0 none yet); the one fading out */
     float hpfade, hp2;                                  /* a HIGH PASS change: how much of the one before is still heard, and its own filter */
     int cmode;                                          /* the chorus as it sounds now (a change goes through the dry alone) */
-    float line[CHN];
+    float line[CHN + 3];                                /* (its first three are there again after its end, so four in a row are read as they lie) */
     int wp;
     uint32_t rng, hrng[2];
     ju_rate k;
@@ -163,10 +163,18 @@ EVERY v6 vnoise(u6 *r)                                  /* each lane's next numb
     y.a = vcvtq_n_f32_s32(vreinterpretq_s32_u32(r->a), 31), y.b = vcvt_n_f32_s32(vreinterpret_s32_u32(r->b), 31);
     return y;
 }
-EVERY v6 vline(const float *l, const int *i, int o)     /* the chorus's line, o frames before each side's place */
+EVERY void vfour(const float *l, const int *i, v6 *x)   /* four in a row of the chorus's line from each side's place: the first of each, the second .. */
 {
+    const float32x2_t p = vld1_f32(l + i[0]), q = vld1_f32(l + i[1]), t = vld1_f32(l + i[0] + 2), u = vld1_f32(l + i[1] + 2);
+    x[0].a = x[1].a = x[2].a = x[3].a = vdupq_n_f32(0);
+    x[0].b = vzip1_f32(p, q), x[1].b = vzip2_f32(p, q), x[2].b = vzip1_f32(t, u), x[3].b = vzip2_f32(t, u);
+}
+EVERY v6 vplace(const float *d, int *n)                 /* two places: their whole part (n), and what is over */
+{
+    const float32x2_t x = vld1_f32(d);
+    const int32x2_t w = vcvt_s32_f32(x);
     v6 r;
-    r.a = vdupq_n_f32(0), r.b = vld1_lane_f32(l + ((i[1] + o) & (CHN - 1)), vld1_dup_f32(l + ((i[0] + o) & (CHN - 1))), 1);
+    vst1_s32(n, w), r.a = vdupq_n_f32(0), r.b = vsub_f32(x, vcvt_f32_s32(w));
     return r;
 }
 #undef TWO
@@ -201,7 +209,8 @@ EVERY v6 vreal(u6 x) { v6 r; memcpy(&r, &x, sizeof r); return r; }
 #define vapart(x) apart(x)
 #define uany(m, W) ((void)(W), (m) != 0)
 EVERY v6 vnoise(u6 *r) { *r = *r * 1664525u + 1013904223u; return (float)(int32_t)*r / 2147483648.0f; }
-#define vline(l, i, o) ((l)[((i)[0] + (o)) & (CHN - 1)])
+#define vfour(l, i, x) ((x)[0] = (l)[(i)[0]], (x)[1] = (l)[(i)[0] + 1], (x)[2] = (l)[(i)[0] + 2], (x)[3] = (l)[(i)[0] + 3])
+EVERY v6 vplace(const float *d, int *n) { *n = (int)*d; return *d - (float)*n; }
 #endif
 #define SIGN 0x80000000u
 EVERY v6 vsat(v6 x)                                     /* tanh, near enough, and cheap (a NAN stays one, as it would) */
@@ -260,42 +269,127 @@ static void halved(float st[5][2], const float *in, float *out, int m)
 static const float CRATE[4] = { 0, 0.514f, 0.842f, 7.85f }, CDEP[4] = { 0, 2.13f, 1.71f, 0.236f };
 EVERY v6 tap(const float *line, int wp, const float *d) /* d frames back in the line, read by a cubic through the four nearest */
 {
-    const int n[2] = { (int)d[0], (int)d[SIDES - 1] }, i[2] = { wp - n[0] + CHN, wp - n[1] + CHN };
-    const float whole[2] = { (float)n[0], (float)n[1] };
-    const v6 f = vsub(vat(d, 2), vat(whole, 2)), x0 = vline(line, i, 1), x1 = vline(line, i, 0), x2 = vline(line, i, -1), x3 = vline(line, i, -2), half = V6(0.5f);
-    const v6 c1 = vmul(half, vsub(x2, x0)), c2 = vsub(vadd(vsub(x0, vmul(V6(2.5f), x1)), vmul(V6(2), x2)), vmul(half, x3)), c3 = vadd(vmul(half, vsub(x3, x0)), vmul(V6(1.5f), vsub(x1, x2)));
-    return vadd(vmul(vadd(vmul(vadd(vmul(c3, f), c2), f), c1), f), x1);
+    int n[2], i[2];
+    v6 x[4];
+    const v6 f = vplace(d, n), half = V6(0.5f);
+    i[0] = (wp - n[0] - 2) & (CHN - 1), i[1] = (wp - n[SIDES - 1] - 2) & (CHN - 1);
+    vfour(line, i, x);
+    {
+        const v6 x0 = x[3], x1 = x[2], x2 = x[1], x3 = x[0];
+        const v6 c1 = vmul(half, vsub(x2, x0)), c2 = vsub(vadd(vsub(x0, vmul(V6(2.5f), x1)), vmul(V6(2), x2)), vmul(half, x3)), c3 = vadd(vmul(half, vsub(x3, x0)), vapart(vmul(V6(1.5f), vsub(x1, x2))));
+        return vadd(vmul(vadd(vmul(vadd(vmul(c3, f), c2), f), c1), f), x1);
+    }
 }
-EVERY v6 lp_run(ju_lp *f, int h, const ju_lpc *c, v6 x)
+typedef struct { v6 s1, s2, x1, y1; } ju_lps;           /* the low-pass at hand, for the frames of a pass */
+EVERY ju_lps lp_from(const ju_lp *f, int h) { ju_lps r; r.s1 = vat(f->s1 + h, 2), r.s2 = vat(f->s2 + h, 2), r.x1 = vat(f->x1 + h, 2), r.y1 = vat(f->y1 + h, 2); return r; }
+EVERY void lp_back(ju_lp *f, int h, const ju_lps *r) { vto(f->s1 + h, r->s1, 2), vto(f->s2 + h, r->s2, 2), vto(f->x1 + h, r->x1, 2), vto(f->y1 + h, r->y1, 2); }
+EVERY v6 lp_run(ju_lps *f, const ju_lpc *c, v6 x)
 {
-    const v6 b0 = V6(c->b0), y = vadd(vmul(b0, x), vat(f->s1 + h, 2)), o = vadd(vmul(V6(c->k), vadd(y, vat(f->x1 + h, 2))), vmul(V6(c->p), vat(f->y1 + h, 2)));
-    vto(f->s1 + h, vadd(vsub(vmul(vmul(V6(2), b0), x), vapart(vmul(V6(c->a1), y))), vat(f->s2 + h, 2)), 2);
-    vto(f->s2 + h, vsub(vmul(b0, x), vapart(vmul(V6(c->a2), y))), 2);
-    vto(f->x1 + h, y, 2), vto(f->y1 + h, o, 2);
+    const v6 b0 = V6(c->b0), y = vadd(vmul(b0, x), f->s1), o = vadd(vmul(V6(c->k), vadd(y, f->x1)), vapart(vmul(V6(c->p), f->y1)));
+    f->s1 = vadd(vsub(vmul(vmul(V6(2), b0), x), vapart(vmul(V6(c->a1), y))), f->s2);
+    f->s2 = vsub(vmul(b0, x), vapart(vmul(V6(c->a2), y)));
+    f->x1 = y, f->y1 = o;
     return o;
 }
-static float lp_one(ju_lp *f, const ju_lpc *c, float x) /* one alone, before the line */
+/* m frames through the chorus as it is in one mode: s the sound before it, at line place wp and on; fade how far in it is. Each side's own noise goes in where the line does, so
+ * it has the line's low-pass on both sides of it */
+static void chorused(june_t *z, const ju_rate *c, int mode, const float *s, const float *fade, int wp, float hiss, float *l, float *r, int m)
 {
-    const float y = c->b0 * x + f->s1[0], o = c->k * (y + f->x1[0]) + c->p * f->y1[0];
-    f->s1[0] = 2 * c->b0 * x - c->a1 * y + f->s2[0];
-    f->s2[0] = c->b0 * x - c->a2 * y;
-    f->x1[0] = y, f->y1[0] = o;
-    return o;
+    const float dep = c->dep[mode], turn = c->turn[mode], sweep = JU_HISS_SW * CDEP[mode];
+    float d[SUBN][2], pos[SUBN][2], w[SUBN][2];
+    int i, h;
+    for (i = 0; i < m; i++) {                           /* two reads of the one line, moved opposite ways about 3.3 ms by one LFO: I and II triangles, I+II a sine */
+        float lfo;
+        z->cph += turn;
+        z->cph -= z->cph >= 1 ? 1 : 0;
+        lfo = mode == JU_CH_BOTH ? sinf(2 * PI * z->cph) : 4 * fabsf(z->cph - 0.5f) - 1;
+        d[i][0] = c->cmid + dep * lfo, d[i][1] = c->cmid - dep * lfo;
+        pos[i][0] = 0.5f + 0.5f * lfo, pos[i][1] = 0.5f - 0.5f * lfo;       /* how long each side's line is now, 0..1 */
+    }
+    for (h = 0; h < 2; h += SIDES) {
+        ju_lps post = lp_from(&z->q.post, h);
+        for (i = 0; i < m; i++)
+            vto(&w[i][h], tap(z->line, wp + i, &d[i][h]), 2);
+        if (hiss > 0) {
+            float (*const hn)[2] = z->q.hn;
+            ju_lps npre = lp_from(&z->q.npre, h);
+            u6 rng = uat(z->hrng + h, 2);
+            v6 a0 = vat(hn[0] + h, 2), st0 = vat(hn[1] + h, 2), low = vat(hn[2] + h, 2), b0 = vat(hn[3] + h, 2), up = vat(hn[4] + h, 2), sw = vat(hn[5] + h, 2);
+            for (i = 0; i < m; i++) {
+                const v6 a = vnoise(&rng), b = vnoise(&rng), st = vadd(vmul(V6(c->lc.k), vadd(a, a0)), vapart(vmul(V6(c->lc.p), st0)));      /* white, under 20 kHz */
+                v6 x;
+                low = vadd(vmul(V6(c->k6), vadd(st, st0)), vapart(vmul(V6(c->p6), low))), a0 = a, st0 = st;      /* the shelf: twice it less a low-pass at */
+                x = vsub(vmul(V6(2), st), low);                                                            /* 6 kHz, +6 dB above, turning up from 3 kHz */
+                up = vapart(vmul(V6(c->chp), vsub(vadd(up, b), b0))), b0 = b;                              /* the swish: 800 Hz up */
+                sw = vadd(sw, vmul(vsub(up, sw), V6(c->c4)));                                               /* to 4 kHz */
+                x = vadd(vmul(V6(JU_HISS_ST), x), vapart(vmul(vmul(V6(sweep), vadd(V6(0.013f), vmul(V6(0.987f), vat(&pos[i][h], 2)))), sw)));
+                vto(&w[i][h], lp_run(&post, &c->lc, vadd(vat(&w[i][h], 2), lp_run(&npre, &c->lc, vmul(V6(hiss), x)))), 2);
+            }
+            lp_back(&z->q.npre, h, &npre), uto(z->hrng + h, rng, 2);
+            vto(hn[0] + h, a0, 2), vto(hn[1] + h, st0, 2), vto(hn[2] + h, low, 2), vto(hn[3] + h, b0, 2), vto(hn[4] + h, up, 2), vto(hn[5] + h, sw, 2);
+        } else
+            for (i = 0; i < m; i++)
+                vto(&w[i][h], lp_run(&post, &c->lc, vat(&w[i][h], 2)), 2);
+        lp_back(&z->q.post, h, &post);
+    }
+    for (i = 0; i < m; i++) {
+        const float dry = 1 - (1 - 0.863f) * fade[i], wet = 1.257f * fade[i];       /* dry 0.863, each delayed side 1.257 */
+        l[i] += dry * s[i] + wet * w[i][0], r[i] += dry * s[i] + wet * w[i][1];
+    }
 }
-EVERY v6 hissed(june_t *z, int h, const ju_rate *c, float hiss, v6 pos)       /* a side's own noise, as it goes in where the line does */
+/* what is after the voices, m frames of it: the high-pass, LEVEL, the chorus. Each goes over the frames by itself: the processor then has the next frames at hand while one
+ * waits for its own filters (814) */
+static void after(june_t *z, const ju_rate *c, float *s, int hpf, float gain, int chorus, float hiss, float *l, float *r, int m)
 {
-    float (*const hn)[2] = z->q.hn;
-    u6 rng = uat(z->hrng + h, 2);
-    const v6 a = vnoise(&rng), b = vnoise(&rng), was = vat(hn[1] + h, 2);
-    v6 st = vadd(vmul(V6(c->lc.k), vadd(a, vat(hn[0] + h, 2))), vmul(V6(c->lc.p), was));      /* white, under 20 kHz */
-    const v6 low = vadd(vmul(V6(c->k6), vadd(st, was)), vmul(V6(c->p6), vat(hn[2] + h, 2)));     /* the shelf: twice it less a low-pass at 6 kHz, */
-    const v6 up = vmul(V6(c->chp), vsub(vadd(vat(hn[4] + h, 2), b), vat(hn[3] + h, 2)));     /* +6 dB above, turning up from 3 kHz; the swish: 800 Hz up */
-    v6 sw = vat(hn[5] + h, 2);
-    sw = vadd(sw, vmul(vsub(up, sw), V6(c->c4)));                                                            /* to 4 kHz */
-    uto(z->hrng + h, rng, 2);
-    vto(hn[0] + h, a, 2), vto(hn[1] + h, st, 2), vto(hn[2] + h, low, 2), vto(hn[3] + h, b, 2), vto(hn[4] + h, up, 2), vto(hn[5] + h, sw, 2);
-    st = vsub(vmul(V6(2), st), low);
-    return vmul(V6(hiss), vadd(vmul(V6(JU_HISS_ST), st), vmul(vmul(V6(JU_HISS_SW * CDEP[z->cmode]), vadd(V6(0.013f), vmul(V6(0.987f), pos))), sw)));
+    const float hpa = c->hp[hpf == 0 ? 0 : hpf == 2 ? 2 : 1], hpb = c->hp[z->hpold == 0 ? 0 : z->hpold == 2 ? 2 : 1], b0 = c->lc.b0, a1 = c->lc.a1, a2 = c->lc.a2, lk = c->lc.k, lp = c->lc.p, mhc = c->mhc;
+    float fade[SUBN], mx = z->q.mx, my = z->q.my, hp = z->q.hp, s1 = z->q.pre.s1[0], s2 = z->q.pre.s2[0], x1 = z->q.pre.x1[0], y1 = z->q.pre.y1[0];
+    int mode[SUBN], i, e;
+    for (i = 0; i < m; i++) {
+        float x = s[i];
+        my = mhc * (my + x - mx), mx = x, x = my;       /* 0.35 Hz: the six together, no offset (7.6 item 2) */
+        {
+            const float x0 = x;
+            hp += (x - hp) * hpa;
+            x = hpf == 0 ? x + 0.8f * hp : hpf == 1 ? x : x - hp;
+            if (z->hpfade > 0) {
+                float so;
+                z->hp2 += (x0 - z->hp2) * hpb;
+                so = z->hpold == 0 ? x0 + 0.8f * z->hp2 : z->hpold == 1 ? x0 : x0 - z->hp2;
+                x += (so - x) * z->hpfade;
+                z->hpfade -= c->hpst;
+            }
+        }
+        x *= gain, s[i] = x;                            /* (nothing bends the six together: 7.6 item 1) */
+        {                                               /* the line and its low-pass run always, so they are full when the chorus comes in */
+            const float y = b0 * x + s1, o = lk * (y + x1) + lp * y1;
+            const int at = (z->wp + i) & (CHN - 1);
+            s1 = 2 * b0 * x - a1 * y + s2, s2 = b0 * x - a2 * y, x1 = y, y1 = o;
+            z->line[at] = o;
+            if (at < 3)
+                z->line[CHN + at] = o;
+        }
+    }
+    z->q.mx = mx, z->q.my = my, z->q.hp = hp, z->q.pre.s1[0] = s1, z->q.pre.s2[0] = s2, z->q.pre.x1[0] = x1, z->q.pre.y1[0] = y1;
+    /* a change of mode goes out to the dry alone over 5 ms and comes in as the new one over 5 ms; on and off the same */
+    for (i = 0; i < m; i++) {
+        if (z->cmode != chorus) {
+            z->cfade -= c->fst;
+            if (z->cfade <= 0)
+                z->cfade = 0, z->cmode = chorus;
+        } else if (chorus != JU_CH_OFF)
+            z->cfade = z->cfade + c->fst > 1 ? 1 : z->cfade + c->fst;
+        fade[i] = z->cfade, mode[i] = z->cmode;
+    }
+    for (i = 0; i < m; i = e) {                         /* (as a rule all of them in one mode) */
+        for (e = i + 1; e < m && mode[e] == mode[i]; e++)
+            ;
+        if (mode[i] != JU_CH_OFF)
+            chorused(z, c, mode[i], s + i, fade + i, z->wp + i, hiss, l + i, r + i, e - i);
+        else
+            for (; i < e; i++)
+                l[i] += s[i], r[i] += s[i];
+    }
+    z->wp = (z->wp + m) & (CHN - 1);
 }
 
 void ju_bind(void *state, int t) { ((june_t *)state)->track = t + 1; }
@@ -614,11 +708,12 @@ static void together(ju_set *q, const ju_rate *K, int m, float *out)
     float own[SUBN][3][ABREAST];
     const int n = q->n, W = n <= 2 ? 2 : n <= 4 ? 4 : 6;
     int j, k;
-    for (k = n; k < W; k++) {                           /* a lane with no voice does what the first does, and is not heard */
+    for (k = n; k < W; k++) {                           /* a lane with no voice does what the first does, at no level: added, it changes nothing */
         for (j = 0; j < L_N; j++)
             q->f[j][k] = q->f[j][0];
         for (j = 0; j < M_N; j++)
             q->u[j][k] = q->u[j][0];
+        q->f[L_AMP][k] = q->f[L_VCA][k] = 0;
     }
     if (W == 2)
         lanes(q, K, m, own[0][0], 2);
@@ -628,8 +723,13 @@ static void together(ju_set *q, const ju_rate *K, int m, float *out)
         lanes(q, K, m, own[0][0], 6);
     for (j = 0; j < m; j++) {                           /* added as they always were, the first voice first: the last bit hangs on it */
         float s0 = 0, s1 = 0;
-        for (k = 0; k < n; k++)
-            s0 += own[j][0][k] * own[j][2][k], s1 += own[j][1][k] * own[j][2][k];
+#define ADD(k) s0 += own[j][0][k] * own[j][2][k], s1 += own[j][1][k] * own[j][2][k]
+        ADD(0), ADD(1);
+        if (W > 2)
+            ADD(2), ADD(3);
+        if (W > 4)
+            ADD(4), ADD(5);
+#undef ADD
         out[2 * j] = s0, out[2 * j + 1] = s1;
     }
 }
@@ -774,15 +874,13 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     /* the hiss (item 8), at 20 % the machine's and scaled by HISS from there, against the voices' own level (JU_OUT) */
     const float hiss = BP(JU_HISS) * (1 / 0.2f) * JU_OUT;
     const ju_rate *const c = (z->k.sr != sr ? ju_rated(z, sr) : (void)0, &z->k);
-    const float hpa = c->hp[hpf == 0 ? 0 : hpf == 2 ? 2 : 1];
-    float hpb, mono[SUBN], mono2[2 * SUBN];
+    float mono[SUBN], mono2[2 * SUBN];
     ju_set q;
     int i0, k, voices = 0;
     if (!z->hpm)                                        /* HIGH PASS changed: the one before fades out over 5 ms as the new one comes in (9.11) */
         z->hpm = hpf + 1;
     else if (z->hpm - 1 != hpf)
         z->hpold = z->hpm - 1, z->hp2 = z->q.hp, z->hpfade = 1, z->hpm = hpf + 1;
-    hpb = c->hp[z->hpold == 0 ? 0 : z->hpold == 2 ? 2 : 1];
     if (!z->rng)
         z->rng = 0x2545F491u, z->hrng[0] = 0x6C8E9CF5u, z->hrng[1] = 0x1F83D9ABu;
     for (k = 0; k < NJV; k++)
@@ -830,57 +928,7 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         }
         z->idle = any ? 0 : z->idle + (uint32_t)m;
         halved(z->q.ds, mono2, mono, m);
-        for (i = 0; i < m; i++) {                       /* after the voices: the high-pass, LEVEL, the chorus */
-            float s = mono[i], in[2], w[2];
-            z->q.my = c->mhc * (z->q.my + s - z->q.mx), z->q.mx = s, s = z->q.my;      /* 0.35 Hz: the six together, no offset (7.6 item 2) */
-            {
-                const float s0 = s;
-                z->q.hp += (s - z->q.hp) * hpa;
-                s = hpf == 0 ? s + 0.8f * z->q.hp : hpf == 1 ? s : s - z->q.hp;
-                if (z->hpfade > 0) {
-                    float so;
-                    z->hp2 += (s0 - z->hp2) * hpb;
-                    so = z->hpold == 0 ? s0 + 0.8f * z->hp2 : z->hpold == 1 ? s0 : s0 - z->hp2;
-                    s += (so - s) * z->hpfade;
-                    z->hpfade -= c->hpst;
-                }
-            }
-            s *= gain;                                  /* (nothing bends the six together: 7.6 item 1) */
-            z->line[z->wp] = lp_one(&z->q.pre, &c->lc, s);       /* the line and its filters run always, so they are full when the chorus comes in */
-            /* a change of mode goes out to the dry alone over 5 ms and comes in as the new one over 5 ms; on and off the same */
-            if (z->cmode != chorus) {
-                z->cfade -= c->fst;
-                if (z->cfade <= 0)
-                    z->cfade = 0, z->cmode = chorus;
-            } else if (chorus != JU_CH_OFF)
-                z->cfade = z->cfade + c->fst > 1 ? 1 : z->cfade + c->fst;
-            if (z->cmode == JU_CH_OFF) {
-                l[i0 + i] += s, r[i0 + i] += s;
-            } else {
-                /* two reads of the one line, moved opposite ways about 3.3 ms by one LFO: I and II triangles, I+II a sine.
-                 * Each side's own noise goes in where the line does, so it has the line's low-pass on both sides of it */
-                const float dep = c->dep[z->cmode];
-                float lfo;
-                int h;
-                z->cph += c->turn[z->cmode];
-                z->cph -= z->cph >= 1 ? 1 : 0;
-                lfo = z->cmode == JU_CH_BOTH ? sinf(2 * PI * z->cph) : 4 * fabsf(z->cph - 0.5f) - 1;
-                in[0] = c->cmid + dep * lfo, in[1] = c->cmid - dep * lfo;
-                for (h = 0; h < 2; h += SIDES) {
-                    v6 y = tap(z->line, z->wp, in + h);
-                    if (hiss > 0) {
-                        const float pos[2] = { 0.5f + 0.5f * lfo, 0.5f - 0.5f * lfo };       /* how long each side's line is now, 0..1 */
-                        y = vadd(y, lp_run(&z->q.npre, h, &c->lc, hissed(z, h, c, hiss, vat(pos + h, 2))));
-                    }
-                    vto(w + h, lp_run(&z->q.post, h, &c->lc, y), 2);
-                }
-                {
-                    const float dry = 1 - (1 - 0.863f) * z->cfade, wet = 1.257f * z->cfade;     /* dry 0.863, each delayed side 1.257 */
-                    l[i0 + i] += dry * s + wet * w[0], r[i0 + i] += dry * s + wet * w[1];
-                }
-            }
-            z->wp = (z->wp + 1) & (CHN - 1);
-        }
+        after(z, c, mono, hpf, gain, chorus, hiss, l + i0, r + i0, m);
         if (!any) {                                     /* (the tail falling away: nothing left so small it costs more than it is worth) */
             float *const f = (float *)&z->q;
             for (k = 0; k < (int)(sizeof z->q / sizeof(float)); k++)
