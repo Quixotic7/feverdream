@@ -773,7 +773,7 @@ addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0) {
     e.preventDefault();
-    if (noSlot(sel.t, sel.c)) return;
+    if (noSlot(loT(), loC())) return;
     const on = tr(sel.t).clip === sel.c;
     send("w_launch", sel.t, on ? -1 : sel.c);
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + (slotName(sel.t, sel.c) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
