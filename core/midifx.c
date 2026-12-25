@@ -75,7 +75,7 @@ static uint16_t held_by(int from) { return (uint16_t)(1u << (from >= ZF_TRACK &&
 
 /* lane: a SELECT's choice for what it puts out next (-1: none); jat, jto: what comes out of place jat goes on at jto.
  * ev: the note in being acted on. entry: the note has just come into the zone. quiet: an end that only forgets (a slide) */
-struct fd_zout { int t, s, own, out; unsigned fars; uint8_t in; int8_t lane; uint8_t jat, jto, entry, quiet, away, land; uint32_t ev; zown who; uint8_t given, of, still; };     /* still: a key's end that somebody else holds down yet (ZH): what it made stays. away: where it may go, for a device from outside: AW_*
+struct fd_zout { int t, s, own, out; unsigned fars; uint8_t in; int8_t lane; uint8_t jat, jto, entry, quiet, away, land; uint32_t ev; zown who; uint8_t given, of, still, hand; };     /* still: a key's end that somebody else holds down yet (ZH): what it made stays. hand: it is a hand's or another track's, not the clip's. away: where it may go, for a device from outside: AW_*
  * who: whose bend and pressure the note has (below); given: whoever puts it out says so itself; of: the key it was made of, plus one, where neither the note that came in nor its pitch says it
  * land: a note that glided here (z_down): the key it was struck at, plus one. It sounds already */
 enum { AW_OWN, AW_FAR, AW_MADE };       /* the track's own; another track's, which stays on this one; one such a device made up, which goes to no track that would send it back */
@@ -972,25 +972,25 @@ void z_down(int t, const gl_note *g, int key, int own, int out, int vel)
     if (!ZC[t][n.pitch])                                /* (no room to remember it on the way: it ends) */
         z_away(t, n.pitch, key, own, out);
 }
-static void z_end(int t, int pitch, unsigned fars, int quiet, int away)
+static void z_end(int t, int pitch, unsigned fars, int quiet, int away, int hand)
 {
     fd_zout ctx = entry_ctx(t, 1, fars, 1);
     fd_znote n;
     memset(&n, 0, sizeof n);
-    ctx.quiet = (uint8_t)quiet, ctx.away = (uint8_t)away, ctx.still = ZH[t][pitch & 127] != 0;
+    ctx.quiet = (uint8_t)quiet, ctx.away = (uint8_t)away, ctx.still = ZH[t][pitch & 127] != 0, ctx.hand = (uint8_t)hand;
     n.tick = Q.tick, n.pitch = (uint8_t)(pitch & 127), n.clip = -1;
     if (P.t[t].type == TY_AUDIO)
         fin(&ctx, &n);
     else
         pass(&ctx, 0, &n);
 }
-void z_off(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN); }
+void z_off(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN, 0); }
 int z_midi_down(int t, int pitch) { return ZH[t][pitch & 127] >> (FD_NT + 1) & 1; }
-void z_off_hand(int t, int pitch, int from, unsigned fars) { ZH[t][pitch & 127] &= (uint16_t)~held_by(from), z_end(t, pitch, fars, 0, AW_OWN); }
-void z_off_far(int t, int pitch, int from) { ZH[t][pitch & 127] &= (uint16_t)~held_by(ZF_TRACK + from), z_end(t, pitch, 0, 0, AW_FAR); }       /* (a device may strike notes again at a key's end: they are the other track's as well) */
+void z_off_hand(int t, int pitch, int from, unsigned fars) { ZH[t][pitch & 127] &= (uint16_t)~held_by(from), z_end(t, pitch, fars, 0, AW_OWN, 1); }
+void z_off_far(int t, int pitch, int from) { ZH[t][pitch & 127] &= (uint16_t)~held_by(ZF_TRACK + from), z_end(t, pitch, 0, 0, AW_FAR, 1); }       /* (a device may strike notes again at a key's end: they are the other track's as well) */
 /* a note slid away from (seq.c), ended after the slide's new note has begun: a synth's voice has bent to the new pitch
  * already, so only what did not slide hears this end (a sampler's voice, the tracks its notes go to, MIDI out) */
-void z_slid(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN); }
+void z_slid(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN, 0); }
 void z_hush(int t)
 {
     const fd_track *k = &P.t[t &= FD_NT - 1];
@@ -1212,10 +1212,12 @@ static void ch_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         z_put(out, in);
 }
 /* MONO: a new note ends the one before. When the newest ends and a key it took over is still held, that key sounds
- * again (the newest of them, as a mono synth does). Each key held keeps its velocity, clip and step for that */
+ * again (the newest of them, as a mono synth does). Each key held keeps its velocity, clip and step for that, and when
+ * it was struck last (at) and by a hand (own): when the clip's note on a hand's key is over, the key is as old as the
+ * hand's strike again (815) */
 #define MO_HELD 16
-typedef struct { int8_t clip; uint8_t pitch, vel; int16_t step; } mo_key;
-typedef struct { int cur, n; mo_key k[MO_HELD]; } mono_st;
+typedef struct { int8_t clip; uint8_t pitch, vel; int16_t step; uint32_t at, own; } mo_key;
+typedef struct { int cur, n; uint32_t now; mo_key k[MO_HELD]; } mono_st;
 _Static_assert(sizeof(mono_st) <= FD_ZST, "MONO's held keys fit its room");
 static void mo_drop(mono_st *m, int pitch)
 {
@@ -1229,18 +1231,22 @@ static void mo_drop(mono_st *m, int pitch)
 static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     mono_st *m = st;
+    uint32_t own;
+    int i;
     if (!in->vel) {
         const int cur = m->cur == in->pitch + 1;
-        if (out->still) {                               /* somebody else has it down yet: struck last by the clip, it is now the other's, the oldest of the keys held */
+        if (out->still) {                               /* somebody else has it down yet: the clip's part of it is over, and it goes back to where the other struck it */
             mo_key k;
-            int i;
             for (i = 0; i < m->n && m->k[i].pitch != in->pitch; i++)
                 ;
-            if (i == m->n || m->k[i].clip < 0 || m->n < 2)
+            if (out->hand || i == m->n || m->k[i].clip < 0)
                 return;
-            k = m->k[i], k.clip = -1;
-            memmove(&m->k[1], &m->k[0], (size_t)i * sizeof m->k[0]);
-            m->k[0] = k;
+            k = m->k[i], k.clip = -1, k.at = k.own;
+            for (; i > 0 && m->k[i - 1].at > k.at; i--)
+                m->k[i] = m->k[i - 1];
+            m->k[i] = k;
+            if (i == m->n - 1)                          /* (the newest yet: it sounds on) */
+                return;
         } else
             mo_drop(m, in->pitch);
         if (cur) {
@@ -1250,7 +1256,7 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
                 fd_znote off = *in, back = *in;
                 z_put(out, &off);
                 back.pitch = h->pitch, back.vel = h->vel, back.clip = h->clip, back.step = h->step, back.slide = 0;
-                if (ZH[out->t][h->pitch])               /* (a clip's that CHANCE let past, and whose end left it to the hand, ends: the key has one note, and one end) */
+                if (zs(out->t, out->s)->straight && ZH[out->t][h->pitch])      /* (a clip's that CHANCE let past, and whose end left it to the hand, ends: the key has one note, and one end. Behind another effect each has its own) */
                     z_restrike(out, h->pitch);
                 z_as_key(out, h->pitch);
                 m->cur = h->pitch + 1;
@@ -1259,7 +1265,11 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         }
         return;
     }
+    for (i = 0; i < m->n && m->k[i].pitch != in->pitch; i++)
+        ;
     if (!roll(v[0])) {
+        if (i < m->n && in->clip < 0)                   /* (a hand's, on a key the clip struck: it is the hand's from here) */
+            m->k[i].clip = -1, m->k[i].own = m->k[i].at;
         z_put(out, in);
         return;
     }
@@ -1268,10 +1278,13 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         off.pitch = (uint8_t)(m->cur - 1), off.vel = 0, off.clip = -1;
         z_put(out, &off);
     }
+    own = ++m->now;
+    if (i < m->n && in->clip >= 0)
+        own = m->k[i].own;                              /* (where a hand struck it, if one has it down) */
     mo_drop(m, in->pitch);
     if (m->n == MO_HELD)
         memmove(&m->k[0], &m->k[1], (MO_HELD - 1) * sizeof m->k[0]), m->n--;
-    m->k[m->n].pitch = in->pitch, m->k[m->n].vel = in->vel, m->k[m->n].clip = in->clip, m->k[m->n].step = in->step, m->n++;
+    m->k[m->n].pitch = in->pitch, m->k[m->n].vel = in->vel, m->k[m->n].clip = in->clip, m->k[m->n].step = in->step, m->k[m->n].at = m->now, m->k[m->n].own = own, m->n++;
     m->cur = in->pitch + 1;
     z_put(out, in);
 }

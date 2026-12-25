@@ -745,7 +745,7 @@ function nfxRow(x, y, dv, cells, c) {                   // the row: a cell is [k
       else if (kind === "bar") { const W2 = fxWords(p), ws = W2.map((l) => tw(l) + 8); text(cx + ((w - tw(lab)) >> 1), ky, lab, DIM); segBar(cx + 4, ky + 11, ws, W2, val(p) - p.min, W2.map((l) => lab + " " + l + helpOf(p)), (i) => { setInt(dv, p, p.min + i); say(lab + " " + W2[i] + "."); }, c); }
       else if (kind === "hold") {                       // HOLD: held down, it catches and loops; LATCH keeps it going after one press
         const on = val(p) > 0, lp = ex;
-        button(cx + 4, ky - 1, 56, 21, "HOLD", on, { tip: "HOLD: hold it down to catch the last " + lab + " and loop it. Let go and the sound comes back" + helpOf(p),
+        button(cx + 4, ky - 1, 56, 21, "HOLD", on, { tip: "HOLD: hold it down to catch the last " + lab + " and loop it. Let go and the sound comes back" + helpOf(p), sets: !!lp && val(lp) > 0,
           start: () => { setInt(dv, p, 1); say("HOLD."); return 0; }, drag: () => {}, end: () => { if (!(lp && val(lp) > 0)) setInt(dv, p, 0); }, menu: pmenu(dv, p) }, c);
         if (lp) fxSwitch(cx + 4, ky + 22, 56, 11, dv, lp, "LATCH", ACC.top);
       }

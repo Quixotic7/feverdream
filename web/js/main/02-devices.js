@@ -276,8 +276,9 @@ function mixOwn(t, id) {
   const d = find(model.tracks[t].devices, "mix");
   return d ? d.p[id] : 0;
 }
+const isMix = (dv, p) => dv === 3 || (dv >= 52 && dv <= 54 && p.id < (dv === 54 ? 1 : 2));      // a knob whose value a fader has too: a track's, a return's or the master's
 const mixFrom = (t, id, v) => (recHeld() && recWhere(t < 0 ? 51 - t : 3, { id, label: "", lock: 1 }, t)[0] ? v : mixOwn(t, id));
-function mixReset(t, id) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
+function mixReset(t, id) { mixHand.delete(t + ":" + id); send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
 function resetPar(dv, p) {                              // a double click: back to where a new device has it
   if (p.def === undefined) return;
   setPar(dv, p, p.def);
@@ -300,11 +301,11 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   // what it does is the help's (web/js/help.js, "DEVICE/LABEL"); how a knob is turned is not repeated on every knob. Only a step
   // chosen for locks changes what turning it does, and that is said
   const use = lockTipOf(p, "Turn it");
-  const said = dv === 3 && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
+  const said = isMix(dv, p) && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
   const tip = (what || p.label) + "  " + said + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
   const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
-  return hit(x, y, w, h, { tip, start: () => ({ v: dv === 3 && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
+  return hit(x, y, w, h, { tip, start: () => ({ v: isMix(dv, p) && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }

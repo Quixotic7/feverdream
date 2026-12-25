@@ -720,6 +720,27 @@ static void who_holds(void)
     ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 1, 0), NOTE(0, 8, 60, 1, 0), LAY(0, 0, 16, 0, 0);
     play(1), to16(0.5), PAD(0, 60, 100), to16(15.5), PAD(0, 60, 0), to16(20);
     ok("MONO: the clip's long note comes back while the hand rests on the short one's key", !strcmp(seen(0), "+60 -60 +64 -64 +60 -60 +64 -64 +60 -60 +64 -64 +60 -60") && !left_on(), seen(0));
+    fresh();                                            /* the clip's note over, the hand's key is as old as the hand's strike: the newest yet, or under what was struck after it */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 4, 60, 1, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(0.5), PAD(0, 64, 90), to16(1.5), PAD(0, 60, 90), to16(8), i = z_key(0, 60), to16(12), PAD(0, 60, 0), to16(14), PAD(0, 64, 0), to16(18);
+    snprintf(d, sizeof d, "C at sixteenth 8: %d (-1 up); %s", i, seen(0));
+    ok("MONO: the key the hand struck last sounds on after a short note of the clip's on it", i == 60 && !strcmp(seen(0), "+64 -64 +60 -60 +60 -60 +64 -64") && !left_on(), d);
+    fresh();                                            /* another track's end on that key is not the clip's: the clip's note, and a third track's, sound on */
+    for (i = 1; i < 3; i++)
+        C(FC_TRACK_TYPE, i, -1, TY_SYNTH, 0, 0, 0), CLIP(i, 0, 16), m_note_add(&P.t[i].clip[0], 3, 60, 100, (i == 1 ? 3 : 12) * FD_SUB, 0), C(FC_ROUTE, -1, -1, FD_PORT(i, PT_EV_OUT), FD_PORT(0, PT_EV_IN), 2, 0), LAY(i, 0, 16, 0, 0);
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 8, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(7), i = z_key(0, 60), n = z_key(0, 64), to16(20);
+    snprintf(d, sizeof d, "C at sixteenth 7: %d, E: %d (-1 up); %s", i, n, seen(0));
+    ok("MONO: another track's note that ends on the clip's key does not end the clip's", i == 60 && n < 0 && !left_on(), d);
+    fresh();                                            /* the hand's strike that CHANCE let past, on a note of the clip's by MONO: the key is the hand's from there */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 12, 0), NOTE(0, 4, 60, 4, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(5), SETV(0, 0, 0, 0), to16(6), PAD(0, 60, 90), SETV(0, 0, 0, 1), to16(15), PAD(0, 60, 0), to16(20);
+    ok("MONO: a hand's key that CHANCE let past over the clip's note stays the hand's", !strcmp(seen(0), "+64 -64 +60 -60 +60 -60") && !left_on(), seen(0));
+    fresh();                                            /* behind SCALE each note brings its own end: the clip's C sharp, made a C and let past by CHANCE, ends before the hand's C does */
+    ADD(0, MZ_SCALE), SETV(0, 0, 0, 1), SETV(0, 0, 1, 0), SETV(0, 0, 2, 0), ADD(0, MZ_MONO), SETV(0, 1, 0, 1), CLIP(0, 0, 16), NOTE(0, 2, 64, 4, 0), NOTE(0, 4, 61, 10, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(0.5), PAD(0, 60, 90), to16(3), SETV(0, 1, 0, 0), to16(5), SETV(0, 1, 0, 1), to16(14.7), i = z_key(0, 60), to16(15.5), PAD(0, 60, 0), to16(20);
+    snprintf(d, sizeof d, "C at sixteenth 14.7: %d (-1 up); %s", i, seen(0));
+    ok("MONO behind SCALE: the hand's key sounds on when the clip's note on the same pitch ends", i == 60 && !left_on(), d);
     {                                                   /* a MIDI keyboard's key let go after another track is chosen goes up where it went down: the clip's own note there keeps its length */
         static const int KIND[6] = { MZ_MONITOR, MZ_TRANSPOSE, MZ_MONO, MZ_HARMONIZE, MZ_REPEAT, MZ_ARP };
         char bad[300] = "", alone[600];

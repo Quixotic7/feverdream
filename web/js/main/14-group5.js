@@ -57,7 +57,7 @@ function crPads(dv, slot, P, z, x, y, pw, ph, cols, nums = false, step = 0) {   
     fillr(px, py, pw, ph, kept ? (nums ? fade(CR_TEAL, 0.32) : CR_TEAL) : WELL); if (!kept) box(px, py, pw, ph, OFF);
     { const w = kept && !nums ? fitw(crName(pk, pr), pw - 4) : String(crBank * 8 + i + 1); text(nums ? px + ((pw - tw(w)) >> 1) : px + 3, py + ((ph - 7) >> 1), w, kept ? (nums ? CR_TEAL : PAPER) : GREY); }
     const tip = kept ? "CHORD PAD " + (crBank * 8 + i + 1) + ": " + crName(pk, pr) + ". Click to play it; right-click to clear it" : "CHORD PAD " + (crBank * 8 + i + 1) + ": empty." + (n ? " Click to keep the chord sounding here" : " Play a chord, then click to keep it here");
-    const over = hit(px, py, pw, ph, { tip,
+    const over = hit(px, py, pw, ph, { tip, sets: true,
       start: () => { if (kept) { blobSet(slot, 0, pk); setInt(dv, P(1), pv); send("w_midiin", sel.t, 0x90, pr, 100); } return 0; },
       end: () => { if (kept) send("w_midiin", sel.t, 0x80, pr, 0); },
       click: () => { if (!kept && n) { blobSet(slot, at, keys | 256); blobSet(slot, at + 1, root); blobSet(slot, at + 2, val(P(1))); } },

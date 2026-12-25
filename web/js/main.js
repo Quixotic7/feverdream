@@ -912,8 +912,9 @@ function mixOwn(t, id) {
   const d = find(model.tracks[t].devices, "mix");
   return d ? d.p[id] : 0;
 }
+const isMix = (dv, p) => dv === 3 || (dv >= 52 && dv <= 54 && p.id < (dv === 54 ? 1 : 2));      // a knob whose value a fader has too: a track's, a return's or the master's
 const mixFrom = (t, id, v) => (recHeld() && recWhere(t < 0 ? 51 - t : 3, { id, label: "", lock: 1 }, t)[0] ? v : mixOwn(t, id));
-function mixReset(t, id) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
+function mixReset(t, id) { mixHand.delete(t + ":" + id); send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
 function resetPar(dv, p) {                              // a double click: back to where a new device has it
   if (p.def === undefined) return;
   setPar(dv, p, p.def);
@@ -936,11 +937,11 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   // what it does is the help's (web/js/help.js, "DEVICE/LABEL"); how a knob is turned is not repeated on every knob. Only a step
   // chosen for locks changes what turning it does, and that is said
   const use = lockTipOf(p, "Turn it");
-  const said = dv === 3 && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
+  const said = isMix(dv, p) && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
   const tip = (what || p.label) + "  " + said + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
   const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
-  return hit(x, y, w, h, { tip, start: () => ({ v: dv === 3 && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
+  return hit(x, y, w, h, { tip, start: () => ({ v: isMix(dv, p) && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }
@@ -16791,7 +16792,7 @@ function nfxRow(x, y, dv, cells, c) {                   // the row: a cell is [k
       else if (kind === "bar") { const W2 = fxWords(p), ws = W2.map((l) => tw(l) + 8); text(cx + ((w - tw(lab)) >> 1), ky, lab, DIM); segBar(cx + 4, ky + 11, ws, W2, val(p) - p.min, W2.map((l) => lab + " " + l + helpOf(p)), (i) => { setInt(dv, p, p.min + i); say(lab + " " + W2[i] + "."); }, c); }
       else if (kind === "hold") {                       // HOLD: held down, it catches and loops; LATCH keeps it going after one press
         const on = val(p) > 0, lp = ex;
-        button(cx + 4, ky - 1, 56, 21, "HOLD", on, { tip: "HOLD: hold it down to catch the last " + lab + " and loop it. Let go and the sound comes back" + helpOf(p),
+        button(cx + 4, ky - 1, 56, 21, "HOLD", on, { tip: "HOLD: hold it down to catch the last " + lab + " and loop it. Let go and the sound comes back" + helpOf(p), sets: !!lp && val(lp) > 0,
           start: () => { setInt(dv, p, 1); say("HOLD."); return 0; }, drag: () => {}, end: () => { if (!(lp && val(lp) > 0)) setInt(dv, p, 0); }, menu: pmenu(dv, p) }, c);
         if (lp) fxSwitch(cx + 4, ky + 22, 56, 11, dv, lp, "LATCH", ACC.top);
       }
@@ -19029,7 +19030,7 @@ function crPads(dv, slot, P, z, x, y, pw, ph, cols, nums = false, step = 0) {   
     fillr(px, py, pw, ph, kept ? (nums ? fade(CR_TEAL, 0.32) : CR_TEAL) : WELL); if (!kept) box(px, py, pw, ph, OFF);
     { const w = kept && !nums ? fitw(crName(pk, pr), pw - 4) : String(crBank * 8 + i + 1); text(nums ? px + ((pw - tw(w)) >> 1) : px + 3, py + ((ph - 7) >> 1), w, kept ? (nums ? CR_TEAL : PAPER) : GREY); }
     const tip = kept ? "CHORD PAD " + (crBank * 8 + i + 1) + ": " + crName(pk, pr) + ". Click to play it; right-click to clear it" : "CHORD PAD " + (crBank * 8 + i + 1) + ": empty." + (n ? " Click to keep the chord sounding here" : " Play a chord, then click to keep it here");
-    const over = hit(px, py, pw, ph, { tip,
+    const over = hit(px, py, pw, ph, { tip, sets: true,
       start: () => { if (kept) { blobSet(slot, 0, pk); setInt(dv, P(1), pv); send("w_midiin", sel.t, 0x90, pr, 100); } return 0; },
       end: () => { if (kept) send("w_midiin", sel.t, 0x80, pr, 0); },
       click: () => { if (!kept && n) { blobSet(slot, at, keys | 256); blobSet(slot, at + 1, root); blobSet(slot, at + 2, val(P(1))); } },
@@ -22972,9 +22973,9 @@ cv.addEventListener("pointerdown", (e) => {
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
-  laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
+  if (!r.sets) laneTouch(r, 1);                         // a value pressed: held, for knob moves into the lanes by Touch (529)
   let v0 = 0;
-  handSets = true;
+  handSets = !r.sets;                                   // (sets: a press that chooses, a chord pad or a HOLD that latches: a click, whose value stays)
   try { if (r.start) v0 = r.start(p); } finally { handSets = false; }
   drag = { r, p, v0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };
