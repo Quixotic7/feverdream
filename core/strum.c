@@ -244,6 +244,7 @@ typedef struct {
     uint32_t mask;                                      /* a note's locks, which it keeps while it rings */
     float lv[ST_NP];
     float gl, gr;
+    int key;                                            /* the key it was struck by (a chord's, a string's, a note's) */
     int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
     float own[CH];                                      /* what it gave the bridge this block */
 } st_str;
@@ -267,6 +268,9 @@ typedef struct {
     int8_t shape[ST_NS];
     uint32_t rng;
     int ready;
+    uint32_t gm;                                        /* the newest note's locks of what the six strings share (LEVEL, the body, the amp, SYMPATHY) */
+    float glv[ST_NP];
+    int gkey, gch;                                      /* .. and which note that is */
     float plvl, pbm, pdrive;                            /* LEVEL, BODY MIX and DRIVE the block before: a turn is gone to across a block (-1: none yet) */
 } strum_t;
 static strum_t *SST[FD_NT];
@@ -289,6 +293,7 @@ void st_unbind(void *state)                             /* (another instrument n
 }
 void st_forget(void) { memset(SST, 0, sizeof SST); }    /* the engine begun again: every state is freed */
 static float rnd(strum_t *z) { z->rng = z->rng * 1664525u + 1013904223u; return (float)(z->rng >> 8) / 16777216.0f; }
+#define SHARED ((1u << ST_LEVEL) | (1u << ST_BODYMIX) | (1u << ST_DRIVE) | (1u << ST_SYMP) | (1u << ST_AMP) | (1u << ST_BODY) | (1u << ST_SIZE))
 #define SP(i) ((xs->mask >> (i)) & 1u ? xs->lv[i] : b[i])     /* a value as string xs has it: its note's lock, else the track's */
 
 /* the strum row's chord as it is now: a step's lock on it, else the value */
@@ -334,6 +339,8 @@ static void queue(strum_t *z, int s, int at, float force, const float *b, const 
     x->note = note, x->fret = fret, x->mask = q ? q->mask : 0, x->ch = q ? q->ch : 0;
     if (q)
         memcpy(x->lv, q->lv, sizeof x->lv);
+    x->key = q ? q->pitch : -1;
+    z->gm = x->mask & SHARED, memcpy(z->glv, x->lv, sizeof z->glv), z->gkey = x->key, z->gch = x->ch;
     x->ppos = (x->mask >> ST_PPOS & 1) ? x->lv[ST_PPOS] : b[ST_PPOS];
     if (z->npos > 0)                                    /* a string clicked: plucked where it was clicked (docs/DEVICES-PLAN.md 5.4, mock-up 15) */
         x->ppos = (float)(z->npos - 1) / 99.0f, z->npos = 0;
@@ -454,7 +461,7 @@ static void take(strum_t *z, const float *b)
                 if (on[s] == 0)
                     for (i = 0; i < nn; i++)
                         if (got[i] == s)
-                            z->s[s].mask = in[i]->mask, z->s[s].ch = in[i]->ch, memcpy(z->s[s].lv, in[i]->lv, sizeof z->s[s].lv);
+                            z->s[s].mask = in[i]->mask, z->s[s].ch = in[i]->ch, z->s[s].key = in[i]->pitch, memcpy(z->s[s].lv, in[i]->lv, sizeof z->s[s].lv);
         }
         for (i = 0; i < nn; i++)                        /* a note let go in the block it came: it sounds, then its string is let go */
             if (got[i] >= 0 && in[i]->off)
@@ -519,14 +526,20 @@ static void st_lock(void *state, uint32_t mask, const float *lv)
     int s, i;
     mask &= (1u << ST_NP) - 1;
     if (mask >> ST_CHORD & 1)
-        z->lkchord = clampi((int)lroundf(lv[ST_CHORD]), 0, ST_NCHORD - 1);
+        z->lkchord = md_free(lv[ST_CHORD]) ? -1 : clampi((int)lroundf(lv[ST_CHORD]), 0, ST_NCHORD - 1);
+    if (md_lkp < 0 || (md_lkp == z->gkey && md_lkc == z->gch))
+        for (i = 0; i < ST_NP; i++)
+            if (mask & SHARED & (1u << i)) {
+                if (md_free(lv[i])) z->gm &= ~(1u << i);
+                else z->gm |= 1u << i, z->glv[i] = lv[i];
+            }
     for (s = 0; s < ST_NS; s++)
-        if (z->s[s].env > 0.0005f) {
-            z->s[s].mask |= mask;
+        if ((z->s[s].env > 0.0005f || z->s[s].pat >= 0) && md_lk(z->s[s].key, z->s[s].ch))       /* (one still waiting for its pluck too) */
             for (i = 0; i < ST_NP; i++)
-                if (mask >> i & 1)
-                    z->s[s].lv[i] = lv[i];
-        }
+                if (mask >> i & 1) {
+                    if (md_free(lv[i])) z->s[s].mask &= ~(1u << i);
+                    else z->s[s].mask |= 1u << i, z->s[s].lv[i] = lv[i];
+                }
 }
 
 /* the pick: the string pulled aside at its position (a triangle), rounded by a soft pick, the scratch of a hard one,
@@ -586,7 +599,16 @@ static void body_set(strum_t *z, const float *b, float rate)
 static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     strum_t *z = state;
+    float bb[ST_NP];
     const float *b = x->v;
+    if (z->nq)
+        take(z, b);                                     /* (first: what is struck now brings its own LEVEL) */
+    if (z->gm) {
+        int j;
+        for (j = 0; j < ST_NP; j++)
+            bb[j] = z->gm >> j & 1 ? z->glv[j] : x->v[j];
+        b = bb;
+    }
     const int t = z->track ? (z->track - 1) & (FD_NT - 1) : -1;
     const float rate = x->rate > 0 ? x->rate : FD_SR;
     const float tpress = t >= 0 ? md_expr(t, XS_PRESS) : 0;

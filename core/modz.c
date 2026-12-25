@@ -321,9 +321,12 @@ float mods_out(int t, int s) { return t >= 0 && t < NX && s >= 0 && s < FD_NMOD 
 int md_mod(int t, uint32_t inst, float *v, int np)
 {
     const fd_mm *k;
-    int i, any = 0;
-    if (t < 0 || t >= NX || !g_any[t] || !inst)
+    int i, any = 0, base;
+    if (t < 0 || t >= NX || !inst)
         return 0;
+    base = t < FD_NT && d_tl_base(t, inst, v, np);      /* the arrangement's lane of a value first, as its knob turned (answer 9): what is mapped adds to that */
+    if (!g_any[t])
+        return base;
     k = MM(t);
     for (i = 0; i < k->nmap; i++) {
         const fd_map *m = &k->map[i];
@@ -335,7 +338,7 @@ int md_mod(int t, uint32_t inst, float *v, int np)
             v[m->param] += m->a * (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src)), any = 1;
         } else if (g_far[t] && t < FD_NT && (m->layer == ML_EXP || m->layer == ML_RND) && m_map_far(&P.t[t], inst)) {   /* the hand and the random sources on a device no note carries (review B6) */
             const float s = m->layer == ML_RND ? (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src))
-                          : m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : md_expr(t, m->src);
+                          : m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? fmaxf(md_expr(t, XS_PRESS), z_each_top(t)) : md_expr(t, m->src);
             v[m->param] += m->a * s, any = 1;
         }
     }
@@ -345,7 +348,7 @@ int md_mod(int t, uint32_t inst, float *v, int np)
             if ((m->layer == ML_MOD || m->layer == ML_EXP || m->layer == ML_RND) && m->inst == inst && m->param < np)
                 v[m->param] = v[m->param] < 0 ? 0 : v[m->param] > 1 ? 1 : v[m->param];
         }
-    return any;
+    return any | base;
 }
 
 int mods_view(int t, int s, uint8_t *o)

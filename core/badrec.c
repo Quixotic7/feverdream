@@ -944,10 +944,16 @@ static void rx_all_off(void *state)
 static void rx_lockw(void *state, const uint32_t *bits, const float *lockv)
 {
     rad *z = state;
+    uint32_t back = 0;
+    int i;
     if (!z->ready)
         return;
-    step_lock(z, bits[0], lockv);
-    if (bits[0] >> RX_ONHIT & 1)                        /* a step with the lock and no note acts too */
+    for (i = 0; i < RX_NP; i++)
+        if (bits[0] >> i & 1 && md_free(lockv[i]))
+            back |= 1u << i;
+    z->lk &= ~back;
+    step_lock(z, bits[0] & ~back, lockv);
+    if ((bits[0] & ~back) >> RX_ONHIT & 1)              /* a step with the lock and no note acts too */
         act(z, pick(z, RX_ONHIT));
 }
 void rx_brain(void *state, const void *inctx)

@@ -2355,6 +2355,10 @@ static int arr_edit(int t, int pos, int op, int d, int to, fd_reply *r)
         return refuse(r, "Its session clip is gone: there is nothing to link it to");
     if ((op == 2 && (d >= end || d < 0)) || (op == 3 && (d <= (int)a.at || d >= end)) || (op == 1 && d < 1) || (op == 0 && d < 0))
         return refuse(r, op == 3 ? "A split falls inside the item" : "The item would have no length");     /* (before its own clip is made: a refusal changes nothing, 515) */
+    if (((op == 0 || op == 2) && d > FD_ARR_END) || (op == 4 && end > FD_ARR_END))
+        return refuse(r, "That does not fit on the timeline");
+    if ((op == 3 && k->na >= FD_NARR) || (op == 4 && !m_arr_fits(k, end, a.len)))      /* (counted before its own clip is made) */
+        return refuse(r, "No room on the timeline: a track has 64 items");
     if (op == 6 || ((op == 3 || op == 4) && a.clip >= FD_NC)) {        /* a clip of its own: for the item, or for the second piece of an own one */
         if ((own = m_own_copy(k, cl, a.clip)) < 0)
             return refuse(r, "No room for another clip of its own: a track has 64");
@@ -2757,6 +2761,10 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
         return refuse(r, "No such clip, or no length");
     if (au_kind(from, t))
         return refuse(r, FD_AU_KIND);
+    if (k->a > FD_ARR_END)
+        return refuse(r, "That does not fit on the timeline");
+    if (!m_arr_fits(tl, k->a, k->b > 999 * 16 ? 999 * 16 : k->b))
+        return refuse(r, "No room on the timeline: a track has 64 items");
     if (from != t && m_own_slot(tl, cls) < 0)
         return refuse(r, "No room for another clip of its own: a track has 64");
     if (from == t && cl >= FD_NC && m_own_slot(tl, cls) < 0)
@@ -5288,7 +5296,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_param *p;
         uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
         /* Record is on and the track's clip plays: the step a turned value is locked on (docs/M0-AUDIT.md 110). b -2: never */
-        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA && !lanes_rec(t) && !q_own_gone(t) ? q_step(t) : -1;     /* (into the lanes: no lock, 518; nor into a slot no item plays any more, 687) */
+        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA && !lanes_rec(t) && !q_own_gone(t) && tr->type != TY_AUDIO ? q_step(t) : -1;     /* (into the lanes: no lock, 518; nor into a slot no item plays any more, 687) */
         const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
         int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
         float v = k->v;
@@ -5828,6 +5836,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_INSERT_SET:
+        if (k->b > IN_NONE && !r_type_ins(k->b))
+            return refuse(r, "No such effect to put there");
+        if (k->b > IN_NONE && k->a >= m_insert_n(&P.t[t]) && m_insert_n(&P.t[t]) >= FD_NINS)
+            return refuse(r, "That track has four effects, which is all it holds");
         if (k->b > IN_NONE && !room(cls(r_type_ins(k->b)) - (k->a >= 0 && k->a < m_insert_n(&P.t[t]) ? cls(r_type_ins(P.t[t].ins[k->a])) : 0)))
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         u_push_chain("EFFECT", t);
@@ -5841,6 +5853,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_INSERT_ADD:
+        if (k->b > IN_NONE && !r_type_ins(k->b))
+            return refuse(r, "No such effect to put there");
+        if (k->b > IN_NONE && m_insert_n(&P.t[t]) >= FD_NINS)
+            return refuse(r, "That track has four effects, which is all it holds");
         if (!room(cls(r_type_ins(k->b))))
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         u_push_chain("EFFECT", t);
@@ -6412,8 +6428,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             m_trig_default(&cl->t[i]);
         memset(cl->lane, 0, sizeof cl->lane);
         for (i = 0, wrote = 0; i < n; i++) {
-            const int64_t tk = ev[i].tick < 0 ? 0 : ev[i].tick;
-            int s = (int)((tk + FD_STEP / 2) / FD_STEP), micro, len = ev[i].len / (FD_STEP / FD_SUB);
+            const int64_t tk = ev[i].tick;              /* (an early first note comes before 0: step 0, nudged) */
+            int s = tk < 0 ? 0 : (int)((tk + FD_STEP / 2) / FD_STEP), micro, len = ev[i].len / (FD_STEP / FD_SUB);
             if (tk >= (int64_t)bars * FD_BAR)
                 continue;
             if (s >= steps)                             /* just before the end: the last step, late, not the first of a bar that is not there */
@@ -6728,6 +6744,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const int at = k->b, v = k->d;
         if (SXT(t) && ((k->a == 0 && (v == LF_TRANS || v == LF_STRUM || v == LF_VEL)) || (k->a == 5 && (v == LF_TRANS || v == LF_STRUM || v == LF_VEL))))
             return refuse(r, "That function works on notes. A return's clip holds locks only");      /* (TRANSPOSE, STRUM, VELOCITY: none on a return, the design session's Q3) */
+        if (k->a == 0 && cl->nf >= FD_NFN)
+            return refuse(r, "That clip has six functions, which is all it holds");
         edit(k, t, c);
         cl->used = 1;
         switch (k->a) {
@@ -6993,6 +7011,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_ARR_PUT:                                    /* (in bars, as before the timeline went by sixteenths) */
         if (k->d >= 0 && k->d < FD_NC && !m_tclips(&P, t)[k->d].used)     /* an empty session slot: refused, nothing changed (the design session's answer 5, 515) */
             return refuse(r, "No such clip, or no length");
+        if (k->a >= 0 && k->b > 0 && !m_arr_fits(m_tl(&P, t), k->a * 16, k->b > 999 ? 999 * 16 : k->b * 16))
+            return refuse(r, "No room on the timeline: a track has 64 items");
         u_push_arr("LAY ITEM", t);
         r->result = m_arr_put(m_tl(&P, t), k->a * 16, k->b * 16, k->d);
         touch_arr(t);

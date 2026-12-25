@@ -263,6 +263,33 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w, int 
     return mask;
 }
 
+int md_lkp = -1, md_lkc, md_lkn;
+int md_hand_add(int t, uint32_t inst, float *v, int np, float press)
+{
+    const fd_track *k = &P.t[t];
+    int i, any = 0;
+    for (i = 0; i < k->nmap; i++) {
+        const fd_map *m = &k->map[i];
+        if (m->inst == inst && m->layer == ML_EXP && m->src != XS_VEL && m->src < XS_N && !(m->flags & MF_OFF) && m->param < np)
+            v[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? press : md_expr(t, m->src)), any = 1;
+    }
+    for (i = 0; i < k->nmap && any; i++)
+        if (k->map[i].inst == inst && k->map[i].layer == ML_EXP && k->map[i].param < np)
+            v[k->map[i].param] = v[k->map[i].param] < 0 ? 0 : v[k->map[i].param] > 1 ? 1 : v[k->map[i].param];
+    return any;
+}
+int md_own_press(int t, uint32_t inst, int ch, float *add, uint8_t *par, int max)
+{
+    const fd_track *k = &P.t[t];
+    const float tr = md_expr(t, XS_PRESS), own = ch ? md_each_press(t, ch) : 0, more = own > tr ? own - tr : 0;
+    int i, n = 0;
+    for (i = 0; i < k->nmap && ch && n < max; i++) {
+        const fd_map *m = &k->map[i];
+        if (m->inst == inst && m->layer == ML_EXP && m->src == XS_PRESS && !(m->flags & MF_OFF) && m->param < FD_NINSTV)
+            par[n] = (uint8_t)m->param, add[n++] = m->a * more;
+    }
+    return n;
+}
 uint32_t md_offs(float *add, int np) { return offs(add, np, 0); }
 uint32_t md_live(int t, uint32_t inst, float *add, int np, int ch) { return live(t, inst, add, np, 0, ch); }
 void md_offs_wide(float *add, int np) { uint32_t w[FD_NINSTV / 32] = { 0 }; offs(add, np, w); }

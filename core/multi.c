@@ -656,6 +656,9 @@ typedef struct {
     int ch;                     /* the place its note's own bend is at (core.h, md_ch: 807); 0 none */
     float env, gl, gr, att, dec, sus, rel, cut, q;
     float z1l, z2l, z1r, z2r;
+    uint32_t lm;                /* what its note locked, or a lane or the hand since */
+    float lv[ZN_NP];
+    float at[MU_NP], lev0, glk; /* LEVEL, TUNE, CUTOFF and RESONANCE as it has them now; the LEVEL its gains were made with, and how far it has moved since */
 } mu_voice;
 typedef struct {
     int t1;                     /* one more than its track */
@@ -751,6 +754,23 @@ static const mu_reg *zone_reg(const mu_inst *in, int i, int t1, mu_reg *o)
 }
 static float zsecs(float v, float lo, float hi) { return lo * powf(hi / lo, clampf(v, 0, 1)); }     /* a CV_EXP value, in seconds */
 
+static void fil_set(mu_voice *v, const mu_reg *r, float cut, float reso)      /* a region's filter with the device's CUTOFF and RESONANCE */
+{
+    const float dc = clampf(cut, 0, 1), devhz = dc >= 0.995f ? 0 : 60.0f * powf(20000.0f / 60.0f, dc);
+    float hz = r->cut;
+    int kind = r->cut > 0 ? r->fil : 0;
+    if (devhz > 0 && (hz <= 0 || (kind == 0 && devhz < hz)))           /* the device's own closes a low-pass further, and is the filter where the region has none */
+        hz = devhz, kind = 0;
+    if (hz > 0) {
+        const float res = clampf(reso, 0, 1);
+        if (!v->fil)
+            v->z1l = v->z2l = v->z1r = v->z2r = 0;
+        v->fil = (uint8_t)(1 + kind);
+        v->cut = tanf((float)M_PI * clampf(hz, 20, (float)FD_SR * 0.45f) / (float)FD_SR);
+        v->q = 1.0f / (0.707f * db_gain(r->res) * (1.0f + 5.0f * res * res));
+    } else
+        v->fil = 0;
+}
 static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_noteon *n, int ri, const mu_reg *r, int key, int vel, float gmul)
 {
     const mu_smp *sm = &in->smp[r->smp];
@@ -788,6 +808,13 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
     v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age, v->ch = n ? n->chan : md_each_of(s->t1 - 1, key);
     v->once = r->loop == LOOP_ONCE || r->trig;
     v->loops = r->loop == LOOP_CONT || r->loop == LOOP_SUS;
+    v->lm = n ? n->lockmask & ((1u << ZN_NP) - 1) : 0;
+    for (k = 0; k < ZN_NP; k++)
+        if (v->lm >> k & 1u)
+            v->lv[k] = n->lockv[k];
+    for (k = 0; k < MU_NP; k++)
+        v->at[k] = val(x, n, k);
+    v->lev0 = v->at[MU_LEVEL] < 0.001f ? 0.001f : v->at[MU_LEVEL], v->glk = v->at[MU_LEVEL] < 0.001f ? 0 : 1;
     v->pos = r->off;
     semis = (float)(key - r->root) * r->keytrack / 100.0f + r->tune / 100.0f + r->transp + val(x, n, MU_TUNE);
     v->inc = (double)sm->rate / (double)FD_SR * pow(2.0, (double)semis / 12.0);
@@ -797,7 +824,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
         const float vt = r->veltrack * clampf(val(x, n, MU_VEL), 0, 1);
         velg = 1.0f - vt + vt * velg;
     }
-    g = r->gain * velg * powf(clampf(val(x, n, MU_LEVEL), 0, 1) / 0.8f, 2.0f) * 0.7f * gmul;
+    g = r->gain * velg * powf(clampf(v->lev0, 0, 1) / 0.8f, 2.0f) * 0.7f * gmul;
     pan = r->pan;
     if (sm->ch == 2)
         v->gl = g * (pan > 0 ? 1 - pan : 1), v->gr = g * (pan < 0 ? 1 + pan : 1);
@@ -811,19 +838,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
     v->dec = coef(r->dec / 4.0f), v->sus = r->sus;
     relk = powf(10.0f, 2.0f * clampf(val(x, n, MU_REL), 0, 1) - 1.0f);
     v->rel = coef(r->rel * relk / 4.0f);
-    {
-        const float dc = clampf(val(x, n, MU_CUT), 0, 1), devhz = dc >= 0.995f ? 0 : 60.0f * powf(20000.0f / 60.0f, dc);
-        float hz = r->cut;
-        int kind = r->cut > 0 ? r->fil : 0;
-        if (devhz > 0 && (hz <= 0 || (kind == 0 && devhz < hz)))       /* the device's own closes a low-pass further, and is the filter where the region has none */
-            hz = devhz, kind = 0;
-        if (hz > 0) {
-            const float res = clampf(val(x, n, MU_RES), 0, 1);
-            v->fil = (uint8_t)(1 + kind);
-            v->cut = tanf((float)M_PI * clampf(hz, 20, (float)FD_SR * 0.45f) / (float)FD_SR);
-            v->q = 1.0f / (0.707f * db_gain(r->res) * (1.0f + 5.0f * res * res));
-        }
-    }
+    fil_set(v, r, v->at[MU_CUT], v->at[MU_RES]);
     v->end = r->end, v->ls = r->ls, v->le = r->le, v->cont = r->loop == LOOP_CONT;
     if (r->zone >= 0 && zones_of(s)) {                 /* ZONES: its own envelope; the filter, glide and LFO are set at each block */
         const float pitch = (float)key + r->tune / 100.0f;
@@ -999,6 +1014,20 @@ static void mu_all_off(void *state)
             s->v[k].held = 0, s->v[k].stage = 3, s->v[k].once = 0;
 }
 
+/* a step's lock, a lane, or what is one note's own: the voices it is for have it till it is given back (md_free) */
+static void mu_lock(void *state, uint32_t mask, const float *lv)
+{
+    mu_state *s = state;
+    int k, i;
+    for (k = 0; k < MU_NV; k++)
+        if (s->v[k].on && !s->v[k].dying && md_lk(s->v[k].key, s->v[k].ch))
+            for (i = 0; i < ZN_NP; i++)
+                if (mask >> i & 1u) {
+                    if (md_free(lv[i])) s->v[k].lm &= ~(1u << i);
+                    else s->v[k].lm |= 1u << i, s->v[k].lv[i] = lv[i];
+                }
+}
+#define ZV(i) (v->lm >> (i) & 1u ? v->lv[i] : x->v[i])     /* a value as voice v has it: its note's lock, else the track's */
 static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     mu_state *s = state;
@@ -1009,6 +1038,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     int k, i, live = 0;
     const int zt = zones_of(s);
     float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, q = 1, gk = 1;
+    const float res0 = clampf(x->v[MU_RES], 0, 1);
     const double tm0 = exp2((double)md_st[0] / 12.0), tmd = (exp2((double)md_st[1] / 12.0) - tm0) / (double)n;      /* the bend (794): 1 and 0 with none */
     memset(keys, 0, sizeof keys);
     s->clock += (uint32_t)n;
@@ -1040,9 +1070,20 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
             continue;
         rg = &in->reg[v->reg], sm = &in->smp[rg->smp];
         hd = sm->head, nh = sm->nhead, two = sm->ch == 2, ls = v->ls, le = v->le;
+        const float lev = clampf(ZV(MU_LEVEL), 0, 1), tune = ZV(MU_TUNE), g1 = lev == v->at[MU_LEVEL] ? v->glk : (lev / v->lev0) * (lev / v->lev0), dg = (g1 - v->glk) / (float)n;
+        v->at[MU_LEVEL] = lev;
+        if (tune != v->at[MU_TUNE]) {
+            const double by = exp2((double)(tune - v->at[MU_TUNE]) / 12.0);
+            v->inc = v->inc * by < 16 ? v->inc * by : 16, v->inc0 *= by, v->at[MU_TUNE] = tune;
+        }
+        if (!(v->zn && zt) && (ZV(MU_CUT) != v->at[MU_CUT] || ZV(MU_RES) != v->at[MU_RES]))
+            v->at[MU_CUT] = ZV(MU_CUT), v->at[MU_RES] = ZV(MU_RES), fil_set(v, rg, v->at[MU_CUT], v->at[MU_RES]);
         if (v->zn && zt) {
-            const float hz = devhz * exp2f(fenv * v->env + lfilt);
-            v->inc = v->inc0 * pow(2.0, (double)(v->goff + lpitch) / 12.0);
+            const int own = (v->lm & (1u << MU_CUT | 1u << MU_RES | 1u << ZN_FENV | 1u << ZN_LPITCH | 1u << ZN_LFILT)) != 0;      /* (its note's locks: its own filter and LFO) */
+            const float vres = clampf(ZV(MU_RES), 0, 1);
+            const float hz = !own ? devhz * exp2f(fenv * v->env + lfilt) : 60.0f * powf(20000.0f / 60.0f, clampf(ZV(MU_CUT), 0, 1)) * exp2f((clampf(ZV(ZN_FENV), 0, 1) - 0.5f) * 12.0f * v->env + clampf(ZV(ZN_LFILT), 0, 1) * 3.0f * lfo);
+            const float q = !own ? 1.0f / (0.707f * (1.0f + 5.0f * res0 * res0)) : 1.0f / (0.707f * (1.0f + 5.0f * vres * vres));
+            v->inc = v->inc0 * pow(2.0, (double)(v->goff + (own ? clampf(ZV(ZN_LPITCH), 0, 1) * 2.0f * lfo : lpitch)) / 12.0);
             if (v->inc > 16) v->inc = 16;
             v->goff = fabsf(v->goff) < 0.001f ? 0 : v->goff * gk;
             if (hz < 19000.0f) {
@@ -1144,6 +1185,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
                 const double left = (double)end - v->pos;
                 if (!v->loops && left < 64.0 * v->inc)  /* a recording cut off while it still sounds: its last frames faded */
                     e *= (float)(left / (64.0 * v->inc));
+                e *= v->glk, v->glk += dg;          /* (LEVEL goes to where it stands across the block) */
                 l[i] += ol * v->gl * e, r[i] += orr * v->gr * e;
             }
             v->pos += v->inc * bm < 16 ? v->inc * bm : 16;      /* (16: the most a stream keeps up with, as inc's own) */
@@ -1151,6 +1193,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
                 v->pos = (double)ls + fmod(v->pos - (double)ls, (double)(le - ls));
             v->starve = 0;
         }
+        v->glk = g1;
         if (!v->on) {
             voice_end(v);
             continue;
@@ -1193,7 +1236,7 @@ static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
     *out = best->env;
     return best->stage == 3 ? 3 : best->stage >= 1 ? 1 : 0;
 }
-const fd_inclass E_MULTI = { DT_MULTI, sizeof(mu_state), mu_on, mu_off, mu_all_off, mu_render, 0, mu_peek, 0 };
+const fd_inclass E_MULTI = { DT_MULTI, sizeof(mu_state), mu_on, mu_off, mu_all_off, mu_render, mu_lock, mu_peek, 0 };
 
 /* ------------------------------------------------------------------ a host that hands the recordings over */
 static void mu_retire(mu_inst *in);

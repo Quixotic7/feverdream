@@ -117,6 +117,17 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
         v->wp = 0, v->peak = 1;
     }
 }
+void e_lane(int t, uint32_t inst, int param, float v, int rel)
+{
+    int i;
+    for (i = 0; i < NEV && param < DR_NP; i++) {
+        e_voice *o = &DRUMS[t].v[i];
+        if (o->on && o->kind == K_DRUM && P.t[t].slot[o->slot & (FD_NSLOT - 1)].id == inst) {
+            if (rel) o->mask &= ~(1u << param);
+            else o->dp[param] = v, o->mask |= 1u << param;
+        }
+    }
+}
 void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
 {
     e_voice *v;
@@ -137,9 +148,9 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
     v = take(&DRUMS[t], K_DRUM, slot);
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
     md_mod(t, P.t[t].slot[slot].id, v->dp, DR_NP);      /* where the track's modulators have it now; a lock over that */
-    if (c && c->nl) {
+    {
         fd_lock ek[FD_NL];
-        const int en = m_locks_at(c, step, ek, 1);
+        const int en = d_locks_now(t, c, step, ek);
         for (i = 0; i < en; i++)
             if (ek[i].inst == P.t[t].slot[slot].id && ek[i].param < DR_NP)
                 v->dp[ek[i].param] = ek[i].v, v->mask |= 1u << ek[i].param;
@@ -197,8 +208,8 @@ static void ev_lock(void *state, uint32_t mask, const float *lv)
     for (i = 0; i < SY_NP; i++)
         if ((mask >> i) & 1u)
             for (k = 0; k < NEV; k++)
-                if (EV[k].on)
-                    EV[k].mask |= 1u << i, EV[k].lv[i] = lv[i];
+                if (EV[k].on && md_lk(EV[k].pitch, EV[k].ch))
+                    EV[k].mask = md_free(lv[i]) ? EV[k].mask & ~(1u << i) : EV[k].mask | 1u << i, EV[k].lv[i] = md_free(lv[i]) ? EV[k].lv[i] : lv[i];
 }
 
 /* ------------------------------------------------------------------ FM: carrier, a modulator with feedback, a second above */

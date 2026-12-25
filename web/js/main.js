@@ -4935,7 +4935,8 @@ function rename(t, x, y, what) {                        // x, y: where the name 
   const r = cv.getBoundingClientRect(), k = r.width / FW;
   edit = { t, x, y, ...what };
   nameIn.maxLength = edit.max || 11;
-  nameIn.value = edit.raw ? edit.def : edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
+  nameIn.value = edit.raw ? edit.def : edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (model && clipOf(model, t, edit.clip).name) || "" : names[t] || "";
+  edit.was = nameIn.value;
   nameIn.style.left = Math.max(0, Math.min(r.left + (BWID + x) * k, innerWidth - 124)) + "px"; nameIn.style.top = Math.max(0, Math.min(r.top + y * k, innerHeight - 24)) + "px";
   nameIn.focus({ preventScroll: true }); nameIn.select();     // (the hidden field kept inside the window: past its right edge it widened the page, which then scrolled sideways, 282)
 }
@@ -4944,6 +4945,7 @@ function renameEnd(ok) {
   const e = edit, t = e.t, name = nameIn.value.replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, e.max || 11);
   edit = null;
   if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit" || e.save === "chain") saveKit(t, name, e.save === "chain"); else if (e.save === "synthchain") saveChain(t, name); else savePreset(t, e.save, name, e.pad); } }
+  else if (ok && (e.scene !== undefined || e.clip !== undefined) && nameIn.value === e.was) { }      // (shut as it was opened: nothing to send, no step of undo)
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
   else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
@@ -22520,8 +22522,8 @@ function drawPhone() {
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
-  for (let k = 0; k < 8 && ptab !== 0 && ptab !== 1; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
-    const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
+  for (let i = 0, k0 = LC < 16 ? LC & 8 : 0; i < 8 && ptab !== 0 && ptab !== 1; i++) { const k = k0 + i;           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+    const x = i * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
@@ -23211,7 +23213,7 @@ addEventListener("keydown", (e) => {
       if (s2 < 0 || s2 >= nStrips()) return say(SNAME[s] + " IS THE LAST COLUMN.");
       selectStrip(s2, k); focusOn("clip"); gridFocus = true; return stripArrowSaid(s2, k);
     }
-    const k2 = Math.max(0, Math.min(7, k + (e.key === "ArrowDown" ? 1 : -1)));
+    const k2 = Math.max(0, Math.min(ROWS - 1, k + (e.key === "ArrowDown" ? 1 : -1)));
     if (k2 === k) return;
     selectStrip(s, k2); focusOn("clip"); gridFocus = true;
     return stripArrowSaid(s, k2);
@@ -23219,7 +23221,7 @@ addEventListener("keydown", (e) => {
   if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track")) {
     e.preventDefault();
     if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusOn("clip"); gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
-    const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(7, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
+    const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(ROWS - 1, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
     if (t2 === sel.t && c2 === sel.c) return;
     select(t2, c2); focusOn("clip"); gridFocus = true;
     return arrowSaid(t2, c2);
@@ -23642,7 +23644,7 @@ function phoneStepsPage(y, room) {
     { const w = stepPg + 1 + "/" + pages; text(224 - (tw(w) >> 1), y + 6, w, INK); }
     button(238, y + 2, 20, 13, (cc) => { for (let i = 0; i < 4; i++) rect(246 + i, y + 5 + i, 1, 7 - 2 * i, cc); }, false, { tip: "The next bar", click: () => go(1) });
   }
-  ntext(70, y + 6, isKit ? padLabel(row) : String((isx ? sclipName(strip, sselOf(strip)) : slotName(sel.t, sel.c)) || "CLIP " + (sel.c + 1)), DIM, pages > 1 ? 112 : 180);
+  ntext(70, y + 6, isKit ? padLabel(row) : isx ? sclipName(strip, sselOf(strip)) : clipName(sel.t, sel.c), DIM, pages > 1 ? 112 : 180);
   phoneSteps(y + FHH + 2, sz, rows4 ? 32 : 16);
 }
 // ---- the keys: ISO or PIANO, IN KEY or CHROMATIC. Four layouts; three of them are the track's own pad layout, the one the Move's pads have, so the two agree.

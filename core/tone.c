@@ -352,11 +352,14 @@ static void tn_lockw(void *state, const uint32_t *bits, const float *lockv)
     for (i = 0; i < TN_NP; i++)
         if ((bits[i >> 5] >> (i & 31)) & 1u)
             for (k = 0; k < s->pool.nvoice; k++)
-                if (qd_pool_used(&s->pool, k))
-                    qd_pool_write(&s->pool, k, i, tn_raw(i, lockv[i]), 1);
+                if (qd_pool_used(&s->pool, k) && md_lk(s->pool.v[k].q.note, s->of[s->pool.v[k].q.note & 127]))
+                {
+                    if (md_free(lockv[i])) s->pool.v[k].at.own[i >> 5] &= ~(1u << (i & 31)), qd_pool_write(&s->pool, k, i, s->patch[i], 0);
+                    else qd_pool_write(&s->pool, k, i, tn_raw(i, lockv[i]), 1);
+                }
     for (i = 0; i < TN_NP; i++)
         if ((bits[i >> 5] >> (i & 31)) & 1u)
-            s->lk[i >> 5] |= 1u << (i & 31), s->lv[i] = lockv[i];
+            s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31), s->lv[i] = lockv[i];
 }
 /* for a picture (docs/DEVICES-PLAN.md 7.2): a value as the newest voice has it, a step's lock over where the track's
  * modulators have it this block (x->v); and that voice's envelopes */

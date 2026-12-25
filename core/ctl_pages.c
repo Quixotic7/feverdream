@@ -798,12 +798,12 @@ void ov_press(void)
             return;
         }
         if (at < 0) {                                   /* a new one, after the others: the wheel stands on it */
-            if (!cmd(FC_INSERT_ADD, C.trk, -1, -1, kind, 0, 0))
-                return;
-            if (R.result < 0) {
+            if (m_insert_n(t) >= FD_NINS) {             /* (before it is asked: a refusal in the engine shows NOT DONE) */
                 msg("NO ROOM", "FOR EFFECTS");
                 return;
             }
+            if (!cmd(FC_INSERT_ADD, C.trk, -1, -1, kind, 0, 0))
+                return;
             C.dev[C.trk] = DV_OF_SLOT(R.result), C.page[C.trk][C.dev[C.trk]] = 0;
             msg(name, "ADDED");
         } else if (kind != t->ins[at] && cmd(FC_INSERT_SET, C.trk, -1, at, kind, 0, 0)) {

@@ -203,7 +203,7 @@ function phoneStepsPage(y, room) {
     { const w = stepPg + 1 + "/" + pages; text(224 - (tw(w) >> 1), y + 6, w, INK); }
     button(238, y + 2, 20, 13, (cc) => { for (let i = 0; i < 4; i++) rect(246 + i, y + 5 + i, 1, 7 - 2 * i, cc); }, false, { tip: "The next bar", click: () => go(1) });
   }
-  ntext(70, y + 6, isKit ? padLabel(row) : String((isx ? sclipName(strip, sselOf(strip)) : slotName(sel.t, sel.c)) || "CLIP " + (sel.c + 1)), DIM, pages > 1 ? 112 : 180);
+  ntext(70, y + 6, isKit ? padLabel(row) : isx ? sclipName(strip, sselOf(strip)) : clipName(sel.t, sel.c), DIM, pages > 1 ? 112 : 180);
   phoneSteps(y + FHH + 2, sz, rows4 ? 32 : 16);
 }
 // ---- the keys: ISO or PIANO, IN KEY or CHROMATIC. Four layouts; three of them are the track's own pad layout, the one the Move's pads have, so the two agree.

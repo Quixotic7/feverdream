@@ -343,6 +343,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(cmd, "page")) {              /* what a page beside the unit would do: page track N | page device T CODE | page pad T N | page key T NOTE (all from 1, CODE and NOTE from 0) */
             if (!strcmp(a, "track")) fd_test_cmd(73, -1, -1, atoi(b) - 1, 0);
             else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
+            else if (!strcmp(a, "insadd")) fd_test_cmd(FC_INSERT_ADD, atoi(b) - 1, -1, -1, atoi(c));     /* page insadd T KIND: an effect more, from the page */
             else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
             else if (!strcmp(a, "key")) fd_test_cmd(FC_PAD, atoi(b) - 1, -1, atoi(c), 100);
             else if (!strcmp(a, "colour")) fd_test_cmd(FC_TRACK_COLOUR, atoi(b) - 1, -1, atoi(c), 0);     /* page colour T N: track T given colour N, 0 to 7; -1 its default (548) */

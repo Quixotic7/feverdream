@@ -728,10 +728,12 @@ static void ev_lockw(void *state, const uint32_t *bits, const float *lv)
     evil_t *z = state;
     int k, i;
     for (k = 0; k < EV_NV; k++)                          /* a step with locks and no note: the notes sounding take them */
-        if (z->v[k].on)
+        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch))
             for (i = 0; i < EV_NP; i++)
-                if ((bits[i >> 5] >> (i & 31)) & 1u)
-                    z->v[k].mask[i >> 5] |= 1u << (i & 31), z->v[k].lv[i] = lv[i];
+                if ((bits[i >> 5] >> (i & 31)) & 1u) {
+                    if (md_free(lv[i])) z->v[k].mask[i >> 5] &= ~(1u << (i & 31));
+                    else z->v[k].mask[i >> 5] |= 1u << (i & 31), z->v[k].lv[i] = lv[i];
+                }
 }
 
 /* a value as its newest voice has it (docs/DEVICES-PLAN.md 7.2): the track's value (its macros and modulators already in

@@ -35,6 +35,7 @@
 typedef struct {
     int on, gate, pitch, stage, used, slid;             /* stage: 0 attack, 1 decay and sustain, 2 release; slid: bending to a slide's key */
     uint32_t age, mask;
+    uint32_t fol;                                       /* values given back: they go to the track's, and stay with it */
     float vel, lv[JU_NP], ls[JU_NP];                    /* a step's locks, and the same as the voice hears them: smoothed (9.11) */
     float ph, sub;                                      /* the phase, 0..1; the sub's sign, ±1 */
     float semi, target;                                 /* where its pitch is, and where it goes (as a key's number) */
@@ -190,7 +191,7 @@ static void start(june_t *z, ju_voice *v, const float *b, const fd_noteon *q, in
     if (q) {
         v->ch = q->chan;
         v->vel = (float)q->vel / 127.0f;
-        v->mask = q->lockmask;
+        v->mask = q->lockmask, v->fol = 0;
         for (i = 0; i < JU_NP && q->lockmask; i++)
             if ((q->lockmask >> i) & 1u)
                 v->lv[i] = q->lockv[i];
@@ -394,6 +395,10 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         int i, any = 0;
         smooth(z->sm, raw, ~0u, sma, steps, 0);          /* (the control smoother, a step of it each control frame) */
         for (k = 0; k < NJV; k++)
+            for (i = 0; i < JU_NP && z->v[k].on && z->v[k].fol; i++)
+                if (z->v[k].fol >> i & 1u)
+                    z->v[k].lv[i] = raw[i];
+        for (k = 0; k < NJV; k++)
             if (z->v[k].on && z->v[k].mask)
                 smooth(z->v[k].ls, z->v[k].lv, z->v[k].mask, sma, steps, 0);
         z->lph += expmap(JU_RATE_LO, JU_RATE_HI, BP(JU_LRATE)) * (float)m / sr;     /* one LFO for all six, a triangle */
@@ -592,12 +597,14 @@ static void ju_lock(void *state, uint32_t m, const float *lv)
     june_t *z = state;
     int k, i;
     for (k = 0; k < NJV; k++)
-        if (z->v[k].on)
+        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch))
             for (i = 0; i < JU_NP; i++)
                 if ((m >> i) & 1u) {
                     if (!((z->v[k].mask >> i) & 1u))    /* (a lock new to the note glides from where the value was: 9.11) */
                         z->v[k].ls[i] = z->sm[i];
-                    z->v[k].mask |= 1u << i, z->v[k].lv[i] = lv[i];
+                    z->v[k].mask |= 1u << i;
+                    if (md_free(lv[i])) z->v[k].fol |= 1u << i;
+                    else z->v[k].fol &= ~(1u << i), z->v[k].lv[i] = lv[i];
                 }
 }
 static int ju_peek(const void *state, const fd_inctx *x, int what, float *out)

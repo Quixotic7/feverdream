@@ -2659,6 +2659,9 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
     if (!q->st || (tr->off & (OFF_INS << s)))           /* none there, switched off, or its state not yet come: the sound passes */
         return;
     memcpy(held, p, sizeof held);
+    for (i = 0; i < FD_INSP && TLM[t][s]; i++)          /* (the timeline's lane is where the value stands, as its knob turned: what is mapped adds to it, answer 9) */
+        if (TLM[t][s] >> i & 1u)
+            held[i] = TLV[t][s][i];
     i = md_mod(t, tr->id_ins[s], held, FD_INSP);        /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
     if (LKM[t][s] || LNM[t][s] || TLM[t][s] || i) {     /* a step's locks hold some of its values, over that; then a clip's own lanes, then the timeline's
                                                            (answer 9: 516; a clip's lane heard, 519) */
@@ -2667,8 +2670,6 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
                 held[i] = LKV[t][s][i];
             else if (LNM[t][s] >> i & 1u)
                 held[i] = LNV[t][s][i];
-            else if (TLM[t][s] >> i & 1u)
-                held[i] = TLV[t][s][i];
         p = held;
     }
     q->cls->process(q->st, p, &x, l, r, n);

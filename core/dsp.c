@@ -350,8 +350,10 @@ static void syn_lock(void *state, uint32_t mask, const float *lv)
     for (i = 0; i < SY_NP; i++)
         if ((mask >> i) & 1u)
             for (k = 0; k < NSV; k++)
-                if (s->v[k].on)
-                    s->v[k].mask |= 1u << i, s->v[k].lv[i] = lv[i];
+                if (s->v[k].on && md_lk(s->v[k].pitch, s->v[k].ch)) {
+                    if (md_free(lv[i])) s->v[k].mask &= ~(1u << i);
+                    else s->v[k].mask |= 1u << i, s->v[k].lv[i] = lv[i];
+                }
 }
 static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
 {
@@ -556,6 +558,7 @@ int d_waiting(void)                                     /* 1: an instrument's me
     return w;
 }
 static const float REST[FD_NEACH];                      /* (each note's own bend and pressure, of an instrument that is not given them) */
+static int keeps(int t) { return P.t[t].engine < EN_N && P.t[t].engine != EN_BADREC && P.t[t].engine != EN_BRACKISH; }     /* (one that can tell one note's lock from another's; the others have one set of values) */
 static fd_inctx ctx_of(int t)
 {
     static float NB[FD_NT][FD_NEACH], NP[FD_NT][FD_NEACH];
@@ -569,15 +572,25 @@ static fd_inctx ctx_of(int t)
     } else if (P.t[t].engine >= EN_N)                   /* one that knows only the track's: pressed as hard as the hardest of its notes */
         x.press = fmaxf(x.press, z_each_top(t));
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
-    if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
+    if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV) | md_hand_add(t, P.t[t].id_src, G[t], FD_NSYNV, keeps(t) ? md_expr(t, XS_PRESS) : fmaxf(md_expr(t, XS_PRESS), z_each_top(t))))
         x.v = G[t];
     return x;
 }
+static fd_lock TLK[FD_NT][FD_NAL];                      /* the timeline's lanes of its devices this block (d_lanes_tl), as locks */
+static uint8_t TLN[FD_NT];
+int d_tl_base(int t, uint32_t inst, float *v, int np)
+{
+    int i, any = 0;
+    for (i = 0; i < TLN[t]; i++)
+        if (TLK[t][i].inst == inst && TLK[t][i].param < np)
+            v[TLK[t][i].param] = TLK[t][i].v, any = 1;
+    return any;
+}
 /* a step's locks on one device: a bit a value, and what each is locked at */
-static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv, uint32_t w[FD_NINSTV / 32])
+static uint32_t locks_of(int t, const fd_clip *c, int step, uint32_t id, float *lv, uint32_t w[FD_NINSTV / 32])
 {
     fd_lock ek[FD_NL];
-    const int en = c ? m_locks_at(c, step, ek, 1) : 0;  /* (the step's own, and what the lanes that play by themselves hold here) */
+    const int en = d_locks_now(t, c, step, ek);  /* (the step's own, and what the lanes that play by themselves hold here) */
     int i;
     memset(w, 0, sizeof(uint32_t) * (FD_NINSTV / 32));
     for (i = 0; i < en; i++)
@@ -607,9 +620,8 @@ void d_now_note(int t, uint32_t inst, const fd_clip *c, int step, const float *a
 {
     now_rec *r = 0;
     fd_lock ek[FD_NL];
-    const int en = c ? m_locks_at(c, step, ek, 1) : 0;
+    const int en = d_locks_now(t &= FD_NT - 1, c, step, ek);
     int i;
-    t &= FD_NT - 1;
     for (i = 0; i < NOW_N && !r; i++)
         if (NOWT[t][i].inst == inst)
             r = &NOWT[t][i];
@@ -1164,9 +1176,9 @@ static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_cl
         return;
     memcpy(p, tr->slot[slot].p, sizeof p);
     md_mod(t, m_src_inst(tr, slot), p, SM_NP);          /* where the modulators have it now; a step's lock over that */
-    if (c) {
+    {
         fd_lock ek[FD_NL];
-        const int en = m_locks_at(c, step, ek, 1);
+        const int en = d_locks_now(t, c, step, ek);
         for (i = 0; i < en; i++)
             if (ek[i].inst == m_src_inst(tr, slot) && ek[i].param < SM_NP)
                 p[ek[i].param] = ek[i].v, mask |= 1u << ek[i].param;
@@ -1620,9 +1632,9 @@ static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int s
     memcpy(sv, ps->strip, sizeof sv);
     if (md_mod(t, ps->sid, sv, PS_NP))                  /* where the modulators have it now (docs/DEVICES-PLAN.md 1.2) */
         v = sv[id];
-    if (c && c->nl) {
+    {
         fd_lock ek[FD_NL];
-        const int en = m_locks_at(c, step, ek, 1);
+        const int en = d_locks_now(t, c, step, ek);
         for (i = 0; i < en; i++)
             if (ek[i].inst == ps->sid && ek[i].param == id)
                 return ek[i].v < 0 ? 0 : ek[i].v > 1 ? 1 : ek[i].v;
@@ -1685,7 +1697,7 @@ static fd_inctx xp_ctx(int t, int s)
     fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0, fmaxf(md_expr(t, XS_PRESS), md_each_press(t, pad_ch(t, s))), 0, REST, REST };        /* (a pad's: its own note's pressure too, 807) */
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G, sl->x, sizeof G);
-    if (md_mod(t, sl->id, G, FD_NSYNV))
+    if (md_mod(t, sl->id, G, FD_NSYNV) | md_hand_add(t, sl->id, G, FD_NSYNV, pad_ch(t, s) ? fmaxf(md_expr(t, XS_PRESS), md_each_press(t, pad_ch(t, s))) : md_expr(t, XS_PRESS)))
         x.v = G;
     return x;
 }
@@ -1699,12 +1711,17 @@ static void xp_on(int t, int s, int vel, float share, const fd_clip *c, int step
     int i;
     if (!q->st)
         return;
-    locks_of(c, step, sl->id, lv, lw);
+    locks_of(t, c, step, sl->id, lv, lw);
     md_offs_wide(add, FD_NINSTV), d_now_note(t, sl->id, c, step, add, FD_NINSTV, 0);
-    md_wide(t, sl->id, add, FD_NINSTV, mw, pad_ch(t, s));
+    memset(mw, 0, sizeof mw);
+    {
+        for (i = 0; i < FD_NINSTV; i++)
+            mw[i >> 5] |= (uint32_t)(add[i] != 0) << (i & 31);
+    }
+    const fd_inctx x0 = xp_ctx(t, s);
     for (i = 0; i < FD_NINSTV; i++)                     /* what follows a source lands where the source puts it, for this note; a step's own lock comes first */
         if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
-            const float v = sl->x[i] + add[i];
+            const float v = x0.v[i] + add[i];
             lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
         }
     {
@@ -1752,7 +1769,7 @@ static void xp_trigless(int t, const fd_clip *c, int step)       /* a step's loc
         uint32_t lw[FD_NINSTV / 32], m;
         if (!q->st || (!q->cls->lock && !q->cls->lockw))
             continue;
-        m = locks_of(c, step, P.t[t].slot[s].id, lv, lw);
+        m = locks_of(t, c, step, P.t[t].slot[s].id, lv, lw);
         if (q->cls->lockw) {
             if (locks_any(lw))
                 q->cls->lockw(q->st, lw, lv);
@@ -2010,6 +2027,117 @@ float d_note_age(int t, float *rel)
 }
 uint64_t d_clock(void) { return g_clockf; }
 uint64_t d_note_frame(int t) { return g_non[t & (FD_NT - 1)] ? g_non[t & (FD_NT - 1)] - 1 : 0; }
+#define NLT (FD_NLM + 2 * FD_NAL)                         /* a clip's lanes, the timeline's under them, and the timeline's let go (516) */
+static struct { uint8_t n, any; int16_t step; uint32_t inst[NLT]; uint8_t par[NLT], act[NLT], tl[NLT]; float v[NLT]; } LNS[FD_NT];
+/* The notes that have something of their own on a value: what their velocity and their random sources gave (own), or a pressure of their own. The track's
+ * wheels, bend, pressure and modulators are in the values every voice reads (ctx_of); these add their own to that, and are told where it has it whenever that has
+ * moved, by a lock for that note alone (md_lk). A value a step locked is the step's to the note's end; one a clip's lane holds is the lane's until it lets go */
+#define HN 16
+#define HP 8
+typedef struct { uint8_t on, pitch, ch, n, par[HP]; float own[HP], last[HP]; uint64_t at; } hnote;
+static hnote HND[FD_NT][HN];
+static uint8_t g_hat[FD_NT], g_hn[FD_NT];
+int d_locks_now(int t, const fd_clip *c, int step, fd_lock *out)
+{
+    int j, n = 0;
+    if (c)
+        return m_locks_at(c, step, out, 1);
+    for (j = 0; j < LNS[t].n; j++)
+        if (LNS[t].act[j] && !LNS[t].tl[j])
+            out[n].step = (uint8_t)(LNS[t].step < 0 ? 0 : LNS[t].step), out[n].inst = LNS[t].inst[j], out[n].param = LNS[t].par[j], out[n++].v = LNS[t].v[j];
+    return n;
+}
+static int lane_has(int t, int par)                     /* a clip's lane holds that value of the instrument now */
+{
+    int j;
+    for (j = 0; j < LNS[t].n; j++)
+        if (LNS[t].act[j] && !LNS[t].tl[j] && LNS[t].inst[j] == P.t[t].id_src && LNS[t].par[j] == par)
+            return 1;
+    return 0;
+}
+static void hand_note(int t, int pitch, int ch, const uint32_t *held, const float *own, const float *lv, const uint32_t *lw)
+{
+    uint8_t pp[HP];
+    float pa[HP];
+    hnote *h = 0;
+    int i, j, n = 0;
+    const int pn = md_own_press(t, P.t[t].id_src, ch, pa, pp, HP);
+    uint8_t par[HP];
+    for (i = 0; i < FD_NINSTV && n < HP; i++)
+        if (own[i] != 0 && !((held[i >> 5] >> (i & 31)) & 1u))
+            par[n++] = (uint8_t)i;
+    for (j = 0; j < pn; j++) {
+        for (i = 0; i < n && par[i] != pp[j]; i++)
+            ;
+        if (i == n && n < HP && !((held[pp[j] >> 5] >> (pp[j] & 31)) & 1u))
+            par[n++] = pp[j];
+    }
+    for (i = 0; i < HN && !h; i++)                      /* (the same key again: the one before is that key's no more) */
+        if (HND[t][i].on && HND[t][i].pitch == pitch)
+            h = &HND[t][i];
+    if (!h && !n)
+        return;
+    if (!h) {
+        for (i = 0; i < HN && !h; i++)
+            if (!HND[t][i].on)
+                h = &HND[t][i];
+        if (!h)
+            h = &HND[t][g_hat[t]++ % HN];
+        else
+            g_hn[t]++;
+    }
+    h->on = 1, h->pitch = (uint8_t)pitch, h->ch = (uint8_t)ch, h->n = (uint8_t)n, h->at = g_clockf;
+    for (i = 0; i < n; i++)
+        h->par[i] = par[i], h->own[i] = own[par[i]], h->last[i] = lane_has(t, par[i]) || !((lw[par[i] >> 5] >> (par[i] & 31)) & 1u) ? NAN : lv[par[i]];
+    if (!n)
+        h->on = 0, g_hn[t]--;
+}
+static void d_follow(int t, const in_at *q, const fd_inctx *x)     /* every stretch, before the instrument sounds */
+{
+    int k, i, j;
+    if (!g_hn[t])
+        return;
+    if (!g_said[t]) {                                   /* nothing sounds any more */
+        for (k = 0; k < HN; k++)
+            HND[t][k].on = 0;
+        g_hn[t] = 0;
+        return;
+    }
+    for (k = 0; k < HN; k++) {
+        hnote *h = &HND[t][k];
+        float lv[FD_NINSTV], pa[HP];
+        uint8_t pp[HP];
+        uint32_t lw[FD_NINSTV / 32] = { 0 };
+        int pn, any = 0;
+        if (!h->on)
+            continue;
+        pn = md_own_press(t, P.t[t].id_src, h->ch, pa, pp, HP);
+        for (i = 0; i < h->n; i++) {
+            const int p = h->par[i];
+            float v = x->v[p] + h->own[i], pr = 0;
+            if (lane_has(t, p)) {
+                h->last[i] = NAN;
+                continue;
+            }
+            for (j = 0; j < pn; j++)
+                pr += pp[j] == p ? pa[j] : 0;
+            v += pr;
+            if (h->own[i] == 0 && pr == 0 && h->last[i] != h->last[i])     /* (nothing of its own yet: the track's value, unlocked) */
+                continue;
+            v = v < 0 ? 0 : v > 1 ? 1 : v;
+            if (!(fabsf(v - h->last[i]) <= 0.0005f))
+                h->last[i] = v, lv[p] = v, lw[p >> 5] |= 1u << (p & 31), any = 1;
+        }
+        if (!any)
+            continue;
+        md_lkp = h->pitch, md_lkc = h->ch, md_lkn = 0;
+        if (q->cls->lockw) q->cls->lockw(q->st, lw, lv);
+        else if (q->cls->lock) q->cls->lock(q->st, lw[0], lv);
+        md_lkp = -1;
+        if (!md_lkn && g_clockf - h->at > FD_SR)        /* (no voice is that note any more. The first second: a strum's string may be still to come) */
+            h->on = 0, g_hn[t]--;
+    }
+}
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
@@ -2021,35 +2149,39 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
-            float lv[FD_NINSTV], add[FD_NINSTV];
-            uint32_t lw[FD_NINSTV / 32], lm = locks_of(c, step, tr->id_src, lv, lw), mm;
-            int i;
-            md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
-            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI || tr->engine >= EN_JUNE) {     /* more values than SUB's (JUNE has 30, the rest more than 32, one from outside up to 128): a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
-                uint32_t mw[FD_NINSTV / 32];
-                md_offs_wide(add, FD_NINSTV), d_now_note(t, tr->id_src, c, step, add, FD_NINSTV, 0);
-                md_wide(t, tr->id_src, add, FD_NINSTV, mw, md_each_of(t, pitch));
-                for (i = 0; i < FD_NINSTV; i++)
-                    if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
-                        const float v = tr->synth[i] + add[i];
-                        lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
-                    }
-                lm = lw[0];
-            } else {
-                mm = md_offs(add, SY_NP), d_now_note(t, tr->id_src, c, step, add, SY_NP, 0), mm |= md_live(t, tr->id_src, add, SY_NP, md_each_of(t, pitch));
-                for (i = 0; i < SY_NP && mm; i++)
-                    if (((mm & ~lm) >> i) & 1u) {
-                        const float v = tr->synth[i] + add[i];
-                        lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lm |= 1u << i;
-                    }
-                lw[0] = lm;
+            float lv[FD_NINSTV], add[FD_NINSTV], pa[HP];
+            uint32_t lw[FD_NINSTV / 32], held[FD_NINSTV / 32] = { 0 };
+            uint8_t pp[HP];
+            fd_inctx x;
+            const int ch = md_each_of(t, pitch);
+            int i, pn;
+            {                                           /* (what the step itself locks, apart from what a lane holds there) */
+                fd_lock ek[FD_NL];
+                const int en = c ? m_locks_at(c, step, ek, 0) : 0;
+                for (i = 0; i < en; i++)
+                    if (ek[i].inst == tr->id_src && ek[i].param < FD_NINSTV)
+                        held[ek[i].param >> 5] |= 1u << (ek[i].param & 31);
             }
+            locks_of(t, c, step, tr->id_src, lv, lw);
+            md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
+            md_offs_wide(add, FD_NINSTV), d_now_note(t, tr->id_src, c, step, add, FD_NINSTV, 0);
+            md_bend_for(t);                             /* (a string is struck at the length the bend gives it: 794) */
+            x = ctx_of(t);                              /* where every value stands now: the timeline's lanes, the modulators and the track's hand with it */
+            pn = keeps(t) ? md_own_press(t, tr->id_src, ch, pa, pp, HP) : 0;
+            for (i = 0; i < FD_NINSTV; i++) {           /* only what is this note's own is locked: the rest goes on moving under it */
+                float o = add[i];
+                int j;
+                for (j = 0; j < pn; j++)
+                    o += pp[j] == i ? pa[j] : 0;
+                if (o != 0 && !((lw[i >> 5] >> (i & 31)) & 1u)) {
+                    const float v = x.v[i] + o;
+                    lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
+                }
+            }
+            if (keeps(t))
+                hand_note(t, pitch, ch, held, add, lv, lw);
             {
-                const int ch = md_each_of(t, pitch);
-                const fd_noteon on = { pitch, vel, slide, lm, lv, lw, ch >= FD_SEQCH && tr->engine >= EN_N && !r_shapein(tr->engine) ? 0 : ch };
-                fd_inctx x;
-                md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
-                x = ctx_of(t);
+                const fd_noteon on = { pitch, vel, slide, lw[0], lv, lw, ch >= FD_SEQCH && tr->engine >= EN_N && !r_shapein(tr->engine) ? 0 : ch };
                 q->cls->note_on(q->st, &x, &on);
                 md_bend_for(-1);
                 g_said[t] += !g_said[t];                /* (it sounds from now, before it has rendered) */
@@ -2177,19 +2309,19 @@ void d_trigless(int t, const fd_clip *c, int step)
             if (i == 0 || ek[i - 1].inst != ek[i].inst)
                 d_now_note(t, ek[i].inst, c, step, 0, 0, 1);
     }
-    if (P.t[t].type == TY_KIT) {                        /* a kit: each lock goes to the sampler voices its pad or layer is sounding, and is theirs until they end */
+    if (P.t[t].type != TY_SYNTH) {                      /* a kit: each lock goes to the sampler voices its pad or layer is sounding, and is theirs until they end; a sampler's to all of them */
         int i, k;
         for (i = 0; i < en; i++) {
             if (ek[i].param >= SM_NP || ek[i].param == SM_MODE || ek[i].param == SM_REV)
                 continue;
             for (k = 0; k < NMV; k++) {
                 smp_voice *v = &SMP[t].v[k];
-                const int pad = v->on ? m_slot_pad(&P.t[t], v->slot) : -1;
+                const int pad = v->on ? P.t[t].type == TY_KIT ? m_slot_pad(&P.t[t], v->slot) : 0 : -1;
                 float p[SM_NP];
                 int j, struck = 0;
                 if (pad < 0 || m_src_inst(&P.t[t], v->slot) != ek[i].inst)
                     continue;
-                for (j = 0; j < c->nn && !struck; j++)
+                for (j = 0; j < c->nn && !struck && P.t[t].type == TY_KIT; j++)
                     struck = c->n[j].step == step && c->n[j].pitch == 36 + pad;
                 if (struck)
                     continue;                           /* (its pad has a note here: that note takes the lock) */
@@ -2198,12 +2330,24 @@ void d_trigless(int t, const fd_clip *c, int step)
                 smp_set(v, &SAM[t][v->slot], p, 0);
             }
         }
-        xp_trigless(t, c, step);
+        if (P.t[t].type == TY_KIT)
+            xp_trigless(t, c, step);
         return;
     }
     if (!q->st || (!q->cls->lock && !q->cls->lockw))
         return;
-    m = locks_of(c, step, P.t[t].id_src, lv, lw);
+    m = locks_of(t, c, step, P.t[t].id_src, lv, lw);
+    {                                                   /* (.. and no more the notes' own: d_follow) */
+        int k, i, j;
+        for (k = 0; k < HN && g_hn[t]; k++)
+            for (i = 0; i < HND[t][k].n; i++)
+                for (j = 0; j < en; j++)
+                    if (ek[j].inst == P.t[t].id_src && ek[j].param == HND[t][k].par[i]) {
+                        hnote *h = &HND[t][k];
+                        h->n--, h->par[i] = h->par[h->n], h->own[i] = h->own[h->n], h->last[i] = h->last[h->n], i--;
+                        break;
+                    }
+    }
     if (q->cls->lockw) {
         if (locks_any(lw))
             q->cls->lockw(q->st, lw, lv);
@@ -2216,19 +2360,29 @@ void d_trigless(int t, const fd_clip *c, int step)
  * has moved, or a new step begins (so a note played by hand is no more than a step behind): a synth's voices by its
  * own lock call, a kit's sampler voices one by one. A STEP lane off its steps gives the value back: once, the
  * device's own again */
-#define NLT (FD_NLM + 2 * FD_NAL)                         /* a clip's lanes, the timeline's under them, and the timeline's let go (516) */
-static struct { uint8_t n, any; int16_t step; uint32_t inst[NLT]; uint8_t par[NLT], act[NLT], tl[NLT]; float v[NLT]; } LNS[FD_NT];
-static fd_lock TLK[FD_NT][FD_NAL];                      /* the timeline's lanes of its devices this block (d_lanes_tl), as locks */
-static uint8_t TLN[FD_NT];
 void d_lanes_tl(int t, const fd_lock *k, int n)
 {
     t &= FD_NT - 1, n = n < 0 ? 0 : n > FD_NAL ? FD_NAL : n;
     memcpy(TLK[t], k, sizeof(fd_lock) * (size_t)n), TLN[t] = (uint8_t)n;
 }
+/* a device of a kit's pad whose lane runs on a playhead of its own (LANES): its lanes are asked at its own steps, as it strikes (m_locks_at), not where the clip's playhead is */
+static int own_way(const fd_track *tr, const fd_clip *c, uint32_t inst)
+{
+    int s;
+    if (!c || !inst || !m_lanes_own(tr) || inst == tr->id_mix)
+        return 0;
+    for (s = 0; s < FD_NSLOT; s++)
+        if (tr->slot[s].id == inst || tr->slot[s].sid == inst) {
+            const int pad = m_slot_pad(tr, s);
+            return pad >= 0 && m_lane_own(tr, c, pad);
+        }
+    return 0;
+}
 void d_lanes(int t, const fd_clip *c, int step, float frac)
 {
     fd_lock ek[NLT];
     uint8_t rel[NLT], send[NLT], fromtl[NLT];
+    float said[NLT];
     const fd_track *tr = &P.t[t &= FD_NT - 1];
     int n = c && c->nlm ? m_lanes_at(c, step, frac, ek, rel) : 0;
     int i, j, any = 0;
@@ -2243,8 +2397,8 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
         if (j < n)
             ek[j] = TLK[t][i], rel[j] = 0, fromtl[j] = 1;
     }
-    for (i = j = 0; i < n; i++)                         /* (a value that works on its own steps only, in a lane of an older file: 751) */
-        if (!m_own_steps(&P, t, ek[i].inst, ek[i].param))
+    for (i = j = 0; i < n; i++)                         /* (a value that works on its own steps only, in a lane of an older file: 751; one of a pad that goes its own way) */
+        if (!m_own_steps(&P, t, ek[i].inst, ek[i].param) && (fromtl[i] || !own_way(tr, c, ek[i].inst)))
             ek[j] = ek[i], rel[j] = rel[i], fromtl[j] = fromtl[i], j++;
     n = j;
     for (i = 0; i < LNS[t].n; i++)                      /* a timeline's lane no longer held: let go, the device's own value again, unless a clip's lane holds it */
@@ -2262,21 +2416,26 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
         for (j = 0; j < LNS[t].n && was < 0; j++)
             if (LNS[t].inst[j] == ek[i].inst && LNS[t].par[j] == ek[i].param)
                 was = j;
-        if (rel[i])
-            send[i] = was >= 0 && LNS[t].act[was];
+        /* (the timeline's lanes are in the values every voice reads (d_tl_base): what a clip's own lane held is given back to them, and that is all they are told) */
+        if (rel[i] || fromtl[i])
+            send[i] = was >= 0 && LNS[t].act[was] && !LNS[t].tl[was], rel[i] = rel[i] ? 1 : 2;
         else
-            send[i] = was < 0 || !LNS[t].act[was] || step != LNS[t].step || fabsf(LNS[t].v[was] - ek[i].v) > 0.0005f;
+            send[i] = was < 0 || !LNS[t].act[was] || LNS[t].tl[was] || step != LNS[t].step || fabsf(LNS[t].v[was] - ek[i].v) > 0.0005f;
+        said[i] = send[i] || was < 0 ? ek[i].v : LNS[t].v[was];     /* (what was told last: a slow line adds up until it is worth telling) */
         any |= send[i];
     }
-    if (any && tr->type == TY_KIT) {
+    if (any && tr->type != TY_SYNTH) {
         int k;
+        for (i = 0; i < n; i++)
+            if (send[i])
+                e_lane(t, ek[i].inst, ek[i].param, ek[i].v, rel[i]);
         for (i = 0; i < n; i++) {
             if (!send[i] || ek[i].param >= SM_NP || ek[i].param == SM_MODE || ek[i].param == SM_REV)
                 continue;
             for (k = 0; k < NMV; k++) {
                 smp_voice *v = &SMP[t].v[k];
                 float p[SM_NP];
-                if (!v->on || m_slot_pad(tr, v->slot) < 0 || m_src_inst(tr, v->slot) != ek[i].inst)
+                if (!v->on || (tr->type == TY_KIT && m_slot_pad(tr, v->slot) < 0) || m_src_inst(tr, v->slot) != ek[i].inst)
                     continue;
                 memcpy(p, v->p, sizeof p);
                 if (rel[i])
@@ -2292,7 +2451,7 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
         uint32_t lw[FD_NINSTV / 32] = { 0 };
         for (i = 0; i < n; i++)
             if (send[i] && ek[i].inst == tr->id_src && ek[i].param < FD_NINSTV)
-                lw[ek[i].param >> 5] |= 1u << (ek[i].param & 31), lv[ek[i].param] = rel[i] ? dev_get(t, DV_SOUND, ek[i].param) : ek[i].v;
+                lw[ek[i].param >> 5] |= 1u << (ek[i].param & 31), lv[ek[i].param] = !rel[i] ? ek[i].v : tr->engine < EN_N ? NAN : ctx_of(t).v[ek[i].param];      /* (let go: the track's value again. One from outside is told a number) */
         if (q->st && locks_any(lw)) {
             if (q->cls->lockw)
                 q->cls->lockw(q->st, lw, lv);
@@ -2302,7 +2461,7 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
     }
     for (i = 0; i < n; i++) {                           /* what is played (d_now_note): a knob's picture follows its lane */
         now_rec *r = 0;
-        if (rel[i] || ek[i].inst == tr->id_mix)
+        if (rel[i] == 1 || ek[i].inst == tr->id_mix)
             continue;
         for (j = 0; j < NOW_N && !r; j++)
             if (NOWT[t][j].inst == ek[i].inst)
@@ -2313,7 +2472,7 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
     }
     LNS[t].n = (uint8_t)n, LNS[t].any = n > 0, LNS[t].step = (int16_t)step;
     for (i = 0; i < n; i++)
-        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = !rel[i], LNS[t].v[i] = ek[i].v, LNS[t].tl[i] = fromtl[i];
+        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = rel[i] != 1, LNS[t].v[i] = said[i], LNS[t].tl[i] = fromtl[i];
 }
 
 float d_live(int t, int id)
@@ -2600,6 +2759,7 @@ void d_render(float *l, float *r, int n)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
                 md_bend_for(t);
+                d_follow(t, q, &x);
                 g_voices += g_said[t] = q->cls->render(q->st, &x, tl, tr, n);
                 md_bend_for(-1);
                 {

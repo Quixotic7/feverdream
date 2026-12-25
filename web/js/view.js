@@ -9,6 +9,7 @@
 import { find } from "./devices.js";
 import { shapeOf } from "./model.js";
 
+const NC = 16;                                          // a track's session clips, and the scenes (core/core.h: FD_NC)
 const NS = 256, CHORD = 8, NLANE = 32, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2, DT_DRUM = 22;
 // a clip nothing has been put in: what the engine's own empty clip holds
 const EMPTY = { i: -1, name: "", speed: 5, feel: 0, dir: 0, pages: 1, la: 0, len: 16, notes: [], trigs: [], locks: [] };
@@ -82,9 +83,9 @@ export function derive(model, t, c, lanePlay) {
     for (let i = 0; i < it.length; i += 4) { arr[at++] = it[i] & 255; arr[at++] = it[i] >> 8 & 255; arr[at++] = it[i] >> 16 & 255; arr[at++] = it[i + 1] & 255; arr[at++] = it[i + 1] >> 8; arr[at++] = it[i + 2]; arr[at++] = it[i + 3] & 255; arr[at++] = it[i + 3] >> 8; arr[at++] = it[i + 2] >= 16 ? 1 : 0; }
   }
 
-  let cnames = "";                                      // the first eight clips' names of each track, then the first eight scenes'
-  for (const k of model.tracks) { for (let i = 0; i < 8; i++) cnames += (k.clips.find((x) => x.i === i) || EMPTY).name + "|"; cnames += "\n"; }
-  for (let i = 0; i < 8; i++) cnames += model.scenes[i] + "|";
+  let cnames = "";                                      // the session clips' names of each track, then the scenes'
+  for (const k of model.tracks) { for (let i = 0; i < NC; i++) cnames += (k.clips.find((x) => x.i === i) || EMPTY).name + "|"; cnames += "\n"; }
+  for (let i = 0; i < NC; i++) cnames += model.scenes[i] + "|";
   cnames += "\n";
 
   return { steps, unres, rows, grid, roll, trigs, ghost, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 128 + c };      // (128 a track: its session clips and its own)

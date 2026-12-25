@@ -2036,7 +2036,16 @@ static void bk_all_off(void *state)
 static void bk_lockw(void *state, const uint32_t *bits, const float *lockv)            /* (it is not told the time here: they wait for the stretch they fall in) */
 {
     brack_t *z = state;
-    uint32_t w[2];
+    uint32_t w[2] = { bits[0], bits[1] };
+    int i, k;
+    for (i = 0; i < BK_NP; i++)                         /* (a lane that lets go: the tanks have the device's again) */
+        if (w[i >> 5] >> (i & 31) & 1 && md_free(lockv[i])) {
+            w[i >> 5] &= ~(1u << (i & 31)), z->plockw[i >> 5] &= ~(1u << (i & 31));
+            for (k = 0; k < NT; k++)
+                if (z->T[k].lockw[i >> 5] >> (i & 31) & 1)
+                    z->T[k].lockw[i >> 5] &= ~(1u << (i & 31)), z->T[k].locked = (z->T[k].lockw[0] | z->T[k].lockw[1]) != 0, look(z, &z->T[k]);
+        }
+    bits = (uint32_t[2]){ w[0], w[1] };
     if (z->ready && locks_in(bits, lockv, w, z->plock))
         z->plockw[0] |= w[0], z->plockw[1] |= w[1];
 }

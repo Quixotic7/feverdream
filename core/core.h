@@ -1558,6 +1558,13 @@ void md_bend_out(void);                                 /* .. and what its instr
 void md_out(int t, int on, float bend, float wheel, float press, float cc11);
 float md_hand(int t, int src);
 float md_hand11(int t);
+extern int md_lkp, md_lkc, md_lkn;                      /* whose note a lock is for (dsp.c d_follow): its key and its place, -1 every note's; .. and how many voices were it */
+#define md_lk(p, c) (md_lkp < 0 || ((p) == md_lkp && (c) == md_lkc && ++md_lkn))
+#define md_free(v) ((v) != (v))                         /* a lock at NAN: the value is given back, the track's again */
+int md_hand_add(int t, uint32_t inst, float *v, int np, float press);        /* what the track's wheels, bend and pressure add to a device's values now, held in range; 1: something is mapped */
+int md_own_press(int t, uint32_t inst, int ch, float *add, uint8_t *par, int max);     /* how much harder the note at place ch is pressed than the track, on each value pressure is mapped to: how many, which */
+int d_locks_now(int t, const fd_clip *c, int step, fd_lock *out);     /* what a note that begins now is locked at: its step's and its clip's lanes, or for one of no step what the clip's lanes hold */
+int d_tl_base(int t, uint32_t inst, float *v, int np);  /* the timeline's lanes of a device's values laid over them: as a knob turned (516, answer 9) */
 void md_bend_for(int t);                                /* md_st and md_ch are track t's from now; -1: no track's */
 extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */
 /* Each note's own bend and pressure (docs/M0-AUDIT.md 807), put out by a MIDI effect from outside. A note sounds at a place of the track's row (0: it has none of
@@ -1590,6 +1597,7 @@ int m_map_far(const fd_track *k, uint32_t inst);         /* 1: an effect, a MIDI
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);
+void e_lane(int t, uint32_t inst, int param, float v, int rel);      /* a drum synth pad's voices take a lane's value, or give it back */
 void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step);  /* share: how much of the hit that place gets, 1 all of it */
 int e_render(int t, float *l, float *r, int n);         /* a rack's drum voices, each routed by itself; returns how many sound */
 /* the effects (fx.c). A block: x_begin, each track's x_insert and x_send, then x_mix adds the returns and the master */

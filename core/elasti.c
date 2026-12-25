@@ -722,11 +722,11 @@ static void el_lockw(void *state, const uint32_t *bits, const float *lockv)
 {
     el_state *s = state;
     int i;
-    if (s->ready != 1)
+    if (s->ready != 1 || !md_lk(s->npitch, s->nch))      /* (one set of values: the newest note's) */
         return;
     for (i = 0; i < EL_NP; i++)
         if ((bits[i >> 5] >> (i & 31)) & 1u)
-            s->lv[i] = lockv[i], s->lk[i >> 5] |= 1u << (i & 31);
+            s->lv[i] = lockv[i], s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31);
 }
 
 static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)

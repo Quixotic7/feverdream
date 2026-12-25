@@ -27,14 +27,14 @@ void (*q_tap_land)(int t, int pitch, int64_t tick);
 /* fl: 1 the note has a shape, 2 the first of a step's hits (one that can be landed on), 4 it goes to the next chord's note tw on step ts, which sounds at
  * `to`, and lands there at tick land; 8 the track's shape for new notes. wp: its pitch in the clip; grid: when its step began, and of one struck again (q_again)
  * when it did (docs/M0-AUDIT.md 809) */
-enum { EF_SHAPE = 1, EF_HEAD = 2, EF_NEXT = 4, EF_OWN = 8 };
+enum { EF_SHAPE = 1, EF_HEAD = 2, EF_NEXT = 4, EF_OWN = 8, EF_EARLY = 16 };     /* EF_EARLY: sent ahead of its step (grid) */
 typedef struct { int64_t tick; int32_t len; int16_t step; int8_t type, track, clip; uint8_t pitch, vel, slide, fl, wp, tw, to; int16_t ts; int64_t land, grid; } ev_t;
 static ev_t E[NEV];
 static int ne;
 static int64_t g_origin, g_anext;          /* .. and when the arrangement comes to its next sixteenth */
 static int g_ff;                                /* a clip is being wound on to where the song is: its notes are not played */
 /* what the playheads show and the recorder needs: the step sounding now, when it began, how long it lasts */
-static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t; } X[FD_NT + 3];      /* (FD_NT + s: strip s's, 242) */
+static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t, pre_at; int pre_s, pre_c; uint32_t skm[4]; } X[FD_NT + 3];      /* (FD_NT + s: strip s's, 242) */
 /* A play head: a track's (0 .. FD_NT - 1), or a strip's (FD_NT + s: return A, return B, the master). A strip's steps are
  * played by the track's own step code (do_step, passes, the functions), on its own clip (part 37; docs/M0-AUDIT.md 242) */
 static fd_play *QP(int h) { return h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3]; }
@@ -549,7 +549,29 @@ static void rn_reset(void), rn_stopped(void), rn_before(int64_t t1), rn_after(in
 static void rt_step(int wrapped), rt_begin(void), rt_end_now(void);      /* (.. and onto the timeline: 616) */
 static struct { int8_t t, cl; uint8_t st; int at, len, end16; } RT;      /* st: 0 none, 1 waiting to begin, 2 recording */
 static void rn_off(void), rn_off_at(int64_t at), rec_lost(int why, int again);
-static void start_head(int t, int64_t at)
+typedef __typeof__(X[0]) xt;
+static void unsend(int t, int64_t at)                  /* the early notes sent ahead of steps that begin at `at` or later: those steps do not come */
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 1 && E[i].track == t && (E[i].fl & EF_EARLY) && E[i].grid >= at)
+            E[i--] = E[--ne];
+}
+/* the track's head has been put somewhere at `at` (w: what it was about to do). Its clip begins again on the very step whose early notes went ahead: they are not struck
+ * again. Anything else: they do not come */
+static void sent(int t, int64_t at, const xt *w)
+{
+    const fd_play *p = &Q.tr[t];
+    if (BAKING(t))
+        return;
+    if (!w->pre_valid || w->pre_at != at || p->next != at || p->clip < 0 || w->pre_c != p->clip || w->pre_s != m_clip_start(&P.t[t].clip[p->clip]) + p->pos) {
+        unsend(t, at);
+        return;
+    }
+    X[t].pre_valid = 1, X[t].pre_plays = w->pre_plays, X[t].step_plays = w->step_plays, X[t].pre_at = at, X[t].pre_s = w->pre_s, X[t].pre_c = w->pre_c;
+    X[t].pr_s = w->pr_s, X[t].pr_pick = w->pr_pick, X[t].pr_n = w->pr_n, memcpy(X[t].pr_set, w->pr_set, sizeof X[t].pr_set);
+}
+static void head_to(int t, int64_t at)
 {
     fd_play *p = &Q.tr[t];
     const fd_clip *c = p->clip >= 0 ? &P.t[t].clip[p->clip] : 0;
@@ -570,25 +592,34 @@ static void start_head(int t, int64_t at)
         seq_of(t)->launch(t, at);
     rn_began(t, at);                                    /* (a new clip being recorded counts its bars from here: 383) */
 }
+static void start_head(int t, int64_t at)
+{
+    const xt w = X[t];
+    head_to(t, at);
+    sent(t, at, &w);
+}
 /* start the head `off` ticks into its clip (docs/mockups/arranger/NOTES.md 2): the steps before are passed over unheard,
  * as they would have gone, so the step under the playhead is the one that would be there. A sequencer of its own
  * (TUMBLE, an arp's) begins afresh; an audio clip reads its sound from there */
-static void do_step(int t);
+static void do_step(int t), ahead(int t);
 static void lanes_run(int t, int64_t until);
 static void start_at(int t, int64_t at, int64_t off)
 {
     fd_play *p = &Q.tr[t];
     const fd_seqops *o;
     int guard = 4096;
+    const xt w = X[t];
     if (off <= 0 || p->clip < 0) {
         start_head(t, at);
         return;
     }
-    start_head(t, at - off);
+    head_to(t, at - off);
     p->t0 = at;
     o = seq_of(t);
-    if (o != &Q_STEP && o != &Q_LANES)
+    if (o != &Q_STEP && o != &Q_LANES) {
+        unsend(t, at);
         return;
+    }
     g_ff = 1;
     if (P.t[t].type == TY_KIT && o == &Q_LANES)
         lanes_run(t, at);
@@ -596,6 +627,9 @@ static void start_at(int t, int64_t at, int64_t off)
         do_step(t);
     g_ff = 0;
     p->t0 = at;
+    sent(t, at, &w);
+    if (p->next > at)                                   /* (entered in the middle of a step: the next one's early notes are still to come) */
+        ahead(t);
 }
 void q_restart(int t)
 {
@@ -636,7 +670,7 @@ static void silence(void)
     for (t = 0; t < FD_NT; t++)
         z_hush(t), d_all_off(t);
     for (t = 0; t < FD_NT; t++)
-        mo_hush(t);
+        mo_hush(t), X[t].pre_valid = 0;                 /* (nothing of theirs is sent ahead any more) */
     ne = 0;
     memset(R, 0, sizeof R);
     if (rx_all)
@@ -755,6 +789,7 @@ static void arr_now(int64_t at, int force)             /* (the strips' timelines
 /* Recording the session into the arrangement: at each bar, what every track is playing is laid on that bar of the
  * timeline, joined to the item before it when that is the same clip carrying on; a track at rest leaves the bar empty.
  * The strips' too, as the tracks' (515) */
+static uint16_t g_arfull;                               /* the rows found full since the writing began: each told once */
 static void arr_rec(int64_t from)                      /* from: the tick this sixteenth began */
 {
     int t;
@@ -765,6 +800,22 @@ static void arr_rec(int64_t from)                      /* from: the tick this si
         int i;
         if (fol(t))                                     /* (one that follows its arrangement plays it, and it is left as it is: answer 10, 517) */
             continue;
+        if (k->na + 2 > FD_NARR) {                      /* a row about full: no room for what this sixteenth would add, and the row stays as it is; told once a writing */
+            const int u = m_arr_at(k, Q.apos), b = Q.apos > 0 ? m_arr_at(k, Q.apos - 1) : -1, ue = u < 0 ? 0 : (int)k->arr[u].at + k->arr[u].len;
+            const int join = clip >= 0 && b >= 0 && k->arr[b].clip == clip && pl->t0 < from - FD_STEP;
+            const int a = clip >= 0 && !join && Q.apos > 0 && pl->t0 >= from - FD_STEP && from - pl->t0 >= FD_STEP / 2 ? Q.apos - 1 : Q.apos;
+            int n = u >= 0 && (int)k->arr[u].at < Q.apos && ue > Q.apos + 1;      /* (an item cut round: its later part is one more) */
+            if (clip < 0 || join)
+                n += k->na;
+            else
+                for (n++, i = 0; i < k->na; i++)
+                    n += (int)k->arr[i].at < a || (int)k->arr[i].at + k->arr[i].len > Q.apos + 1;
+            if (n > FD_NARR) {
+                if (!(g_arfull >> t & 1))
+                    g_arfull |= (uint16_t)(1u << t), rec_lost(RL_ROOM, 1);
+                continue;
+            }
+        }
         if (m_arr_at(k, Q.apos) >= 0 || clip >= 0)
             Q.touched_arr |= (uint16_t)(1u << t);
         m_arr_clear(k, Q.apos, 1);
@@ -792,6 +843,8 @@ int q_arr_pos(float *pos)
 }
 void q_arr_rec(int on)
 {
+    if (on && !Q.arec)
+        g_arfull = 0;
     Q.arec = on != 0;                                   /* (the clock runs on as it was: written from the sixteenth it comes to next, 517) */
 }
 /* A jump that waits (ARR_SEEK b 1; the arranger on the Move, decided 12: 611): while playing, the playhead goes to its place on the launch quantize's
@@ -942,6 +995,8 @@ void q_play(int on)
     }
     if (on) {
         g_origin = Q.tick;
+        if (g_jat >= 0)                                 /* pressed while it runs, a jump waiting: it lands now, as the clips that wait do (its line was counted from the old start) */
+            Q.apos = g_jpos, g_jat = -1;
         if (RT.st == 1 && Q.apos == RT.at)              /* notes onto the timeline from the playhead, as the clock starts (616) */
             rt_begin();
         for (t = 0; t < FD_NT + 3; t++) {               /* from the sixteenth the arrangement is on, each item from where the song is in it (the strips' too: 515);
@@ -956,16 +1011,18 @@ void q_play(int on)
         }
         g_anext = Q.tick + FD_STEP;
         for (t = 0; t < FD_NT; t++) {
-            if (Q.tr[t].queued >= 0)
-                Q.tr[t].clip = Q.tr[t].queued;
+            if (Q.tr[t].queued != -1) {                 /* pressed while it runs: what waits is carried out, a stop too, as at its line (what sounds of the old clip ends) */
+                d_all_off(t);
+                Q.tr[t].clip = (int8_t)(Q.tr[t].queued == -2 ? -1 : Q.tr[t].queued);
+            }
             Q.tr[t].queued = -1;
             d_lay_rewind(t);                            /* a pad's layers take their turns from the first again: the same from every start */
             start_at(t, Q.tick, fol(t) ? Q.tr[t].qoff : 0);
             Q.tr[t].qoff = 0;
         }
         for (t = 0; t < 3; t++) {                       /* the strips' clips from their first step too (230) */
-            if (Q.sx[t].queued >= 0)
-                Q.sx[t].clip = Q.sx[t].queued;
+            if (Q.sx[t].queued != -1)
+                Q.sx[t].clip = (int8_t)(Q.sx[t].queued == -2 ? -1 : Q.sx[t].queued);
             Q.sx[t].queued = -1;
             sx_start_at(t, Q.tick, fol(FD_NT + t) ? Q.sx[t].qoff : 0);
             Q.sx[t].qoff = 0;
@@ -998,6 +1055,15 @@ void q_play(int on)
     }
 }
 
+static void take_waits(void)                            /* what waits on the tracks and strips that play their session begins with the clock's new start, as Play has it */
+{
+    int h;
+    for (h = 0; h < FD_NT + 3; h++) {
+        fd_play *p = QP(h);
+        if (!fol(h) && p->queued != -1)
+            p->clip = (int8_t)(p->queued == -2 ? -1 : p->queued), p->queued = -1, p->qoff = 0;
+    }
+}
 void q_retrigger(void)
 {
     int t;
@@ -1007,11 +1073,11 @@ void q_retrigger(void)
     }
     silence();
     g_origin = Q.tick;
+    take_waits();
     for (t = 0; t < FD_NT; t++)
         start_head(t, Q.tick);
-    for (t = 0; t < 3; t++)                             /* the strips' clips with them, as a track's (review 4) */
-        if (Q.sx[t].clip >= 0)
-            sx_start(t, Q.tick);
+    for (t = 0; t < 3; t++)                             /* the strips' clips with them, as a track's (review 4); one just stopped lets its locks go */
+        sx_start(t, Q.tick);
 }
 
 /* From the top (567): the arrangement's playhead to the loop's start while the loop is on, else to bar 1, and what follows it plays from there, part way
@@ -1031,12 +1097,13 @@ void q_from_top(void)
     }
     silence();
     g_origin = Q.tick;
+    take_waits();
     q_arr_seek16(P.loop_n ? (int)P.loop_a : 0);
     for (t = 0; t < FD_NT; t++)
         if (!fol(t))
             start_head(t, Q.tick);
     for (t = 0; t < 3; t++)
-        if (!fol(FD_NT + t) && Q.sx[t].clip >= 0)
+        if (!fol(FD_NT + t))
             sx_start(t, Q.tick);
 }
 
@@ -1100,6 +1167,8 @@ static void sx_start_at(int s, int64_t at, int64_t off)
     g_ff = 0;
     memset(SE[s], 0, sizeof SE[s]);
     p->t0 = at;
+    if (p->next > at)
+        ahead(FD_NT + s);
 }
 /* a project opened or made (review 7): each strip plays its chosen clip, the project's own (ssel, saved), from its start,
  * and nothing of the last project's steps or locks is left on it */
@@ -1178,20 +1247,21 @@ void q_launch(int t, int c, int now) { q_launch_at(t, c, now ? LAT_ONCE : LAT_BA
  * the first. ANY may choose the clip itself, ANY OTHER may not. A launch by hand, a scene or a stop already waiting
  * ends the count. Not while the arrangement plays: the timeline chooses its clips */
 static int holds(int t, int c) { return QC(t, c)->used && !m_clip_empty(QC(t, c)); }
-static void follow(int t, int64_t until)                /* (a strip's too, at FD_NT + s: its clips among its own, 274) */
+static int64_t fol_at(int t)                            /* when its FOLLOW comes; -1: none does */
 {
-    fd_play *p = QP(t);
+    const fd_play *p = QP(t);
     const fd_clip *c;
-    int64_t at;
-    int k, n = 0, list[FD_NC], me = -1, to = -2;
     if (fol(t) || p->clip < 0 || p->clip >= FD_NC || p->queued != -1)     /* (one that follows its arrangement: 517) */
-        return;
+        return -1;
     c = QC(t, p->clip);
-    if (c->fol == CF_NONE || c->fol >= CF_N)
-        return;
-    at = p->t0 + (int64_t)(c->after < 1 ? 1 : c->after) * q_loop_ticks(c);
-    if (at >= until)
-        return;
+    return c->fol == CF_NONE || c->fol >= CF_N ? -1 : p->t0 + (int64_t)(c->after < 1 ? 1 : c->after) * q_loop_ticks(c);
+}
+enum { FT_ON = -3, FT_LUCK = -4 };
+static int fol_to(int t, int luck)                      /* what it brings: a slot, -2 a stop, FT_ON it plays on; FT_LUCK: chance says, and is not asked (luck 0) */
+{
+    const fd_play *p = QP(t);
+    const fd_clip *c = QC(t, p->clip);
+    int k, n = 0, list[FD_NC], me = -1, to = -2;
     for (k = 0; k < FD_NC; k++)
         if (holds(t, k)) {
             if (k == p->clip) me = n;
@@ -1204,14 +1274,28 @@ static void follow(int t, int64_t until)                /* (a strip's too, at FD
     case CF_PREV: to = n ? (me < 0 ? list[n - 1] : list[(me + n - 1) % n]) : -2; break;
     case CF_FIRST: to = n ? list[0] : -2; break;
     case CF_LAST: to = n ? list[n - 1] : -2; break;
-    case CF_ANY: to = n ? list[rnd() % (uint32_t)n] : -2; break;
+    case CF_ANY: to = !n ? -2 : n == 1 && !luck ? list[0] : !luck ? FT_LUCK : list[rnd() % (uint32_t)n]; break;
     default:                                            /* ANY OTHER: none other, and it plays on, counting again */
-        if (n - (me >= 0) <= 0) { p->t0 = at; return; }
+        if (n - (me >= 0) <= 0) return FT_ON;
+        if (!luck) return n - (me >= 0) == 1 ? list[me == 0] : FT_LUCK;
         k = (int)(rnd() % (uint32_t)(n - (me >= 0)));
         to = list[me >= 0 && k >= me ? k + 1 : k];
         break;
     }
-    p->queued = (int8_t)to, p->qtick = at, p->qoff = 0;
+    return to;
+}
+static void follow(int t, int64_t until)                /* (a strip's too, at FD_NT + s: its clips among its own, 274) */
+{
+    fd_play *p = QP(t);
+    const int64_t at = fol_at(t);
+    int to;
+    if (at < 0 || at >= until)
+        return;
+    to = fol_to(t, 1);
+    if (to == FT_ON)
+        p->t0 = at;
+    else
+        p->queued = (int8_t)to, p->qtick = at, p->qoff = 0;
 }
 
 int q_step(int t)
@@ -1447,7 +1531,7 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
         if (n->pitch >= 36 && n->pitch < 36 + FD_NLANE && m_lane_own(&P.t[t], c, n->pitch - 36))
             continue;                                   /* its lane plays it, on its own playhead */
         if (X[t].skip == s) {                           /* just recorded by hand: already sounding */
-            int k, held = 0;
+            int k, held = X[t].skm[(n->pitch & 127) >> 5] >> (n->pitch & 31) & 1;     /* (let go already, or held still) */
             for (k = 0; k < 8; k++)
                 held |= R[k].on && R[k].t == t && R[k].pitch == n->pitch;
             if (held)
@@ -1477,13 +1561,13 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
             fn_apply(t, c, s, rank, cn, dur, &o);
         }
         on = at + o.off;
-        if (on < Q.tick)
+        if (on < Q.tick && !(BAKING(t) && !g_bake.far))  /* (a bake writes it down where it belongs, before its first step: a nudge again) */
             on = Q.tick;
         len = o.len;
         for (r = 0; r < ratch; r++) {
             const int rl = ratch > 1 && len > dur / ratch * 3 / 4 ? dur / ratch * 3 / 4 : len;
             ev_t e = { .tick = on + (int64_t)r * dur / ratch, .len = rl < 12 ? 12 : rl, .step = (int16_t)s, .type = 1, .track = (int8_t)t, .clip = (int8_t)ci, .pitch = (uint8_t)o.pitch, .vel = (uint8_t)o.vel,
-                       .slide = (g->flags & TF_SLIDE) != 0, .fl = r ? 0 : EF_HEAD, .wp = n->pitch, .grid = at };
+                       .slide = (g->flags & TF_SLIDE) != 0, .fl = (uint8_t)((r ? 0 : EF_HEAD) | (early ? EF_EARLY : 0)), .wp = n->pitch, .grid = at };
             if (m_shaped(n)) {
                 const fd_shape h = m_shape_of(n);
                 if (shapes < 0)
@@ -1569,6 +1653,73 @@ static void lanes_run(int t, int64_t until)
 }
 
 static void ssched(int h, int ci, const fd_clip *c, int s, int64_t at, int early, int both);
+static int64_t g_bakeend = INT64_MAX;                   /* (a bake's end) */
+/* Whether step s, that the playhead comes to at tick `at`, will be played then, as far as is known now: 0 no (a stop, another clip, the same one from elsewhere), 1 the clip goes on,
+ * 2 it begins again there on that very step (cyc: times round by then). Early notes are sent ahead only if it will, and asked about again as each is due: a launch may have come */
+static int comes(int t, int64_t at, int s, uint32_t *cyc)
+{
+    const fd_play *p = QP(t);
+    const fd_clip *c = QC(t, p->clip);
+    int64_t tk, off = 0, when = -1, f;
+    int to = p->clip, n, len;
+    if (t < FD_NT && ((BAKING(t) && !g_bake.far) || g_fx.on))
+        return at < g_bakeend;
+    if (p->queued != -1 && p->qtick <= at)
+        to = p->queued, off = p->qoff, when = p->qtick;
+    else if (fol(t)) {                                  /* the timeline's sixteenths up to there, as arr_now will have them */
+        const fd_tline *tl = m_tl(&P, t);
+        int pos = Q.apos, i;
+        for (tk = g_anext; tk <= at; tk += FD_STEP) {
+            const int jump = g_jat >= 0 && g_jat <= tk && g_jat > tk - FD_STEP;
+            int force = jump;
+            pos++;
+            if (jump)
+                pos = g_jpos;
+            else if (P.loop_n && pos == (int)(P.loop_a + P.loop_n))
+                pos = (int)P.loop_a, force = 1;
+            i = rc_tl(t) ? -1 : m_arr_at(tl, pos), n = i < 0 ? -2 : tl->arr[i].clip;
+            if (force || n != to || (i >= 0 && (int)tl->arr[i].at == pos))
+                to = n, when = jump ? g_jat : tk, off = i < 0 ? 0 : (int64_t)(pos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP;
+        }
+    } else if ((f = fol_at(t)) >= 0 && f <= at && (n = fol_to(t, 0)) != FT_ON)
+        to = n, when = f;
+    if (when < 0)
+        return 1;
+    if (to != p->clip || when != at || off % q_step_ticks(c, 0))
+        return 0;
+    len = c->len < 1 ? 1 : c->len, n = (int)(off / q_step_ticks(c, 0));
+    if (cyc)
+        *cyc = (uint32_t)(n / len);
+    return s - m_clip_start(c) == (c->dir == DIR_FWD ? n % len : n ? -1 : c->dir == DIR_REV ? len - 1 : 0) ? 2 : 0;
+}
+/* the next step's early notes are due before it: decide it now and send them ahead */
+static void ahead(int t)
+{
+    fd_play *p = QP(t);
+    const int tk = t < FD_NT, ns = p->clip < 0 ? 0 : m_clip_start(QC(t, p->clip)) + p->pos;
+    fd_clip *c = p->clip < 0 ? 0 : QC(t, p->clip);
+    const uint32_t cy = p->cycle;
+    uint32_t cy2 = 0;
+    int i, early = 0;
+    for (i = 0; c && i < c->nn && !early; i++)
+        early = c->n[i].step == ns && c->n[i].micro < 0;
+    if (!early || !(early = comes(t, p->next, ns, &cy2)))
+        return;
+    X[t].pre_valid = 1, X[t].pre_at = p->next, X[t].pre_s = ns, X[t].pre_c = p->clip;
+    if (early == 2)
+        p->cycle = cy2;                                 /* (its clip begins again there: its conditions count from there) */
+    X[t].pre_plays = passes(t, &c->t[ns]);
+    X[t].step_plays = X[t].pre_plays;
+    if (!tk) {                                          /* (a strip's early step: its hold, ahead) */
+        if (X[t].pre_plays)
+            ssched(t, p->clip, c, ns, p->next, 1, 0);
+    } else {
+        pair_draw(t, c, ns);
+        if (X[t].pre_plays || m_lanes_own(&P.t[t]))
+            sched(t, p->clip, c, ns, p->next, 1, 0);
+    }
+    p->cycle = cy;
+}
 static void do_step(int t)
 {
     fd_play *p = QP(t);
@@ -1661,26 +1812,8 @@ static void do_step(int t)
     } else
         move(p, c, 1);
     p->next = at + dur;
-    /* the next step's early notes are due before it: decide it now and send them ahead */
-    {
-        const int ns = a + p->pos;
-        int i, early = 0;
-        for (i = 0; i < c->nn && !early; i++)
-            early = c->n[i].step == ns && c->n[i].micro < 0;
-        if (early) {
-            X[t].pre_valid = 1;
-            X[t].pre_plays = passes(t, &c->t[ns]);
-            X[t].step_plays = X[t].pre_plays;
-            if (!tk) {                                  /* (a strip's early step: its hold, ahead) */
-                if (X[t].pre_plays)
-                    ssched(t, p->clip, c, ns, p->next, 1, 0);
-            } else {
-                pair_draw(t, c, ns);
-                if (X[t].pre_plays || m_lanes_own(&P.t[t]))
-                    sched(t, p->clip, c, ns, p->next, 1, 0);
-            }
-        }
-    }
+    if (!g_ff)                                          /* (not while it is wound on: the step it begins on has all its notes yet to play) */
+        ahead(t);
 }
 
 /* STEP and LANES as the host sees them. A call moves the playhead at most 64 steps, and a lane at most 64 of its
@@ -1760,6 +1893,10 @@ static void fire(int64_t until)
             i--;
             if (e.type == 0) {
                 ended(e.track, e.pitch, 1);
+                continue;
+            }
+            if (e.type == 1 && (e.fl & EF_EARLY) && !g_fx.on && X[e.track].pre_valid && X[e.track].pre_at == e.grid && !comes(e.track, e.grid, e.step, 0)) {
+                X[e.track].pre_valid = 0, unsend(e.track, e.grid), again = 1;     /* its step does not come (the item ends, a launch came since): if it is played after all, it is with the step */
                 continue;
             }
             const int glides = gl_on[e.track] && !g_fx.on;      /* (809: some place of the track's holds a note) */
@@ -1986,7 +2123,8 @@ void q_process(float *l, float *r, int frames)
                 touch_all();
             }
             const int recbar = Q.arec && g_anext < t1;
-            if (g_anext < t1 && !recbar) {              /* the arrangement's next sixteenth, or back to the loop's first (while it is written, after the launches: below) */
+            const int64_t at16 = g_anext;
+            if (g_anext < t1) {                         /* the arrangement's next sixteenth, or back to the loop's first */
                 Q.apos++;
                 if (P.loop_n && Q.apos == (int)(P.loop_a + P.loop_n)) {
                     Q.apos = (int)P.loop_a;
@@ -2028,22 +2166,9 @@ void q_process(float *l, float *r, int frames)
                     sx_holds(s2, t1);
                 }
             }
-            if (recbar) {                               /* after the launches that fell on this bar have happened; those that follow, as ever (517) */
-                Q.apos++;
-                if (P.loop_n && Q.apos == (int)(P.loop_a + P.loop_n))
-                    Q.apos = (int)P.loop_a, rt_step(1), arr_now(g_anext, 1);
-                else
-                    rt_step(0), arr_now(g_anext, 0);
-                arr_rec(g_anext), g_anext += FD_STEP;
-                touch_all();
-            }
+            if (recbar)                                 /* the session written into it: after the launches that fell on this sixteenth have happened */
+                arr_rec(at16);
         }
-        if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
-            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
-            rx_before(Q.tick, t1);
-        }
-        fire(t1);
-        gl_run(t1, (double)t1 + Q.frac, n);             /* where each shaped note's bend and pressure are, before the MIDI effects that take each note (809) */
         {                                               /* the timeline's lanes of devices' values, while the arrangement plays: under the clips' own lanes (516) */
             float ap = 0;
             const int on = q_arr_pos(&ap);
@@ -2063,9 +2188,15 @@ void q_process(float *l, float *r, int frames)
                 d_lanes_tl(t, in, ni);
             }
         }
+        if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
+            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
+            rx_before(Q.tick, t1);
+        }
+        fire(t1);
+        gl_run(t1, (double)t1 + Q.frac, n);             /* where each shaped note's bend and pressure are, before the MIDI effects that take each note (809) */
         for (t = 0; t < FD_NT; t++) {                   /* the lanes that play by themselves, where each playhead is (core.h, LANE_*) */
             const fd_play *p = &Q.tr[t];
-            const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[t].cur >= 0 && seq_of(t) == &Q_STEP
+            const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[t].cur >= 0 && (seq_of(t) == &Q_STEP || seq_of(t) == &Q_LANES)
                 && !(P.t[t].off & OFF_SEQ) ? &P.t[t].clip[p->clip] : 0;
             if (c && c->nlm) {                          /* (between two steps only when it plays forward: any other way it moves a step at a time) */
                 const float f = c->dir == DIR_FWD && p->dir > 0 && X[t].dur > 0 ? (float)(t1 - X[t].cur_t) / (float)X[t].dur : 0;
@@ -2159,11 +2290,13 @@ int q_bake_fx(int t, int ci, int bars, fd_bk *out, int cap)
     Q.tick = 0;
     Q.tr[t].clip = (int8_t)ci, Q.tr[t].queued = -1;
     start_head(t, 0);
+    g_bakeend = end;
     while (tick < end) {                                /* the clock's own arithmetic (q_process), with nothing made to sound */
         int64_t t1;
         frac += (double)CHUNK * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
         t1 = tick + (int64_t)frac;
         frac -= (double)(int64_t)frac;
+        t1 = t1 > end ? end : t1;                       /* (not the step after the last: its early notes would fall before the end) */
         Q.tick = tick, g_fx.at = tick;
         seq_of(t)->advance(t, t1, CHUNK);
         fire(t1);
@@ -2177,7 +2310,7 @@ int q_bake_fx(int t, int ci, int bars, fd_bk *out, int cap)
     for (p = 0; p < 128; p++)
         if (g_fx.on_i[p] >= 0)
             out[g_fx.on_i[p]].len = (int)(end - g_fx.on_at[p]);
-    g_fx.on = 0, q_tap = tap;
+    g_fx.on = 0, q_tap = tap, g_bakeend = INT64_MAX;
     memcpy(E, keep, sizeof E[0] * (size_t)nkeep), ne = nkeep;
     x_lock_clear(t);
     Q.tr[t] = p0, Q.tick = tick0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
@@ -2203,16 +2336,18 @@ int q_bake(int t, int ci, int bars, fd_bk *out, int cap)
     Q.tick = 0;
     Q.tr[t].clip = (int8_t)ci, Q.tr[t].queued = -1;
     start_head(t, 0);
+    g_bakeend = end;
     while (tick < end) {                                /* the clock's own arithmetic (q_process), with nothing made to sound */
         int64_t t1;
         frac += (double)CHUNK * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
         t1 = tick + (int64_t)frac;
         frac -= (double)(int64_t)frac;
+        t1 = t1 > end ? end : t1;
         Q.tick = tick;
         seq_of(t)->advance(t, t1, CHUNK);
         tick = t1;
     }
-    g_bake.on = 0;
+    g_bake.on = 0, g_bakeend = INT64_MAX;
     Q.tr[t] = p0, Q.tick = tick0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
     memcpy(LN[t], ln0, sizeof ln0);
     q_tumble_keep(t, 1);
@@ -2858,7 +2993,9 @@ static void rec_take(int t, int pitch, int vel)
             if (off > X[t].dur / 2) {
                 s = a + p->pos;
                 off -= X[t].dur;
-                X[t].skip = s;
+                if (X[t].skip != s)
+                    memset(X[t].skm, 0, sizeof X[t].skm);
+                X[t].skip = s, X[t].skm[(pitch & 127) >> 5] |= 1u << (pitch & 31);
             }
             micro = (int)(off / FD_MICRO);
             micro = g_recq ? 0 : micro < -23 ? -23 : micro > 23 ? 23 : micro;
