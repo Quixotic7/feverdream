@@ -894,7 +894,8 @@ static void smp_render(int t, float *l, float *r, int n)
             float x, y = 0;
             adv = adv1 * bm;
             v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
-            if (ip < v->start || ip >= v->end - 1 || (v->life > 0 && (v->life -= 1) <= 0)) {
+            if (v->pos < v->start || ip >= v->end - 1 ||          /* (its place, not ip: backwards past the first sample ip is still 0) */
+                (v->life > 0 && (v->life -= 1) <= 0)) {
                 v->on = 0;
                 break;
             }
