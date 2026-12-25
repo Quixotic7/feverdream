@@ -100,11 +100,17 @@
           <li>Change a device's kind by swapping it, or by dragging another in from the browser</li>
           <li>Drag an effect's header to move it along the chain</li>
           <li>Click a device's body to choose it. The Info box then shows its help.</li>
-          <li>Drag on a device's picture: most have one, and it is the quick way to its main values.</li></ul></div>
+          <li>Drag on a device's picture: most have one, and it is the quick way to its main values.</li>
+          <li>A macro is one knob that moves as many others as you map to it. Over a lane it moves the value from where the lane has it.</li></ul></div>
         <div class="panel"><div class="name">Step locks</div><ul>
           <li>In the DEVICES tab the chosen clip's steps run under the devices</li>
           <li>Choose a step there. Every control that can lock now writes its value on that step.</li>
           <li>Choose no step, and controls set the device itself again</li></ul></div>
+        <div class="panel"><div class="name">Recording knob moves</div><ul>
+          <li>With Record on, a knob or a fader you turn is recorded while you hold it. A click only sets a value.</li>
+          <li>At the top beside Record, the button with a curve switches this off and on. The one after it chooses where to: locks in the playing clip, or lanes on the timeline.</li>
+          <li>An audio clip has no steps, so there only the lanes take a knob.</li>
+          <li>The status line says where it goes, or why it is just turned.</li></ul></div>
         <div class="panel"><div class="name">The clip editor</div><ul>
           <li>The CLIP tab shows the chosen clip's notes on steps, with lanes under them for velocity, chance, condition, ratchet and function</li>
           <li>BEND, beside NOTES, gives <a href="#bends">each note a bend and a pressure of its own</a></li>
@@ -205,7 +211,8 @@
         <div class="panel"><div class="name">Record</div><ul>
           <li>Over an empty place, <kbd>Record</kbd> grows a new clip from the next bar. Record again ends it at its bar.</li>
           <li>Over a clip, the notes go into it. A linked clip becomes its own first, so its twins stay as they were.</li>
-          <li>To write what you launch in Session Mode onto the song: <kbd>Shift</kbd> + <kbd>Record</kbd>, SONG, WRITE.</li></ul></div>
+          <li>To write what you launch in Session Mode onto the song: <kbd>Shift</kbd> + <kbd>Record</kbd>, SONG, WRITE.</li>
+          <li>Turn a knob with Record on, and the move is recorded while you hold it. In the list of <kbd>Shift</kbd> + <kbd>Record</kbd>, KNOBS says where to: CLIPS, as locks on the steps that play, or LANES, into the song's automation. A track that plays its session clips takes locks either way. Let go, and the knob goes back to where it stood.</li></ul></div>
         <div class="panel"><div class="name">Clips</div><div class="well mid mb12"><img src="img/move-arr-clip.png" width="256" height="128" alt="The Move's screen while a clip is moved: the four tracks stay in view, the clip SUB 1 is filled at its new place, a dotted outline shows where it was, and the top line says BAR 8, T2."></div><ul>
           <li>Press a clip to choose it. Double click it for its notes.</li>
           <li>Hold a clip and turn the wheel: it moves, and the song stays in view around it. Plus and Minus take it to another track. It lands when you let go.</li>
@@ -228,7 +235,7 @@
           <li>Hold a step and press a later one: a ramp between them. Knob 2 bends it.</li>
           <li>Or draw on the pads: the row is the height, and how hard you press the height inside it.</li>
           <li><kbd>Delete</kbd> held + a step takes its points out.</li>
-          <li>A lane moves a value as turning its knob would, under a note that is held too. An LFO, the wheel or pressure mapped to that value goes on moving it on top. A step's lock wins over the lane.</li></ul></div>
+          <li>A lane moves a value as turning its knob would, under a note that is held too. An LFO, a macro, the wheel or pressure mapped to that value goes on moving it on top. A step's lock wins over the lane, and so does a lane of the clip itself.</li></ul></div>
       </div>
       <p class="mt12"><kbd>Shift</kbd> + a press of the wheel opens a list. With a clip chosen it is the clip's: DUPLICATE, SPLIT, MAKE IT ITS OWN and RENAME among others. With nothing chosen it is the song's:</p>
       <dl class="ctl">
@@ -239,7 +246,7 @@
         <dt>RENDER</dt><dd>Plays the loop once and lays what you hear as sound on an audio track. The wheel picks the track, a press starts, <kbd>Back</kbd> calls it off.</dd>
         <dt>TIME</dt><dd>Places and lengths in bars and beats, or in minutes and seconds.</dd>
       </dl>
-      <p class="dim mt12">A clip you lay is linked: change its notes and every place it stands changes with it. MAKE IT ITS OWN sets one free, and its corner is then folded on the screen.</p>
+      <p class="dim mt12">A clip you lay is linked: change its notes and every place it stands changes with it. MAKE IT ITS OWN sets one free, and its corner is then folded on the screen. It keeps its name. A track holds 64 clips in the song. When it is full, nothing more is laid, moved or recorded there, and the screen says so.</p>
 
       <h2 class="sub">The Shift map</h2>
       <p>Hold <kbd>Shift</kbd> and press a step. Each step has one job, the one its printed icon stands for. Pick a step.</p>
@@ -302,7 +309,7 @@
         <li>TO NEXT strikes the next chord after all where the note itself is needed: with a MIDI effect that changes notes, when another track plays this track's notes too, on MIDI OUT that is not MPE, and with PLUCK, STRUM, BRACKISH, ELASTICAT or a one-shot sample. The Move shows STRIKES, and why.</li>
         <li>A note more than 48 semitones away is struck too, and so is a sound that has died away by then</li>
         <li>JUNE, BRACKISH and BAD RECEPTION hear pressure as they come. QUARTET, STRUM and WAVES hear it once you give it a job there: a cable from PRESS, FORCE BY on PRESS, a PRESSURE row in the MATRIX.</li>
-        <li>Without such a job, and on most others, the first pressure you set is mapped to one value, such as the filter's. The page says which, and so does the card on the Move. The expression mapper changes it.</li>
+        <li>Without such a job, and on most others, the first pressure you set is mapped to one value, such as the filter's. The page says which, and so does the card on the Move. The expression mapper changes it. An effect belongs to no note: it hears the hardest pressed of the notes held.</li>
         <li>MIDI OUT as MPE sends every note's bend and pressure to a synth outside</li>
         <li>Beta 30 and older play these notes plain. They also save by themselves, so once you open the project there the bends are gone. Save a copy first.</li>
       </ul>
@@ -355,6 +362,7 @@
         <li>The radio does not turn the other tracks down. Mute them, or take their faders all the way to zero, to hear them through it alone.</li>
         <li>It never hears itself, another radio, or a track it plays into. Those places are gaps on the dial, and so is a track with nothing playing. The pad says why.</li>
         <li>An audio track lends its beat, but its notes cannot be played again</li>
+        <li>A lane on one of its knobs is heard all the way along, also between two steps. A song made with beta 31 that has one can sound a little different there.</li>
         <li>Beta 30 and older do not know the radio. The track is a plain synth there, silent without notes; with notes it plays them as pitches.</li>
       </ul>
     </section>
