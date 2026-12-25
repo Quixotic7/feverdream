@@ -2209,27 +2209,13 @@ void q_process(float *l, float *r, int frames)
             const fd_play *p = &Q.sx[t];
             const int h = FD_NT + t;
             const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[h].cur >= 0 ? &P.sclip[t][p->clip] : 0;
-            fd_lock ek[FD_NLM + FD_NAL];
-            uint8_t rel[FD_NLM + FD_NAL];
+            fd_lock ek[FD_NLM], tk[FD_NAL];
+            uint8_t rel[FD_NLM];
+            float ap = 0;
             const float f = c && c->dir == DIR_FWD && p->dir > 0 && X[h].dur > 0 ? (float)(t1 - X[h].cur_t) / (float)X[h].dur : 0;
-            int n = c && c->nlm ? m_lanes_at(c, X[h].cur, f, ek, rel) : 0;
-            {                                           /* .. its timeline's lanes of its effects' values, under them (516) */
-                fd_lock tk[FD_NAL];
-                float ap = 0;
-                const int tn = fol(FD_NT + t) && q_arr_pos(&ap) ? tl_locks(FD_NT + t, &P.stl[t], ap, tk) : 0;
-                int i, j;
-                for (i = 0; i < tn; i++) {
-                    for (j = 0; j < n && !(ek[j].inst == tk[i].inst && ek[j].param == tk[i].param); j++)
-                        ;
-                    if (j < n && !rel[j])
-                        continue;
-                    if (j == n && n < FD_NLM + FD_NAL)
-                        n++;
-                    if (j < n)
-                        ek[j] = tk[i], rel[j] = 0;
-                }
-            }
+            const int n = c && c->nlm ? m_lanes_at(c, X[h].cur, f, ek, rel) : 0;
             x_slanes(t, ek, rel, n);
+            x_stlanes(t, tk, fol(h) && q_arr_pos(&ap) ? tl_locks(h, &P.stl[t], ap, tk) : 0);       /* .. its timeline's lanes of its effects' values, a layer of their own under them (516, 811) */
         }
         {                                               /* and a track's lanes on the timeline, while the arrangement plays (core.h, fd_apt) */
             float ap = 0, av[MX_LMUTE + 1];

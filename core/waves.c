@@ -614,6 +614,7 @@ typedef struct {
     float comb[2][2][COMBN];
     int cw;
     int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
+    uint32_t hid;                                       /* its note's number (core.h, md_nid); 0 once it has gone on to another key */
     uint32_t rng;
 } wv_voice;
 typedef struct {
@@ -843,7 +844,7 @@ static void start(waves_t *z, wv_voice *v, const float *b, const fd_noteon *q, i
     v->target = (float)pitch;
     v->semi = from >= 0 && b[WV_GLIDE] > 0.001f ? from : (float)pitch;
     if (q) {
-        v->vel = (float)q->vel / 127.0f, v->ch = q->chan;
+        v->vel = (float)q->vel / 127.0f, v->ch = q->chan, v->hid = md_nid;
         locks(v, q);
     }
     if (retrig) {
@@ -874,7 +875,7 @@ static void wv_on(void *state, const fd_inctx *x, const fd_noteon *q)
     z->idle = 0;
     if (q->slide && newest_held(z)) {                   /* a slide: the sounding note goes on to this one, no new attack */
         v = newest_held(z);
-        v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan;
+        v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan, v->hid = 0;
         push(z, pitch);
         z->last = (float)pitch, z->held++;
         return;
@@ -923,7 +924,7 @@ static void wv_off(void *state, const fd_inctx *x, int pitch)
             if (z->v[k].on && z->v[k].gate && z->v[k].pitch == pitch)
                 let_go(&z->v[k]);
         if (z->nstack) {                                /* back to the key still held, with no new attack */
-            v->pitch = z->stack[z->nstack - 1], v->target = (float)v->pitch, v->ch = md_each_of(z->track - 1, v->pitch);
+            v->pitch = z->stack[z->nstack - 1], v->target = (float)v->pitch, v->ch = md_each_of(z->track - 1, v->pitch), v->hid = 0;
             return;
         }
         if (v->on && v->gate)
@@ -960,7 +961,7 @@ static void wv_lockw(void *state, const uint32_t *bits, const float *lv)
     waves_t *z = state;
     int k, i;
     for (k = 0; k < NWV; k++)                           /* a step with locks and no note: the notes sounding take them */
-        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch))
+        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch, z->v[k].hid))
             for (i = 0; i < WV_NP; i++)
                 if ((bits[i >> 5] >> (i & 31)) & 1u) {
                     if (md_free(lv[i])) z->v[k].mask[i >> 5] &= ~(1u << (i & 31));

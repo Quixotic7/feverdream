@@ -1735,8 +1735,8 @@ double x_beats(void) { return g_beats; }
  * in the same place (a value is one lane's or the trigs', never both); and what is held on the track's mixer, by
  * the last trig (MKM) or by a lane (MLM) */
 static uint32_t LNM[FD_NT][FD_NINS];
-static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
-static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
+static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: where its lanes on the timeline have it, as a fader moved: what is mapped adds to that, and the other two are over it) */
+static float MXV[FD_NT][8], MAV[FD_NT][8];
 static uint32_t TLM[FD_NT][FD_NINS];
 static uint8_t BKH[FD_NT], BLH[FD_NT];                  /* the pitch wheel, held by a step's lock and by the lane BEND (796) */
 static float BKV[FD_NT], BLV[FD_NT];
@@ -1768,6 +1768,7 @@ void x_tlanes(int t, const fd_lock *k, int n)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
                 TLM[t][s] |= 1u << k->param, TLV[t][s][k->param] = k->v;
 }
+int x_lock_over(int t, int slot) { return (int)(LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)] | LNM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]); }
 int x_lock_held(int t, int slot, const float **v)
 {
     uint32_t lk, ln, tm;
@@ -1789,15 +1790,15 @@ void x_mix_arr(int t, int mask, const float *v)
     if (mask)
         memcpy(MAV[t], v, sizeof(float) * (MX_LMUTE + 1));
 }
+int x_mix_tl(int t, const float **v)
+{
+    *v = MAV[t &= FD_NT - 1];
+    return MAM[t];
+}
 int x_mix_held(int t, const float **v)
 {
-    int clip, all, i;
-    t &= FD_NT - 1;
-    clip = MKM[t] | MLM[t], all = clip | MAM[t];
-    for (i = 0; i <= MX_LMUTE && all; i++)
-        MXO[t][i] = clip >> i & 1 ? MXV[t][i] : MAV[t][i];
-    *v = MXO[t];
-    return all;
+    *v = MXV[t &= FD_NT - 1];
+    return MKM[t] | MLM[t];
 }
 void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
 {
@@ -2686,8 +2687,28 @@ static uint32_t SLNM[3][FD_NINS];                       /* what a strip's lanes 
 static float SLNV[3][FD_NINS][FD_INSP];
 static uint8_t SMLM[3];                                 /* .. and its MIX (271) */
 static float SMLV[3][4];
-static uint8_t SMAM[3];                                 /* what its lanes on the timeline hold on its MIX, by its values' ids, under the two above (515) */
+static uint8_t SMAM[3];                                 /* where its lanes on the timeline have its MIX, by its values' ids, under the two above (515) */
 static float SMAV[3][4];
+static uint32_t STLM[3][FD_NINS];                       /* .. and its effects' values: as a knob turned, so the strip's modulators add to that, and the locks and lanes of its clip are over it (811) */
+static float STLV[3][FD_NINS][FD_INSP];
+void x_stlanes(int s, const fd_lock *k, int n)          /* a strip's lanes on the timeline of its effects' values, every stretch, as x_tlanes keeps a track's */
+{
+    int i, pl;
+    s %= 3;
+    memset(STLM[s], 0, sizeof STLM[s]);
+    for (i = 0; i < n; i++, k++)
+        for (pl = 0; pl < FD_NINS && k->param < FD_INSP; pl++)
+            if ((s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl]) == k->inst)
+                STLM[s][pl] |= 1u << k->param, STLV[s][pl][k->param] = k->v;
+}
+static int sl_base(int s, int pl, float *v)             /* those laid over the place's values */
+{
+    int i;
+    for (i = 0; i < FD_INSP && STLM[s][pl]; i++)
+        if (STLM[s][pl] >> i & 1u)
+            v[i] = STLV[s][pl][i];
+    return STLM[s][pl] != 0;
+}
 void x_smix_arr(int s, int mask, const float *v)       /* mask, v: by the track's lanes (MX_*): the level, a return's pan and mute */
 {
     uint8_t m = 0;
@@ -2722,15 +2743,15 @@ void x_snow(int s, uint32_t *m, int cap)                /* a strip's effects' va
     s %= 3;
     for (pl = 0; pl < m_sx_n(&P, s); pl++) {           /* each value as it plays: a step's lock, or its modulators on it (248) */
         const uint32_t id = s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl];
-        const float *base = s < 2 && pl == 0 ? P.retp[s] : P.xp[s][pl];
-        float tmp[FD_INSP];
+        float base[FD_INSP], tmp[FD_INSP];
         if (!id)
             continue;
+        memcpy(base, s < 2 && pl == 0 ? P.retp[s] : P.xp[s][pl], sizeof base), sl_base(s, pl, base);
         memcpy(tmp, base, sizeof tmp);
         md_mod(FD_NT + s, id, tmp, FD_INSP);
         for (i = 0; i < FD_INSP && 1 + 3 * (n + 1) <= cap; i++)
-            if ((SLKM[s][pl] | SLNM[s][pl]) >> i & 1u || tmp[i] != base[i]) {
-                const int lk = (SLKM[s][pl] | SLNM[s][pl]) >> i & 1u;
+            if ((SLKM[s][pl] | SLNM[s][pl] | STLM[s][pl]) >> i & 1u || tmp[i] != base[i]) {
+                const int lk = (SLKM[s][pl] | SLNM[s][pl]) >> i & 1u || tmp[i] == base[i];
                 float v = SLKM[s][pl] >> i & 1u ? SLKV[s][pl][i] : SLNM[s][pl] >> i & 1u ? SLNV[s][pl][i] : tmp[i];
                 m[1 + 3 * n] = id, m[2 + 3 * n] = (uint32_t)i | (lk ? 0u : 1024u), memcpy(&m[3 + 3 * n], &v, sizeof v), n++;     /* (1024: a modulator's, not a step's lock or a lane's) */
             }
@@ -2751,10 +2772,8 @@ float x_smix_now(int s, int id)                        /* a strip's MIX value as
         return SMXV[s][id];
     if (SMLM[s] >> id & 1)                              /* (a lane that plays by itself, under a step's lock: 271) */
         return SMLV[s][id];
-    if (SMAM[s] >> id & 1)                              /* (a lane on the timeline, under both, as a track's: 515) */
-        return SMAV[s][id];
-    for (i = 0; i < (s < 2 ? 4 : 3); i++)
-        mx[i] = dev_get(0, DV_SMIX0 + s, i);
+    for (i = 0; i < (s < 2 ? 4 : 3); i++)               /* (a lane on the timeline is where it stands, under both, as a track's: 515; what is mapped adds to that) */
+        mx[i] = SMAM[s] >> i & 1 ? SMAV[s][i] : dev_get(0, DV_SMIX0 + s, i);
     md_mod(FD_NT + s, SX_MIX_INST(s), mx, s < 2 ? 4 : 3);
     return mx[id];
 }
@@ -2788,7 +2807,8 @@ static const float *sl_vals(int s, int pl, const float *base, float *tmp)       
     const uint32_t id = s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl];
     int i, any;
     memcpy(tmp, base, sizeof(float) * FD_INSP);
-    any = md_mod(FD_NT + s, id, tmp, FD_INSP);
+    any = sl_base(s, pl, tmp);
+    any |= md_mod(FD_NT + s, id, tmp, FD_INSP);
     if (!SLKM[s][pl] && !SLNM[s][pl])
         return any ? tmp : base;
     for (i = 0; i < FD_INSP; i++)

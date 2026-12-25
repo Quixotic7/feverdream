@@ -651,11 +651,12 @@ typedef struct {
     int16_t reg;
     int str;
     uint32_t seq, age, hold, end, ls, le;
-    double pos, inc, inc0;      /* inc0: a ZONES voice's own, before glide and the LFO */
+    double pos, inc, inc0;      /* inc0: its own, before a ZONES voice's glide and LFO, and before the most a stream keeps up with */
     float goff;                 /* ZONES: semitones still to glide */
     int ch;                     /* the place its note's own bend is at (core.h, md_ch: 807); 0 none */
     float env, gl, gr, att, dec, sus, rel, cut, q;
     float z1l, z2l, z1r, z2r;
+    uint32_t hid;               /* its note's number (core.h, md_nid); no note's: a sound that starts as a key is let go */
     uint32_t lm;                /* what its note locked, or a lane or the hand since */
     float lv[ZN_NP];
     float at[MU_NP], lev0, glk; /* LEVEL, TUNE, CUTOFF and RESONANCE as it has them now; the LEVEL its gains were made with, and how far it has moved since */
@@ -805,7 +806,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
         }
     }
     memset(v, 0, sizeof *v);
-    v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age, v->ch = n ? n->chan : md_each_of(s->t1 - 1, key);
+    v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age, v->ch = n ? n->chan : md_each_of(s->t1 - 1, key), v->hid = n ? md_nid : ~0u;
     v->once = r->loop == LOOP_ONCE || r->trig;
     v->loops = r->loop == LOOP_CONT || r->loop == LOOP_SUS;
     v->lm = n ? n->lockmask & ((1u << ZN_NP) - 1) : 0;
@@ -817,7 +818,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
     v->lev0 = v->at[MU_LEVEL] < 0.001f ? 0.001f : v->at[MU_LEVEL], v->glk = v->at[MU_LEVEL] < 0.001f ? 0 : 1;
     v->pos = r->off;
     semis = (float)(key - r->root) * r->keytrack / 100.0f + r->tune / 100.0f + r->transp + val(x, n, MU_TUNE);
-    v->inc = (double)sm->rate / (double)FD_SR * pow(2.0, (double)semis / 12.0);
+    v->inc = v->inc0 = (double)sm->rate / (double)FD_SR * pow(2.0, (double)semis / 12.0);
     if (v->inc > 16) v->inc = 16;
     velg = (float)vel / 127.0f, velg *= velg;
     {
@@ -842,7 +843,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
     v->end = r->end, v->ls = r->ls, v->le = r->le, v->cont = r->loop == LOOP_CONT;
     if (r->zone >= 0 && zones_of(s)) {                 /* ZONES: its own envelope; the filter, glide and LFO are set at each block */
         const float pitch = (float)key + r->tune / 100.0f;
-        v->zn = 1, v->inc0 = v->inc;
+        v->zn = 1;
         v->att = 1.0f / (zsecs(val(x, n, MU_ATT), 0.001f, 2.0f) * (float)FD_SR), v->hold = 0;
         v->dec = coef(zsecs(val(x, n, ZN_DEC), 0.005f, 10.0f) / 4.0f), v->sus = clampf(val(x, n, ZN_SUS), 0, 1);
         v->rel = coef(zsecs(val(x, n, MU_REL), 0.005f, 10.0f) / 4.0f);
@@ -1020,7 +1021,7 @@ static void mu_lock(void *state, uint32_t mask, const float *lv)
     mu_state *s = state;
     int k, i;
     for (k = 0; k < MU_NV; k++)
-        if (s->v[k].on && !s->v[k].dying && md_lk(s->v[k].key, s->v[k].ch))
+        if (s->v[k].on && !s->v[k].dying && md_lk(s->v[k].key, s->v[k].ch, s->v[k].hid))
             for (i = 0; i < ZN_NP; i++)
                 if (mask >> i & 1u) {
                     if (md_free(lv[i])) s->v[k].lm &= ~(1u << i);
@@ -1028,6 +1029,7 @@ static void mu_lock(void *state, uint32_t mask, const float *lv)
                 }
 }
 #define ZV(i) (v->lm >> (i) & 1u ? v->lv[i] : x->v[i])     /* a value as voice v has it: its note's lock, else the track's */
+#define GK(g) expf(-(float)n * 4.0f / (zsecs(g, 0.001f, 2.0f) * (float)FD_SR))     /* most of the way there in GLIDE's time */
 static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     mu_state *s = state;
@@ -1037,7 +1039,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     uint64_t zm = 0;
     int k, i, live = 0;
     const int zt = zones_of(s);
-    float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, q = 1, gk = 1;
+    float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, gk = 1;
     const float res0 = clampf(x->v[MU_RES], 0, 1);
     const double tm0 = exp2((double)md_st[0] / 12.0), tmd = (exp2((double)md_st[1] / 12.0) - tm0) / (double)n;      /* the bend (794): 1 and 0 with none */
     memset(keys, 0, sizeof keys);
@@ -1048,7 +1050,6 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         return 0;
     }
     if (zt) {                                           /* ZONES: its LFO, and what its values make of the filter and glide this block */
-        const float res = clampf(x->v[MU_RES], 0, 1);
         s->lph += zsecs(x->v[ZN_LRATE], 0.1f, 20.0f) * (float)n / (float)FD_SR;
         s->lph -= (float)(int)s->lph;
         lfo = sinf(2.0f * (float)M_PI * s->lph);
@@ -1056,8 +1057,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         lpitch = clampf(x->v[ZN_LPITCH], 0, 1) * 2.0f * lfo;          /* up to two semitones */
         lfilt = clampf(x->v[ZN_LFILT], 0, 1) * 3.0f * lfo;            /* up to three octaves */
         devhz = 60.0f * powf(20000.0f / 60.0f, clampf(x->v[MU_CUT], 0, 1));
-        q = 1.0f / (0.707f * (1.0f + 5.0f * res * res));
-        gk = expf(-(float)n * 4.0f / (zsecs(x->v[ZN_GLIDE], 0.001f, 2.0f) * (float)FD_SR));     /* most of the way there in GLIDE's time */
+        gk = GK(x->v[ZN_GLIDE]);
     }
     for (k = 0; k < MU_NV; k++) {
         mu_voice *v = &s->v[k];
@@ -1074,7 +1074,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         v->at[MU_LEVEL] = lev;
         if (tune != v->at[MU_TUNE]) {
             const double by = exp2((double)(tune - v->at[MU_TUNE]) / 12.0);
-            v->inc = v->inc * by < 16 ? v->inc * by : 16, v->inc0 *= by, v->at[MU_TUNE] = tune;
+            v->inc0 *= by, v->inc = v->inc0 < 16 ? v->inc0 : 16, v->at[MU_TUNE] = tune;      /* (from its own: one held at the most comes back to where it was) */
         }
         if (!(v->zn && zt) && (ZV(MU_CUT) != v->at[MU_CUT] || ZV(MU_RES) != v->at[MU_RES]))
             v->at[MU_CUT] = ZV(MU_CUT), v->at[MU_RES] = ZV(MU_RES), fil_set(v, rg, v->at[MU_CUT], v->at[MU_RES]);
@@ -1085,7 +1085,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
             const float q = !own ? 1.0f / (0.707f * (1.0f + 5.0f * res0 * res0)) : 1.0f / (0.707f * (1.0f + 5.0f * vres * vres));
             v->inc = v->inc0 * pow(2.0, (double)(v->goff + (own ? clampf(ZV(ZN_LPITCH), 0, 1) * 2.0f * lfo : lpitch)) / 12.0);
             if (v->inc > 16) v->inc = 16;
-            v->goff = fabsf(v->goff) < 0.001f ? 0 : v->goff * gk;
+            v->goff = fabsf(v->goff) < 0.001f ? 0 : v->goff * (v->lm >> ZN_GLIDE & 1u ? GK(v->lv[ZN_GLIDE]) : gk);
             if (hz < 19000.0f) {
                 if (!v->fil)
                     v->z1l = v->z2l = v->z1r = v->z2r = 0;
@@ -1226,9 +1226,9 @@ static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
             best = &s->v[k];
     if (what == 0) {
         const int id = (int)*out;
-        if (id < 0 || id >= MU_NP)
+        if (id < 0 || id >= (zones_of(s) ? (int)ZN_NP : (int)MU_NP))
             return 0;
-        *out = x->v[id];
+        *out = best && (best->lm >> id & 1u) ? best->lv[id] : x->v[id];
         return 1;
     }
     if (!best || what >= 3)                             /* (its filter's cutoff is not read back yet: what 3 and 4 give none) */

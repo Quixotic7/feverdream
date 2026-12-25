@@ -232,6 +232,7 @@ typedef struct {
     float hold[3], raw[3], pal[3];                       /* HOLD's value from the key; each modulator's shape now, and what it gives */
     uint8_t rage[EVV_NREG];                              /* frames since each register changed */
     int ch;                                              /* the place its note's own bend is at (core.h, md_ch: 807), 0 none; and where that is now, in semitones */
+    uint32_t hid;                                        /* its note's number (core.h, md_nid); 0 once it has gone on to another key */
     float nb;
 } ev_voice;
 typedef struct {
@@ -545,7 +546,7 @@ static void start(evil_t *z, ev_voice *v, const float *b, const fd_noteon *q, in
     float vb[EV_NP];
     const int sounding = v->on;
     int k;
-    v->ch = q ? q->chan : md_each_of(z->track - 1, pitch), v->nb = md_ch[v->ch].st[1];
+    v->ch = q ? q->chan : md_each_of(z->track - 1, pitch), v->hid = q ? md_nid : 0, v->nb = md_ch[v->ch].st[1];
     if (q) {
         v->vel = (float)q->vel / 127.0f;
         locks(v, q);
@@ -614,7 +615,7 @@ static void ev_on(void *state, const fd_inctx *x, const fd_noteon *q)
         const int was = newest(z, 1)->pitch;
         for (k = 0; k < EV_NV; k++)
             if (z->v[k].on && z->v[k].gate && z->v[k].pitch == was)
-                z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan;
+                z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan, z->v[k].hid = 0;
         push(z, pitch);
         log_off(z, was), log_on(z, pitch);
         z->last = (float)pitch, z->held++;
@@ -728,7 +729,7 @@ static void ev_lockw(void *state, const uint32_t *bits, const float *lv)
     evil_t *z = state;
     int k, i;
     for (k = 0; k < EV_NV; k++)                          /* a step with locks and no note: the notes sounding take them */
-        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch))
+        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch, z->v[k].hid))
             for (i = 0; i < EV_NP; i++)
                 if ((bits[i >> 5] >> (i & 31)) & 1u) {
                     if (md_free(lv[i])) z->v[k].mask[i >> 5] &= ~(1u << (i & 31));

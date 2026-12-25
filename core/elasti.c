@@ -722,11 +722,14 @@ static void el_lockw(void *state, const uint32_t *bits, const float *lockv)
 {
     el_state *s = state;
     int i;
-    if (s->ready != 1 || !md_lk(s->npitch, s->nch))      /* (one set of values: the newest note's) */
+    int held = 0;
+    for (i = 0; i < NHELD && md_lkp == MD_BACK; i++)
+        held |= s->held[i].on;
+    if (s->ready != 1 || !(held || md_lk1(s->npitch, s->nch)))     /* (one set of values: the newest note's; that let go, one's still held) */
         return;
     for (i = 0; i < EL_NP; i++)
         if ((bits[i >> 5] >> (i & 31)) & 1u)
-            s->lv[i] = lockv[i], s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31);
+            s->lv[i] = md_free(lockv[i]) ? s->lv[i] : lockv[i], s->lk[i >> 5] = md_free(lockv[i]) ? s->lk[i >> 5] & ~(1u << (i & 31)) : s->lk[i >> 5] | 1u << (i & 31);
 }
 
 static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)
