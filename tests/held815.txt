@@ -1,0 +1,45 @@
+# Two knobs held while knob moves go into the lanes, one of them a pad's (docs/M0-AUDIT.md 815). Let go, it ends its own lane, as any other knob does. A pad's routing was
+# named by its place for the let-go and by its id for the turn, so its lane went on being written until the last knob was let go; and a pad's sound went by the pad chosen by then
+speech 1
+page type 1 2           # track 1 a kit, its clip on the timeline
+page note 1 1 36 1
+page lay 1 256
+page back
+cc 49 127               # Shift + Record: KNOBS into the lanes
+tap 86
+cc 49 0
+tap 3
+expect rlanes=1
+tap 51
+tap 43                  # track 1, its device's page, and on to the pad's own
+wait 300
+tap 3
+wait 1200
+cc 14 6
+said Page 7 of 7
+wait 900
+tap 86                  # Record, Play
+tap 85
+wait 500
+note 7 127              # knob 8 held: nothing is on it
+note 1 127              # knob 2, MORPH, held and turned
+cc 72 6
+wait 600
+note 1 0                # knob 2 let go, knob 8 still held
+points 1 6
+wait 1000
+points 1 6
+cc 14 122               # the pad's sound, its MAIN page
+note 0 127              # knob 1, START, held and turned
+cc 71 6
+wait 400
+note 69 100             # another pad struck and chosen, and knob 1 let go
+note 69 0
+note 0 0
+points 1 10
+wait 1000
+points 1 10
+note 7 0
+wait 500
+points 1 10
+tap 85

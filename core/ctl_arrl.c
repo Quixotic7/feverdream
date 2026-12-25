@@ -362,7 +362,7 @@ void arrl_knob_touch(int i, int on)
         if (Q.rec && P.rlanes && dv >= 0) {                     /* held for the lanes, Touch (518), as any knob is; its let go is rec_hand_off's */
             const int tt = c_arr_row() < FD_NT ? c_arr_row() : C.trk;
             cmdq(FC_LANE_TOUCH, tt, -1, dv, 1, l.param, 0, 0, 0, 0);
-            C.held[0].on = 1, C.held[0].t = (int16_t)tt, C.held[0].dv = (uint8_t)dv, C.held[0].id = (int16_t)l.param;
+            C.held[0].on = 1, C.held[0].t = (int16_t)tt, C.held[0].dv = (uint8_t)dv, C.held[0].id = (int16_t)l.param, C.held[0].in = 0;
         }
     } else if (C.pop == POP_ARR)
         C.pop = POP_NONE;

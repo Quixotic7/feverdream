@@ -236,7 +236,7 @@ void rec_hand_off(int knob)
     any |= c_fad_any();
     if (any && P.rlanes) {
         if (knob >= 0 && knob < 8 && C.held[knob].on)
-            cmdq(FC_LANE_TOUCH, C.held[knob].t, -1, C.held[knob].dv, 0, C.held[knob].id, 0, 0, 0, 0);
+            cmdq(FC_LANE_TOUCH, C.held[knob].t, -1, C.held[knob].dv, 0, C.held[knob].id, (int)C.held[knob].in, 0, 0, 0);
     } else
         cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
     if (knob >= 0 && knob < 8)
@@ -752,8 +752,11 @@ static void on_note(int n, int vel)
         if (n < 8 && vel && Q.rec && P.rlanes) {        /* a knob touched while knob moves go into the lanes: its value held, Touch (518); let go, LOCK_REC_END */
             fd_target g;
             if (c_target(n, &g) && g.p) {
-                cmdq(FC_LANE_TOUCH, g.track, -1, g.dv, 1, g.p->id, 0, 0, 0, 0);
-                C.held[n].on = 1, C.held[n].t = (int16_t)g.track, C.held[n].dv = (uint8_t)g.dv, C.held[n].id = (int16_t)g.p->id;
+                const fd_track *const k = &P.t[g.track & (FD_NT - 1)];
+                const int strip = g.dv == DV_STRIP;     /* (a pad's: named by its own id, as its turn is, or its let-go went to nothing, or to the pad chosen since, while another knob was held: 815) */
+                C.held[n].on = 1, C.held[n].t = (int16_t)g.track, C.held[n].dv = (uint8_t)g.dv, C.held[n].id = (int16_t)(g.p->id - (strip ? KP : 0));
+                C.held[n].in = strip ? k->slot[k->pad_sel & (FD_NPAD - 1)].sid : g.dv == DV_SOUND && k->type == TY_KIT ? k->slot[m_cur_slot(k)].id : 0;
+                cmdq(FC_LANE_TOUCH, g.track, -1, g.dv, 1, C.held[n].id, (int)C.held[n].in, 0, 0, 0);
             }
         }
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */

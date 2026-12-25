@@ -6908,7 +6908,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         else if (!li && h < FD_NT)
             li = dv == DV_SOUND ? m_src_inst(&P.t[h], m_cur_slot(&P.t[h])) : DV_INS_SLOT(dv) >= 0 ? P.t[h].id_ins[DV_INS_SLOT(dv)] : 0;
         if (!li && k->d <= 0 && (h < FD_NT ? dv != DV_MIX : DV_SMIX_S(dv) < 0))
-            break;                                      /* (a value no lane can be of, a pad's routing by its place, a MIDI effect's, a modulator's: it was taken for the mixer's of the same number, 811) */
+            break;                                      /* (a value no lane can be of, a MIDI effect's, a modulator's, and a pad's routing where its id is not given: it was taken for the mixer's of the same number, 811) */
         li = lane_inst(h, li);
         if (!k->a) {
             q_touch(h, li, param, 0, 0);
@@ -6920,10 +6920,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             fd_inst in;
             if (!r_find(&P, h < FD_NT ? h : -1, li, &in))
                 break;
-            if (!in.ty || !in.ty->dev || !dev_param(in.ty->dev, param))
+            const fd_param *const q = in.ty && in.ty->dev ? dev_param(in.ty->dev, param) : 0;
+            if (!q || (in.role == RL_STRIP && q->id >= in.np))
                 return refuse(r, "No such value on that device");
             dv = r_dv(&in);
-            v = dev_get(h < FD_NT ? h : 0, dv, param);
+            v = in.role == RL_STRIP ? in.p[q->id] : dev_get(h < FD_NT ? h : 0, dv, param);      /* (a pad's routing keeps its values itself: 815) */
         } else if (param < 0 || param > MX_LMUTE)
             return refuse(r, "No such value on that device");
         else
