@@ -71,7 +71,8 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
 3. Take the page's `webSocketDebuggerUrl` from `http://127.0.0.1:9333/json/list`; send
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
-   (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
+   (800, 500): the sound starts only on a real click. Once: a second click there presses a track's SOLO, and what
+   records the mix (`record593`, `rad808`, `rad808kept`) then hears nothing. Wait until `fdSelfTest.peek().model` is there, then 2 s.
 5. With `Runtime.evaluate`, run the 120 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
