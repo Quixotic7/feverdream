@@ -455,12 +455,14 @@ function focusOn(kind) { focusKind = kind; }            // "track", "clip", "dev
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
+  if (noSlot(t, c)) return;
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO COPY.");
   send("w_cliphold", t, c);
   clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3, snd: t >= 0 ? sndOf(t, c) : 0 };
   say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE.");
 }
 function cutClip(t, c) {                                // held, then the slot emptied: one step of undo, as DELETE's
+  if (noSlot(t, c)) return;
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO CUT.");
   if (t >= 0 && recSlot(t, c)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: IT IS NOT CUT.");      // (as it is not carried by a drag: 436)
   const nm = clipName(t, c);

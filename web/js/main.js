@@ -3016,12 +3016,14 @@ function focusOn(kind) { focusKind = kind; }            // "track", "clip", "dev
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
+  if (noSlot(t, c)) return;
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO COPY.");
   send("w_cliphold", t, c);
   clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3, snd: t >= 0 ? sndOf(t, c) : 0 };
   say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE.");
 }
 function cutClip(t, c) {                                // held, then the slot emptied: one step of undo, as DELETE's
+  if (noSlot(t, c)) return;
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO CUT.");
   if (t >= 0 && recSlot(t, c)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: IT IS NOT CUT.");      // (as it is not carried by a drag: 436)
   const nm = clipName(t, c);
@@ -4574,6 +4576,7 @@ function newClip(t, k) {
   say("A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + ": ONE BAR, EMPTY. ITS NOTES ARE BELOW.");
 }
 function deleteClip(t, k) {                             // the slot empty again; a clip that plays is stopped first. Undo brings it back
+  if (noSlot(t, k)) return;
   if (!((tr(t).used | madeOf(t)) >> k & 1)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS EMPTY ALREADY.");
   const nm = clipName(t, k);
   if (tr(t).clip === k) send("w_launch", t, -1);
@@ -4606,6 +4609,7 @@ function pasteClip(t, k) {
   const sx = t < 0;
   if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
   if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
+  if (noSlot(t, k)) return;
   if (t >= 0 && recSlot(t, k)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.");      // (as a drop onto it is refused: BETA-18-REVIEW-6 S10)
   { const why = auWhy(clipboard.t, t, !!clipboard.au); if (why) return say(why); }      // (the clip as it was copied: 436)
   const s0 = sentId; send("w_clipput", t, k);
@@ -4808,8 +4812,11 @@ const lenWords = (n) => (n % 16 ? (n / 16 >= 1 ? (n / 16).toFixed(2).replace(/0$
 // An item just laid, copied, moved or cut: chosen at once, and its clip shown below as soon as the engine has made it (the owner, 582: the copy was
 // marked on the timeline while the clip view went on with the clip it came from). Called straight after the command is sent; what the person
 // chooses meanwhile stands
-function arrPick(t, at) { const had = proj.selArr; lastPick = "item"; proj.selArr = { t, at }; proj.arrWait = { id: sentId, t, at, ans: null, had }; }
-function arrPickAnswer(a) { if (proj.arrWait && proj.arrWait.id === a.id) { if (a.ok) proj.arrWait.ans = a; else { const q = proj.arrWait, s = proj.selArr; proj.arrWait = null; if (s && s.t === q.t && s.at === q.at) proj.selArr = q.had; } } }      // (refused: what was chosen before is again, not a place with nothing on it, 813)
+function arrPick(t, at) {
+  const w = proj.arrWait, s = proj.selArr, quick = w && !w.ans && s && s.t === w.t && s.at === w.at;      // (the one before is not answered yet: it may be refused too, 815)
+  lastPick = "item"; proj.selArr = { t, at }; proj.arrWait = { id: sentId, t, at, ans: null, had: quick ? w.had : s, was: quick ? [...w.was, w] : [] };
+}
+function arrPickAnswer(a) { const e = proj.arrWait && proj.arrWait.was.find((w) => w.id === a.id); if (e && a.ok) proj.arrWait.had = { t: e.t, at: e.at }; if (proj.arrWait && proj.arrWait.id === a.id) { if (a.ok) proj.arrWait.ans = a; else { const q = proj.arrWait, s = proj.selArr; proj.arrWait = null; if (s && s.t === q.t && s.at === q.at) proj.selArr = q.had; } } }      // (refused: what was chosen before is again, not a place with nothing on it, 813)
 function arrPickWatch() {
   const q = proj.arrWait; if (!q || !q.ans || !revAt(q.ans.rev)) return;
   proj.arrWait = null;
@@ -4975,8 +4982,11 @@ let edit = null;
 const clipSound = (t, c) => { const a = model && t >= 0 && t < 8 && clipOf(model, t, c).au, path = a && (model.tracks[t].sounds || [])[a[0] - 1]; return path ? soundName(CAT, path) : ""; };
 const slotName = (t, c) => (cnames[t] && cnames[t][c]) || clipSound(t, c);
 const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : slotName(t, c) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
-// .. and by its slot's number, where the slot is what is meant: CLIP n; a timeline's own clip has no slot, so it is its name or OWN CLIP there too, never CLIP 17 (813)
-const clipWord = (t, c, w = "CLIP ") => (c < 16 ? w + (c + 1) : clipName(t, c));
+// .. and by its slot's number, where the slot is what is meant: CLIP n; a timeline's own clip has no slot, so it is its name or OWN CLIP there too, never CLIP 17 (813), nor
+// CLIP 1, the name an unnamed one keeps from the clip it was made from, which is still there (815)
+const clipWord = (t, c, w = "CLIP ") => { if (c < 16) return w + (c + 1); const nm = clipName(t, c); return /^CLIP \d+$/.test(nm) ? "OWN CLIP" : nm; };
+// What is done to a slot, asked of a timeline's own clip, which has none: said, and true (815: it spoke of SLOT 17)
+const noSlot = (t, c) => c >= 16 && (say(clipWord(t, c) + " OF " + trackName(t) + " IS ON THE TIMELINE, IN NO SLOT. CHOOSE A SLOT, OR WORK ON IT IN ARRANGE."), true);
 // Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
 // pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
 function spotAt(key) {
@@ -5279,7 +5289,18 @@ function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; if (!on && arrange) slotShown(); arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
+// The session opened with a timeline's own clip chosen, which has no slot there: the clip it was made from is chosen, else the one that plays, else the first (815)
+function slotOf(t, c) {
+  const q = clipOf(model, t, c) || {}, on = tr(t).clip;
+  return c < 16 ? c : q.src < 16 && slotUsed(t, q.src) ? q.src : on >= 0 && on < 16 ? on : 0;
+}
+function slotShown() {
+  if (!S || !model) return;
+  const sx = showMaster && strip >= 0;
+  if (sel.c >= 16) { const c = slotOf(sel.t, sel.c); if (sx) selHidden(sel.t, c); else select(sel.t, c); }
+  if (sx && sselOf(strip) >= 16) selectStrip(strip, slotOf(sxT(strip), sselOf(strip)));
+}
 // What plays, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, audit 527): each track and strip follows its arrangement or plays its
 // session, the project's "afol" (a bit a row, the engine's t; 2047 every one). A launch or a scene takes it to its session; BACK TO
 // ARRANGEMENT brings every one back. Its name in the arranger is DIM while it plays its session
@@ -23332,12 +23353,14 @@ addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0 && sxOn) {     // a strip's chosen clip: launched, or stopped if it plays (267)
     e.preventDefault();
     const k = sselOf(strip), on = stripSt(strip).clip === k;
+    if (noSlot(sxT(strip), k)) return;
     send("w_sclip", strip, on ? 1 : 0, k);
     say(on ? SNAME[strip] + " STOPS." : SNAME[strip] + ": " + sclipName(strip, k).toUpperCase() + " LAUNCHED.");
     return;
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0) {
     e.preventDefault();
+    if (noSlot(sel.t, sel.c)) return;
     const on = tr(sel.t).clip === sel.c;
     send("w_launch", sel.t, on ? -1 : sel.c);
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + (slotName(sel.t, sel.c) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");

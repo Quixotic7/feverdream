@@ -766,12 +766,14 @@ addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0 && sxOn) {     // a strip's chosen clip: launched, or stopped if it plays (267)
     e.preventDefault();
     const k = sselOf(strip), on = stripSt(strip).clip === k;
+    if (noSlot(sxT(strip), k)) return;
     send("w_sclip", strip, on ? 1 : 0, k);
     say(on ? SNAME[strip] + " STOPS." : SNAME[strip] + ": " + sclipName(strip, k).toUpperCase() + " LAUNCHED.");
     return;
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0) {
     e.preventDefault();
+    if (noSlot(sel.t, sel.c)) return;
     const on = tr(sel.t).clip === sel.c;
     send("w_launch", sel.t, on ? -1 : sel.c);
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + (slotName(sel.t, sel.c) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
