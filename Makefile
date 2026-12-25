@@ -8,6 +8,7 @@
 #   make move       build/move/feverdream-host and feverdream-heal for the Move (aarch64, in Docker)
 #   make package    dist/feverdream-module.tar.gz, what Schwung Manager installs
 #   make golden     the engine's sound against the recording in tests/golden (make golden-update re-records)
+#   make june-same  JUNE against the JUNE it was, bit for bit (docs/M0-AUDIT.md 814)
 #   make bench      how long a block of sound takes here (make bench-move builds the same for the Move)
 #   make cmd-test   the command layer: replay, no hidden state, refusals
 #   make clip-test  the clip operations as they are today (docs/CLIP-OPS-INVENTORY.md)
@@ -37,7 +38,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test badrec-test evil-test bend-test shape-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test extmidi-test sounds-test lib-test multi-test tone-test elasti-test june-test june-same june-same-long june-same-time june-same-move june-same-web june-same-cover june-same-teeth quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check verb-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -196,6 +197,76 @@ build/tools/fd-junetest: tools/junetest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 # six voices are given out, every preset, a step's lock, the project file
 june-test: build/tools/fd-junetest
 	@build/tools/fd-junetest
+# JUNE against the JUNE it was (docs/M0-AUDIT.md 814): core/june.c may be made lighter only if that does not change its sound. The old one is kept
+# (tools/june_old.c), and both live the same life of chance: every sample and every answer the same to the last bit. In one program JUNE is there six
+# times: the old, the present and the present with its loops one by one (-DJU_PLAIN, as the browser has them), each with no fused multiply-adds
+# (_s, as every tool here) and as the app itself is built (_f, where a difference of rounding is let through and only measured: --db)
+#   make june-same                       in check: some seconds
+#   make june-same-long                  as many lives as LIVES says, and how loud a fused build's difference is. SEED=, SONGS= as well
+#   make june-same-time                  what a block costs, the old and the present in turns
+#   make june-same-move                  build/move/fd-junesame, all of this for the Move (aarch64, static): copy it there and run it
+#   make june-same-web                   the same check, and its times with ARGS=--time, as the browser's engine (WebAssembly, under node)
+#   make june-same-cover                 the lines and branches of core/june.c the check in `check` has been through, and those it has not
+#   make june-same-teeth                 the old one spoiled in one small place at a time: the check must find each (tests/june-teeth.mjs; ONLY=words of its name: that one)
+# JUNE_SRC=path: another june.c than the present one. It is known by its text, so nothing has to be cleaned between two
+JUNE_SRC ?= core/june.c
+JUNE_FLAGS ?=
+JUNE_FLAGS += $(if $(filter core/june.c,$(JUNE_SRC)),,-I$(dir $(JUNE_SRC)))
+SEED ?= 814
+LIVES ?= 9000
+SONGS ?= 20
+june_as = $(foreach n,E_JUNE ju_bind ju_held ju_preset ju_preset_n ju_preset_name,-D$(n)=$(n)_$(1))
+JUNE_F = $(CC) $(OPT) -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore
+define june_rules
+$(1)/june/src.c: FORCE
+	@mkdir -p $(1)/june
+	@cmp -s $$(JUNE_SRC) $$@ || cp $$(JUNE_SRC) $$@
+$(1)/june/old_s.o: tools/june_old.c core/june.h core/core.h core/device.h Makefile
+	@mkdir -p $(1)/june
+	$$(TOOL_CC) $$(call june_as,old_s) -c -o $$@ $$<
+$(1)/june/old_f.o: tools/june_old.c core/june.h core/core.h core/device.h Makefile
+	@mkdir -p $(1)/june
+	$$(JUNE_F) $$(call june_as,old_f) -c -o $$@ $$<
+$(1)/june/new_s.o: $(1)/june/src.c $$(wildcard core/*.h) Makefile
+	$$(TOOL_CC) $$(JUNE_FLAGS) $$(call june_as,new_s) -c -o $$@ $$<
+$(1)/june/plain_s.o: $(1)/june/src.c $$(wildcard core/*.h) Makefile
+	$$(TOOL_CC) $$(JUNE_FLAGS) -DJU_PLAIN $$(call june_as,plain_s) -c -o $$@ $$<
+$(1)/june/new_f.o: $(1)/june/src.c $$(wildcard core/*.h) Makefile
+	$$(JUNE_F) $$(JUNE_FLAGS) $$(call june_as,new_f) -c -o $$@ $$<
+$(1)/june/plain_f.o: $(1)/june/src.c $$(wildcard core/*.h) Makefile
+	$$(JUNE_F) $$(JUNE_FLAGS) -DJU_PLAIN $$(call june_as,plain_f) -c -o $$@ $$<
+$(1)/june/engine.o: $$(filter-out core/june.c,$$(ENGINE_SRC)) $$(wildcard core/*.h) core/cmd.def Makefile
+	@mkdir -p $(1)/june
+	$$(TOOL_CC) -r -nostdlib -o $$@ $$(filter-out core/june.c,$$(ENGINE_SRC))
+$(1)/june/main.o: tools/junesame.c tools/scenes.h $$(wildcard core/*.h) core/cmd.def Makefile
+	@mkdir -p $(1)/june
+	$$(TOOL_CC) -c -o $$@ $$<
+$(1)/fd-junesame: $$(foreach k,main old_s new_s plain_s old_f new_f plain_f engine,$(1)/june/$$(k).o)
+	$$(CC) $(2) -o $$@ $$^ -lm
+endef
+$(eval $(call june_rules,build/tools,))
+$(eval $(call june_rules,build/move,-static))
+june-same: build/tools/fd-junesame
+	@build/tools/fd-junesame
+june-same-long: build/tools/fd-junesame
+	@build/tools/fd-junesame $(SEED) --lives $(LIVES) --songs $(SONGS)
+	@build/tools/fd-junesame $(SEED) --db --lives $(LIVES) --songs $(SONGS)
+june-same-time: build/tools/fd-junesame
+	@build/tools/fd-junesame --time $(ARGS)
+june-same-move:
+	docker build -q -t $(DOCKER_IMAGE) docker
+	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-junesame
+JUNE_WEB = emcc -O2 -DFD_NO_FS -Icore -Itools
+june-same-web:
+	@mkdir -p build/web/june
+	@for k in s f; do $(JUNE_WEB) $(call june_as,old_$$k) -c -o build/web/june/old_$$k.o tools/june_old.c && $(JUNE_WEB) $(call june_as,new_$$k) -c -o build/web/june/new_$$k.o $(JUNE_SRC) && \
+	    $(JUNE_WEB) -DJU_PLAIN $(call june_as,plain_$$k) -c -o build/web/june/plain_$$k.o $(JUNE_SRC) || exit 1; done
+	@$(JUNE_WEB) -sINITIAL_MEMORY=268435456 -sEXIT_RUNTIME=1 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sWARN_ON_UNDEFINED_SYMBOLS=0 -o build/web/june/junesame.js tools/junesame.c $(foreach k,old_s new_s plain_s old_f new_f plain_f,build/web/june/$(k).o) $(filter-out core/june.c,$(ENGINE_SRC)) -lm
+	@node build/web/june/junesame.js $(ARGS)
+june-same-cover: build/tools/fd-junesame
+	@node tests/june-cover.mjs $(ARGS)
+june-same-teeth: build/tools/fd-junesame
+	@node tests/june-teeth.mjs
 build/tools/fd-quartettest: tools/quartettest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/quartettest.c $(ENGINE_SRC) -lm
@@ -538,4 +609,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test june-same quartet-test waves-test strum-test brackish-test badrec-test evil-test bend-test shape-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test extmidi-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test verb-test
