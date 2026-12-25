@@ -80,8 +80,8 @@ EXPORT float *w_state(void)
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
     /* (.. and 1048576 times the low three bits of how many Record passes had notes that found no room for a clip of their own: q_rec_lost, 617) */
-    /* (.. and why the last of those was, q_rec_lost_why, 0 to 2, on number 15, bits 12 and 13, over the twelve notes of the key: read after the count, as it is written before it, so a
-     * count that has gone up never comes with an older reason; two lost between two looks: the last one's is enough. 3 is not used: 691) */
+    /* (.. and why the last of those was, q_rec_lost_why, 0 to 3, on number 15, bits 12 and 13, over the twelve notes of the key: read after the count, as it is written before it, so a
+     * count that has gone up never comes with an older reason; two lost between two looks: the last one's is enough: 691. 3, a row of the timeline that is full: 813) */
     /* .. and what the host knows of its jacks: 16 it knows its way out, 32 that is its own speaker; 64 it knows its way in, 128 that is its own microphone */
     s[8] = (float)((P.afol != 0) + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N) + 32768 * (P.agrid % 5) + 262144 * (P.azoom & 3) + 1048576 * (q_rec_lost() & 7)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
     s[15] += (float)(4096 * (q_rec_lost_why() & 3));
