@@ -503,13 +503,24 @@ void c_lib_done(int what, int ok, const char *text, int code)
 }
 
 /* ------------------------------------------------------------------ a name being written (docs/M0-AUDIT.md 98) */
+int name_step(int at, int d)                     /* the place d letters on from byte `at`: a letter past plain ASCII, from the page, is more bytes than one (815) */
+{
+    const int n = (int)strlen(C.nm);
+    for (; d > 0 && at < n; d--)
+        for (at++; (C.nm[at] & 0xC0) == 0x80; at++)
+            ;
+    for (; d < 0 && at > 0; d++)
+        for (at--; at > 0 && (C.nm[at] & 0xC0) == 0x80; at--)
+            ;
+    return at;
+}
 void name_say(void)
 {
     const int n = (int)strlen(C.nm);
     if (C.nm_ok) say("Confirm: %s", C.nm[0] ? C.nm : "no letters");
     else if (C.nm_pos >= n) say("%s, end", C.nm[0] ? C.nm : "No letters");
     else if (C.nm[C.nm_pos] == ' ') say("Space, place %d", C.nm_pos + 1);
-    else say("%c, place %d", C.nm[C.nm_pos], C.nm_pos + 1);
+    else say("%.*s, place %d", name_step(C.nm_pos, 1) - C.nm_pos, C.nm + C.nm_pos, C.nm_pos + 1);
 }
 static int name_put(char ch)                            /* that character at the mark: over the letter there, or one more at the end. 0: no room */
 {
@@ -521,8 +532,11 @@ static int name_put(char ch)                            /* that character at the
             return 0;
         }
         C.nm_pos = (uint8_t)n, C.nm[n] = ch, C.nm[n + 1] = 0;
-    } else
+    } else {
+        const int next = name_step(C.nm_pos, 1);
+        memmove(C.nm + C.nm_pos + 1, C.nm + next, strlen(C.nm + next) + 1);
         C.nm[C.nm_pos] = ch;
+    }
     C.nm_ok = 0;
     return 1;
 }
@@ -545,10 +559,10 @@ void name_type(char ch)                          /* a pad: its character at the 
 }
 void name_delete(void)                           /* Delete: the letter before the mark goes; at the name's start, the one on it */
 {
-    const int n = (int)strlen(C.nm), at = C.nm_pos > 0 ? C.nm_pos - 1 : 0;
+    const int n = (int)strlen(C.nm), at = name_step(C.nm_pos, -1), next = name_step(at, 1);
     if (!n)
         return;
-    memmove(C.nm + at, C.nm + at + 1, strlen(C.nm + at));
+    memmove(C.nm + at, C.nm + next, strlen(C.nm + next) + 1);
     C.nm_pos = (uint8_t)at, C.nm_ok = 0;
     say("%s", C.nm[0] ? C.nm : "No letters");
 }

@@ -255,6 +255,7 @@ void lib_open_fx(int t);
 void lib_save_fx(int t);
 void lib_save(int kit, int place);
 void name_say(void);
+int name_step(int at, int d);
 void name_letter(int d);
 void name_type(char ch);
 void name_delete(void);

@@ -284,7 +284,7 @@ void wheel_turn(int d)
         if (C.nm_edit)
             name_letter(d);
         else {
-            const int to = clampi(C.nm_pos + d, 0, (int)strlen(C.nm));
+            const int to = name_step(C.nm_pos, d);
             if (to != C.nm_pos) {
                 C.nm_pos = (uint8_t)to, C.nm_strip = 0;
                 name_say();

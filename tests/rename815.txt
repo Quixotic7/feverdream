@@ -1,0 +1,37 @@
+# A name with a letter past plain ASCII in it, written on the page, renamed on the Move (docs/M0-AUDIT.md 815). Such a letter is two bytes: Delete took one of them and left the
+# other in the name, and a letter put in its place, or the wheel's mark, did the same
+speech 1
+include tests/arrsong.inc
+page arr 2 1 45 4 CAFÉ
+page loop 5 8
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127
+cc 42 0
+wait 200
+pad 19 100
+pad 19 0
+wait 400
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 4
+cc 3 127
+cc 3 0
+said Name of
+expect ov=19
+cc 14 127               # the wheel back by one: the mark on the last letter, all of it
+said É, place 4
+cc 14 1
+nosaid place 5
+tap 119                 # Delete: the whole letter
+said CAF
+cc 14 127
+said F, place 3
+tap 119
+said CF
+tap 51
