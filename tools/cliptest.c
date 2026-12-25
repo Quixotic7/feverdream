@@ -2604,7 +2604,7 @@ static void test_room(void)
         for (i = 0; i < FD_NARR - 1; i++)
             C(FC_ARR_LAY, 1, -1, 16 * i, 16, 0, 0);
         { static const int it[1][2] = { { 1, 0 } }; sp_hold(it, 1); }
-        q = paste_at(24, 0, 0), got[8] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No room: a timeline row holds 64 items");     /* (63, a piece more and the one laid) */
+        q = paste_at(24, 0, 0), got[8] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No room on the timeline: a track has 64 items");     /* (63, a piece more and the one laid) */
         a = sp_round(&(fd_cmd){ FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 6, 32, 0, 0 }, w, sizeof w);      /* (between two: the 64th) */
         for (i = bad = 0; i < 9; i++)
             bad += got[i] != -1000;
@@ -3008,7 +3008,7 @@ static void test_shape(void)
             { 0, 0, -1, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 0, FD_ARR_END + 1, 8, "An item cannot start before bar 1, or past the timeline's end" },
             { 0, 0, FD_ARR_END - 7, 8, "That does not fit on the timeline" }, { 0, 0, 0, 999 * 16 + 1, "That does not fit on the timeline" },
             { -17, 0, 16, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 7, 16, 8, "Clips move between tracks, or between returns and master" },
-            { 0, 3, 16, 8, 0 }, { 0, 4, 16, 8, "No room: a timeline row holds 64 items" }, { 16, 0, 100, 29, "Those clips would lie over each other" }, { 0, 0, 170, 100, "Those clips would lie over each other" } };
+            { 0, 3, 16, 8, 0 }, { 0, 4, 16, 8, "No room on the timeline: a track has 64 items" }, { 16, 0, 100, 29, "Those clips would lie over each other" }, { 0, 0, 170, 100, "Those clips would lie over each other" } };
         static char said[300];
         const fd_cmd nan1 = { FC_ARR_GROUP, 0, 0, -1, 8, -1, 1, 0, 0, 0, NAN };
         char *t0, *t1;
