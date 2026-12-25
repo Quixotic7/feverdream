@@ -34,7 +34,7 @@ static int ne;
 static int64_t g_origin, g_anext;          /* .. and when the arrangement comes to its next sixteenth */
 static int g_ff;                                /* a clip is being wound on to where the song is: its notes are not played (2: a strip's, which goes on holding what it does) */
 /* what the playheads show and the recorder needs: the step sounding now, when it began, how long it lasts */
-static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t, pre_at, skip_at; int pre_s, pre_c, pre_ps, skip_c; uint32_t pre_cy, skm[4]; } X[FD_NT + 3];      /* (FD_NT + s: strip s's, 242) */
+static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t, pre_at, skip_at; int pre_s, pre_c, pre_ps, skip_c, late; uint32_t pre_cy, skm[4]; } X[FD_NT + 3];      /* (FD_NT + s: strip s's, 242) */
 /* .. pre_*: the coming step's early notes were sent ahead (812): the step, its clip, when it begins, in which round and after which step (pre_ps: passed); skip: the coming step a hand has just been recorded
  * on, its clip, when it begins and the pitches, which are sounding: not struck there again */
 /* A play head: a track's (0 .. FD_NT - 1), or a strip's (FD_NT + s: return A, return B, the master). A strip's steps are
@@ -570,6 +570,18 @@ static void wrong_round(int t, int64_t at, int wp, uint32_t cycle, int passed)  
     for (i = 0; i < ne; i++)
         if (E[i].type == 1 && E[i].track == t && (E[i].fl & EF_EARLY) && E[i].grid == at && (wp < 0 || E[i].wp == wp) && !in_round(t, &P.t[t].clip[E[i].clip], E[i].step, E[i].wp, cycle, passed))
             E[i--] = E[--ne];
+}
+/* .. a note that would not play in the round its step comes in as things stand (a launch waits): its hits are held back to the step's line and asked again
+ * there, since the launch may yet be taken back */
+static void hold_back(const ev_t *e)
+{
+    const int64_t by = e->grid - e->tick;
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 1 && E[i].track == e->track && (E[i].fl & EF_EARLY) && E[i].grid == e->grid && E[i].wp == e->wp)
+            E[i].tick += by;
+    E[ne] = *e, E[ne++].tick += by;
+    X[e->track].late = 1;
 }
 /* the step a head at `pos` of its clip comes to: past those a triplet clip leaves out */
 static int live_step(const fd_clip *c, int pos)
@@ -1290,8 +1302,12 @@ static void sx_holds(int s, int64_t until)              /* a strip's holds that 
             if (x->pre_valid && x->pre_s == SE[s][k].step) {     /* (sent ahead: as a track's early note, fire, 812) */
                 fd_play as = Q.sx[s];
                 const int on = comes(FD_NT + s, x->pre_at, x->pre_s, &as);
-                if (!on || (other_round(x, &as) && !in_round(FD_NT + s, QC(FD_NT + s, SE[s][k].clip), x->pre_s, -1, as.cycle, as.passed))) {
-                    x->pre_valid = on ? x->pre_valid : 0, SE[s][k].used = 0;
+                if (!on) {
+                    x->pre_valid = 0, SE[s][k].used = 0;
+                    continue;
+                }
+                if (other_round(x, &as) && !in_round(FD_NT + s, QC(FD_NT + s, SE[s][k].clip), x->pre_s, -1, as.cycle, as.passed)) {
+                    SE[s][k].off += x->pre_at - SE[s][k].on, SE[s][k].on = x->pre_at, x->late = 1;     /* (hold_back) */
                     continue;
                 }
             }
@@ -1815,7 +1831,7 @@ static void ahead(int t)
     if (!early || !comes(t, p->next, ns, &as))
         return;
     *p = as;                                            /* (its clip may begin again there: its conditions are asked as they will be) */
-    X[t].pre_valid = 1, X[t].pre_at = p->next, X[t].pre_s = ns, X[t].pre_c = p->clip, X[t].pre_cy = p->cycle, X[t].pre_ps = p->passed;
+    X[t].pre_valid = 1, X[t].pre_at = p->next, X[t].pre_s = ns, X[t].pre_c = p->clip, X[t].pre_cy = p->cycle, X[t].pre_ps = p->passed, X[t].late = 0;
     X[t].pre_plays = passes(t, &c->t[ns]);
     X[t].step_plays = X[t].pre_plays;
     if (!tk) {                                          /* (a strip's early step: its hold, ahead) */
@@ -1865,6 +1881,15 @@ static void do_step(int t)
             sent = X[t];
         if (tk && !BAKING(t))
             wrong_round(t, at, -1, p->cycle, p->passed);
+    }
+    if (X[t].late && !g_ff && !BAKING(t)) {              /* (held back to here: hold_back, sx_holds) */
+        X[t].late = 0;
+        if (tk)
+            wrong_round(t, at, -1, p->cycle, p->passed);
+        else if (!in_round(t, c, s, -1, p->cycle, p->passed))
+            for (dur = 0; dur < 8; dur++)
+                if (SE[t - FD_NT][dur].step == s)
+                    SE[t - FD_NT][dur].used = 0;
     }
     g = &c->t[s];
     dur = q_step_ticks(c, s);
@@ -2030,7 +2055,7 @@ static void fire(int64_t until)
                     continue;
                 }
                 if (other_round(&X[e.track], &as) && !in_round(e.track, &P.t[e.track].clip[e.clip], e.step, e.wp, as.cycle, as.passed)) {
-                    wrong_round(e.track, e.grid, e.wp, as.cycle, as.passed), again = 1;     /* it comes, but in a round this note does not play in: none of its hits */
+                    hold_back(&e), again = 1;           /* it comes, but in a round this note does not play in: none of its hits, unless that round is taken back */
                     continue;
                 }
             }
