@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "badrec.h"
+#include "brackish.h"
 #include "device.h"
 #include "evil.h"
 #include "june.h"
@@ -386,24 +387,24 @@ static void saved(void)
 
 /* ------------------------------------------------ each note's own (807)
  * A MIDI effect that gives notes a bend and a pressure: of its own channel, or of another nobody plays on */
-static struct { int own, bend, press, pitch, other, now; } E;  /* own: the note goes out on its own channel; pitch: whose (0 all); other: a channel no note is on has them; now: they are put out at the next run */
+static struct { int own, bend, press, pitch, other, now, rest; } E;     /* own: the note goes out on its own channel; pitch: whose (0 all); rest: how hard the others are pressed; other: a channel no note is on has them; now: they are put out at the next run */
 typedef struct { uint8_t ch[128]; } each_t;
 static int each_run(void *st, const fd_mictx *x, const fd_midiev *in, int nin, fd_midiev *out, int cap)
 {
     each_t *z = st;
     int i, o = 0, p;
     (void)x;
-#define SAY(c) do { const int b_ = E.bend + 8192; \
-        out[o++] = (fd_midiev){ (uint8_t)(0xE0 | (c)), (uint8_t)(b_ & 127), (uint8_t)(b_ >> 7), 0, 0 }, out[o++] = (fd_midiev){ (uint8_t)(0xD0 | (c)), (uint8_t)E.press, 0, 0, 0 }; } while (0)
+#define SAY(c, p) do { const int b_ = E.bend + 8192; \
+        out[o++] = (fd_midiev){ (uint8_t)(0xE0 | (c)), (uint8_t)(b_ & 127), (uint8_t)(b_ >> 7), 0, 0 }, out[o++] = (fd_midiev){ (uint8_t)(0xD0 | (c)), (uint8_t)(p), 0, 0, 0 }; } while (0)
     for (i = 0; i < nin && o + 4 < cap; i++) {
         const int c = in[i].st & 15, mine = !E.pitch || in[i].d1 == E.pitch;
         fd_midiev e = in[i];
         if ((e.st & 0xF0) == 0x90) {
             z->ch[e.d1] = (uint8_t)c;
             if (E.other)
-                SAY(c == 15 ? 1 : c + 1);
-            else if (E.own && mine && !E.now)
-                SAY(c);
+                SAY(c == 15 ? 1 : c + 1, E.press);
+            else if (E.own && (mine || E.rest) && !E.now)
+                SAY(c, mine ? E.press : E.rest);
         }
         if (!E.own)
             e.st &= 0xF0;
@@ -411,14 +412,14 @@ static int each_run(void *st, const fd_mictx *x, const fd_midiev *in, int nin, f
     }
     for (p = 0; p < 128 && E.now == 2; p++)
         if (z->ch[p] && (!E.pitch || p == E.pitch))
-            SAY(z->ch[p]);
+            SAY(z->ch[p], E.press);
     E.now = E.now == 2 ? 1 : E.now;
 #undef SAY
     return o;
 }
 static const fd_miclass EACHC = { sizeof(each_t), FD_TAKE_EACH, each_run, 0 };
 static const fd_devdesc EACHD = { FD_DEVICE_API, "test.each", "EACH", "Each", 1, 0, 0, 0, 0, 1, FD_DEV_MIDI | FD_DEV_EACH, &EACHC };
-static float A1[NOUT], A2[NOUT];
+static float A1[NOUT], A2[NOUT], A3[NOUT];
 static int each_kind(void)
 {
     const fd_devtype *y = r_type_uid("test.each");
@@ -439,18 +440,31 @@ static void with(int e)                                 /* the instrument, and t
     if (e == EN_QUARTET)
         src(QT_AR, 0), src(QT_FR, 0), C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.05), C(FC_PAD, 0, KEY, 0, 0, 0), rec(4);        /* (its oscillators run free until half a second after a key: from here they stand still until the next) */
 }
-/* a lone key for most of a second: how: 0 at rest, 1 the track's bend (down 12) and pressure (all the way), 2 the note's own, 3 another note's */
+/* a lone key for most of a second: how: 0 at rest, 1 the track's bend (down 12) and pressure (all the way), 2 the note's own, 3 another note's, 4 the track's, but pressed only as the
+ * key is struck. BRACKISH, which is told how hard the hardest of the keys held is pressed (807), is let go by the track's pressure with the key, as the key's own is */
+static double g_turns;                                  /* how often JUNE's LFO went round between 0.1 and 0.5 s */
 static void lone(int e, int how, int param, int bent, int hard)
 {
-    with(e);
+    with(e), g_turns = 0;
     if (param >= 0)
         C(FC_MAP, 0, param, ML_EXP | XS_PRESS << 4, (int)P.t[0].id_src, 0.5f);
     E.own = 1;
     if (how == 1 && bent) bend(0, 0);
     if (how == 1 && hard) C(FC_EXPR, 0, XS_PRESS, 0, 0, 1);
-    if (how > 1) E.bend = bent ? -2048 : 0, E.press = hard ? 127 : 0, E.other = how == 3;
+    if (how == 2 || how == 3) E.bend = bent ? -2048 : 0, E.press = hard ? 127 : 0, E.other = how == 3;
     rec(0.3), nout = 0;
-    C(FC_PAD, 0, KEY, 100, 0, 0), rec(0.6), C(FC_PAD, 0, KEY, 0, 0, 0), rec(0.2);
+    if (how == 4) C(FC_EXPR, 0, XS_PRESS, 0, 0, 1);
+    C(FC_PAD, 0, KEY, 100, 0, 0);
+    if (e == EN_JUNE) {
+        float was, now;
+        int i;
+        for (rec(0.1), was = d_lfo_phase(0, 0), i = 0; i < 40; i++, was = now)
+            rec(0.01), now = d_lfo_phase(0, 0), g_turns += now - was + (now < was);
+        rec(0.1);
+    } else
+        rec(0.6);
+    if (e == EN_BRACKISH) C(FC_EXPR, 0, XS_PRESS, 0, 0, 0);
+    C(FC_PAD, 0, KEY, 0, 0, 0), rec(0.2);
 }
 /* one key, and a second pressed and let go over it, held for a while and let go: how as in lone, both keys' own */
 static void over(int e, int id, float v, int how)
@@ -522,6 +536,34 @@ static void radio(void)
     snprintf(d, sizeof d, "the first one's %g; the second one's %g while the first is held, %g after", own, beside, moved);
     ok("BAD RECEPTION: of two held it is the first one's that counts, and the second one's once the first is let go", own > 0.01 && beside == 0 && moved > 0.001, d);
 }
+/* a value no note carries, a track's effect's (811): it hears the hardest pressed of the notes held. Two keys at once, the lower one let go first: how: 0 at rest, 1 the track pressed as hard as
+ * the harder one that is still held, 2 each key pressed by itself */
+static void pair(int how, int low, int high)
+{
+    const int top = low > high ? low : high;
+    with(EN_FM), C(FC_INSERT_ADD, 0, -1, IN_FILTER, 0, 0), K(FC_PARAM_SET, 0, -1, DV_INS1, 0, -1, 0, 0.3f), C(FC_MAP, 0, 0, ML_EXP | XS_PRESS << 4, (int)P.t[0].id_ins[0], 0.5f), E.own = 1;
+    if (how == 2) E.pitch = KEY, E.press = low, E.rest = high;
+    rec(0.3), nout = 0;
+    if (how == 1) C(FC_EXPR, 0, XS_PRESS, 0, 0, (float)top / 127.0f);
+    C(FC_PAD, 0, KEY, 100, 0, 0), C(FC_PAD, 0, KEY + 7, 100, 0, 0), rec(0.4);
+    if (how == 1) C(FC_EXPR, 0, XS_PRESS, 0, 0, (float)high / 127.0f);
+    C(FC_PAD, 0, KEY, 0, 0, 0), rec(0.4);
+    if (how == 1) C(FC_EXPR, 0, XS_PRESS, 0, 0, 0);
+    C(FC_PAD, 0, KEY + 7, 0, 0, 0), rec(0.2);
+}
+static void hardest(void)
+{
+    static const int L[3][2] = { { 127, 40 }, { 40, 127 }, { 90, 90 } };
+    static const char *const W[3] = { "the first pressed harder, then the second alone", "the second pressed harder", "both as hard" };
+    char d[200], n[200];
+    int i;
+    for (i = 0; i < 3; i++) {
+        double moved, own;
+        pair(1, L[i][0], L[i][1]), memcpy(A1, OUT, sizeof A1), pair(0, 0, 0), moved = apart(A1, OUT), pair(2, L[i][0], L[i][1]), own = apart(A1, OUT);
+        snprintf(n, sizeof n, "a track's effect hears the hardest pressed of the notes held, as it hears the track's pressure, to the bit: %s", W[i]);
+        snprintf(d, sizeof d, "apart by %g; from the two at rest by %g", own, moved), ok(n, moved > 0.01 && own == 0, d);
+    }
+}
 static double hz(double pitch) { return 440 * pow(2, (pitch - 69) / 12); }
 static void each(void)
 {
@@ -530,7 +572,7 @@ static void each(void)
     ok("the MIDI effect is there", each_kind() >= 0, "");
     for (e = SAMPLER; e < EN_N; e++) {
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
-        double own, beside, moved;
+        double own, beside, moved, turns;
         int npar, hit = 0, off = 0, near = 0, first = -1, chance = 0;
         if (e == EN_BADREC)                             /* (it plays no note of its own: radio(), below) */
             continue;
@@ -556,8 +598,18 @@ static void each(void)
                 chance++;
                 continue;
             }
-            hit++;
-            lone(e, 2, id, 0, 1), own = apart(A1, OUT), off += own != 0;
+            hit++, turns = g_turns;
+            lone(e, 2, id, 0, 1), own = apart(A1, OUT);
+            /* a note's own is there as its note is struck, not before. An instrument that goes to a value a while (ELASTICAT's level, STRUM's body) goes there from the strike, as it does for the
+             * track's pressed with the key, and that is what it must be, to the bit; one that takes a note's own at once has it as if the track had been pressed long before. Until 811 the
+             * track's own was frozen into the note as it was struck, so the two could not differ; it also meant that nothing moved it after that */
+            if (own != 0)
+                memcpy(A3, OUT, sizeof A3), beside = g_turns, lone(e, 4, id, 0, 1), own = apart(A3, OUT);
+            if (own != 0 && e == EN_JUNE && id == JU_LRATE)      /* (one LFO for all six, and it runs on between the notes: it goes round as fast, but it is not where the track's got to) */
+                own = fabs(beside / turns - 1) < 0.01 ? 0 : own;
+            if (own != 0 && e == EN_BRACKISH && id == BK_WATER)  /* (the surface was moving in the tank before the note: the same to a hundred-thousandth) */
+                own = apart(A1, A3) < 1e-5 ? 0 : own;
+            off += own != 0;
             if (own != 0 && first < 0) first = id;
             lone(e, 3, id, 0, 1), near += apart(A2, OUT) != 0;
         }
@@ -565,7 +617,7 @@ static void each(void)
         snprintf(d, sizeof d, "%d of %d are heard; %d not the same (the first %d), %d heard on another note; %d are noise", hit, npar + 1, off, first, near, chance);
         ok(n, hit && !off && !near && chance < 3, d);
     }
-    radio();
+    hardest(), radio();
     {   /* a key over a held one, and back: in every way of playing one note at a time, and with QUARTET's ARP and SEQ, whose steps are of the keys held and ring on past them */
         static const struct { int e, id; float v; const char *say; } WAY[] = { { EN_SUB, -1, 0, "SUB" }, { EN_EVIL, EV_VMODE, 1, "EVIL GENIUS in MONO" }, { EN_WAVES, WV_MODE, 1, "WAVES in MONO" }, { EN_WAVES, WV_MODE, 2, "WAVES in LEGATO" },
             { EN_QUARTET, -1, 0, "QUARTET" }, { EN_QUARTET, QT_AMODE, QA_ARP, "QUARTET's ARP" }, { EN_QUARTET, QT_AMODE, QA_SEQ, "QUARTET's SEQ" } };

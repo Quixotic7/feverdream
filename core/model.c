@@ -2095,7 +2095,8 @@ int m_apt_set(fd_tline *t, int pos, int lane, float v)
     int i;
     if (lane < 0 || lane >= t->nal || pos < 0 || pos > 65535 || !(v == v))
         return 0;
-    v = v < 0 ? 0 : v > 1 && t->al[lane].inst ? v : v > 1 ? 1 : v;     /* (a mixer's value 0..1; a device's as its lock keeps it) */
+    if (!t->al[lane].inst)                              /* (a mixer's value 0..1; a device's as its lock keeps it: under nothing too, a TUNE or a pad's PITCH, 811) */
+        v = v < 0 ? 0 : v > 1 ? 1 : v;
     for (i = 0; i < t->napt; i++)
         if (t->apt[i].pos == pos && t->apt[i].lane == lane) {
             t->apt[i].v = v;

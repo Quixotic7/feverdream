@@ -16,6 +16,8 @@ make bench          # how long each block of sound takes to make on this machine
 make cmd-test       # the command layer: replay, nothing hidden, refusals
 make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
+make clock-fuzz     # random launches, stops, loops and recording: every note struck once, where it belongs
+make value-test     # what moves a value under a sounding note (lanes, the hand, pressure, modulators), against its knob turned
 make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
 make dev-test       # devices with state of their own: moved, doubled, taken out, memory from another thread
 make sounds-test    # a project's sounds: pointed at, stored, missing, found, cleaned, exported
@@ -52,8 +54,8 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
 without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700`, `home701`, `edge714`, `stop715`, `lists730`, `render732`, `time733`, `paste734`, `new740`, `bend741`, `rec742`, `whole743`, `brack757`, `big758` and `names762`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()`, then `phone792`, `sound789`, `bend797`, `fingers790`, `midiLet`, `verb780`, `phone799`, `rad808`,
-`rad808kept`, `rad808hands` and `shape809` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 119 of 119, every `restored.ok` true.
+`rad808kept`, `rad808hands`, `shape809` and `names813` (the order of `stKeepNames` there); a change lands when two
+such runs, one after the other on one freshly loaded page, both pass, 120 of 120, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -69,11 +71,12 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
 3. Take the page's `webSocketDebuggerUrl` from `http://127.0.0.1:9333/json/list`; send
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
-   (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 118 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+   (800, 500): the sound starts only on a real click. Once: a second click there presses a track's SOLO, and what
+   records the mix (`record593`, `rad808`, `rad808kept`) then hears nothing. Wait until `fdSelfTest.peek().model` is there, then 2 s.
+5. With `Runtime.evaluate`, run the 120 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 118 takes about 13 minutes.
+A run of the 120 takes about 13 minutes.
 
 ## How it is built
 

@@ -514,6 +514,36 @@ int main(void)
         ok("a refused command changes nothing, keeps the revision and says why", !bad && fd_rev() == rev && n0 == n1 && !memcmp(t0, t1, n0), why);
         free(t0), free(t1);
 
+        /* what an effects chain and a clip's functions cannot hold, or what is none, refused before the step of undo is kept (813: the page said it had been added) */
+        {
+            static const struct { int op, c, a, b, d; const char *words; } X[] = {
+                { FC_INSERT_ADD, -1, -1, 2, 0, "That track has four effects, which is all it holds" }, { FC_INSERT_ADD, -1, 1, 2, 0, "That track has four effects, which is all it holds" },
+                { FC_INSERT_SET, -1, 4, 2, 0, "That track has four effects, which is all it holds" }, { FC_INSERT_ADD, -1, -1, 9999, 0, "No such effect to put there" },
+                { FC_INSERT_ADD, -1, -1, -3, 0, "No such effect to put there" }, { FC_INSERT_SET, -1, 0, 9999, 0, "No such effect to put there" },
+                { FC_FN, 0, 0, 0, LF_SWING, "That clip has six functions, which is all it holds" }, { FC_FN, 0, 0, 0, 0, "No such function" }, { FC_FN, 0, 0, 0, LF_N, "No such function" } };
+            char det[400] = "";
+            int i, n = 0, d0;
+            C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+            for (i = 0; i < 4; i++)
+                n += C(FC_INSERT_ADD, 1, -1, -1, 1 + i, 0, 0) != 0;
+            for (i = 0; i < 6; i++)
+                n += C(FC_FN, 1, 0, 0, 0, LF_SWING, 0) != 0;
+            for (i = 0, bad = 0; i < (int)(sizeof X / sizeof X[0]); i++) {
+                int done, same;
+                t0 = text(&n0), d0 = u_depth(), r.err[0] = 0;
+                done = cmd(X[i].op, 1, X[i].c, -1, -1, X[i].a, X[i].b, X[i].d, 0, 0, 0, &r);
+                t1 = text(&n1), same = n0 == n1 && !memcmp(t0, t1, n0) && u_depth() == d0;
+                if (done || strncmp(r.err, X[i].words, sizeof r.err - 1) || !same)
+                    bad++, snprintf(det + strlen(det), sizeof det - strlen(det), "%s %d: %s \"%s\"%s; ", fd_cmd_name(X[i].op), i, done ? "DONE" : "refused", r.err, same ? "" : ", CHANGED");
+                free(t0), free(t1);
+            }
+            d0 = u_depth();
+            i = cmd(FC_INSERT_SET, 1, -1, -1, -1, 3, 1, 0, 0, 0, 0, &r) && P.t[1].ins[3] == 1 && u_depth() == d0 + 1;
+            snprintf(why, sizeof why, "%d filled of 10; wrong %d of 9; the fourth effect swapped for another %d. %.300s", n, bad, i, det);
+            ok("813: a fifth effect, a seventh function and a kind that is none are refused in words, nothing changed and no step of undo", !bad && n == 10 && i, why);
+        }
+        w_init();
+
         fd_dirty_take(&dirt);
         rev = fd_rev();
         C(FC_PLAY, -1, -1, 1, 0, 0, 0);

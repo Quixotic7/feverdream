@@ -4,7 +4,8 @@
 /* KEPT AS IT WAS (docs/M0-AUDIT.md 814): core/june.c of commit f4335c1, to the letter from the next comment on. JUNE was then made lighter, which was
  * allowed only if it does not change the sound; this is what it is held against, sample for sample (tools/junesame.c, make june-same). Nothing
  * else uses it. Its names from outside are changed by the Makefile (E_JUNE is E_JUNE_old_s, and so on), so it stands beside the present one in one
- * program. It is not mended or tidied: a change of JUNE's sound that is meant ends the comparison, or is made here too. */
+ * program. It is not mended or tidied: a change of JUNE's sound that is meant ends the comparison, or is made here too. Made here too so far: a voice
+ * knows its note by a number (811). */
 /* JUNE, the six-voice DCO synth (docs/DEVICES-PLAN.md 5.1). An instrument written to the device interface
  * (device.h): one block of state holding six voices, one LFO they share, the high-pass after them and the chorus.
  *
@@ -49,6 +50,7 @@ typedef struct {
     float gs, dts, pws, vca;                            /* the cutoff's coefficient, the pitch's step, the width, the gain: as they are now, smoothed (7.6 item 3) */
     float cutk;                                         /* the cutoff it plays now, in FREQ's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
     int ch;                                             /* the place its note's own bend and pressure are at (core.h, md_ch: 807); 0 none */
+    uint32_t hid;                                       /* its note's number (core.h, md_nid); 0 once it has gone on to another key */
     uint32_t freed;                                     /* the frame its key was let go: the voice free longest takes a new note (7.6 item 4) */
     uint32_t rng;
 } ju_voice;
@@ -193,7 +195,7 @@ static void start(june_t *z, ju_voice *v, const float *b, const fd_noteon *q, in
     v->semi = b[JU_PORTA] > 0.001f && from >= 0 ? from : (float)pitch;
     v->used = 1;
     if (q) {
-        v->ch = q->chan;
+        v->ch = q->chan, v->hid = md_nid;
         v->vel = (float)q->vel / 127.0f;
         v->mask = q->lockmask, v->fol = 0;
         for (i = 0; i < JU_NP && q->lockmask; i++)
@@ -239,10 +241,10 @@ static void ju_on(void *state, const fd_inctx *x, const fd_noteon *q)
         if (assign == JU_UNISON) {
             for (k = 0; k < NJV; k++)
                 if (z->v[k].on && z->v[k].gate)
-                    z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan;
+                    z->v[k].pitch = pitch, z->v[k].target = (float)pitch, z->v[k].slid = 1, z->v[k].ch = q->chan, z->v[k].hid = 0;
         } else {
             v = newest_held(z);
-            v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan;
+            v->pitch = pitch, v->target = (float)pitch, v->vel = (float)q->vel / 127.0f, v->slid = 1, v->ch = q->chan, v->hid = 0;
         }
         push(z, pitch);                                 /* (the key slid from is let go after this, by the one who plays it) */
         z->last = (float)pitch;
@@ -299,7 +301,7 @@ static void ju_off(void *state, const fd_inctx *x, int pitch)
             top = z->stack[z->nstack - 1];
             for (k = 0; k < NJV; k++)
                 if (z->v[k].on)
-                    z->v[k].pitch = top, z->v[k].target = (float)top, z->v[k].ch = md_each_of(z->track - 1, top);
+                    z->v[k].pitch = top, z->v[k].target = (float)top, z->v[k].ch = md_each_of(z->track - 1, top), z->v[k].hid = 0;
             return;
         }
         for (k = 0; k < NJV; k++)
@@ -601,7 +603,7 @@ static void ju_lock(void *state, uint32_t m, const float *lv)
     june_t *z = state;
     int k, i;
     for (k = 0; k < NJV; k++)
-        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch))
+        if (z->v[k].on && md_lk(z->v[k].pitch, z->v[k].ch, z->v[k].hid))
             for (i = 0; i < JU_NP; i++)
                 if ((m >> i) & 1u) {
                     if (!((z->v[k].mask >> i) & 1u))    /* (a lock new to the note glides from where the value was: 9.11) */

@@ -1598,7 +1598,7 @@ static const fd_devtype TYPES[] = {
     { DT_PLUCK, 2, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
     { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0, 0, 0 },
     { DT_ZONES, 1, CAT_INSTRUMENT, &ZONES_DEV, 1, 0, 0, 1, 2, 16, 1, EN_ZONES, "zones", 0, 0, 0 },     /* (its cost: MULTI's, until fd-bench says) */
-    { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* fd-bench on the Move: 11.5 us a note, about 92 us (3 % of a block) with all six sounding */
+    { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* on the Move: INIT 61 us with all six sounding (2.1 % of a block), 82 with the chorus, 117 (4 %) with every value moving (docs/M0-AUDIT.md 814) */
     { DT_QUARTET, 3, CAT_INSTRUMENT, &QUARTET_DEV, 1, 0, 0, 1, 3, 4, 1, EN_QUARTET, "quartet", 0, 0, 0 },        /* fd-bench on the Move: 88 us with no cable, 126 us (4.3 % of a block) with all sixteen at audio rate */
     { DT_WAVES, 1, CAT_INSTRUMENT, &WAVES_DEV, 1, 0, 0, 1, 2, 6, 1, EN_WAVES, "waves", 0, 0, 0 },        /* fd-bench on the Move: 134 us with eight keys as it comes, 301 us (10.4 % of a block) at its worst; six voices, 16 readers */
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */

@@ -622,12 +622,12 @@ static void qt_lockw(void *state, const uint32_t *bits, const float *lv)
 {
     quartet_t *z = state;
     int i;
-    if (md_lkp >= 0 && (!z->nkey || z->keys[z->nkey - 1] != md_lkp))    /* (one set of values: the newest key's) */
+    if (md_lkp >= 0 && (!z->nkey || (md_lkp != MD_BACK && z->keys[z->nkey - 1] != md_lkp)))        /* (one set of values: the newest key's; back at one still held, that one's) */
         return;
     md_lkn++;
     for (i = 0; i < QT_NP; i++)
         if ((bits[i >> 5] >> (i & 31)) & 1u)
-            z->lockw[i >> 5] = md_free(lv[i]) ? z->lockw[i >> 5] & ~(1u << (i & 31)) : z->lockw[i >> 5] | 1u << (i & 31), z->lv[i] = lv[i];
+            z->lockw[i >> 5] = md_free(lv[i]) ? z->lockw[i >> 5] & ~(1u << (i & 31)) : z->lockw[i >> 5] | 1u << (i & 31), z->lv[i] = md_free(lv[i]) ? z->lv[i] : lv[i];
 }
 
 /* the place of the note a key is of (md_ch: 807): what ARP plays has that of the key it is of, some octaves over; every step of SEQ the newest key's, which

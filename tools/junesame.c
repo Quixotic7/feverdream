@@ -112,6 +112,7 @@ typedef struct {
     int life, seat, plan, sub, t, how, steady, vi;            /* t: its track, -1 nobody's; how: its blocks' lengths; vi: which of the two rows its values are in now */
     float rate, v[2][FD_NINSTV], bend, wheel, press, to[FD_NEACH];
     fd_each row[FD_NEACH];
+    uint32_t id[KEYS], nid;                             /* the keys' notes by their numbers (core.h, md_nid) */
     int key[KEYS], ch[KEYS], nkey, most, keys, pslide, plock, pch, wild, hush, ftz, again;
     struct { int id, left; float to; } turn[3];
     long at, end, blocks;
@@ -199,10 +200,11 @@ static void strike(world *w)
     locks(w, q.lockmask, lv, 0);
     if (w->t >= 0)
         md_each_on(w->t, pitch, q.chan);
-    SAY("key %d down, velocity %d, %s, locks %08x, place %d", pitch, q.vel, q.slide ? "slides" : "struck", q.lockmask, q.chan);
+    md_nid = ++w->nid;
+    SAY("key %d down, velocity %d, %s, locks %08x, place %d, note %u", pitch, q.vel, q.slide ? "slides" : "struck", q.lockmask, q.chan, md_nid);
     EACHK(k)
         hear(w), KD(k)->c->note_on(w->st[k], &x, &q);
-    w->key[w->nkey] = pitch, w->ch[w->nkey++] = q.chan;
+    w->key[w->nkey] = pitch, w->id[w->nkey] = md_nid, w->ch[w->nkey++] = q.chan;
     w->top = w->nkey > w->top ? w->nkey : w->top;
 }
 static void let_go(world *w)
@@ -214,7 +216,8 @@ static void let_go(world *w)
     EACHK(k)
         hear(w), KD(k)->c->note_off(w->st[k], &x, pitch);
     if (at >= 0 && w->key[at] == pitch)
-        w->nkey--, memmove(&w->key[at], &w->key[at + 1], sizeof(int) * (size_t)(w->nkey - at)), memmove(&w->ch[at], &w->ch[at + 1], sizeof(int) * (size_t)(w->nkey - at));
+        w->nkey--, memmove(&w->key[at], &w->key[at + 1], sizeof(int) * (size_t)(w->nkey - at)), memmove(&w->id[at], &w->id[at + 1], sizeof w->id[0] * (size_t)(w->nkey - at)),
+            memmove(&w->ch[at], &w->ch[at + 1], sizeof(int) * (size_t)(w->nkey - at));
 }
 static void all_off(world *w)
 {
@@ -229,11 +232,12 @@ static void lock(world *w)                              /* a step's locks and no
     float lv[FD_NINSTV];
     const uint32_t m = some(w);
     const int at = w->nkey && pick(w, 2) ? pick(w, w->nkey) : -1, other = !pick(w, 6);      /* (other: the same key at another place, which is another note) */
+    const int back = at < 0 && !pick(w, 4), again = at >= 0 && !pick(w, 4);      /* (for the voices gone on to another key; the same key and place, struck again since: 811) */
     int k, n = 0;
     locks(w, m, lv, 1);
-    SAY("locks %08x on %d", m, at < 0 ? -1 : w->key[at]);
+    SAY("locks %08x on %d%s", m, at < 0 ? -1 : w->key[at], back ? ", those gone on to another key" : again ? ", struck again since" : "");
     EACHK(k) {
-        md_lkp = at < 0 ? -1 : w->key[at], md_lkc = at < 0 ? 0 : w->ch[at] + other, md_lkn = 0;
+        md_lkp = back ? MD_BACK : at < 0 ? -1 : w->key[at], md_lki = at < 0 ? 0 : w->id[at] + (uint32_t)again, md_lkc = at < 0 ? 0 : w->ch[at] + other, md_lkn = 0;
         hear(w), KD(k)->c->lock(w->st[k], m, lv);
         if (!k)
             n = md_lkn;

@@ -88,6 +88,52 @@ static void fresh(float bpm)
 }
 static const float *snd(int slot) { return d_sample_data(AT, slot); }
 
+/* ---- pads recorded by hand (docs/M0-AUDIT.md 812): what the sequencer strikes on that track, in sixteenths from g_org; the hand's own hits are not among them */
+static char g_hits[500];
+static int64_t g_org;
+static void tap(int t, int p, int v, int64_t k)
+{
+    (void)v;
+    if (t == SY && strlen(g_hits) < sizeof g_hits - 24)
+        snprintf(g_hits + strlen(g_hits), 24, " %d@%.2f", p, (double)(k - g_org) / FD_STEP);
+}
+/* track 2, a synth or a kit, a clip of a bar with pitch 38 on step 5, Record on: Play, and pitch 36 hit `before` seconds before bar 2 and held for `held` (two: 40 with it) */
+static void hand_hit(int kit, int arr, double before, double held, int two)
+{
+    fresh(120);
+    C(FC_TRACK_TYPE, SY, -1, kit ? TY_KIT : TY_SYNTH, kit ? 0 : 1, 0, 0), P.t[SY].na = 0;
+    m_clip_init(&P.t[SY].clip[0]), P.t[SY].clip[0].used = 1, C(FC_NOTE_PUT, SY, 0, 4, 38, 110, 24);
+    P.trk = SY;
+    if (arr)
+        C(FC_ARR_LAY, SY, -1, 0, 16, 0, 0), C(FC_ARR_LOOP, -1, -1, 0, 1, 0, 0), C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
+    else
+        C(FC_LAUNCH, SY, 0, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    run(0.5), g_org = Q.tick, g_hits[0] = 0, q_tap = tap;
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    run(2.0 - before);
+    C(FC_PAD, SY, -1, 36, 110, 0, 0);
+    if (two)
+        C(FC_PAD, SY, -1, 40, 110, 0, 0);
+    run(held);
+    C(FC_PAD, SY, -1, 36, 0, 0, 0);
+    if (two)
+        C(FC_PAD, SY, -1, 40, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    run(3.0 - (2.0 - before) - held);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0), q_tap = 0;
+}
+/* the strikes of the second round, bar 2's line to its end: 36 (and 40) only where the round after comes round */
+static int struck_near(const char *s, int p, double at)
+{
+    const char *q;
+    char w[12];
+    int n = 0;
+    snprintf(w, sizeof w, " %d@", p);
+    for (q = strstr(s, w); q; q = strstr(q + 1, w))
+        n += fabs(atof(q + strlen(w)) - at) < 1;
+    return n;
+}
+
 int main(void)
 {
     const fd_rec *q = rc_get();
@@ -639,6 +685,51 @@ int main(void)
         snprintf(d, sizeof d, "at %d, undone %d; state %d, playing %d; %d items", e, b, q->state, Q.playing, tl->na);
         ok(".. a cut undone under it does not carry the playhead out of the loop: it ends", e >= 16 && e < 48 && b >= 16 && b < 48 && !Q.playing && q->state != RC_ON, d);
         w_rec_settle();
+    }
+
+    /* ---- a pad hit a little before the step it is written on (812): it sounds under the hand, so the step does not strike it again; the next round does */
+    {
+        static const struct { double before, held; int two, arr; const char *what; } H[6] = {
+            { 0.050, 0.030, 0, 0, "812: a pad hit 50 ms before bar 2 and let go before it is not struck again on bar 2's line" },
+            { 0.020, 0.010, 0, 0, ".. nor one hit 20 ms before it" },
+            { 0.050, 0.100, 0, 0, ".. nor one held over the line" },
+            { 0.050, 0.030, 1, 0, ".. nor two hit together" },
+            { 0.050, 0.030, 0, 1, ".. nor where the arrangement's loop comes round there" },
+            { 0.050, 0.100, 0, 1, ".. nor held over the loop's line" },
+        };
+        int i, kit;
+        for (i = 0; i < 6; i++) {
+            int good = 1;
+            for (kit = 0, d[0] = 0; kit < 2; kit++) {
+                hand_hit(kit, H[i].arr, H[i].before, H[i].held, H[i].two);
+                good &= !struck_near(g_hits, 36, 16) && !struck_near(g_hits, 40, 16) && struck_near(g_hits, 38, 20) == 1;
+                snprintf(d + strlen(d), sizeof d - strlen(d), "%s:%s", kit ? "; kit" : "synth", g_hits);
+                C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0), g_org = Q.tick, g_hits[0] = 0, q_tap = tap, run(3), q_tap = 0;     /* (written: played again it comes round) */
+                good &= struck_near(g_hits, 36, 16) == 1 && struck_near(g_hits, 40, 16) == H[i].two;
+                snprintf(d + strlen(d), sizeof d - strlen(d), ", played back%s", g_hits);
+            }
+            ok(H[i].what, good, d);
+        }
+    }
+
+    /* ---- a value turned with Record on over an audio track: just turned. An audio clip has no steps to lock (812) */
+    {
+        static uint8_t b[24 + 4 * 44100];
+        float *f = (float *)(void *)(b + 24), held;
+        const fd_clip *c = &P.t[AT].clip[0];
+        const fd_cmd put = { FC_PAD_SAMPLE, 0, 0, AT, 0, -1, -1, 0, 0, 0, 0 }, turn = { FC_PARAM_SET, 0, 0, AT, -1, DV_MIX, -1, MX_LEVEL, -1, 0, 0.1f };
+        fd_reply r;
+        int i, had, answer;
+        fresh(120);
+        memset(b, 0, sizeof b), memcpy(b, "SINE", 4);
+        for (i = 0; i < 44100; i++)
+            f[i] = 0.4f * sinf((float)i * 0.0627f);
+        had = fd_cmd_apply(&put, b, sizeof b, &r);
+        C(FC_AUDIO_CLIP, AT, 0, 0, 0, 0, 0), C(FC_LAUNCH, AT, 0, 1, 0, 0, 0), run(2), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        answer = fd_cmd_apply(&turn, 0, 0, &r) ? r.result : -1000, run(0.8), held = P.t[AT].level;
+        C(FC_LOCK_REC_END, AT, -1, 0, 0, 0, 0), C(FC_RECORD, -1, -1, 0, 0, 0, 0), run(0.8);
+        snprintf(d, sizeof d, "its clip plays %d; the answer %d (2: a lock was recorded); locks %d; LEVEL %.2f while held, %.2f after", Q.tr[AT].clip, answer, c->nl, (double)held, (double)P.t[AT].level);
+        ok("812: a value turned with Record on over an audio track is just turned: no lock, and it stays where it was put", had && Q.tr[AT].clip == 0 && answer == 0 && c->nl == 0 && fabsf(held - 0.1f) < 0.001f && fabsf(P.t[AT].level - 0.1f) < 0.001f, d);
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

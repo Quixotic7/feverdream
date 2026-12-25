@@ -932,6 +932,7 @@ void q_slaunch(int s, int c, int when);                  /* a strip's clip launc
 void x_slocks(int s, const fd_clip *c, int step);       /* a strip's step: its locks hold from here (230) */
 void x_slock_clear(int s);
 void x_slanes(int s, const fd_lock *k, const uint8_t *rel, int n);     /* a strip's lanes that play by themselves, every stretch (271) */
+void x_stlanes(int s, const fd_lock *k, int n);         /* .. and its timeline's lanes of its effects' values, under them (516, 811) */
 float x_master_now(void);                               /* the master's level as it plays: a lock over P.master (230) */
 void u_push_strips(const char *what, int s);                  /* the strips' effects, a step of undo (234) */
 void u_strips_hold(void);                              /* .. as they are now, kept by if the command goes through */
@@ -1559,9 +1560,12 @@ void md_out(int t, int on, float bend, float wheel, float press, float cc11);
 float md_hand(int t, int src);
 float md_hand11(int t);
 extern int md_lkp, md_lkc, md_lkn;                      /* whose note a lock is for (dsp.c d_follow): its key and its place, -1 every note's; .. and how many voices were it */
-#define md_lk(p, c) (md_lkp < 0 || ((p) == md_lkp && (c) == md_lkc && ++md_lkn))
+extern uint32_t md_nid, md_lki;                         /* the note that begins now, by a number of its own, which a voice keeps; and the one a lock is for: the same key struck again is another note, and the one before rings on */
+#define MD_BACK 255                                     /* (as md_lkp: for a voice that has gone on to another key without beginning again, whose number is then 0) */
+#define md_lk(p, c, id) (md_lkp < 0 || (md_lkp == MD_BACK ? !(id) : ((p) == md_lkp && (c) == md_lkc && (!(id) || (id) == md_lki) && ++md_lkn)))
+#define md_lk1(p, c) (md_lkp < 0 || ((p) == md_lkp && (c) == md_lkc && ++md_lkn))        /* .. for one that knows its notes by their keys alone */
 #define md_free(v) ((v) != (v))                         /* a lock at NAN: the value is given back, the track's again */
-int md_hand_add(int t, uint32_t inst, float *v, int np, float press);        /* what the track's wheels, bend and pressure add to a device's values now, held in range; 1: something is mapped */
+int md_hand_add(int t, uint32_t inst, float *v, int np, float press);        /* what the track's wheels, bend and pressure add to a device's values now, held in range; 1: something is mapped. press under 0: as hard as the hardest of its notes */
 int md_own_press(int t, uint32_t inst, int ch, float *add, uint8_t *par, int max);     /* how much harder the note at place ch is pressed than the track, on each value pressure is mapped to: how many, which */
 int d_locks_now(int t, const fd_clip *c, int step, fd_lock *out);     /* what a note that begins now is locked at: its step's and its clip's lanes, or for one of no step what the clip's lanes hold */
 int d_tl_base(int t, uint32_t inst, float *v, int np);  /* the timeline's lanes of a device's values laid over them: as a knob turned (516, answer 9) */
@@ -1680,7 +1684,9 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n);     /* what th
 void x_tlanes(int t, const fd_lock *k, int n);           /* what a track's timeline lanes hold on its effects now (516): under a step's lock and a clip's lane */
 void x_smix_arr(int s, int mask, const float *v);      /* .. a strip's (515): by the track's lanes, MX_LEVEL, a return's MX_PAN and MX_LMUTE */
 void x_mix_arr(int t, int mask, const float *v);       /* what its lanes on the timeline hold on its mixer now: under a step's lock and a clip's lane; mask 0: nothing */
-int x_mix_held(int t, const float **v);                /* a bit a value held on its mixer (MX_*, MX_LMUTE), and what at */
+int x_mix_held(int t, const float **v);                /* a bit a value a step or a clip's lane holds on its mixer (MX_*), and what at */
+int x_mix_tl(int t, const float **v);                  /* .. and where the timeline's lanes have it (MX_*, MX_LMUTE), as a fader moved */
+int x_lock_over(int t, int slot);                      /* those of x_lock_held a step or a clip's own lane holds: nothing mapped adds to them */
 int x_lock_held(int t, int slot, const float **v);     /* a bit a value the last trig holds on the effect in that place, and what at */
 float x_insert_gain(int t, int slot);                  /* what a compressor in that place is letting through now: 1 is all of it */
 
@@ -1730,9 +1736,10 @@ float m_lock_clamp(const fd_param *pr, float v);                                
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 int m_arr_fits(const fd_tline *t, int at, int len);     /* whether a timeline has room for one more item there (617) */
 int q_rec_lost(void);                                   /* how many Record passes had notes that could not be recorded, their track having no room for another clip of its
-                                                           own: once a pass (617); and a REC_TL that waited and came to nothing (681, 682). It goes up; who shows it keeps the last it saw (the page has its low three bits in w_state 8) */
-enum { RL_ROOM, RL_SESSION, RL_LOOP };                  /* why: no room for another clip of its own; the REC_TL that waited had its track go to its session; or the loop no longer
-                                                           reaches its bar */
+                                                           own: once a pass (617); a REC_TL that waited and came to nothing (681, 682); and the session written into a row of the timeline that is full (813). It goes up; who
+                                                           shows it keeps the last it saw (the page has its low three bits in w_state 8) */
+enum { RL_ROOM, RL_SESSION, RL_LOOP, RL_ITEMS };        /* why: no room for another clip of its own; the REC_TL that waited had its track go to its session; the loop no longer
+                                                           reaches its bar; or the session was being written into a row that has its 64 items (813) */
 int q_rec_lost_why(void);                               /* .. the last one's reason, set before the count goes up (691; the page has it in w_state 15, bits 12 and 13) */
 int q_own_gone(int t);                                  /* track t still plays a slot of its timeline's own that is no longer in use: nothing is recorded into it (687) */
 int q_rtl_start(int t);                                 /* REC_TL on track t: notes recorded onto its timeline (616); the slot of its clip, -1 none free */

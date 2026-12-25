@@ -264,14 +264,18 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w, int 
 }
 
 int md_lkp = -1, md_lkc, md_lkn;
+uint32_t md_nid, md_lki;
 int md_hand_add(int t, uint32_t inst, float *v, int np, float press)
 {
     const fd_track *k = &P.t[t];
     int i, any = 0;
     for (i = 0; i < k->nmap; i++) {
         const fd_map *m = &k->map[i];
-        if (m->inst == inst && m->layer == ML_EXP && m->src != XS_VEL && m->src < XS_N && !(m->flags & MF_OFF) && m->param < np)
-            v[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? press : md_expr(t, m->src)), any = 1;
+        if (m->inst != inst || m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= np)
+            continue;
+        if (m->src == XS_PRESS && press < 0)            /* (every key is looked at for it: once, and only where it is asked for) */
+            press = fmaxf(md_expr(t, XS_PRESS), z_each_top(t));
+        v[m->param] += m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : m->src == XS_PRESS ? press : md_expr(t, m->src)), any = 1;
     }
     for (i = 0; i < k->nmap && any; i++)
         if (k->map[i].inst == inst && k->map[i].layer == ML_EXP && k->map[i].param < np)
