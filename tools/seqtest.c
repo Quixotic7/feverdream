@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "scenes.h"
+#include "glide.h"
 #include "view.h"
 
 static int failed;
@@ -4337,6 +4338,64 @@ static void test_early(void)
     }
 }
 
+/* .. and what is heard of it: where the clip begins again with its early first note struck already, the note rings on, as where the clip comes round inside one item (815) */
+static void early_scene(int kind, int how)
+{
+    blank(kind == 5), non = 0;
+    if (kind == 1)
+        C(FC_ENGINE, 1, -1, EN_JUNE, 0, 0, 0);
+    if (kind == 2)
+        C(FC_ENGINE, 1, -1, EN_BADREC, 0, 0, 0);
+    put(0, 0, 48, -12), put(0, 8, 52, 0), P.t[1].clip[0].n[0].len = (kind == 4 ? 14 : 7) * FD_SUB;
+    if (kind == 3)                                      /* a note that goes to the next one, early */
+        m_shape_set(&P.t[1].clip[0].n[0], NB_NEXT, 1);
+    if (kind == 4) {                                    /* a step that holds a lock on an effect, as its note */
+        w_insadd(1, -1, IN_DRIVE);
+        lock_at(1, 0, DV_INS1, 0, 0, 0.8f);
+    }
+    if (how < 3)
+        lay(0, how == 0 ? 48 : 16, 0, 0);
+    if (how == 1)
+        lay(16, 16, 0, 0), lay(32, 16, 0, 0);
+    if (how == 2)
+        C(FC_ARR_LOOP, -1, -1, 0, 1, 0, 0);
+    if (how < 3)
+        from16(0);
+    else
+        session();
+}
+static void test_early_heard(void)
+{
+    static const char *const WHAT[6] = { "", "JUNE", "BAD RECEPTION", "going to the next note", "a lock on an effect with it", "a kit under LANES" };
+    static const char *const HOW[3] = { "three items end to end", "the arrangement's loop round one item", "launched again for every bar" };
+    char why[300], name[200];
+    int kind, how, i;
+    for (how = 1; how < 4; how++)
+        for (kind = 0; kind < 6; kind++) {
+            uint32_t h[2] = { 2166136261u, 2166136261u };
+            for (i = 0; i < 2; i++) {
+                early_scene(kind, i ? how : how == 3 ? 3 : 0);
+                play(1.5, &h[i]);
+                if (i && how == 3)
+                    launch(0, 0);
+                play(2.0, &h[i]);
+                if (i && how == 3)
+                    launch(0, 0);
+                play(1.5, &h[i]);
+            }
+            snprintf(why, sizeof why, "%08x and %08x", h[0], h[1]);
+            snprintf(name, sizeof name, "%san early first note rings on where its clip begins again%s%s, %s: to the bit as where it comes round by itself", how == 1 && !kind ? "815: " : ".. ", kind ? ", " : "", WHAT[kind], HOW[how - 1]);
+            ok(name, h[0] == h[1], why);
+        }
+    {                                                   /* the round before still holds a note: that one ends at the line, on a plain track too */
+        int a, b;
+        blank(0), put(0, 0, 48, -12), put(0, 8, 60, 0), P.t[1].clip[0].n[0].len = 12 * FD_SUB, P.t[1].clip[0].n[1].len = 20 * FD_SUB;
+        lay(0, 16, 0, 0), lay(16, 16, 0, 0), from16(0), play(1.95, 0), a = z_key(1, 60) >= 0 && z_key(1, 48) >= 0, play(0.2, 0), b = z_key(1, 60) < 0 && z_key(1, 48) >= 0;
+        snprintf(why, sizeof why, "before the line both sound: %s; after it the early one alone: %s", a ? "yes" : "no", b ? "yes" : "no");
+        ok(".. and what the round before still holds ends at the line", a && b, why);
+    }
+}
+
 /* an item entered far in: what lies before is wound on, heard by nobody. A pad on three steps of its own was struck at once for each round left over */
 static void test_far_in(void)
 {
@@ -4587,6 +4646,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "audio_across", test_audio_across },
     { "rec_reader2", test_rec_reader2 },
     { "early", test_early },
+    { "early_heard", test_early_heard },
     { "far_in", test_far_in },
     { "early_strip", test_early_strip },
     { "play_waits", test_play_waits },

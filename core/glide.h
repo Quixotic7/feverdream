@@ -23,6 +23,7 @@ void gl_again(int t, const gl_note *n);                 /* a clip's note is abou
 int gl_due(int t, int clip, int step);                  /* a note in the air is on its way to that step */
 int gl_land(int t, const gl_note *n, int own, unsigned fars, int out);        /* what glides to this note lands. 1: one goes on as it, so it is not struck */
 void gl_lose(int t, const gl_note *n);                  /* .. it is not to sound: they end */
+int gl_from(int t, int clip, int step);                 /* a note that goes to the next one was struck on that step, and sounds */
 int gl_comes(int t, const gl_note *n);                  /* .. the key of one in the air that will; -1 none */
 void gl_drop(int t, int (*stays)(int t, int pitch, int64_t end));       /* every note that goes to the next ends now, where it is, but those that stay (q_let_go) */
 void gl_end(int t, int pitch, int whole);               /* the clip's note of that pitch ends (whole: after its length): its line stays where it ends */

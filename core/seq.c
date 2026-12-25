@@ -529,11 +529,9 @@ static void ends(const ev_t *e)
  * instrument has let go already (d_all_off); this is for the MIDI effects, which would play on, the tracks its notes also play and what goes out as MIDI. The
  * oldest first: a MONO goes back to no key that is about to go up. stays: early notes of the step at that tick stay down, they are the new round's; -1 none */
 static int64_t g_stays[FD_NT];                          /* .. where the head was put last: the line whose early notes are the same as before (sent), -1 none */
-static void keys_up(int t, int64_t stays)
+static void clip_up(int t, int64_t stays)
 {
     int i, j;
-    if (!z_active(t) && !P.t[t].mo && !evs_of(t))       /* (nobody else: as it always was, to the last bit) */
-        return;
     for (;;) {
         for (i = 0, j = -1; i < ne; i++)
             if (E[i].type == 0 && E[i].track == t && !((E[i].fl & EF_EARLY) && stays >= 0 && E[i].grid == stays) && (j < 0 || E[i].land < E[j].land))
@@ -543,6 +541,11 @@ static void keys_up(int t, int64_t stays)
         i = E[j].pitch, E[j] = E[--ne];
         ended(t, i, 0);
     }
+}
+static void keys_up(int t, int64_t stays)
+{
+    if (z_active(t) || P.t[t].mo || evs_of(t))          /* (nobody else hears them: as it always was, to the last bit) */
+        clip_up(t, stays);
 }
 void q_cut(int t, int pitch)
 {
@@ -636,6 +639,19 @@ static int again_on(int h, const xt *w)
     X[h].pre_valid = 1, X[h].pre_plays = w->pre_plays, X[h].step_plays = w->step_plays, X[h].pre_at = w->pre_at, X[h].pre_s = w->pre_s, X[h].pre_c = w->pre_c, X[h].pre_cy = w->pre_cy, X[h].pre_ps = w->pre_ps;
     X[h].pr_s = w->pr_s, X[h].pr_pick = w->pr_pick, X[h].pr_n = w->pr_n, memcpy(X[h].pr_set, w->pr_set, sizeof X[h].pr_set);
     return 1;
+}
+/* The clip a track plays is about to begin again, at `at` or in the step that comes then, and an early note of that step sounds already (it is not struck again): the
+ * clip runs on, as it does from its end to its beginning inside one item. So nothing is cut there but what the round before still holds (815) */
+static int runs_on(int t, int clip, int64_t at)
+{
+    const xt *x = &X[t];
+    int i;
+    if (clip < 0 || !x->pre_valid || x->pre_c != clip || x->pre_at < at)
+        return 0;
+    for (i = 0; i < ne; i++)
+        if (E[i].type == 0 && E[i].track == t && (E[i].fl & EF_EARLY) && E[i].grid == x->pre_at)
+            return 1;
+    return gl_on[t] && gl_from(t, clip, x->pre_s);      /* (a note that goes to the next has no end here) */
 }
 static void sent(int t, int64_t at, const xt *w)       /* .. a track's, at `at`: any other early notes do not come */
 {
@@ -2384,12 +2400,19 @@ void q_process(float *l, float *r, int frames)
                 fd_play *p = &Q.tr[t];
                 follow(t, t1);
                 if (p->queued != -1 && p->qtick < t1) {
-                    d_all_off(t);
+                    int on = runs_on(t, p->queued, p->qtick);
+                    if (!on)
+                        d_all_off(t);
                     p->clip = (int8_t)(p->queued == -2 ? -1 : p->queued);
                     p->queued = -1;
                     start_at(t, p->qtick, p->qoff);
                     p->qoff = 0;
-                    keys_up(t, g_stays[t]);             /* (after the instrument has let go: a key the hand holds may sound again) */
+                    if (on && g_stays[t] < 0)           /* (it came to another step after all) */
+                        d_all_off(t), on = 0;
+                    if (on)
+                        clip_up(t, g_stays[t]);
+                    else
+                        keys_up(t, g_stays[t]);         /* (after the instrument has let go: a key the hand holds may sound again) */
                 }
                 if (p->clip >= 0)
                     seq_of(t)->advance(t, t1, n);

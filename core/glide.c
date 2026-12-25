@@ -211,6 +211,14 @@ int gl_due(int t, int clip, int step)
             return 1;
     return 0;
 }
+int gl_from(int t, int clip, int step)
+{
+    int i;
+    for (i = 0; i < FD_NSEQCH; i++)
+        if (G[t][i].on == GO_SHAPE && G[t][i].next && G[t][i].clip == clip && G[t][i].step == step)
+            return 1;
+    return 0;
+}
 void gl_lose(int t, const gl_note *n)
 {
     int i;

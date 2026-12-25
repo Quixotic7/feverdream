@@ -36,6 +36,7 @@ typedef struct {
     uint64_t st[FD_ZST / 8];                            /* the device's own state */
     zpair pr[NPAIR];                                    /* which notes each note into it put out */
     int npr;
+    uint8_t straight;                                   /* the last note into it came straight into the zone, through no other effect */
     uint8_t kind;                                       /* the kind its state is of: another kind there begins with nothing */
     uint8_t rres, rcount;                               /* its last CHANCE roll (1 hit, 2 miss, 0 none) and how many (z_view, 48 and 49) */
     int8_t lclip;                                       /* the last note begun into it: its clip and step (-1: a key), whose */
@@ -86,6 +87,15 @@ static uint32_t rnd(void)
 }
 /* CHANCE, 0..1: whether a note is acted on. All of it always, none of it never. The place being run keeps how it fell */
 static zslot *g_rolling;
+/* a key's end that comes while somebody else holds the key down yet (out->still): of the keys an effect keeps, only what it was struck by last goes, and never all of
+ * it. The one that ends may have come before the effect did, or be gone already with another's end */
+static int last_one(const fd_zout *out, const uint8_t *keys, int n, int p)
+{
+    int i, more = 0;
+    for (i = 0; i < n; i++)
+        more += keys[i] == p;
+    return out->still && more < 2;
+}
 static int roll(float ch)
 {
     const int hit = ch >= 0.9995f ? 1 : ch <= 0.0005f ? 0 : (float)(rnd() % 10000u) < ch * 10000.0f;
@@ -181,8 +191,10 @@ static void fin(fd_zout *ctx, const fd_znote *n)
     }
     if (n->vel) {
         const int was = *c, slide = n->slide && !(was && ch >= FD_SEQCH);      /* (a shaped note is struck on a pitch that sounds, as in seq.c: here a MIDI effect brought it there) */
-        if (*c && !slide)                               /* the same pitch again: what sounds ends first, one key one note */
+        if (*c && !slide) {                             /* the same pitch again: what sounds ends first, one key one note */
             q_deliver(t, p, key_of(t, p), 0, -1, 0, 0, ZOWN[t][p], ZFAR[t][p], ZOUT[t][p]);
+            ZOWN[t][p] = ZOUT[t][p] = ZFAR[t][p] = 0;   /* (.. everywhere: a track the new one does not go to is sent no second end, which would take that track's own) */
+        }
         if (*c < 255)                                   /* (a slide onto the pitch sounding is one more maker of it: the note slid from ends after, seq.c) */
             ++*c;
         if (*c > 1 && slide)
@@ -293,7 +305,7 @@ static void run(fd_zout *ctx, int s, const fd_znote *n)
         for (p = 0; p < 128 && ctx->who.ch; p++)        /* (a note let go whose channel is this one's now: it has it no more) */
             if (w[p].up && w[p].ch == ctx->who.ch)
                 w[p].ch = 0;
-        z->lclip = n->clip, z->lstep = n->step, w[n->pitch & 127] = ctx->who, w[n->pitch & 127].up = 0;
+        z->lclip = n->clip, z->lstep = n->step, z->straight = ctx->entry, w[n->pitch & 127] = ctx->who, w[n->pitch & 127].up = 0;
     } else if (!o.still)
         ZW[ctx->t][s][n->pitch & 127].up = 1;
     if (r_miclass(P.t[ctx->t].mfx[s])) {                /* one from outside: it is told of it this stretch (z_tick) */
@@ -909,6 +921,7 @@ void z_bake(int t, int on)
     g_xbake = on ? t + 1 : 0;
 }
 
+static void rk_forget(void *st, const float *v);
 static fd_zout entry_ctx(int t, int own, unsigned fars, int out)
 {
     fd_zout ctx;
@@ -980,7 +993,7 @@ void z_slid(int t, int pitch, unsigned fars) { z_end(t, pitch, fars, 0, AW_OWN);
 void z_hush(int t)
 {
     const fd_track *k = &P.t[t &= FD_NT - 1];
-    int p, s;
+    int p, s, behind = 0;
     gl_rest(t);                                         /* (what glides ends: 809) */
     for (p = 0; p < 128; p++)
         if (ZC[t][p]) {
@@ -997,6 +1010,9 @@ void z_hush(int t)
         z->npr = 0, z->lclip = -1;
         if (y && y->mfx && y->mfx->reset)
             y->mfx->reset(z->st);
+        if (k->mfx[s] == MZ_RAKE && (behind || !z->straight || !slot_on(k, s)))        /* (one that keeps its keys, where their ends come no more: an effect before it, now or as they were struck, has forgotten them, or it is off) */
+            rk_forget(z->st, k->mfxp[s]);
+        behind |= slot_on(k, s);
         XP[t][s].nq = 0, x_quiet(t, s);
         if (XP[t][s].st)                                /* (the one that was here until now, when another has just taken its place) */
             x_reset(XP[t][s].kind, XP[t][s].st);
@@ -1433,11 +1449,13 @@ static void ar_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     const int mode = (int)lroundf(v[AV_ARP_MODE]), pat = (int)lroundf(v[AV_PAT]), p = in->pitch & 127;
     int i, reset = 0;
     if (!in->vel) {
+        if (last_one(out, a->played, a->npl, p))
+            return;
         for (i = a->npl - 1; i >= 0; i--)
             if (a->played[i] == p) {
                 memmove(a->played + i, a->played + i + 1, (size_t)(a->npl - i - 1)), memmove(a->pv + i, a->pv + i + 1, (size_t)(a->npl - i - 1));
                 a->npl--;
-                if (out->still)                         /* (the key it was struck by last; it is down by another yet) */
+                if (out->still)                         /* (the one it was struck by last) */
                     break;
             }
         arp_build(a, mode, pat);
@@ -1857,6 +1875,11 @@ static void cd_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     cd_st *cs = st;
     int i, hit;
     if (!in->vel) {                                     /* a key let go: no longer held */
+        uint8_t keys[CD_HELD];
+        for (i = 0; i < cs->nheld; i++)
+            keys[i] = cs->held[i].pitch;
+        if (last_one(out, keys, cs->nheld, in->pitch))
+            return;
         for (i = 0; i < cs->nheld; i++)
             if (cs->held[i].pitch == in->pitch) {
                 cs->held[i] = cs->held[--cs->nheld];
@@ -2075,10 +2098,12 @@ static void rn_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     rn_st *r = st;
     int i;
     if (!in->vel) {
-        int last = -1;
-        for (i = 0; i < RNN && out->still; i++)         /* (down by another key yet: only what was struck last) */
-            if ((r->e[i].state == 1 || r->e[i].state == 2) && r->e[i].key == in->pitch && (last < 0 || r->e[i].start >= r->e[last].start))
+        int last = -1, more = 0;
+        for (i = 0; i < RNN && out->still; i++)         /* (as last_one: only what was struck last, and never all) */
+            if ((r->e[i].state == 1 || r->e[i].state == 2) && r->e[i].key == in->pitch && (more++, last < 0 || r->e[i].start >= r->e[last].start))
                 last = i;
+        if (out->still && more < 2)
+            return;
         for (i = 0; i < RNN; i++) {
             rn_ent *e = &r->e[i];
             if (!e->state || e->key != in->pitch || e->state >= 3 || (out->still && i != last))
@@ -2473,6 +2498,8 @@ static void cr_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     const int16_t *b = P.t[z_track(out)].mblob[z_slot(out)];
     int i;
     if (!in->vel) {
+        if (last_one(out, c->held, c->nheld, in->pitch))
+            return;
         for (i = 0; i < c->nheld; i++)
             if (c->held[i] == in->pitch) {
                 memmove(c->held + i, c->held + i + 1, (size_t)(c->nheld - i - 1)), c->nheld--;
@@ -2695,6 +2722,8 @@ static void rk_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     const int latch = v[RK_LATCH] >= 0.5f;
     int i;
     if (!in->vel) {
+        if (last_one(out, r->held, r->nheld, in->pitch))
+            return;
         for (i = 0; i < r->nheld; i++)
             if (r->held[i] == in->pitch) {
                 memmove(r->held + i, r->held + i + 1, (size_t)(r->nheld - i - 1)), r->nheld--;
@@ -2903,13 +2932,20 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
     pv_tick(&r->pv, to, out);
 }
 static void rk_reset(void *st)                          /* the transport's Stop: what it plays and its spin end; the keys held and the ring stay,
-                                                         * as an arpeggiator keeps its held and latched notes (review G) */
+                                                         * as an arpeggiator keeps its held and latched notes (review G). Where it hears their ends: z_hush */
 {
     rk_st *r = st, keep = *r;
     memset(r, 0, sizeof(rk_st));
     memcpy(r->held, keep.held, sizeof r->held), memcpy(r->chord, keep.chord, sizeof r->chord);
     memcpy(r->mk, keep.mk, sizeof r->mk), memcpy(r->mkn, keep.mkn, sizeof r->mkn);
     r->nheld = keep.nheld, r->nchord = keep.nchord, r->nm = keep.nm, r->bstyle = keep.bstyle, r->brange = keep.brange;
+}
+static void rk_forget(void *st, const float *v)         /* the keys held go up. LATCH keeps the ring, till the next key begins another */
+{
+    rk_st *r = st;
+    r->nheld = 0;
+    if (v[RK_LATCH] < 0.5f)
+        r->nchord = r->nm = 0;
 }
 static int rk_view(const void *st, uint8_t *o)          /* 0 how many markers, 1 the pick's place (0 to 255 round), 2 how fast, 3 the pendulums' swing (0: none), 4.. each marker's first note (28 at most) */
 {
@@ -3204,7 +3240,7 @@ static void hs_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     hs_st *h = st;
     h->hold = v[HV_HOLD] >= 0.5f;
     if (!in->vel) {
-        if (h->held[in->pitch])
+        if (h->held[in->pitch] > (out->still ? 1 : 0))  /* (as last_one) */
             h->held[in->pitch]--;
         hs_now(h);
         return;

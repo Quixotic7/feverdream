@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "scenes.h"
+#include "glide.h"
 #include "griii_maps.h"
 
 static int failed;
@@ -523,6 +524,186 @@ static void item_ends(void)
         }
         snprintf(d, sizeof d, "%03d switched off, %03d taken out (left on, left on at the end, struck after)", ons_[0], ons_[1]);
         ok("ARP switched off or taken out while keys are held: nothing hangs, nothing is struck after", !ons_[0] && !ons_[1], d);
+    }
+}
+
+/* .. and who holds a key, from the second reading: what an effect keeps of the keys it was given, wherever their ends come from or fail to come (815) */
+static int struck16(double a, double b)                 /* how many strikes from sixteenth a to b */
+{
+    int i, n = 0;
+    for (i = 0; i < nev; i++) {
+        const double s = (double)(EV[i].k - g_play0) / FD_STEP;
+        n += s >= a && s < b && (EV[i].st & 0xF0) == 0x90 && EV[i].d2;
+    }
+    return n;
+}
+static int on_at(double at)                             /* .. how many notes sound there */
+{
+    int i, n = 0;
+    for (i = 0; i < nev && (double)(EV[i].k - g_play0) / FD_STEP <= at; i++)
+        n += (EV[i].st & 0xF0) == 0x90 && EV[i].d2 ? 1 : (EV[i].st & 0xF0) == 0x80 ? -1 : 0;
+    return n;
+}
+static void rake_on(int place, int latch) { SETV(0, place, 7, 0.6f), SETV(0, place, 8, 1), SETV(0, place, 5, (float)latch); }      /* its LFO swings it */
+static void midi_key(int t, int p, int v) { C(FC_MIDI_IN, t, -1, v ? 0x9F : 0x8F, p, v, 0); }
+static void who_holds(void)
+{
+    static const char *const WHEN[7] = { "Stop", "From the top", "Stop and Play", "the first switched off and on", "RAKE switched off and on", "the first taken out", "another effect put first" };
+    int w, x, i, n;
+    for (w = 0; w < 7; w++) {                           /* RAKE keeps its keys over a Stop: only those whose ends still reach it */
+        char bad[500] = "";
+        int nbad = 0, all = 0, ran = 0;
+        for (x = 0; x < MZ_N; x++) {
+            const int s = x != 0;
+            if (x == MZ_GRIII || (!x && (w == 3 || w == 5)))
+                continue;
+            fresh();
+            if (x)
+                ADD(0, x);
+            ADD(0, MZ_RAKE), rake_on(s, 0);
+            if (x == MZ_RAKE)
+                rake_on(0, 0);
+            CLIP(0, 0, 64), NOTE(0, 0, 60, 12, 0), LAY(0, 0, 16, 0, 0);
+            play(1), to16(8), ran += count_ons(0, -1) > 0;
+            switch (w) {
+            case 0: C(FC_PLAY, -1, -1, 0, 0, 0, 0); break;
+            case 1: C(FC_PLAY, -1, -1, 2, 0, 0, 0); break;
+            case 2: C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0); break;
+            case 3: C(FC_MIDI_FX, 0, -1, 3, 0, 0, 0), to16(9), C(FC_MIDI_FX, 0, -1, 3, 0, 1, 0); break;
+            case 4: C(FC_MIDI_FX, 0, -1, 3, s, 0, 0), to16(13), C(FC_MIDI_FX, 0, -1, 3, s, 1, 0); break;
+            case 5: C(FC_MIDI_FX, 0, -1, 0, 0, 0, 0); break;
+            case 6: ADD(0, MZ_MONITOR), C(FC_MIDI_FX, 0, -1, 2, s + 1, 0, 0); break;
+            }
+            to16(56), i = nev, to16(96), n = count_ons(i, -1), all++;
+            if (n || left_on())
+                snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "%s%s (%d struck%s)", nbad++ ? ", " : ": ", x ? FD_MFX_NAME[x] : "alone", n, left_on() ? "; left on" : "");
+        }
+        snprintf(d, sizeof d, "%d effects before it, %d with a drone%s", all, nbad, bad);
+        {
+            char nm[160];
+            snprintf(nm, sizeof nm, "RAKE behind any other effect, under a clip's key: nothing drones after %s", WHEN[w]);
+            ok(nm, !nbad && ran > 10, d);
+        }
+    }
+    fresh();                                            /* RAKE first and another put behind it: the clip's note ends there, and RAKE hears it */
+    ADD(0, MZ_RAKE), rake_on(0, 0), CLIP(0, 0, 64), NOTE(0, 0, 60, 12, 0), LAY(0, 0, 64, 0, 0);
+    play(1), to16(8), ADD(0, MZ_TRANSPOSE), to16(20), C(FC_PLAY, -1, -1, 0, 0, 0, 0), run(0.3), i = nev, run(2.0), n = count_ons(i, -1);
+    snprintf(d, sizeof d, "%d struck after Stop", n);
+    ok("RAKE: another effect put behind it under a clip's key", !n, d);
+    fresh();                                            /* .. a hand's key let go while it is off */
+    ADD(0, MZ_RAKE), rake_on(0, 0), PAD(0, 60, 100), run(0.5), n = count_ons(0, -1), C(FC_MIDI_FX, 0, -1, 3, 0, 0, 0), run(0.3), PAD(0, 60, 0), run(0.3);
+    C(FC_MIDI_FX, 0, -1, 3, 0, 1, 0), run(0.3), i = nev, run(2.0), i = count_ons(i, -1);
+    snprintf(d, sizeof d, "%d struck while the key was down, %d after", n, i);
+    ok("RAKE: a hand's key let go while it was off", n && !i, d);
+    for (w = 0; w < 3; w++) {                           /* latched, it plays the ring on, until the next item's key begins another */
+        int own, old;
+        fresh();
+        if (w)
+            ADD(0, MZ_MONITOR);
+        ADD(0, MZ_RAKE), rake_on(w > 0, 1);
+        CLIP(0, 0, 16), NOTE(0, 0, 60, 12, 0), CLIP(0, 1, 16), NOTE(1, 0, 67, 12, 0), LAY(0, 0, 16, 0, 0), LAY(0, 16, 64, 1, 0);
+        play(1), to16(8);
+        if (w == 2)
+            C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        else
+            C(FC_PLAY, -1, -1, 2, 0, 0, 0);
+        for (to16(32), i = nev, to16(72), own = old = 0; i < nev; i++)
+            if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2)
+                own += EV[i].d1 % 12 == 7, old += EV[i].d1 % 12 == 0;
+        snprintf(d, sizeof d, "%d strikes of the second item's key, %d of the first's", own, old);
+        ok(w == 0 ? "RAKE latched, From the top: the second item has its own ring" : w == 1 ? ".. behind another effect" : ".. Stop and Play", own > 5 && !old, d);
+    }
+    {                                                   /* the hand taps the clip's own key, then holds it past the item: the clip's end takes nothing of the hand's */
+        char bad[600] = "";
+        int nbad = 0;
+        for (i = 0; i < NFXS; i++) {
+            int held, late, at15, at20;
+            fresh(), put_fx(0, &FXS[i]);
+            CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+            play(1), to16(4.5), PAD(0, 60, 100), to16(6.5), PAD(0, 60, 0), to16(8.5), PAD(0, 60, 100), to16(28), PAD(0, 60, 0), to16(70);
+            held = struck16(17, 27.9), at15 = on_at(15), at20 = on_at(20), late = struck16(60, 70);
+            if (FXS[i].latch != 2 && (!(held || at20) || (at15 && !at20 && !held) || (!FXS[i].latch && (late || left_on()))))
+                snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "%s%s (%d struck, %d on at 20; %d late)", nbad++ ? ", " : ": ", FXS[i].name, held, at20, late);
+        }
+        snprintf(d, sizeof d, "%d sets of MIDI effects, %d wrong%s", NFXS, nbad, bad);
+        ok("every MIDI effect: the hand taps the clip's own key, holds it, and plays on past the item", !nbad, d);
+    }
+    {                                                   /* two others hold the clip's own key: one lets go, the other's stays: the pads and MIDI in, then two other tracks */
+        char got[2][60];
+        fresh();
+        ARP16(0), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+        play(1), to16(2.5), PAD(0, 60, 100), to16(4.5), midi_key(0, 60, 90), to16(20.5), PAD(0, 60, 0), to16(32.5), midi_key(0, 60, 0), to16(40);
+        snprintf(got[0], sizeof got[0], "%s", line_of(40));
+        fresh();
+        C(FC_ROUTE, -1, -1, FD_PORT(1, PT_EV_OUT), FD_PORT(0, PT_EV_IN), 2, 0), C(FC_ROUTE, -1, -1, FD_PORT(2, PT_EV_OUT), FD_PORT(0, PT_EV_IN), 2, 0);
+        ARP16(0), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 8, 0, 0);
+        for (i = 1; i < 3; i++)
+            CLIP(i, 0, 64), m_note_add(&P.t[i].clip[0], 2 * i, 60, 100, 60 * FD_SUB, 0), LAY(i, 0, 16 * i, 0, 0);
+        play(1), to16(40);
+        snprintf(got[1], sizeof got[1], "%s", line_of(40));
+        snprintf(d, sizeof d, "%s and %s", got[0], got[1]);
+        ok("ARP: the pads and MIDI in on the clip's own key, let go one after the other", !strcmp(got[0], "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa......."), got[0]);
+        ok("ARP: .. two other tracks on it", !strcmp(got[1], "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........"), got[1]);
+    }
+    fresh();                                            /* a pad held over Stop, which every effect but RAKE forgets: the clip's same key ends with its item */
+    ARP16(0), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+    PAD(0, 60, 100), play(1), to16(4), C(FC_PLAY, -1, -1, 0, 0, 0, 0), run(0.2), play(1), to16(40), PAD(0, 60, 0), to16(44);
+    ok("ARP: a key held over Stop is forgotten: the clip's same key ends with its item", !strcmp(line_of(40), "aaaaaaaaaaaaaaaa........................") && !left_on(), line_of(40));
+    fresh();                                            /* what goes up at Stop strikes nothing: MONO has another key to go back to */
+    ADD(0, MZ_MONO), SETV(0, 0, 0, 1), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), NOTE(0, 4, 64, 56, 0), LAY(0, 0, 64, 0, 0);
+    play(1), to16(8), i = nev, C(FC_PLAY, -1, -1, 0, 0, 0, 0), run(0.2);
+    snprintf(d, sizeof d, "at Stop: %s", seen(i));
+    ok("MONO: a key that goes up at Stop strikes no other", !count_ons(i, -1) && !left_on(), d);
+    fresh();                                            /* CHORALROOT: a key the hand holds too is not struck again as the clip's ends */
+    ADD(0, MZ_CROOT), SETV(0, 0, 9, 0), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+    play(1), to16(4.5), PAD(0, 60, 100), to16(28), PAD(0, 60, 0), to16(32);
+    snprintf(d, sizeof d, "%d struck from the item's end on, %d sounding at sixteenth 20, %d at 30", struck16(15.5, 32), on_at(20), on_at(30));
+    ok("CHORALROOT: the hand on the clip's own key: its chord sounds on past the item, struck no more", !struck16(15.5, 32) && on_at(20) == 3 && !on_at(30), d);
+    {                                                   /* RANDOM NOTE makes another note of each: the clip's own ends, whatever stands behind it */
+        int wrong = 0, apart_ = 0;
+        for (w = 0; w < 6; w++) {
+            unsigned char p[128] = { 0 };
+            fresh();
+            ADD(0, MZ_RANDOM), SETV(0, 0, 0, 12), SETV(0, 0, 1, 12), ADD(0, MZ_ARP), SETV(0, 1, 2, 9), SETV(0, 1, 3, 1), SETV(0, 1, 5, 0.2f);
+            CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+            play(1), to16(4.5 + w), PAD(0, 60, 100), to16(28), PAD(0, 60, 0), to16(40);
+            for (i = n = 0; i < nev; i++)
+                if (S16(EV[i].k - g_play0) >= 12 && S16(EV[i].k - g_play0) < 16 && (EV[i].st & 0xF0) == 0x90 && EV[i].d2)
+                    n += !p[EV[i].d1], p[EV[i].d1] = 1;
+            apart_ += n == 2, memset(p, 0, sizeof p);
+            for (i = n = 0; i < nev; i++)
+                if (S16(EV[i].k - g_play0) >= 18 && S16(EV[i].k - g_play0) < 27 && (EV[i].st & 0xF0) == 0x90 && EV[i].d2)
+                    n += !p[EV[i].d1], p[EV[i].d1] = 1;
+            wrong += n != 1 || struck16(30, 40);
+        }
+        snprintf(d, sizeof d, "two notes apart in %d of 6 scenes; after the item other than the hand's one in %d", apart_, wrong);
+        ok("RANDOM NOTE into ARP, the hand on the clip's own key: after the item the hand's note alone", apart_ > 2 && !wrong, d);
+    }
+    {                                                   /* MONITOR shows the key down while the hand holds it */
+        uint8_t o[FD_ZMON];
+        int a, b;
+        fresh();
+        ADD(0, MZ_MONITOR), CLIP(0, 0, 64), NOTE(0, 0, 60, 60, 0), LAY(0, 0, 16, 0, 0);
+        play(1), to16(4.5), PAD(0, 60, 100), to16(20), z_monitor(0, 0, o), a = o[16 + 7] >> 4 & 1, PAD(0, 60, 0), z_monitor(0, 0, o), b = o[16 + 7] >> 4 & 1;
+        snprintf(d, sizeof d, "lit past the item: %d; when the hand lets go: %d", a, b);
+        ok("MONITOR: the clip's own key held by hand stays lit", a && !b, d);
+    }
+    fresh();                                            /* a track with nothing but its instrument: nobody else hears a key, and it is as it always was */
+    C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 0, 1.0f);
+    CLIP(0, 0, 64), NOTE(0, 0, 60, 24, 0), LAY(0, 0, 16, 0, 0), play(1), to16(20), i = z_key(0, 60), to16(26), n = z_key(0, 60);
+    snprintf(d, sizeof d, "at sixteenth 20 %d, at 26 %d (-1 up)", i, n);
+    ok("a plain track: its key goes by the note's written end, for its modulators and a glide's tail", i == 60 && n < 0, d);
+    {                                                   /* a note that goes to the next one lands early on the step its clip begins again with: it sounds on over the line, struck once */
+        int key, up;
+        fresh();
+        C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 0, 1.0f);
+        ADD(0, MZ_MONITOR), CLIP(0, 0, 16), NOTE(0, 0, 64, 8, -12), NOTE(0, 12, 60, 2, 0);
+        for (i = 0; i < P.t[0].clip[0].nn; i++)
+            if (P.t[0].clip[0].n[i].step == 12)
+                m_shape_set(&P.t[0].clip[0].n[i], NB_NEXT, 1);
+        LAY(0, 0, 16, 0, 0), LAY(0, 16, 16, 0, 0), play(1), to16(22), key = z_key(0, 64), to16(25), up = z_key(0, 64);
+        snprintf(d, sizeof d, "at sixteenth 22 the instrument holds it by key %d, at 25 by %d", key, up);
+        ok("a note that glides into the next round's early first note sounds on over the item's line", key == 60 && up < 0, d);
     }
 }
 
@@ -1704,6 +1885,7 @@ int main(void)
     }
 
     item_ends();
+    who_holds();
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
