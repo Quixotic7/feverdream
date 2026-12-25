@@ -13,6 +13,7 @@
 #   make clip-test  the clip operations as they are today (docs/CLIP-OPS-INVENTORY.md)
 #   make clip-fuzz  the clip commands in random order: the rules every step keeps (docs/REFACTOR-SPEC.md 2.6)
 #   make clock-fuzz every note struck once a round, whatever is launched, looped, followed or stopped (docs/M0-AUDIT.md 812)
+#   make value-test what moves a value under a sounding note, against its knob turned (docs/M0-AUDIT.md 811)
 #   make check      all of the checks above, one after another
 TARGET ?= sim
 B := build/$(TARGET)
