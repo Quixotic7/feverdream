@@ -479,7 +479,7 @@ const send1 = (f, ...a) => {
   let noRec = false;
   if (f === "w_set" && recArmed()) {
     const t = recRow(a[1]);
-    if (!drag) noRec = !(arrWriting() && (a[1] === 3 || a[1] === 51 - t)) && !laneTwice(a[1], a[2], t);     // a click, a list, a double click: nothing is held, so the value is set and stays (it went back at the next let-go, 815); but the mixer's is written with the session, and a knob pressed twice into its lane, which its press has begun
+    if (!drag && !handSets) noRec = !(arrWriting() && (a[1] === 3 || a[1] === 51 - t)) && !laneTwice(a[1], a[2], t);     // a click, a list, a double click: nothing is held, so the value is set and stays (it went back at the next let-go, 815); but the mixer's is written with the session, and a knob pressed twice into its lane, which its press has begun
     else if (t < 0 && ui.arm !== false) {               // a return's or the master's value turned, no step of it chosen: into its lane, or a lock on the step that plays, in its own clip; else not recorded, and never into the track's clip (as on the Move, 258; 266; 815)
       const at = recWhere(a[1], { id: a[2], label: "", lock: 1 }, t)[0];
       if (at === "lock") { send1("w_slock", -1 - t, -1, a[1], a[2], a[3]); return; }

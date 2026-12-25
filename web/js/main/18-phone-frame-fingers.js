@@ -102,7 +102,7 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {  
   }
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, st.meter * 1.4);
-  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(mixOwn(t, 0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, st.level), drag: (d, v0) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
   rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
@@ -352,6 +352,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
 }
 function touchEnd(e) { if (e.pointerType === "touch") fingers.delete(e.pointerId); if (!fingers.size) { cmdFinger = -1; two = null; } }
 let lastClick = { key: "", t: 0 };
+let handSets = false;                                   // a press or a let-go is setting a value itself, with no drag begun yet or none left: a key that is on while it is held, a dial that goes to the finger. It is held as a drag's is, and recorded so (815)
 cv.addEventListener("pointerdown", (e) => {
   cv.focus();
   if (!drag) gest.begin();                              // (another pointer while one is held: the same press, S3)
@@ -386,7 +387,10 @@ cv.addEventListener("pointerdown", (e) => {
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
   laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
-  drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
+  let v0 = 0;
+  handSets = true;
+  try { if (r.start) v0 = r.start(p); } finally { handSets = false; }
+  drag = { r, p, v0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };
   setTimeout(holdWatch, 310);                           // the hold comes on time though no frame is drawn just then
 });
@@ -425,7 +429,7 @@ function release(cancelled) {                           // a click, a second cli
     if (r.dbl && lastClick.key === key && t - lastClick.t < 400) { lastClick = { key: "", t: 0 }; r.dbl(d.p); }
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
-  if (r.end) r.end(cancelled);
+  if (r.end) { handSets = !!recTurn; try { r.end(cancelled); } finally { handSets = false; } }      // (what a let-go sets is the hand's yet, where this press was recorded: a tilt that springs back)
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const t = recAt, pc = S ? tr(t).clip : -1, locks = recTurn === "lock", here = loT() === t;

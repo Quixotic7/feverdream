@@ -58,14 +58,14 @@ function phoneMixer(my, y1, cw, bank) {
     if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, 0, 0, my, mh, y1, 0, true); continue; }
     const t = col, T = tr(t), c = tcol(t), x = t * cw;
     meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));
-    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => mixTurn(t, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(mixOwn(t, 0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, T.level), drag: (d, v0) => mixTurn(t, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
     rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
     fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
     if (solo) button(x + 1, y1 - 35, cw - 2, 16, "S", !!T.solo, { tip: (names[t] || "") + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);
     button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
   }
   meter(x + 2, my, 7, mh, S.state[5] * 1.4);
-  const lv = stripSt(2).level, ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(lv * 100) + ". Drag up or down", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });      // (the master's fader: 815)
+  const lv = stripSt(2).level, ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or down", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });      // (the master's fader: 815)
   rect(x + 9 + ((W - x - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(lv * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });

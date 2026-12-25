@@ -479,7 +479,7 @@ const send1 = (f, ...a) => {
   let noRec = false;
   if (f === "w_set" && recArmed()) {
     const t = recRow(a[1]);
-    if (!drag) noRec = !(arrWriting() && (a[1] === 3 || a[1] === 51 - t)) && !laneTwice(a[1], a[2], t);     // a click, a list, a double click: nothing is held, so the value is set and stays (it went back at the next let-go, 815); but the mixer's is written with the session, and a knob pressed twice into its lane, which its press has begun
+    if (!drag && !handSets) noRec = !(arrWriting() && (a[1] === 3 || a[1] === 51 - t)) && !laneTwice(a[1], a[2], t);     // a click, a list, a double click: nothing is held, so the value is set and stays (it went back at the next let-go, 815); but the mixer's is written with the session, and a knob pressed twice into its lane, which its press has begun
     else if (t < 0 && ui.arm !== false) {               // a return's or the master's value turned, no step of it chosen: into its lane, or a lock on the step that plays, in its own clip; else not recorded, and never into the track's clip (as on the Move, 258; 266; 815)
       const at = recWhere(a[1], { id: a[2], label: "", lock: 1 }, t)[0];
       if (at === "lock") { send1("w_slock", -1 - t, -1, a[1], a[2], a[3]); return; }
@@ -797,7 +797,7 @@ function recStepNow() { recStep = tr(recAt).step; }     // the step the hand has
 function recTurnDone() { recTurn = ""; recHand.clear(); }
 function recWhyNone() { recTold.clear(); }              // the next drag says again why it records nothing
 function recWhy(why) { if (!recTold.has(why)) { recTold.add(why); say(why); } }
-const recHeld = () => !!drag && recArmed() && ui.arm !== false;      // a value turned now is recorded, if it can be. (A click, a list and a double click set a value and hold nothing: it is set, and stays; send1, 815)
+const recHeld = () => recArmed() && ui.arm !== false && (!!drag || handSets);      // a value turned now is recorded, if it can be. (A click, a list and a double click set a value and hold nothing: it is set, and stays; send1, 815)
 // Record is on and a value is turned: is it being recorded, and where to? "lock": on the steps of the clip that plays; "lane": into its lane on the timeline; "": neither.
 // Said each way, once a drag, so a turn that records nothing says why (docs/M0-AUDIT.md 111). Whatever kind of track it is: with knob moves going into the lanes, a track that
 // follows its arrangement writes no lock (518), and what has no lane is only turned; the mixer goes there too while a session is written into the timeline (812). A return and the
@@ -898,12 +898,21 @@ function mixTurn(t, id, v) {
   const m = (mm.maps || []).find((q) => q[0] === inst && q[1] === id && q[2] === ML_MAC && !(q[4] & 1) && q[3] < (mm.nmac || 8));
   if (m) return say(((mm.macn || [])[m[3]] || "MACRO " + (m[3] + 1)) + " HOLDS " + label + ": TURN THE MACRO, OR SWITCH ITS MAPPING OFF.");
   recTake(dv, { id, label, lock: 1 }, v, t);
-  mixHand.set(t + ":" + id, { at: t < 0 ? SXB + s * 8 + 5 + id : 16 + t * 20 + [7, 16, 17, 18][id], v, until: laneOf(engT(t), 0, id) >= 0 ? performance.now() + 1500 : 0 });
+  mixHand.set(t + ":" + id, { at: t < 0 ? SXB + s * 8 + 5 + id : 16 + t * 20 + [7, 16, 17, 18][id], v, by: drag, until: performance.now() + (laneOf(engT(t), 0, id) >= 0 ? 1500 : recTurn ? 0 : 500) });      // (with no lane until the project says so too, as a click's value has it: clickHand)
   send("w_set", t < 0 ? sel.t : t, dv, id, v);
 }
 // A fader stands where the value is heard, its lane's place or a lock's (core/view.c; 815); one in the hand stands where the hand has it, and with a lane a moment longer, as a knob does (113)
 const mixHand = new Map();
-function mixInHand() { for (const [k, h] of mixHand) { S.state[h.at] = h.v; if (!drag && performance.now() >= h.until) mixHand.delete(k); } }
+function mixInHand() { for (const [k, h] of mixHand) { S.state[h.at] = h.v; if (h.by !== drag && performance.now() >= h.until) mixHand.delete(k); } }      // (by: the drag it is in; another control's does not keep it)
+// Where the project has it, which stands still while a lane or a lock moves the fader: what its words say, so that a screen reader is not told of it at every moment. A drag begins
+// there too, or a small move would make the lane's value of that moment the project's; one that is recorded goes on from what is heard (v)
+function mixOwn(t, id) {
+  if (t === -3) return model.master;
+  if (t < 0) return model.strips ? model.strips[2 * id - 1 - t] : [0.8, 0.5][id];
+  const d = find(model.tracks[t].devices, "mix");
+  return d ? d.p[id] : 0;
+}
+const mixFrom = (t, id, v) => (recHeld() && recWhere(t < 0 ? 51 - t : 3, { id, label: "", lock: 1 }, t)[0] ? v : mixOwn(t, id));
 function mixReset(t, id) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
 function resetPar(dv, p) {                              // a double click: back to where a new device has it
   if (p.def === undefined) return;
@@ -927,10 +936,11 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   // what it does is the help's (web/js/help.js, "DEVICE/LABEL"); how a knob is turned is not repeated on every knob. Only a step
   // chosen for locks changes what turning it does, and that is said
   const use = lockTipOf(p, "Turn it");
-  const tip = (what || p.label) + "  " + p.text + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
+  const said = dv === 3 && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
+  const tip = (what || p.label) + "  " + said + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
   const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
-  return hit(x, y, w, h, { tip, start: () => ({ v: p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
+  return hit(x, y, w, h, { tip, start: () => ({ v: dv === 3 && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }
@@ -3532,7 +3542,7 @@ const devWord = (name) => name === MIDI_MOVE ? "MOVE'S USB PORT" : String(name).
 function onMidi(e) {
   if (fm1here && fm1here.owns(e.target)) return;       // the FM-1 that plays the Move from this computer: its panel is not notes
   const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2], src = portName(e.target);
-  if (!S || view !== "main" || edit) return;
+  if (!S || ((view !== "main" || edit) && st !== 0x80 && !(st === 0x90 && !d2))) return;      // (a key let go is let go whatever is open by then: it would stay down, 815)
   // The engine decides which tracks play it. Under TUMBLE the chosen track takes a key as a note thrown in, not
   // played: it is left out of the count
   const chosen = S.seq[sel.t] === 2 ? -1 : sel.t;
@@ -4244,13 +4254,13 @@ function drawStripCol(s, x, k0) {
       if (lh > 0) rect(x + 13, fy + 4, 2, lh, ACC.fx);
       hit(x + 12, fy, 4, fh, { tip: gr >= 0.1 ? "The limiter is taking " + gr.toFixed(1) + " dB off the loudest moments, so nothing passes 0 dB" : "The limiter: it takes the loudest moments down so nothing passes 0 dB. It is doing nothing now" });
     }
-    const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + who + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => lvSet(v0 - d.dy / (fh - 4)) });
+    const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + who + " " + Math.round(mixOwn(sxT(s), 0) * 100) + ". Drag up or down", start: () => mixFrom(sxT(s), 0, st.level), drag: (d, v0) => lvSet(v0 - d.dy / (fh - 4)) });
     rect(fx0 + 8, fy, 3, fh, WELL);
     fillr(fx0 + 3, fy + fh - 5 - Math.round(st.level * (fh - 5)), 13, 5, overF ? c : INK);
     const rx = x + 40, rw = CW - 44;
     if (s < 2 && rw >= 22) {                            // a return's pan, beside its fader
-      const bw = rw - 9, pn = Math.round((st.pan - 0.5) * 200);
-      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => st.pan, drag: (d, v0) => mixTurn(sxT(s), 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
+      const bw = rw - 9, pn = Math.round((mixOwn(sxT(s), 1) - 0.5) * 200);
+      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => mixFrom(sxT(s), 1, st.pan), drag: (d, v0) => mixTurn(sxT(s), 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
       text(rx, fy + 1, "P", ob ? c : DIM);
       rect(rx + 8, fy + 1, bw, 7, ob ? GREY : WELL);
       rect(rx + 8 + (bw >> 1), fy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(st.pan * (bw - 4)), fy + 2, 2, 5, c);
@@ -4419,9 +4429,9 @@ function drawSession() {
     if (IOH) drawIO(t, x, MIXY - IOH);
     rect(x, MIXY, CW, 1, LINE);
     if (tall) {                                         // room for a meter that stands up and a fader beside it
-      const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16;
+      const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16, own = (id) => mixOwn(t, id);
       mixMeter(x + 4, fy, 8, fh, t, T.meter, name, unheard(t));
-      const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
+      const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + Math.round(own(0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, T.level),
         drag: (d, v0) => mixTurn(t, 0, mixSnap(0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4))))), dbl: () => mixReset(t, 0) });
       rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
       fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? c : INK);
@@ -4430,15 +4440,15 @@ function drawSession() {
         const row = (i, label, v, tip, id, mid) => {
           const yy = fy + i * 10, bw = rw - 9;
           if (yy + 9 > fy + fh) return;
-          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => v, drag: (d, v0) => mixTurn(t, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id) });
+          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => mixFrom(t, id, v), drag: (d, v0) => mixTurn(t, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id) });
           text(rx, yy + 1, label, ob ? c : DIM);
           rect(rx + 8, yy + 1, bw, 7, ob ? GREY : WELL);
           if (mid) { rect(rx + 8 + (bw >> 1), yy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(v * (bw - 4)), yy + 2, 2, 5, c); }
           else rect(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, c);
         };
-        const pn = Math.round((T.pan - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
-        row(0, "A", T.sends[0], name + " to return A, the " + retName(0).toLowerCase() + ": " + Math.round(T.sends[0] * 100) + " percent", 2);
-        row(1, "B", T.sends[1], name + " to return B, the " + retName(1).toLowerCase() + ": " + Math.round(T.sends[1] * 100) + " percent", 3);
+        const pn = Math.round((own(1) - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
+        row(0, "A", T.sends[0], name + " to return A, the " + retName(0).toLowerCase() + ": " + Math.round(own(2) * 100) + " percent", 2);
+        row(1, "B", T.sends[1], name + " to return B, the " + retName(1).toLowerCase() + ": " + Math.round(own(3) * 100) + " percent", 3);
         row(2, "P", T.pan, name + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre"), 1, true);
         if (fy + 39 <= fy + fh) text(rx, fy + 32, fitw(db + (rw >= 46 ? " DB" : ""), rw), DIM);
       } else text(fx0 + 22, fy + fh - 7, lv);
@@ -4498,14 +4508,14 @@ function drawSession() {
       if (lh > 0) rect(x + 13, fy + 4, 2, lh, ACC.fx);
       hit(x + 12, fy, 4, fh, { tip: gr >= 0.1 ? "The limiter is taking " + gr.toFixed(1) + " dB off the loudest moments, so nothing passes 0 dB" : "The limiter: it takes the loudest moments down so nothing passes 0 dB. It is doing nothing now" });
     }
-    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
+    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or down", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
     fillr(fx0 + 3, fy + fh - 5 - Math.round(lv * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const lv = stripSt(2).level, vol = Math.round(lv * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
     mixMeter(x + 3, MIXY + 5, mw, 7, "m", S.state[5], "The master");
-    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or right for more, down or left for less", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
+    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or right for more, down or left for less", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
   }
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
@@ -5289,18 +5299,7 @@ function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; if (!on && arrange) slotShown(); arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
-// The session opened with a timeline's own clip chosen, which has no slot there: the clip it was made from is chosen, else the one that plays, else the first (815)
-function slotOf(t, c) {
-  const q = clipOf(model, t, c) || {}, on = tr(t).clip;
-  return c < 16 ? c : q.src < 16 && slotUsed(t, q.src) ? q.src : on >= 0 && on < 16 ? on : 0;
-}
-function slotShown() {
-  if (!S || !model) return;
-  const sx = showMaster && strip >= 0;
-  if (sel.c >= 16) { const c = slotOf(sel.t, sel.c); if (sx) selHidden(sel.t, c); else select(sel.t, c); }
-  if (sx && sselOf(strip) >= 16) selectStrip(strip, slotOf(sxT(strip), sselOf(strip)));
-}
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
 // What plays, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, audit 527): each track and strip follows its arrangement or plays its
 // session, the project's "afol" (a bit a row, the engine's t; 2047 every one). A launch or a scene takes it to its session; BACK TO
 // ARRANGEMENT brings every one back. Its name in the arranger is DIM while it plays its session
@@ -22689,7 +22688,7 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {  
   }
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, st.meter * 1.4);
-  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(mixOwn(t, 0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, st.level), drag: (d, v0) => mixTurn(sxT(s), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
   rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
@@ -22939,6 +22938,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
 }
 function touchEnd(e) { if (e.pointerType === "touch") fingers.delete(e.pointerId); if (!fingers.size) { cmdFinger = -1; two = null; } }
 let lastClick = { key: "", t: 0 };
+let handSets = false;                                   // a press or a let-go is setting a value itself, with no drag begun yet or none left: a key that is on while it is held, a dial that goes to the finger. It is held as a drag's is, and recorded so (815)
 cv.addEventListener("pointerdown", (e) => {
   cv.focus();
   if (!drag) gest.begin();                              // (another pointer while one is held: the same press, S3)
@@ -22973,7 +22973,10 @@ cv.addEventListener("pointerdown", (e) => {
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
   laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
-  drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
+  let v0 = 0;
+  handSets = true;
+  try { if (r.start) v0 = r.start(p); } finally { handSets = false; }
+  drag = { r, p, v0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };
   setTimeout(holdWatch, 310);                           // the hold comes on time though no frame is drawn just then
 });
@@ -23012,7 +23015,7 @@ function release(cancelled) {                           // a click, a second cli
     if (r.dbl && lastClick.key === key && t - lastClick.t < 400) { lastClick = { key: "", t: 0 }; r.dbl(d.p); }
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
-  if (r.end) r.end(cancelled);
+  if (r.end) { handSets = !!recTurn; try { r.end(cancelled); } finally { handSets = false; } }      // (what a let-go sets is the hand's yet, where this press was recorded: a tilt that springs back)
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const t = recAt, pc = S ? tr(t).clip : -1, locks = recTurn === "lock", here = loT() === t;
@@ -23625,14 +23628,14 @@ function phoneMixer(my, y1, cw, bank) {
     if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, 0, 0, my, mh, y1, 0, true); continue; }
     const t = col, T = tr(t), c = tcol(t), x = t * cw;
     meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));
-    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => mixTurn(t, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(mixOwn(t, 0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, T.level), drag: (d, v0) => mixTurn(t, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
     rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
     fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
     if (solo) button(x + 1, y1 - 35, cw - 2, 16, "S", !!T.solo, { tip: (names[t] || "") + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);
     button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
   }
   meter(x + 2, my, 7, mh, S.state[5] * 1.4);
-  const lv = stripSt(2).level, ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(lv * 100) + ". Drag up or down", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });      // (the master's fader: 815)
+  const lv = stripSt(2).level, ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or down", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });      // (the master's fader: 815)
   rect(x + 9 + ((W - x - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(lv * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });

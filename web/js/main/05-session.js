@@ -197,13 +197,13 @@ function drawStripCol(s, x, k0) {
       if (lh > 0) rect(x + 13, fy + 4, 2, lh, ACC.fx);
       hit(x + 12, fy, 4, fh, { tip: gr >= 0.1 ? "The limiter is taking " + gr.toFixed(1) + " dB off the loudest moments, so nothing passes 0 dB" : "The limiter: it takes the loudest moments down so nothing passes 0 dB. It is doing nothing now" });
     }
-    const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + who + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => lvSet(v0 - d.dy / (fh - 4)) });
+    const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + who + " " + Math.round(mixOwn(sxT(s), 0) * 100) + ". Drag up or down", start: () => mixFrom(sxT(s), 0, st.level), drag: (d, v0) => lvSet(v0 - d.dy / (fh - 4)) });
     rect(fx0 + 8, fy, 3, fh, WELL);
     fillr(fx0 + 3, fy + fh - 5 - Math.round(st.level * (fh - 5)), 13, 5, overF ? c : INK);
     const rx = x + 40, rw = CW - 44;
     if (s < 2 && rw >= 22) {                            // a return's pan, beside its fader
-      const bw = rw - 9, pn = Math.round((st.pan - 0.5) * 200);
-      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => st.pan, drag: (d, v0) => mixTurn(sxT(s), 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
+      const bw = rw - 9, pn = Math.round((mixOwn(sxT(s), 1) - 0.5) * 200);
+      const ob = hit(rx, fy, rw, 9, { tip: SNAME[s] + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre") + ". Drag up or right for more, down or left for less", start: () => mixFrom(sxT(s), 1, st.pan), drag: (d, v0) => mixTurn(sxT(s), 1, Math.max(0, Math.min(1, v0 + upOf(d) / bw))) });
       text(rx, fy + 1, "P", ob ? c : DIM);
       rect(rx + 8, fy + 1, bw, 7, ob ? GREY : WELL);
       rect(rx + 8 + (bw >> 1), fy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(st.pan * (bw - 4)), fy + 2, 2, 5, c);
@@ -372,9 +372,9 @@ function drawSession() {
     if (IOH) drawIO(t, x, MIXY - IOH);
     rect(x, MIXY, CW, 1, LINE);
     if (tall) {                                         // room for a meter that stands up and a fader beside it
-      const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16;
+      const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16, own = (id) => mixOwn(t, id);
       mixMeter(x + 4, fy, 8, fh, t, T.meter, name, unheard(t));
-      const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
+      const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + Math.round(own(0) * 100) + ". Drag up or down", start: () => mixFrom(t, 0, T.level),
         drag: (d, v0) => mixTurn(t, 0, mixSnap(0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4))))), dbl: () => mixReset(t, 0) });
       rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
       fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? c : INK);
@@ -383,15 +383,15 @@ function drawSession() {
         const row = (i, label, v, tip, id, mid) => {
           const yy = fy + i * 10, bw = rw - 9;
           if (yy + 9 > fy + fh) return;
-          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => v, drag: (d, v0) => mixTurn(t, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id) });
+          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag up or right for more, down or left for less. Double-click for its first value", start: () => mixFrom(t, id, v), drag: (d, v0) => mixTurn(t, id, mixSnap(id, Math.max(0, Math.min(1, v0 + upOf(d) / bw)))), dbl: () => mixReset(t, id) });
           text(rx, yy + 1, label, ob ? c : DIM);
           rect(rx + 8, yy + 1, bw, 7, ob ? GREY : WELL);
           if (mid) { rect(rx + 8 + (bw >> 1), yy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(v * (bw - 4)), yy + 2, 2, 5, c); }
           else rect(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, c);
         };
-        const pn = Math.round((T.pan - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
-        row(0, "A", T.sends[0], name + " to return A, the " + retName(0).toLowerCase() + ": " + Math.round(T.sends[0] * 100) + " percent", 2);
-        row(1, "B", T.sends[1], name + " to return B, the " + retName(1).toLowerCase() + ": " + Math.round(T.sends[1] * 100) + " percent", 3);
+        const pn = Math.round((own(1) - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
+        row(0, "A", T.sends[0], name + " to return A, the " + retName(0).toLowerCase() + ": " + Math.round(own(2) * 100) + " percent", 2);
+        row(1, "B", T.sends[1], name + " to return B, the " + retName(1).toLowerCase() + ": " + Math.round(own(3) * 100) + " percent", 3);
         row(2, "P", T.pan, name + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre"), 1, true);
         if (fy + 39 <= fy + fh) text(rx, fy + 32, fitw(db + (rw >= 46 ? " DB" : ""), rw), DIM);
       } else text(fx0 + 22, fy + fh - 7, lv);
@@ -451,14 +451,14 @@ function drawSession() {
       if (lh > 0) rect(x + 13, fy + 4, 2, lh, ACC.fx);
       hit(x + 12, fy, 4, fh, { tip: gr >= 0.1 ? "The limiter is taking " + gr.toFixed(1) + " dB off the loudest moments, so nothing passes 0 dB" : "The limiter: it takes the loudest moments down so nothing passes 0 dB. It is doing nothing now" });
     }
-    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
+    const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or down", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
     fillr(fx0 + 3, fy + fh - 5 - Math.round(lv * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const lv = stripSt(2).level, vol = Math.round(lv * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
     mixMeter(x + 3, MIXY + 5, mw, 7, "m", S.state[5], "The master");
-    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or right for more, down or left for less", start: () => lv, drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
+    button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + Math.round(model.master * 100) + ". Drag up or right for more, down or left for less", start: () => mixFrom(sxT(2), 0, lv), drag: (d, v0) => mixTurn(sxT(2), 0, Math.max(0, Math.min(1, v0 + upOf(d) / 100))) });
   }
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
@@ -1242,18 +1242,7 @@ function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; if (!on && arrange) slotShown(); arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
-// The session opened with a timeline's own clip chosen, which has no slot there: the clip it was made from is chosen, else the one that plays, else the first (815)
-function slotOf(t, c) {
-  const q = clipOf(model, t, c) || {}, on = tr(t).clip;
-  return c < 16 ? c : q.src < 16 && slotUsed(t, q.src) ? q.src : on >= 0 && on < 16 ? on : 0;
-}
-function slotShown() {
-  if (!S || !model) return;
-  const sx = showMaster && strip >= 0;
-  if (sel.c >= 16) { const c = slotOf(sel.t, sel.c); if (sx) selHidden(sel.t, c); else select(sel.t, c); }
-  if (sx && sselOf(strip) >= 16) selectStrip(strip, slotOf(sxT(strip), sselOf(strip)));
-}
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; proj.selArr = null; proj.selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
 // What plays, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, audit 527): each track and strip follows its arrangement or plays its
 // session, the project's "afol" (a bit a row, the engine's t; 2047 every one). A launch or a scene takes it to its session; BACK TO
 // ARRANGEMENT brings every one back. Its name in the arranger is DIM while it plays its session

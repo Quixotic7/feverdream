@@ -161,7 +161,7 @@ function recStepNow() { recStep = tr(recAt).step; }     // the step the hand has
 function recTurnDone() { recTurn = ""; recHand.clear(); }
 function recWhyNone() { recTold.clear(); }              // the next drag says again why it records nothing
 function recWhy(why) { if (!recTold.has(why)) { recTold.add(why); say(why); } }
-const recHeld = () => !!drag && recArmed() && ui.arm !== false;      // a value turned now is recorded, if it can be. (A click, a list and a double click set a value and hold nothing: it is set, and stays; send1, 815)
+const recHeld = () => recArmed() && ui.arm !== false && (!!drag || handSets);      // a value turned now is recorded, if it can be. (A click, a list and a double click set a value and hold nothing: it is set, and stays; send1, 815)
 // Record is on and a value is turned: is it being recorded, and where to? "lock": on the steps of the clip that plays; "lane": into its lane on the timeline; "": neither.
 // Said each way, once a drag, so a turn that records nothing says why (docs/M0-AUDIT.md 111). Whatever kind of track it is: with knob moves going into the lanes, a track that
 // follows its arrangement writes no lock (518), and what has no lane is only turned; the mixer goes there too while a session is written into the timeline (812). A return and the
@@ -262,12 +262,21 @@ function mixTurn(t, id, v) {
   const m = (mm.maps || []).find((q) => q[0] === inst && q[1] === id && q[2] === ML_MAC && !(q[4] & 1) && q[3] < (mm.nmac || 8));
   if (m) return say(((mm.macn || [])[m[3]] || "MACRO " + (m[3] + 1)) + " HOLDS " + label + ": TURN THE MACRO, OR SWITCH ITS MAPPING OFF.");
   recTake(dv, { id, label, lock: 1 }, v, t);
-  mixHand.set(t + ":" + id, { at: t < 0 ? SXB + s * 8 + 5 + id : 16 + t * 20 + [7, 16, 17, 18][id], v, until: laneOf(engT(t), 0, id) >= 0 ? performance.now() + 1500 : 0 });
+  mixHand.set(t + ":" + id, { at: t < 0 ? SXB + s * 8 + 5 + id : 16 + t * 20 + [7, 16, 17, 18][id], v, by: drag, until: performance.now() + (laneOf(engT(t), 0, id) >= 0 ? 1500 : recTurn ? 0 : 500) });      // (with no lane until the project says so too, as a click's value has it: clickHand)
   send("w_set", t < 0 ? sel.t : t, dv, id, v);
 }
 // A fader stands where the value is heard, its lane's place or a lock's (core/view.c; 815); one in the hand stands where the hand has it, and with a lane a moment longer, as a knob does (113)
 const mixHand = new Map();
-function mixInHand() { for (const [k, h] of mixHand) { S.state[h.at] = h.v; if (!drag && performance.now() >= h.until) mixHand.delete(k); } }
+function mixInHand() { for (const [k, h] of mixHand) { S.state[h.at] = h.v; if (h.by !== drag && performance.now() >= h.until) mixHand.delete(k); } }      // (by: the drag it is in; another control's does not keep it)
+// Where the project has it, which stands still while a lane or a lock moves the fader: what its words say, so that a screen reader is not told of it at every moment. A drag begins
+// there too, or a small move would make the lane's value of that moment the project's; one that is recorded goes on from what is heard (v)
+function mixOwn(t, id) {
+  if (t === -3) return model.master;
+  if (t < 0) return model.strips ? model.strips[2 * id - 1 - t] : [0.8, 0.5][id];
+  const d = find(model.tracks[t].devices, "mix");
+  return d ? d.p[id] : 0;
+}
+const mixFrom = (t, id, v) => (recHeld() && recWhere(t < 0 ? 51 - t : 3, { id, label: "", lock: 1 }, t)[0] ? v : mixOwn(t, id));
 function mixReset(t, id) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + ALN[id] + " BACK TO ITS FIRST VALUE."); }
 function resetPar(dv, p) {                              // a double click: back to where a new device has it
   if (p.def === undefined) return;
@@ -291,10 +300,11 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   // what it does is the help's (web/js/help.js, "DEVICE/LABEL"); how a knob is turned is not repeated on every knob. Only a step
   // chosen for locks changes what turning it does, and that is said
   const use = lockTipOf(p, "Turn it");
-  const tip = (what || p.label) + "  " + p.text + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
+  const said = dv === 3 && lockStep < 0 && p.live ? wordsOf(CAT, p.q, mixOwn(recRow(dv), p.id)) : p.text;      // (the mixer's under a lane: its words stand still, as its fader's do, 815)
+  const tip = (what || p.label) + "  " + said + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
   const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
-  return hit(x, y, w, h, { tip, start: () => ({ v: p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
+  return hit(x, y, w, h, { tip, start: () => ({ v: dv === 3 && lockStep < 0 ? mixFrom(recRow(dv), p.id, p.v) : p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }

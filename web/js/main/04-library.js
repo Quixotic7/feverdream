@@ -971,7 +971,7 @@ const devWord = (name) => name === MIDI_MOVE ? "MOVE'S USB PORT" : String(name).
 function onMidi(e) {
   if (fm1here && fm1here.owns(e.target)) return;       // the FM-1 that plays the Move from this computer: its panel is not notes
   const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2], src = portName(e.target);
-  if (!S || view !== "main" || edit) return;
+  if (!S || ((view !== "main" || edit) && st !== 0x80 && !(st === 0x90 && !d2))) return;      // (a key let go is let go whatever is open by then: it would stay down, 815)
   // The engine decides which tracks play it. Under TUMBLE the chosen track takes a key as a note thrown in, not
   // played: it is left out of the count
   const chosen = S.seq[sel.t] === 2 ? -1 : sel.t;
