@@ -310,6 +310,10 @@ static int near_(const float *a, double share, double from) { const double by = 
 static float g_wheel, g_from;
 static void wheeling(void) { float ap = 0; q_arr_pos(&ap), g_wheel = ap / 8, md_expr_set(0, XS_WHEEL, g_wheel); }
 static void wheeled_knob(void) { wheeling(), put(F_inst, F_id, g_from + 0.4f * g_wheel); }     /* the knob as far as the wheel would take it */
+#define MBY 0.2f                                        /* a macro that moves the value by so much from where its knob stood when it was mapped, turned through all of its way */
+static int F_h;                                         /* whose macro */
+static void macroing(void) { float ap = 0; q_arr_pos(&ap), C(FC_MACRO, F_h, 0, 0, 0, ap / 8); }
+static void macroed_knob(void) { float ap = 0; q_arr_pos(&ap), put(F_inst, F_id, g_from + MBY * ap / 8); }
 static void over(int e)
 {
     const main_t *m = main_of(e);
@@ -348,6 +352,10 @@ static void over(int e)
     START(lo), g_from = lo, rec(0.02), arrange(), g_each = wheeled_knob, rec(8 * ST - 0.01), g_each = 0;
     SAY("%s: the mod wheel goes on moving a value a lane of the arrangement holds, for a note held too", w), ok(n, near_(A3, 0.001, EASED), d);
     md_expr_set(0, XS_WHEEL, 0);
+    line(mid, mid, 0), START(lo), map(in, id, ML_MAC, 0, MBY), lane_on(0, in, id), rec(0.02), arrange(), F_h = 0, g_each = macroing, rec(8 * ST - 0.01), KEEP(A3);
+    START(mid), g_from = mid, rec(0.02), arrange(), g_each = macroed_knob, rec(8 * ST - 0.01), g_each = 0;
+    SAY("%s: a macro moves a value a lane of the arrangement holds as far as it moves its knob, for a note held too", w), ok(n, near_(A3, 0.001, EASED), d);
+    line(lo, lo, 0);
     /* velocity mapped with next to nothing: the LFO, the knob and a lane are heard under the note all the same, as if the knob stood that little higher */
     if (e != EN_BRACKISH) {                             /* (a tank struck keeps what the strike gave it until it is struck again: it knows no held note) */
     START(lo + VBY), lfo(in, id, 0.3f), RUN(), KEEP(A3);
@@ -449,6 +457,10 @@ static void places(int e)
         line(lo, lo, 0), pl_make(q, e, lo), pl_lfo(q, 0.3f), GO(), KEEP(A3);
         pl_make(q, e, hi), pl_lfo(q, 0.3f), pl_lane(q), GO();
         SAY("%s, %s: an LFO goes on moving it over the arrangement's lane, as over its knob", name_of(e), q->name), ok(n, near_(A3, 0.01, EASED) && apart(A3, A2) > 0.02 * M, d);
+        /* a macro moves it from where the lane has it, as far as it moves its knob */
+        line(lo, lo, 0), pl_make(q, e, lo + MBY), GO(), KEEP(A3);
+        pl_make(q, e, hi - MBY), C(FC_MAP, q->h, q->id, ML_MAC, (int)pl_inst(q), MBY), C(FC_MACRO, q->h, 0, 0, 0, 1), pl_lane(q), GO();
+        SAY("%s, %s: a macro moves it over the arrangement's lane as far as it moves its knob", name_of(e), q->name), ok(n, near_(A3, 0.01, EASED) && apart(A3, A2) > 0.1 * M, d);
         /* a clip's own lane of it stands over both */
         line((lo + hi) / 2, (lo + hi) / 2, 0), pl_make(q, e, lo), pl_lfo(q, 0.3f), pl_lane(q);
         if (q->h >= FD_NT) {
@@ -646,6 +658,188 @@ static void anew(int e)
         }
 }
 
+/* ------------------------------------------------ cases of one instrument each. Every one was written because the mend it asks after could be taken out and no other check here noticed */
+static int id_of(const char *name) { const fd_dev *const v = dev_of(0, DV_SOUND); int j; for (j = 0; j < v->npar; j++) if (!strcmp(v->par[j].name, name)) return v->par[j].id; return -1; }
+static void key_at(int key, int vel) { C(FC_PAD, 0, key, vel, 0, 0); }
+static void own_locks(void)                             /* a step's lock with a value of the note's own on it too: the lock is the step's all through, and nothing of the note's is added */
+{
+    const int id = SY_CUT;
+    int l;
+    uint32_t in;
+#define MAKE(v) (setup(EN_SUB), in = inst_of(EN_SUB), clip(8), note(0, 60, 100, 8), put(in, id, v))
+#define RUN8() (rec(0.02), arrange(), rec(8 * ST - 0.01), g_each = 0)
+    MAKE(0.2f), RUN8(), KEEP(A2), MAKE(0.2f), lock(in, id, 0, 0.7f), RUN8(), KEEP(A1), M = apart(A1, A2);
+    MAKE(0.2f), lock(in, id, 0, 0.7f), map(in, id, ML_EXP, XS_VEL, 0.3f), RUN8();
+    ok("SUB: a step's lock on a value velocity is mapped to as well is the lock, all through the note", near_(A1, 0.001, 0), d);
+    for (l = 0; l < 2; l++) {
+#define SET() (MAKE(0.3f), lock(in, id, 2, 0.8f), l ? lfo(in, id, 0.2f) : (void)0)
+        SET(), RUN8(), KEEP(A1), SET(), map(in, id, ML_EXP, XS_VEL, 0.012f), RUN8();
+        ok(l ? "SUB: .. and with an LFO there too" : "SUB: a lock on a step with no note is taken and kept by a held note that has a value of its own there", near_(A1, 0.05, 3 * ST + EASED), d);
+    }
+    /* velocity on every value it can be on, more than sixteen of them: each is where its knob would be, that little higher, and the LFO is heard on the last as on the first */
+    for (l = 0; l < 2; l++) {
+        const fd_dev *const v = (MAKE(0.4f), dev_of(0, DV_SOUND));
+        const int lev = SY_LEVEL;
+        int j, n = 0;
+        put(in, lev, 0.4f);
+        for (j = v->npar - 1; j >= 0; j--)              /* (LEVEL's is made last of all: past what there was room for) */
+            if (v->par[j].kind == K_CONT && v->par[j].id != lev && !m_map_why(&P, 0, in, v->par[j].id, ML_EXP, XS_VEL)) {
+                const int k = v->par[j].id;
+                n++;
+                if (l) map(in, k, ML_EXP, XS_VEL, 0.012f); else put(in, k, fmaxf(0, fminf(1, P.t[0].synth[k] + VBY)));
+            }
+        if (l) map(in, lev, ML_EXP, XS_VEL, 0.012f); else put(in, lev, 0.4f + VBY);
+        lfo(in, lev, 0.4f), RUN8();
+        if (!l) { KEEP(A1); continue; }
+        M = apart(A1, A2), near_(A1, 1, EASED), snprintf(d + strlen(d), sizeof d - strlen(d), "; %d values", n + 1);
+        ok("SUB: velocity mapped to more values than sixteen: an LFO goes on moving every one of them", n >= 17 && apart_at(A1, OUT, EASED, 1e4) < 0.05 * M, d);      /* (half of it, with room for sixteen) */
+    }
+#undef SET
+#undef MAKE
+}
+static void own_mute(void)                              /* a track's MUTE under a lane of the arrangement */
+{
+    double w[2];
+    int l;
+    for (l = 0; l < 2; l++) {
+        setup(EN_SUB), clip(8), note(0, 60, 100, 8), line(0, 1, 1);
+        if (l) lane_on(0, P.t[0].id_mix, MX_LMUTE);
+        RUN8(), w[l] = power(OUT, 5 * ST, 7.8 * ST);
+        if (!l) KEEP(A1);
+    }
+    snprintf(d, sizeof d, "%.4f loud, with the lane %.4f; before it %.4g apart", w[0], w[1], apart_at(A1, OUT, 0, 3.9 * ST));
+    ok("a lane of the arrangement on a track's MUTE mutes it from there", w[0] > 0.005 && w[1] < 0.0001 && apart_at(A1, OUT, 0, 3.9 * ST) == 0, d);
+}
+static void own_voice(void)                             /* one voice for every key, LEVEL by velocity: a hard key let go over a soft one, or a soft one struck over a hard one, is that soft key's note */
+{
+    static const struct { int e, mode; const char *w, *m; } E[] = { { EN_WAVES, 1, "Mode", "MONO" }, { EN_WAVES, 2, "Mode", "LEGATO" }, { EN_EVIL, 1, "Voice Mode", "MONO" }, { EN_JUNE, 2, "Assign", "UNISON" } };
+    char n[200];
+    int z, l, k;
+    for (z = 0; z < 4; z++)
+        for (l = 0; l < 2; l++) {
+            const int e = E[z].e;
+            double w[4];
+            for (k = 0; k < 4; k++) {
+                uint32_t in;
+                int lev;
+                setup(e), in = inst_of(e), lev = id_of("Level");
+                put(in, id_of(E[z].w), (float)E[z].mode), put(in, lev, 0.1f), map(in, lev, ML_EXP, XS_VEL, 0.8f);
+                if (l) lfo(in, lev, 0.02f);
+                rec(0.05), nout = 0;
+                key_at(k == 0 || k == 3 ? 60 : k == 1 ? 60 : 67, k == 1 ? 127 : 20), rec(0.2);
+                if (k == 0) key_at(67, 127), rec(0.2), key_at(67, 0), rec(0.4);      /* 0: back to the soft key; 3: that key alone */
+                if (k == 1) key_at(67, 20), rec(0.6);                                 /* 1: a soft key over a hard one; 2: that key alone */
+                if (k > 1) rec(0.6);
+                w[k] = power(OUT, 0.6, 0.78);
+            }
+            SAY("%s, %s%s: a soft key has its own LEVEL, back on it and struck over a hard one", name_of(e), E[z].m, l ? ", with an LFO there" : "");
+            snprintf(d, sizeof d, "back %.4f, alone %.4f; over %.4f, alone %.4f", w[0], w[3], w[1], w[2]);
+            ok(n, w[3] > 1e-3 && w[0] < 2 * w[3] && fabs(w[1] / w[2] - 1) < 0.15, d);      /* (back, it still has the hard key's own accent, up to 1.7: the instrument's way, no value's. LEVEL left behind is eight times) */
+        }
+}
+static void own_slide(void)                             /* a soft note slid to from a hard one (a step's SLIDE): the voice that goes on is the soft note's */
+{
+    static const int E[] = { EN_SUB, EN_WAVES, EN_JUNE, EN_EVIL };
+    char n[200];
+    int z, k, i;
+    for (z = 0; z < 8; z++) {
+        const int e = E[z / 2], l = z & 1;
+        double w[2][5], most = 0;
+        for (k = 0; k < 2; k++) {                       /* slid to from a hard one; from another soft one */
+            uint32_t in;
+            int lev;
+            setup(e), in = inst_of(e), lev = e == EN_SUB ? SY_LEVEL : id_of("Level"), clip(8);
+            put(in, lev, 0.15f), map(in, lev, ML_EXP, XS_VEL, 0.7f), l ? lfo(in, lev, 0.1f) : (void)0;
+            note(0, 60, k ? 20 : 127, 6), note(4, 67, 20, 4), CC(FC_TRIG_SET, 0, 0, 4, 5, 1, 0), RUN8();
+            for (i = 0; i < 5; i++)                     /* (LEVEL eases there in the first tenth of a second) */
+                w[k][i] = power(OUT, 6 * ST + i * 0.02, 6 * ST + (i + 1) * 0.02);
+        }
+        for (i = 0; i < 5; i++)
+            most = fmax(most, fabs(log2(fmax(1e-9, w[0][i]) / fmax(1e-9, w[1][i]))));
+        SAY("%s%s: a soft note slid to from a hard one has its own LEVEL", name_of(e), l ? ", with an LFO there" : ""), snprintf(d, sizeof d, "%.4f, then %.4f loud; from a soft one %.4f, then %.4f; %.2f times at the most", w[0][0], w[0][4], w[1][0], w[1][4], pow(2, most)), ok(n, w[1][0] > 1e-4 && most < 1.3, d);      /* (it keeps the hard one's own accent, up to twice: as above. LEVEL left behind is six times and more) */
+    }
+}
+static void stepped(void) { float ap = 0; q_arr_pos(&ap), put(F_inst, F_id, ap >= 2 && ap < 4 ? TL.apt[1].v : TL.apt[0].v); }
+static void own_under(int e)                            /* a clip's lane that plays by itself, on its third and fourth step, under a hit that sounds: heard wherever the knob turned so is */
+{
+    char n[200], not[300] = "";
+    int k, npar, heard = 0, by = 0;
+    setup(e), npar = dev_of(0, DV_SOUND)->npar;
+    for (k = 0; k < npar; k++) {
+        const fd_param q = dev_of(0, DV_SOUND)->par[k];
+        double m, a;
+        int how;
+        setup(e);
+        if (!m_lane_param(&P, 0, inst_of(e), q.id))
+            continue;
+        line(q.kind == K_CONT ? 0.2f : q.min, q.kind == K_CONT ? 0.8f : q.max, 1);
+        for (how = 0; how < 3; how++) {
+            uint32_t in;
+            setup(e), in = inst_of(e), clip(8), note(0, key_of(e), 100, 8), put(in, q.id, TL.apt[0].v), F_inst = in, F_id = q.id;
+            if (how == 2) lock(in, q.id, 2, TL.apt[1].v), lock(in, q.id, 3, TL.apt[1].v), mode(in, q.id, LANE_STEP);
+            rec(0.05), arrange(), g_each = how == 1 ? stepped : 0, rec(4 * ST), g_each = 0;
+            if (how == 0) KEEP(A3);
+            if (how == 1) KEEP(A1);
+        }
+        m = apart_at(A1, A3, 2.2 * ST, 4 * ST), a = apart_at(OUT, A3, 2.2 * ST, 4 * ST);
+        if (m > 1e-3)
+            heard++, by += a > 0.2 * m, a > 0.2 * m ? 0 : snprintf(not + strlen(not), sizeof not - strlen(not), " %s", q.name);
+    }
+    SAY("%s: a clip's own lane is heard under a hit that sounds, on every value its knob is", name_of(e)), snprintf(d, sizeof d, "%d of %d%s%s", by, heard, *not ? "; not" : "", not), ok(n, heard > 3 && by == heard, d);
+}
+static void own_strum(void)                             /* STRUM's DIRECTION and HAND are read by the hand, not by a string: locked on its step they are that chord's */
+{
+    static const int CH[4] = { 48, 52, 55, 60 };
+    int k, how, i;
+    for (k = 0; k < 2; k++) {
+        const int id = k ? ST_HAND : ST_DIR;
+        const float hi = k ? 9 : 1;
+        for (how = 0; how < 3; how++) {
+            uint32_t in;
+            setup(EN_STRUM), in = inst_of(EN_STRUM), clip(8), put(in, ST_STIME, 0.6f), put(in, id, how == 1 ? hi : 0);
+            for (i = 0; i < 4; i++) note(0, CH[i], 100, 8);
+            if (how == 2) lock(in, id, 0, hi);
+            RUN8();
+            if (how == 0) KEEP(A2);
+            if (how == 1) KEEP(A1), M = apart(A1, A2);
+        }
+        ok(k ? "STRUM: a step's lock on HAND is that chord's" : "STRUM: a step's lock on DIRECTION is that chord's", near_(A1, 0.001, 0), d);
+    }
+}
+static void own_back(void)                              /* ELASTICAT: every value whose lane has let go under a held note is its knob's again */
+{
+    char left[300] = "";
+    int npar, j, n = 0;
+    setup(EN_ELASTI), npar = dev_of(0, DV_SOUND)->npar;
+    for (j = 0; j < npar; j++) {
+        const fd_param q = dev_of(0, DV_SOUND)->par[j];
+        const float lo = q.kind == K_CONT ? 0.2f : q.min, hi = q.kind == K_CONT ? 0.8f : q.max;
+        double w[3];
+        int how;
+        setup(EN_ELASTI);
+        if (!m_lane_param(&P, 0, inst_of(EN_ELASTI), q.id))
+            continue;
+        for (how = 0; how < 3; how++) {
+            const uint32_t in = (setup(EN_ELASTI), inst_of(EN_ELASTI));
+            clip(16), note(0, 60, 100, 16), put(in, q.id, lo);
+            if (how) lock(in, q.id, 2, hi), lock(in, q.id, 3, hi);
+            if (how == 2) mode(in, q.id, LANE_STEP);
+            rec(0.05), C(FC_ARR_LAY, 0, 0, 16, 0, 0), C(FC_ARR_BACK, -1, 0, 0, 0, 0), C(FC_ARR_SEEK, -1, 0, 0, 0, 0), w_play(1), nout = 0, rec(14 * ST), w[how] = power(OUT, 10 * ST, 14 * ST);
+        }
+        if (fabs(w[1] - w[0]) < 1e-3)
+            continue;
+        n++;
+        if (fabs(w[2] - w[0]) > 0.3 * fabs(w[1] - w[0]))
+            snprintf(left + strlen(left), sizeof left - strlen(left), " %s", q.name);
+    }
+    snprintf(d, sizeof d, "%d are heard in how loud it is%s%s", n, *left ? "; left where the lane had them:" : "", left), ok("ELASTICAT: every value a lane has let go of under a held note is its knob's again", n > 3 && !*left, d);
+}
+static void own(void)
+{
+    own_locks(), own_mute(), own_voice(), own_slide(), own_under(DRUM), own_under(PAD), own_under(SAMPLER), own_strum(), own_back();
+#undef RUN8
+}
+
 /* ------------------------------------------------ whatever comes, in any order: every number that comes out is one (counted at the end) */
 static uint32_t rn(uint32_t n) { static uint32_t s = 88172645u; s ^= s << 13, s ^= s >> 17, s ^= s << 5; return s % n; }
 static void storm(int e, int turns)
@@ -718,6 +912,7 @@ int main(int argc, char **argv)
         if ((!*part || !strcmp(part, "places")) && (e == EN_SUB || e == PAD)) places(e);
         if (!*part || !strcmp(part, "storm")) storm(e, argc > 3 ? atoi(argv[3]) : 400);
     }
+    if (!*part || !strcmp(part, "own")) own();
     snprintf(d, sizeof d, "%ld are not", nbad), ok("every number that came out in all of it is one, and a small one", !nbad, d);
     printf("%s\n", failed ? "FAILED" : "all passed");
     return failed != 0;

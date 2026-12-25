@@ -795,6 +795,26 @@ static void touch_all(void)
             touch_write(i);
 }
 static int tl_touched(int h, const fd_alane *a) { return q_touching(h, a->inst, a->param); }
+/* a macro moves the value it holds from where the lane has it as it moves it from where its knob stood, its MIN: by as much (811) */
+static float mac_on(int h, uint32_t inst, int param, float v)
+{
+    const fd_mm *k = m_mm(&P, h);
+    const fd_map *m = k->nmap ? mm_map_held(k, inst, param) : 0;
+    const float by = m ? (m->b - m->a) * k->mac[m->src] : 0;
+    fd_inst in;
+    const fd_param *q = by != 0 && r_find(&P, h, inst, &in) ? dev_param(in.ty->dev, param) : 0;
+    return q ? m_par_stored(q, m_par_norm(q, v) + by) : v;
+}
+/* what a timeline's lanes of its mixer hold at pos: a bit a value (MX_*); a strip's MIX counts its values its own way (SX_MIX_INST) */
+static int tl_mix(int h, float pos, float *v)
+{
+    const int m = m_apt_all(m_tl(&P, h), pos, v) & ~mix_touched(h);
+    int i;
+    for (i = 0; i < MX_LMUTE; i++)
+        if (m >> i & 1 && (h < FD_NT || i == MX_LEVEL || i == MX_PAN))
+            v[i] = mac_on(h, h < FD_NT ? P.t[h].id_mix : SX_MIX_INST(h - FD_NT), h < FD_NT ? i : i == MX_PAN, v[i]);
+    return m;
+}
 /* what a timeline's lanes of devices' values (not its mixer's) hold at pos, as locks: how many (516); a value the hand holds is the hand's (518) */
 static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
 {
@@ -803,7 +823,7 @@ static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
         if (tl->al[i].inst && !tl_touched(h, &tl->al[i])) {
             const float v = m_apt_value(tl, i, pos, tl->al[i].jump, &has);
             if (has)
-                out[n].inst = tl->al[i].inst, out[n].param = tl->al[i].param, out[n].step = 0, out[n].v = v, n++;
+                out[n].inst = tl->al[i].inst, out[n].param = tl->al[i].param, out[n].step = 0, out[n].v = mac_on(h, tl->al[i].inst, tl->al[i].param, v), n++;
         }
     return n;
 }
@@ -1698,6 +1718,11 @@ static void lanes_run(int t, int64_t until)
             continue;
         }
         len = m_lane_len(c, l), dur = FD_SPEED_TICKS[m_lane_speed(c, l)], dm = m_lane_dir(c, l);
+        if (g_ff && dm != DIR_RND) {                    /* whole rounds at once, all but the last: each leaves the pad where it was (it takes as long as the item is far in otherwise, 812) */
+            const int64_t round = (int64_t)dur * (dm == DIR_PEND && len > 1 ? 2 * len - 2 : len), n = (until - LN[t][l].next) / round - 1;
+            if (n > 0)
+                LN[t][l].next += n * round, LN[t][l].cyc += (uint32_t)(dm == DIR_REV && len > 1 ? 2 * n : n);
+        }
         while (LN[t][l].next < until && guard--) {
             int s = LN[t][l].pos;
             const fd_trig *g;
@@ -2245,6 +2270,17 @@ void q_again(int t, int64_t tick, const rx_note *e, int len)
 }
 void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len) { push(2, tick, t, clip, step, pitch, vel, len, 0); }
 
+static void own_lanes(int t, int64_t t1)               /* the lanes of track t's clip that play by themselves, where its playhead is at t1 (core.h, LANE_*) */
+{
+    const fd_play *p = &Q.tr[t];
+    const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[t].cur >= 0 && (seq_of(t) == &Q_STEP || seq_of(t) == &Q_LANES)
+        && !(P.t[t].off & OFF_SEQ) ? &P.t[t].clip[p->clip] : 0;
+    if (c && c->nlm) {                                  /* (between two steps only when it plays forward: any other way it moves a step at a time) */
+        const float f = c->dir == DIR_FWD && p->dir > 0 && X[t].dur > 0 ? (float)(t1 - X[t].cur_t) / (float)X[t].dur : 0;
+        d_lanes(t, c, X[t].cur, f);
+    } else
+        d_lanes(t, 0, 0, 0);
+}
 void q_process(float *l, float *r, int frames)
 {
     int done = 0;
@@ -2359,21 +2395,19 @@ void q_process(float *l, float *r, int frames)
                 d_lanes_tl(t, in, ni);
             }
         }
-        if (rx_all) {                                   /* a radio's own notes and locks first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
-            rx_clock(), g_fires = rx_all, fire(t1), g_fires = ~0u;
+        const unsigned radios = rx_all;
+        if (radios) {                                   /* a radio's own notes, locks and lanes first, then its choices, and then the notes they are about (BAD RECEPTION, 808) */
+            rx_clock(), g_fires = radios, fire(t1), g_fires = ~0u;
+            for (t = 0; t < FD_NT; t++)
+                if (radios >> t & 1)
+                    own_lanes(t, t1);
             rx_before(Q.tick, t1);
         }
         fire(t1);
         gl_run(t1, (double)t1 + Q.frac, n);             /* where each shaped note's bend and pressure are, before the MIDI effects that take each note (809) */
-        for (t = 0; t < FD_NT; t++) {                   /* the lanes that play by themselves, where each playhead is (core.h, LANE_*) */
-            const fd_play *p = &Q.tr[t];
-            const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[t].cur >= 0 && (seq_of(t) == &Q_STEP || seq_of(t) == &Q_LANES)
-                && !(P.t[t].off & OFF_SEQ) ? &P.t[t].clip[p->clip] : 0;
-            if (c && c->nlm) {                          /* (between two steps only when it plays forward: any other way it moves a step at a time) */
-                const float f = c->dir == DIR_FWD && p->dir > 0 && X[t].dur > 0 ? (float)(t1 - X[t].cur_t) / (float)X[t].dur : 0;
-                d_lanes(t, c, X[t].cur, f);
-            } else
-                d_lanes(t, 0, 0, 0);
+        for (t = 0; t < FD_NT; t++) {
+            if (!(radios >> t & 1))
+                own_lanes(t, t1);
             bend_rec(t, t1);
         }
         for (t = 0; t < 3; t++) {                       /* .. and a strip's, as a track's (271) */
@@ -2392,9 +2426,9 @@ void q_process(float *l, float *r, int frames)
             float ap = 0, av[MX_LMUTE + 1];
             const int on = q_arr_pos(&ap);
             for (t = 0; t < FD_NT; t++)                 /* (while it follows its arrangement: 517; a value the hand holds, the hand's: 518) */
-                x_mix_arr(t, on && fol(t) && P.t[t].napt ? m_apt_all(&P.t[t].tl, ap, av) & ~mix_touched(t) : 0, av);
+                x_mix_arr(t, on && fol(t) && P.t[t].napt ? tl_mix(t, ap, av) : 0, av);
             for (t = 0; t < 3; t++)                     /* (a strip's: its level, a return's pan and mute, 515) */
-                x_smix_arr(t, on && fol(FD_NT + t) && P.stl[t].napt ? m_apt_all(&P.stl[t], ap, av) & ~mix_touched(FD_NT + t) : 0, av);
+                x_smix_arr(t, on && fol(FD_NT + t) && P.stl[t].napt ? tl_mix(FD_NT + t, ap, av) : 0, av);
         }
         const int ext = z_states() > 0;
         if (ext)

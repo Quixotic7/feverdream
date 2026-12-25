@@ -27,6 +27,12 @@ static int C(int op, int t, int c, int a, int b, int d, float v)
     fd_reply r;
     return fd_cmd_apply(&k, 0, 0, &r) ? r.result : -1000;
 }
+static int CP(int op, int t, int pad, int a, int b, int dd, float v)
+{
+    const fd_cmd k = { (uint16_t)op, FD_CF_CONT, 0, (int16_t)t, -1, -1, (int16_t)pad, a, b, dd, v };
+    fd_reply r;
+    return fd_cmd_apply(&k, 0, 0, &r) ? r.result : -1000;
+}
 /* a value of the effect at a place of track t; step under 0: the value itself, else a lock on that step of clip 0 */
 static void val(int t, int place, int id, float v, int step)
 {
@@ -685,6 +691,31 @@ int main(void)
                 snprintf(d, sizeof d, "reopened: the first hit at %.4f (%.4f before), the second at %.5f", alone, early, second);
                 ok("the project reopened plays the pad as it did", alone > 0.02f && fabsf(alone - early) < early * 0.05f && second < 0.0005f, d);
                 free(ta), free(tb);
+            }
+            {                                           /* what is mapped to it moves it, as an instrument of the engine's on a pad: the wheel, a lane of the arrangement, and both (811) */
+                static float was[22050];
+                static const char *const HOW[4] = { "the knob", "the wheel", "a lane", "a lane and the wheel" };
+                float by[4] = { 0 }, low = 0;
+                int h, j;
+                for (h = -1; h < 4; h++) {              /* -1: LEVEL where its knob is in the others. 0: turned to where they take it */
+                    fresh(), C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0), C(FC_PAD_SOURCE, 0, -1, pad, SRC_EXT, m->kind, 0), id = P.t[0].slot[pad].id;
+                    K(FC_PARAM_SET, 0, -1, -1, 34, -1, (int)id, h ? 0.2f : 0.7f);
+                    if (h == 1 || h == 3)
+                        C(FC_MAP, 0, -1, 34, ML_EXP + 16 * XS_WHEEL, (int)id, h == 1 ? 0.5f : 0.3f), C(FC_EXPR, 0, -1, XS_WHEEL, 0, 0, 1);
+                    if (h > 1)
+                        CP(FC_ARR_LANE, 0, C(FC_ARR_ALANE, 0, -1, 0, 34, (int)id, 0), 0, 0, 0, h == 2 ? 0.7f : 0.4f), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), C(FC_ARR_LAY, 0, 0, 0, 64, 0, 0), C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
+                    rec(0.1), w_play(1), rec(0.1), nout = 0, C(FC_PAD, 0, -1, note, 110, 0, 0), rec(0.49);
+                    if (!h) memcpy(was, OUT, sizeof was);
+                    for (j = 0; j < 21000; j++)
+                        if (h < 0) low = fmaxf(low, fabsf(OUT[j])); else by[h] = fmaxf(by[h], fabsf(OUT[j] - was[j]));
+                    C(FC_EXPR, 0, -1, XS_WHEEL, 0, 0, 0), w_play(0);
+                }
+                for (j = 0, second = 0; j < 21000; j++)
+                    second = fmaxf(second, fabsf(was[j]));
+                snprintf(d, sizeof d, "LEVEL at 0.2 is %.4f loud, at 0.7 %.4f; off the knob turned there by", low, second);
+                for (h = 1; h < 4; h++)
+                    snprintf(d + strlen(d), sizeof d - strlen(d), " %.2g with %s%s", by[h], HOW[h], h < 3 ? "," : "");
+                ok("a value of an instrument from outside on a pad is moved by the wheel, by a lane of the arrangement and by both, as by its knob", low > 0.001f && second > 2 * low && by[1] < 0.01f * second && by[2] < 0.01f * second && by[3] < 0.01f * second, d);
             }
             fresh();
             C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);

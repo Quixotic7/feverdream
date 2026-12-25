@@ -78,6 +78,7 @@ int rx_view(int t, float *out);                         /* RX_SLOT's numbers: ho
 const char *rx_idle(const float *v, int id, const char **why);      /* a value that does nothing as things stand, for the Move's dark box, and why, for the voice; 0: it does something */
 
 /* ---- between it and the sequencer (core/seq.c, core/badrec_notes.c) */
+void rx_enter(void *state, const void *inctx);          /* it is told the clock, and no more */
 void rx_brain(void *state, const void *inctx);          /* the next 32 frames' choices, if they are to be made: before the stretch's notes, so that both agree */
 void rx_tell(int k, double at, float v, float len, float gap, int pitch);       /* station k is struck at that sixteenth of the clock (under 0: it is stopped, now): how hard 0..1, how long it lasts and how long until the next, in sixteenths */
 void rx_epoch(void);                                    /* the clock stopped or began: what was told before is over */
@@ -143,6 +144,7 @@ int q_glides(int t, const rx_note *a, const rx_note *b);          /* the first o
 int q_waits(int t, int pitch, int64_t until);           /* a note of its clip's, at that pitch, waits to start before then */
 void q_deal(int t, int64_t tick, int clip, int step, int pitch, int vel, int len);       /* a note of track t's is started there by the radio. It is plain (809) */
 void q_again(int t, int64_t tick, const rx_note *e, int len);   /* .. a note of its clip's is struck there once more, for so long, with its shape from where it is in it */
-void d_rx_brain(int t);                                 /* rx_brain, with the clock as that track's instrument is given it */
+void d_rx_clock(int t);                                 /* rx_enter, and rx_brain, with the clock as that track's instrument is given it */
+void d_rx_brain(int t);
 int d_sounds(int t);                                    /* track t gets past its own fader: not muted, by itself, a lane or a solo, and its level over nothing */
 #endif
