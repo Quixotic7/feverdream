@@ -17,7 +17,7 @@ make cmd-test       # the command layer: replay, nothing hidden, refusals
 make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
 make clock-fuzz     # random launches, stops, loops and recording: every note struck once, where it belongs
-make value-test     # what moves a value under a sounding note (lanes, the hand, pressure, modulators), against its knob turned
+make value-test     # what moves a value under a sounding note (lanes, the hand, pressure, modulators, macros), against its knob turned
 make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
 make dev-test       # devices with state of their own: moved, doubled, taken out, memory from another thread
 make sounds-test    # a project's sounds: pointed at, stored, missing, found, cleaned, exported

@@ -4,7 +4,7 @@
 /* Checks of the values under a sounding note (docs/M0-AUDIT.md 811). What moves a value is heard as if its knob had been turned to the same places: a lane of
  * the arrangement, the hand's wheels and pressure, a modulator, on every value of every instrument, of a sampler and of a kit's pads, for a note that is held
  * and for one struck meanwhile. The knob turned by PARAM_SET, 32 frames at a time, is what each is compared with. And what stands over what: a step's lock,
- * then a clip's own lane, then the arrangement's lane, then the knob; the modulators and the hand on top of the last two. No sound card.
+ * then a clip's own lane, then the arrangement's lane, then the knob; the modulators, the hand and the macros on top of the last two. No sound card.
  *
  *   fd-valuetest DIR [part]     DIR: an empty folder, to write MULTI's and ZONES' sound into */
 #define _GNU_SOURCE
