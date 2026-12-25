@@ -4297,8 +4297,13 @@ static void test_early(void)
     BOTH(".. on !1ST, launched again in the last sixteenth: that is its first round, so it is not struck", " 38@4.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
     BOTH(".. on 1ST: struck, on its line", " 36@0.00 38@4.00 36@16.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_1ST, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
     BOTH(".. on 2:2, its FOLLOW AGAIN taken back by a stop that waits longer: its second round after all", " 38@4.00 36@8.00 38@12.00", C(FC_TRIG_SET, 1, 0, 0, 1, 2, 0), C(FC_CLIP_LEN, 1, 0, 8, 0, 0, 0), C(FC_CLIP_LAUNCH, 1, 0, 2, CF_AGAIN, 0, 0), session(), play(0.95, 0), launch(-1, 0), play(2, 0));
-    BOTH(".. on !1ST, a launch that waits taken back by the arrangement between the note's time and its step: struck after all, on its line", " 38@4.00 36@16.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), lay(0, 32, 0, 0), from16(0), play(1, 0), launch(0, 0), play(0.96, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
-    BOTH(".. and with a RATCHET, all its hits", " 38@4.00 36@16.00 36@16.25 36@16.50 36@16.75 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), lay(0, 32, 0, 0), from16(0), play(1, 0), launch(0, 0), play(0.96, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    BOTH(".. on !1ST, a launch that waits taken back by the arrangement between the note's time and its step: struck after all, on its line", " 38@4.00 36@16.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), lay(0, 32, 0, 0), from16(0), play(1.9, 0), launch(0, 0), play(0.06, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    BOTH(".. and with a RATCHET, all its hits", " 38@4.00 36@16.00 36@16.25 36@16.50 36@16.75 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), lay(0, 32, 0, 0), from16(0), play(1.9, 0), launch(0, 0), play(0.06, 0), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), play(1, 0));
+    clips12(0), put(0, 0, 40, 0), C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0);      /* (a kit's pads have each their own condition) */
+    ok(".. a synth's step on !1ST with an early note and one on its line, launched again there: neither", !strcmp(struck(1, name, sizeof name), " 38@4.00 38@20.00"), name);
+    BOTH(".. on 1ST, a launch that waits: that is its first round again, struck early", " 36@0.00 38@4.00 36@15.50 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_1ST, 0), session(), play(1, 0), launch(0, 0), play(2, 0));
+    BOTH(".. a jump that waits for the bar, to another clip's item: not struck", ROUND1 " 40@16.00", lay(0, 32, 0, 0), lay(32, 16, 1, 0), from16(0), play(1, 0), C(FC_ARR_SEEK, -1, -1, 32, 1, 1, 0), play(1.8, 0));
+    BOTH(".. its instrument switched off and on between the note's sending and its step: struck, on its line", " 36@0.00 38@4.00 36@16.00 38@20.00", session(), play(1.9, 0), C(FC_DEVICE_POWER, 1, -1, 0, 0, 0, 0), C(FC_DEVICE_POWER, 1, -1, 0, 1, 0, 0), play(1, 0));
     BOTH(".. a RATCHET on !1ST launched again there: none of its hits", " 38@4.00 38@20.00", C(FC_TRIG_SET, 1, 0, 0, 1, CD_N1ST, 0), C(FC_TRIG_SET, 1, 0, 0, 2, 4, 0), session(), play(1.9, 0), launch(0, 0), play(1, 0));
     BOTH(".. its loop made shorter just before: the step that comes, not the one that was to come", " 36@0.00 36@8.00", C(FC_NOTE_EDIT, 1, 0, 0, 36, 3, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), put(0, 8, 38, -12), session(), play(0.9, 0), C(FC_CLIP_LEN, 1, 0, 8, 0, 0, 0), play(0.6, 0));
     BOTH(".. an item's clip carries on where the item before it ends in the middle of a step: once, early", " 38@3.50 38@19.50", C(FC_NOTE_TOGGLE, 1, 0, 0, 36, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 38, 0, 0), C(FC_CLIP_LEN, 1, 0, 4, 0, 0, 0), put(0, 1, 38, -12), P.t[1].clip[0].speed = 2, lay(0, 3, 0, 0), lay(3, 29, 0, 3), from16(0), play(3.9, 0));
@@ -4390,7 +4395,9 @@ static void test_early_strip(void)
     HOLDS(".. a stop in the last sixteenth", " 0.0 to 1.0", SESS(), holds(1.9, s, sizeof s), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), holds(1, s, sizeof s));
     HOLDS(".. its FOLLOW is AGAIN: held once, on over its line", " 0.0 to 1.0 15.5 to 16.5", C(FC_CLIP_LAUNCH, MH, 0, 2, CF_AGAIN, 0, 0), SESS(), holds(3, s, sizeof s));
     HOLDS(".. on !1ST, a launch that waits: not held", "", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), SESS(), holds(1, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(2, s, sizeof s));
-    HOLDS(".. and that launch taken back by the arrangement between the hold's time and its step: held from there", " 15.7 to 16.7", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), C(FC_ARR_LAY, MH, -1, 0, 32, 0, 0), from16(0), holds(1, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(0.96, s, sizeof s), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), holds(1, s, sizeof s));
+    HOLDS(".. and that launch taken back by the arrangement between the hold's time and its step: held from there", " 15.7 to 16.7", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), C(FC_ARR_LAY, MH, -1, 0, 32, 0, 0), from16(0), holds(1.9, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(0.06, s, sizeof s), C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0), holds(1, s, sizeof s));
+    HOLDS(".. on !1ST, launched again between them: its first round, not held", "", C(FC_TRIG_SET, MH, 0, 0, 1, CD_N1ST, 0), SESS(), holds(1.9, s, sizeof s), C(FC_LAUNCH, MH, 0, 0, 0, 0, 0), holds(0.4, s, sizeof s));
+    HOLDS(".. From the top with its stop waiting: let go there", " 0.0 to 0.4", SESS(), holds(0.03, s, sizeof s), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), holds(0.02, s, sizeof s), w_play(2), holds(1, s, sizeof s));
     HOLDS(".. on 2:2, its FOLLOW AGAIN taken back by a stop that waits longer: held from its line", " 8.0 to 9.0", C(FC_TRIG_SET, MH, 0, 0, 1, 2, 0), C(FC_CLIP_LEN, MH, 0, 8, 0, 0, 0), C(FC_CLIP_LAUNCH, MH, 0, 2, CF_AGAIN, 0, 0), SESS(), holds(0.95, s, sizeof s), C(FC_LAUNCH, MH, -1, 0, 0, 0, 0), holds(2, s, sizeof s));
     #undef HOLDS
     #undef SESS
@@ -4443,6 +4450,11 @@ static void test_play_waits(void)
         g_org = Q.tick, non = 0, w_play(i), play(3, 0), struck(1, s[0], sizeof s[0]);
         ok(i == 1 ? ".. a jump that waits: from there, on the bars that begin with the press" : ".. From the top takes a jump that waits back", !strcmp(s[0], i == 1 ? " 40@0.00 40@16.00" : " 36@0.00 38@4.00 36@16.00 38@20.00"), s[0]);
     }
+    /* .. and while the session is written into the arrangement, From the top begins the song again without a new grid for the take: the same */
+    clips12(0), session(), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), play(1, 0), launch(1, 0), g_org = Q.tick, non = 0, w_play(2), play(0.2, 0), struck(1, s[0], sizeof s[0]);
+    ok(".. recording the session, From the top takes the clip that waits at once", !strcmp(s[0], " 40@0.00"), s[0]);
+    clips12(0), lay(0, 32, 0, 0), lay(32, 32, 1, 0), C(FC_ARR_REC, -1, -1, 1, 0, 0, 0), from16(0), play(0.84, 0), C(FC_ARR_SEEK, -1, -1, 32, 1, 1, 0), g_org = Q.tick, non = 0, w_play(2), play(3, 0), struck(1, s[0], sizeof s[0]);
+    ok(".. and a jump that waits", !strcmp(s[0], " 40@0.00 40@16.00"), s[0]);
     /* From the top off the beat, a clip waiting: at once, with the others */
     fresh(), w_bpm(120);
     for (t = 0; t < 2; t++)

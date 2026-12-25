@@ -169,9 +169,12 @@ clip-fuzz: build/tools/fd-clipfuzz
 build/tools/fd-clockfuzz: tools/clockfuzz.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/clockfuzz.c $(ENGINE_SRC) -lm
-# the clock against a simple reference, from fixed seeds: every note once a round, whatever is launched, looped, followed or stopped (812). More: build/tools/fd-clockfuzz 1000 1
+# the clock against a simple reference, from fixed seeds: every note once a round, whatever is launched, looped, followed or stopped (812). 300 of them, four lots at once:
+# two of its faults were found by one seed each, the 83rd and the 283rd. More: build/tools/fd-clockfuzz 1000 1
 clock-fuzz: build/tools/fd-clockfuzz
-	@build/tools/fd-clockfuzz
+	@d=$(CURDIR)/build/clockfuzz-$$$$; mkdir -p $$d; \
+	for i in 1 76 151 226; do (build/tools/fd-clockfuzz 75 $$i > $$d/$$i.out 2>&1 || echo "$$i" >> $$d/failed) & done; wait; \
+	cat $$d/1.out $$d/76.out $$d/151.out $$d/226.out; [ ! -e $$d/failed ]
 build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/seqtest.c $(ENGINE_SRC) -lm
@@ -291,7 +294,7 @@ build/tools/fd-valuetest: tools/valuetest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/valuetest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/value-multi-fs.o -lm
 value-test: build/tools/fd-valuetest
 	@d=$(CURDIR)/build/valuetest-$$$$; mkdir -p $$d; \
-	for p in lanes press over notes pads places storm; do mkdir -p $$d/$$p; (build/tools/fd-valuetest $$d/$$p $$p > $$d/$$p.out 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
+	for p in lanes press over notes pads places storm own; do mkdir -p $$d/$$p; (build/tools/fd-valuetest $$d/$$p $$p > $$d/$$p.out 2>&1 || echo "$$p" >> $$d/failed) & done; wait; \
 	cat $$d/*.out; [ ! -e $$d/failed ]
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
