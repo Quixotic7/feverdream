@@ -2,6 +2,48 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 31,
+   "tag": "beta-31",
+   "day": "2026-12-24",
+   "title": "BAD RECEPTION, a radio tuned to your own tracks; notes that bend, press and glide into the next chord; and a fix for sounds that could be lost.",
+   "summary": [
+    "BAD RECEPTION",
+    "a radio tuned to your own tracks",
+    "notes that bend",
+    "press and glide into the next chord",
+    "and a fix for sounds that could be lost."
+   ],
+   "points": [
+    "A radio whose eight stations are your eight tracks. Between two stations it plays one track's tune in another track's beat, with static, whistles and stray bits of the others.",
+    "HOW a beat is borrowed: OPEN lets the tune through where the beat hits. NOTES plays the tune's own instrument again on those hits; mute that track, so only the radio has it.",
+    "A station can keep a sound of its own in place of its track: the last bars you played, a file, or a scene.",
+    "DICE throws a new universe, NUDGE changes it a little, UNDO goes back, and KEEP marks a moment to return to. 8 presets.",
+    "On the Move the pads are the radio: tune in, take a beat, throw in bits, go back to a kept moment.",
+    "A note in a clip can start off its pitch and come to it, leave it before it ends, and be pressed harder or softer while it sounds. Up to 24 semitones each way.",
+    "TO NEXT glides a whole chord into the next one, and on from there, without striking it again.",
+    "On the Move: hold a step and press the wheel twice for the BEND page. With a step held, a lit pad chooses one note of the chord.",
+    "In the browser: BEND, beside NOTES in the clip editor. Drag a note's ends; drag the right end onto the next chord to glide there. PRESSURE is the lane under it.",
+    "A track's new notes can have a bend of their own from the start: set it with no step held, or no note chosen.",
+    "With MIDI OUT on MPE the bends and pressures go to your other synths.",
+    "CLEAN OUT UNUSED SOUNDS, in the FILE menu, could delete sounds still in use. If you put ZONES or ELASTICAT on a WAVES track with its own sounds and then undid it, those sounds were forgotten. Do not use it in beta 30 or earlier. Files it has already deleted do not come back.",
+    "FM TONE's COMB filter could play wrongly, or crash, after the track's instrument was changed.",
+    "On the Move, a device's page number could stay past the last page after its instrument was changed.",
+    "An instrument that puts FD_DEV_SHAPE in flags, beside FD_DEV_EACH, is sent notes with a bend of their own. Without it such a note comes as a plain one. The guide is devices/README.md.",
+    "The rows nbend and npress are 80 long, before 64. What you built for beta 30 plays on with no new build.",
+    "BAD RECEPTION is a heavy instrument on the Move: about 3% of the time there is for a block of sound.",
+    "Bends take 1.4 to 2.4% in a very full song, 64 notes gliding at once. With JUNE on all eight tracks it is 8.5%.",
+    "Sometimes a chord is struck again in place of gliding: on PLUCK, STRUM, BRACKISH, ELASTICAT and a sampler in 1-SHOT, with a MIDI effect on the track, or with MIDI OUT that is not MPE. The BEND page says why.",
+    "Kits, audio tracks and BAD RECEPTION do not bend. Bends played on the pads or a keyboard are not recorded into notes yet, and MPE does not come in.",
+    "On the Move, keeping a scene for a station plays that scene once, out loud.",
+    "The expression mapper's AFTERTOUCH is now called PRESSURE. It is the same thing.",
+    "Open songs made in this beta with this beta or a later one. An older one plays bent notes plain and a BAD RECEPTION track silent. If it saves the song, the bends are gone and the radio's kept sounds have lost their names.",
+    "A device made with FD_DEV_SHAPE does not load in beta 30 or earlier.",
+    "Two tracks that play each other's notes can, rarely, leave a note on. This is older than this beta.",
+    "Projects stay in format 6, as in beta 30."
+   ],
+   "download": true
+  },
+  {
    "n": 30,
    "tag": "beta-30",
    "day": "2026-12-23",
